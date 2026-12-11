@@ -927,7 +927,33 @@ public sealed class IncursionEncounter
     public void Killed(KillContext kill)
     {
         if (LiveOf(kill.Player) is not { } live) return;
-        if (!live.Run.Kill(kill.Monster.ObjectId, IncursionTables.KillSeconds(live.Run.Level, kill.Monster.Rarity))) return;
+        double seconds = IncursionTables.KillSeconds(live.Run.Level, kill.Monster.Rarity);
+        if (MapModsOf(kill.Player)?.Get(Stat.MapIncursionKillTimeDoubled) > 0) seconds *= 2;
+        if (!live.Run.Kill(kill.Monster.ObjectId, seconds, out var fleeing)) return;
+        if (fleeing.Count > 0)
+        {
+            var area = kill.Player.Area;
+            var instance = kill.Player.Instance;
+            foreach (uint id in fleeing)
+            {
+                if (!DetachRoomMonster(kill.Player, id)) continue;
+                kill.Later(async () =>
+                {
+                    if (!kill.Player.Closed && !kill.Player.LeavingArea && ReferenceEquals(kill.Player.Area, area))
+                    {
+                        await SendWorldRemoval(kill.Player, id, still: () => ReferenceEquals(kill.Player.Area, area));
+                        return;
+                    }
+                    foreach (var peer in instance.PlayersExcept(kill.Player.Id))
+                    {
+                        if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Area, area)) continue;
+                        await SendWorldRemoval(peer, id, still: () => ReferenceEquals(peer.Area, area));
+                        return;
+                    }
+                    area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, kill.Player);
+                });
+            }
+        }
         Interlocked.Increment(ref live.Dirty);
         if (live.Run.Used != live.Run.Spots.Count - 1 || live.Run.KilledArchitects.Count == 0
             || MapModsOf(kill.Player)?.Get(Stat.MapFinalIncursionArchitectCopiesTemple) is not > 0
@@ -1056,15 +1082,20 @@ public sealed class IncursionEncounter
     {
         foreach (uint id in monsters)
         {
-            bool alive = false;
-            if (player.Area.Monsters.Remove(id, out var m)) { alive = !m.Dead; m.Dead = true; m.Life = 0; m.ActionGeneration++; }
-            else if (player.Area.DormantMonsters.Remove(id, out _)) alive = true;
-            player.Instance.World.MonsterOrigins.TryRemove(id, out _);
-            if (alive) await SendWorldRemoval(player, id);
+            if (DetachRoomMonster(player, id)) await SendWorldRemoval(player, id);
         }
         foreach (uint id in live.RoomObjects) await SendWorldRemoval(player, id);
         live.RoomObjects.Clear();
         live.Treasures.Clear();
+    }
+
+    static bool DetachRoomMonster(Player player, uint id)
+    {
+        bool alive = false;
+        if (player.Area.Monsters.Remove(id, out var m)) { alive = !m.Dead; m.Dead = true; m.Life = 0; m.ActionGeneration++; }
+        else if (player.Area.DormantMonsters.Remove(id, out _)) alive = true;
+        player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+        return alive;
     }
 
     /// <summary>Fades and teleports the character onto a cell (0x00bb + 0x00cb + 0x01b7).</summary>

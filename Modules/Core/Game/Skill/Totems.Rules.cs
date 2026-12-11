@@ -1302,6 +1302,9 @@ public static partial class Game
         ushort feedbackSequence = ConduitFeedbackSequence(effect, sequence);
         int conduitHitPct = shockConduit ? skill.Stats.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool splash = false;
+        int flameSurgeBurningMore = effect == "FlameSurge" ? skill.Stats.GetValueOrDefault(Stat.FlameWhipDamagePlusPctFinalVsBurningEnemies) : 0;
+        int flameSurgeExistingIgnite = effect == "FlameSurge" ? skill.Stats.GetValueOrDefault(Stat.FlameSurgeIgniteDamageAsBurningGroundDamagePct) : 0;
+        int flameSurgeNewIgnite = effect == "FlameSurgeAltX" ? skill.Stats.GetValueOrDefault(Stat.FlameSurgeBurningGroundOnIgniteDamagePct) : 0;
         var ignite = SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: inputs);
         var poison = SupportedPoison(player, totem.SkillId, spell: !attack, caster, capturedInputs: inputs);
         var bleed = attack
@@ -1341,6 +1344,8 @@ public static partial class Game
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, attack, m,
                 GameEvents.WithOutgoingDamage(player, caster, m, hitRolls.RollWithExtraRolls(contactHit, AreaRng(player), 0)), now);
             if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
+            if (flameSurgeBurningMore != 0 && BurningTarget(player, m, now))
+                rolled = rolled.Scale(Math.Max(0, 1 + flameSurgeBurningMore / 100d));
             var hex = hexblast ? HexblastHex(m, now) : null;
             if (hex is not null)
                 rolled = rolled.Scale(Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d));
@@ -1378,11 +1383,15 @@ public static partial class Game
             var cull = shockwave
                 ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill }
                 : new Cull(0, 0, CannotKill: cannotKill);
+            double flameSurgeGroundDps = flameSurgeExistingIgnite > 0 ? m.Ignites.PerSecond(now) * flameSurgeExistingIgnite / 100d : 0;
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: totem.At, cull: cull,
                 critical: crit, breakdown: mitigated, impaleBonus: damage - directDamage) is not { } accepted) return;
             if (ElementalOverloadCritLocked(player, totem.SkillId, SkillsFor(player).EffectId(skill.Effect), ownerStats, crit)
                 is { } overload)
                 session.Packet(overload);
+            if (flameSurgeGroundDps > 0)
+                session.PlaceFlameSurgeGround(m, skill.Effect, combusting: false, now,
+                    flameSurgeGroundDps, skill.Stats, caster, totem);
             if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, now);
             onHit?.Invoke(id);
             if (!attack) ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
@@ -1410,11 +1419,16 @@ public static partial class Game
                     ? SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: hitInputs)
                     : ignite;
                 if (incinerateWave is { AlwaysIgnites: true }) hitIgnite = hitIgnite with { Chance = 100 };
-                if ((crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0)
-                    foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite,
+                if ((crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0
+                    && IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite,
                         ailmentMore * (incinerateWave?.IgniteMore ?? 1)),
-                        crit, now, playerIgnite: false) ?? [])
-                        session.World(id, packet);
+                        crit, now, default, out double igniteDps, playerIgnite: false) is { } ignitePackets)
+                {
+                    foreach (var packet in ignitePackets) session.World(id, packet);
+                    if (flameSurgeNewIgnite > 0)
+                        session.PlaceFlameSurgeGround(m, skill.Effect, combusting: true, now,
+                            igniteDps * flameSurgeNewIgnite / 100d, skill.Stats, caster, totem);
+                }
                 if (attack && rolled[GameServer.Core.World.DamageType.Physical].Max > 0)
                     foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now) ?? [])
                         session.World(id, packet);

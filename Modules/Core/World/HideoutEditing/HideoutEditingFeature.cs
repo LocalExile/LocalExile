@@ -82,7 +82,7 @@ static class HideoutEditingFeature
         byte flags = (byte)(saved.Mirrored ? 1 : 0);
         var obj = new HideoutObject(saved.X, saved.Y, saved.Rotation, components,
             new HideoutDoodad(saved.Hash, saved.Variation, flags),
-            [.. states.Select(_ => 0)], model);
+            [.. states.Select(_ => 0)], model) { SharedTimers = HideoutCatalog.SharedTimers(type) };
         if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(type), obj.Blob()),
             $"0x02bb {label} 0x{id:x} ({type}) at ({saved.X}, {saved.Y})")) return null;

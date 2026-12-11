@@ -235,6 +235,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Abyss: pit, crack arms, wave, reward chest per instance. [Docs](../docs/game/league-encounters.md)
   3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (not checked in the client).
   3.29: level 78+ final pits can open the Depths unaided (10% ESTIMATED), adding the Consort or a Crystal Spire.
+  Atlas and Eagon pit stats add pits: Additional Pit Chance, Sustained Horde, Trail of Destruction
+  (not checked in the client).
   The reward platform stands at the ground's height one cell behind the pit and fills it (robot-checked).
   The Trove's items appear 10 frames after its open starts, one per frame, as retail's (robot-checked).
   Abyss monsters climb out of the ground (Emerge) and wait for their clip before acting (robot-checked).

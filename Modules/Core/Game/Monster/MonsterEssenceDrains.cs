@@ -24,8 +24,9 @@ static partial class Game
     /// resolved value) with the increases a spell's chaos damage over time takes (its implicit
     /// spell_damage_modifiers_apply_to_skill_dot admits spell damage; it is not area damage, and projectile damage does not
     /// apply to its damage over time), essence_drain_damage_+%, the supports' more multipliers and the damage over time
-    /// multipliers. Duration: base_skill_effect_duration with skill effect duration and siphon_duration_+%. Leech:
-    /// siphon_life_leech_from_damage_permyriad. Of Desperation also loses Life and Energy Shield as its debuff deals damage.</summary>
+    /// multipliers. Duration: base_skill_effect_duration with skill effect duration and siphon_duration_+%.
+    /// siphon_life_leech_from_damage_permyriad supplies regeneration from the debuff's unmitigated damage rate. Of Desperation also loses
+    /// Life and Energy Shield as its debuff deals damage.</summary>
     internal static MonsterEssenceDrain.Cast? EssenceDrainCast(Player player, ushort skillId, int effect,
         SupportedGem? capturedSkill = null, IReadOnlyDictionary<uint, int>? actualCaster = null, bool? placedMine = null,
         bool fromTotem = false)
@@ -66,6 +67,7 @@ static partial class Game
         return new(damage.DamagePerSecond, seconds, Math.Max(0, Get(Stat.SiphonLifeLeechFromDamagePermyriad)), skillId, player)
         {
             Loot = KillLootSupport.Read(own),
+            FromProxy = fromTotem || placedMine.HasValue,
             CanSpread = id != "EssenceDrainAltY",
             LossPermyriad = id == "EssenceDrainAltX" ? Math.Max(0, Own(Stat.EssenceDrainLoseLifeFromDamagePermyriad)) : 0,
         };
@@ -76,13 +78,13 @@ static partial class Game
     {
         m.EssenceDrain.Apply(now, cast);
         Console.WriteLine($"[gateway] essence drain: hit 0x{id:x} ({m.Label}), {cast.DamagePerSecond:0.#}/s for " +
-            $"{cast.Seconds:0.##} s, leech {cast.LeechPermyriad / 100.0:0.##}%");
+            $"{cast.Seconds:0.##} s, {cast.PlayerRegenerationPerSecond:0.##}/s base regeneration");
     }
 
     // A totem's, trap's or mine's shot scales the debuff by its own damage over time factor.
     static MonsterEssenceDrain.Cast ShotEssenceDrain(ProjectileOffense shot, MonsterEssenceDrain.Cast drain) =>
         shot.FromTotem || shot.FromTrapOrMine
-            ? drain with { DamagePerSecond = drain.DamagePerSecond * shot.DotProfileMore } : drain;
+            ? drain with { DamagePerSecond = drain.DamagePerSecond * shot.DotProfileMore, FromProxy = true } : drain;
 
     /// <summary>An enemy caught in the projectile's burst takes the debuff without being hit.</summary>
     static ProjectileHitResult EssenceDrainBurstLocked(uint id, SpawnedMonster m, ProjectileOffense shot, double now)
@@ -93,34 +95,120 @@ static partial class Game
         return ProjectileHitResult.Hit;
     }
 
-    // The debuff's leech goes to its caster only, if alive and still in this instance: on this connection directly, on
-    // another player's own frame (KillShares) so its pools are changed under its own lock.
-    static void CreditSiphonLeechLocked(Player runner, Player? caster, SpawnedMonster m, double life)
+    sealed class SiphonRegeneration { public double Earned; }
+    static readonly RuleTable<Player, SiphonRegeneration> SiphonRegenerationByPlayer = new();
+    sealed class SiphonPulses(double start, long next)
     {
-        if (caster is null || caster.Closed || caster.LeavingArea || caster.PlayerLife == 0) return;
-        if (ReferenceEquals(caster, runner)) { SiphonLeechLocked(runner, m, life); return; }
-        if (caster.Instance is null || !ReferenceEquals(caster.Instance, runner.Instance)) return;
-        caster.KillShares.Enqueue(_ =>
+        public readonly double Start = start;
+        public long Next = next;
+        public readonly List<(long Pulse, double Rate)> Samples = [];
+    }
+    static readonly RuleTable<GameArea, Dictionary<Player, SiphonPulses>> SiphonPulsesByArea = new();
+
+    static double RecoveryMasteryPulseAt(double start, long pulse) => start + 4d * pulse;
+
+    static long NextRecoveryMasteryPulse(double start, double after)
+    {
+        long pulse = 1 + (long)Math.Floor(Math.Max(0, after - start) / 4);
+        if (pulse > 1 && RecoveryMasteryPulseAt(start, pulse - 1) > after) return pulse - 1;
+        return RecoveryMasteryPulseAt(start, pulse) > after ? pulse : pulse + 1;
+    }
+
+    static void ScheduleSiphonPulse(Player player, double? start, long next = 0)
+    {
+        if (start is not double at)
         {
-            using (ProjectileMutation(caster)) SiphonLeechLocked(caster, m, life);
+            if (SiphonPulsesByArea.TryGetValue(player.Area, out var active)) active.Remove(player);
+            return;
+        }
+
+        var watchers = SiphonPulsesByArea.GetOrCreateValue(player.Area);
+        if (!watchers.TryGetValue(player, out var pulses) || pulses.Start != at) watchers[player] = new(at, next);
+        else
+        {
+            if (pulses.Samples.Count > 0 && pulses.Samples[0].Pulse < next)
+                pulses.Samples.RemoveAll(sample => sample.Pulse < next);
+            pulses.Next = Math.Max(pulses.Next, next);
+        }
+    }
+
+    // Monster ailments can discard debuffs before the resource step settles an earlier mastery pulse.
+    static void CaptureSiphonPulsesBefore(GameArea area, double until)
+    {
+        if (!SiphonPulsesByArea.TryGetValue(area, out var watchers)) return;
+        foreach (var (caster, pulses) in watchers)
+        {
+            if (!ReferenceEquals(caster.Area, area) || caster.Closed || caster.LeavingArea
+                || caster.PlayerLife == 0)
+            {
+                watchers.Remove(caster);
+                continue;
+            }
+            if (caster.Paused) continue;
+            double at = RecoveryMasteryPulseAt(pulses.Start, pulses.Next);
+            while (at < until)
+            {
+                pulses.Samples.Add((pulses.Next, SiphonRegenerationRate(caster, at)));
+                at = RecoveryMasteryPulseAt(pulses.Start, ++pulses.Next);
+            }
+        }
+    }
+
+    static void CreditSiphonRegenerationLocked(Player runner, Player? caster, double amount)
+    {
+        if (!(amount > 0) || DotOwner(runner, caster) is not { } owner) return;
+        if (ReferenceEquals(runner, owner))
+        {
+            AccrueSiphonRegenerationLocked(owner, amount);
+            return;
+        }
+
+        var instance = owner.Instance;
+        int epoch = owner.ProjectileEpoch;
+        owner.KillShares.Enqueue(_ =>
+        {
+            using (ProjectileMutation(owner))
+                if (owner.ProjectileActive(epoch) && ReferenceEquals(owner.Instance, instance))
+                    AccrueSiphonRegenerationLocked(owner, amount);
             return Task.CompletedTask;
         });
     }
 
-    // The debuff's life leech: a leech instance like a hit's (same caps and rate), with no gain on hit.
-    static void SiphonLeechLocked(Player player, SpawnedMonster m, double life)
+    static void AccrueSiphonRegenerationLocked(Player player, double amount)
     {
-        if (!(life > 0) || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
-        if (m.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0 || m.Mods.Effects[Stat.CannotHaveLifeLeechedFrom] != 0) return;
-        var session = LeechOf(player);
-        double now = ProjectileWorldTime(player);
-        var instant = session.Hit(now, (life, 0, 0), player.PlayerLife >= player.PlayerMaxLife,
-            player.PlayerMana >= UnreservedMana(player), player.EnergyShield.Current >= player.EnergyShield.Maximum);
-        uint before = player.PlayerLife;
-        player.PlayerLife = PetrifiedBlood.RecoverLife(player, before, instant.Life, ref session.LifeInstantCarry, minimum: 1);
-        if (instant.EnergyShield > 0) player.EnergyShield.Gain(instant.EnergyShield, EnergyShieldGainCeiling(player));
-        session.InstantLifeChanged |= before != player.PlayerLife;
-        TrimLeechLocked(player);
+        if (!player.Closed && !player.LeavingArea && !player.Paused && player.PlayerLife > 0)
+            SiphonRegenerationByPlayer.GetOrCreateValue(player).Earned += amount;
+    }
+
+    static (double Life, double EnergyShield) TakeSiphonRegenerationLocked(Player player, Func<uint, int> get, double factor)
+    {
+        if (!SiphonRegenerationByPlayer.TryGetValue(player, out var recovery) || recovery.Earned <= 0) return default;
+        double earned = recovery.Earned;
+        recovery.Earned = 0;
+        return PanelStats.FlatLifeRegeneration(get, earned, factor);
+    }
+
+    static double SiphonLifeRegenerationRate(Player player, double start, long pulse, double at,
+        Func<uint, int> get, double factor)
+    {
+        if (!MonsterEssenceDrain.AnyApplied) return 0;
+        if (SiphonPulsesByArea.TryGetValue(player.Area, out var watchers)
+            && watchers.TryGetValue(player, out var pulses) && pulses.Start == start)
+            foreach (var sample in pulses.Samples)
+                if (sample.Pulse == pulse) return PanelStats.FlatLifeRegeneration(get, sample.Rate, factor).Life;
+        return PanelStats.FlatLifeRegeneration(get, SiphonRegenerationRate(player, at), factor).Life;
+    }
+
+    static double SiphonRegenerationRate(Player player, double at)
+    {
+        double rate = 0;
+        foreach (var monster in player.Area.Monsters.Values)
+            if (!monster.Invulnerable
+                && ((!monster.Dead && monster.Life > 0) || monster.LastLifeEndedAt > at)
+                && monster.EssenceDrain.ActiveAt(at) is { PlayerRegenerationPerSecond: > 0 } cast
+                && ReferenceEquals(cast.Caster, player))
+                rate += cast.PlayerRegenerationPerSecond;
+        return rate;
     }
 
     // Shows the debuff while the monster has it, with the time left of its last instance, and ends it after.
@@ -190,13 +278,14 @@ static partial class Game
     {
         if (!MonsterEssenceDrain.AnyApplied) return;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, Player? Owner)>();
-        double leeched = 0;
+        double regeneration = 0;
         int? runnerDeathEpoch = null;
         bool runnerEsSpent = false;
         using (ProjectileMutation(player))
         {
             if (player.Closed || player.LeavingArea) return;
             double now = ProjectileWorldTime(player);
+            CaptureSiphonPulsesBefore(player.Area, now);
             foreach (var (id, m) in player.Area.Monsters)
             {
                 if (m.EssenceDrain.Idle)
@@ -217,8 +306,8 @@ static partial class Game
                 double damageToKill = before + (shieldProtects ? MonsterEnergyShieldOf(m).Current : 0);
                 MonsterEssenceDrain.Cast? winner = null, lastDamaging = null;
                 List<(MonsterEssenceDrain.Cast Cast, double Damage)>? losses = null;
-                var (damage, leech) = m.EssenceDrain.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now),
-                    (cast, dealt, life) =>
+                var (damage, _) = m.EssenceDrain.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now),
+                    (cast, dealt, _) =>
                     {
                         double actual = Math.Min(dealt, Math.Max(0, before - sum));
                         sum += dealt;
@@ -226,17 +315,20 @@ static partial class Game
                         if (winner is null && sum >= before) winner = cast;
                         if (cast.LossPermyriad > 0 && actual > 0 && !m.Invulnerable)
                             (losses ??= []).Add((cast, actual));
-                        CreditSiphonLeechLocked(player, cast.Caster, m, life);
                     }, MaimDotTaken.TryGetValue(m, out _)
                         ? (from, until) => MonsterDotTakenOver(m, DamageType.Chaos, from, until, now)
-                        : null, damageToKill);
+                        : null, damageToKill, m.Invulnerable ? null : (cast, earned) =>
+                        {
+                            // An invulnerable target grants none (SiphonRegenerationRate skips it the same way).
+                            CreditSiphonRegenerationLocked(player, cast.Caster, earned);
+                            regeneration += earned;
+                        });
                 ShowEssenceDrain(player, id, m);
                 if (damage <= 0)
                 {
                     ApplyLosses(1);
                     continue;
                 }
-                leeched += leech;
                 if (winner is null && damage >= before) winner = lastDamaging;
                 // Its damage, Rampage, Vaal soul and kill go to that instance's owner, never to this connection for running
                 // the world; with the owner gone, the death without any player's on-kill effects.
@@ -300,19 +392,19 @@ static partial class Game
                 else await MonsterKilled(player, id, m, byMinion: true);
             }
         }
-        // One log line a second at most: the damage and leech the debuffs dealt since the last line.
+        // One log line a second at most: the damage and base regeneration accrued since the last line.
         if (hits.Count == 0) return;
         essenceDrainLogDamage += hits.Sum(h => (long)h.Damage);
-        essenceDrainLogLeech += leeched;
+        essenceDrainLogRegeneration += regeneration;
         double clock = AreaTime(player);
         if (clock - essenceDrainLogAt < 1) return;
-        Console.WriteLine($"[gateway] essence drain ticks: {essenceDrainLogDamage} damage, {essenceDrainLogLeech:0.##} life " +
-            $"leeched over {Math.Min(clock - essenceDrainLogAt, 99):0.#} s (player life {player.PlayerLife}/{player.PlayerMaxLife})");
+        Console.WriteLine($"[gateway] essence drain ticks: {essenceDrainLogDamage} damage, {essenceDrainLogRegeneration:0.##} " +
+            $"base regeneration over {Math.Min(clock - essenceDrainLogAt, 99):0.#} s (player life {player.PlayerLife}/{player.PlayerMaxLife})");
         essenceDrainLogAt = clock;
         essenceDrainLogDamage = 0;
-        essenceDrainLogLeech = 0;
+        essenceDrainLogRegeneration = 0;
     }
 
-    static double essenceDrainLogAt, essenceDrainLogLeech;
+    static double essenceDrainLogAt, essenceDrainLogRegeneration;
     static long essenceDrainLogDamage;
 }

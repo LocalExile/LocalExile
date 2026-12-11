@@ -215,6 +215,7 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.CleanupMonsterSummons());
         module.Lifetime.Own(Rules.CleanupExtractorBuffs());
         module.Lifetime.Own(Rules.CleanupRemnantAuras());
+        module.Lifetime.Own(new Rules.EverlastingSacrificeCleanup());
         module.Lifetime.Own(Rules.InstallKeystoneMechanics());
         GameEvents.PlayerHitMonster.Add(module.Manifest.Id, global::Game.MonsterHitWakes);
         module.Lifetime.Own(Rules.InstallAscendancyEventRules());
@@ -400,6 +401,10 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.Kill.Add(id, global::Game.MapRestlessDead);
         GameEvents.MonsterHitTaken.Add(id, global::Game.MapRandomCurseOnHit);
         GameEvents.Kill.Add(id, global::Game.MapSynthesisKill);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::SareshPhase.Area, global::SareshPhase.Tick));
+        GameEvents.Kill.Add(id, global::SareshAltar.Killed);
+        GameEvents.PlayerEntered.Add(id, global::SareshAltar.OnPlayerEntered);
+        GameEvents.ObjectUse.Add(id, global::SareshAltar.Use);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::VaalOversoul.Area, global::VaalOversoul.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DepravedTrinity.Area, global::DepravedTrinity.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Arakaali.Area, global::Arakaali.Tick));
@@ -698,6 +703,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
             area.Generated = false;
             area.GeneratedBy = null;
         }
+        Rules.ClearItemWalkTriggers(player);
         Rules.DropAllZones(player, player.Id);
         Rules.ReleaseFrameStats(player);
         Rules.ReleaseCharacter(player);

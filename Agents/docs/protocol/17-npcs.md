@@ -229,6 +229,8 @@ The Ctrl-click branch at `0x14030faa4` arms a client flag; the slot listener `0x
 Its exchange button (`0x140bb2980`) sends C→S 0x19a with no fields only when the slot holds one complete set.
 Its close handler (`0x140bb2f00`) sends C→S 0x85.
 An ordinary card pickup remains C→S 0x28; it is not an exchange request.
+A click on a stack in the slot (the reward, or the cards) sends C→S 0x7c for the whole stack, which is the pick-up
+([13](13-items.md) §4a).
 
 For 3.29.3d, a card's ordinary Corrupted equipment reward has one eligible corruption implicit, replacing
 the base implicits; Two-Implicit and 1–2 Implicit rewards retain their advertised counts.

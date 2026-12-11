@@ -303,21 +303,27 @@ public static class HideoutCatalog
     }
 
     /// <summary>An object type's deserialized components and shared-state count (the object_types table), or null.</summary>
+    /// <remarks>A HideoutObject built from this also needs the type's <see cref="SharedTimers"/> (#2031).</remarks>
     public static (IReadOnlyList<string> Components, IReadOnlyList<string> SharedStates)? TypeOf(string type) =>
-        ObjectTypes.TryGetValue(type, out var t) ? t : null;
+        ObjectTypes.TryGetValue(type, out var t) ? (t.Components, t.SharedStates) : null;
 
-    static Dictionary<string, (IReadOnlyList<string>, IReadOnlyList<string>)> ObjectTypes = default!;
+    /// <summary>An object type's define_shared_timer count (the object_types table; 0 when unknown). The client's
+    /// StateMachine reader refuses a blob whose timer count differs from the type's (e.g. the Djinn map devices' countdown).</summary>
+    public static int SharedTimers(string type) => ObjectTypes.TryGetValue(type, out var t) ? t.SharedTimers : 0;
 
-    static Dictionary<string, (IReadOnlyList<string>, IReadOnlyList<string>)> LoadObjectTypes()
+    static Dictionary<string, (IReadOnlyList<string> Components, IReadOnlyList<string> SharedStates, int SharedTimers)> ObjectTypes = default!;
+
+    static Dictionary<string, (IReadOnlyList<string> Components, IReadOnlyList<string> SharedStates, int SharedTimers)> LoadObjectTypes()
     {
-        var result = new Dictionary<string, (IReadOnlyList<string>, IReadOnlyList<string>)>(StringComparer.Ordinal);
+        var result = new Dictionary<string, (IReadOnlyList<string> Components, IReadOnlyList<string> SharedStates, int SharedTimers)>(StringComparer.Ordinal);
         var doodadTypes = DoodadTypeIndex.Values.Select(v => v.Type).OfType<string>()
             .Concat(Devices.Values.Select(d => d.Button).OfType<string>()).ToHashSet(StringComparer.Ordinal);
         var sharedStates = ClientTables.TableOrEmpty("object_type_shared_states").By("type");
         foreach (var (type, t) in global::ObjectTypes.All())
         {
             if (!type.Contains("Hideout", StringComparison.OrdinalIgnoreCase) && !doodadTypes.Contains(type)) continue;
-            result[type] = (global::ObjectTypes.Components(t), [.. sharedStates[t.Index].Select(s => s.Text("name")!)]);
+            result[type] = (global::ObjectTypes.Components(t), [.. sharedStates[t.Index].Select(s => s.Text("name")!)],
+                t.IsNull("shared_timers") ? 0 : t.Texts("shared_timers").Length);
         }
         return result;
     }

@@ -55,6 +55,8 @@ public sealed class MapOreEncounter
         public uint EntranceId;           // VerisiumBossSubAreaEntrance
         public uint TransitionId;         // VerisiumBossSubAreaTransition
         public ulong SubAreaInstance;     // SettlersBossFallenStar instance id once opened
+        public readonly Lock SubAreaLock = new();
+        public TaskCompletionSource<ulong>? SubAreaOpening;
         public int Variant;               // Orichalcum: 1=Fire(Demon), 2=Lightning(Pale); LostShipment: 0=Kalguuran, 1=Karui
         public NodeStage Stage = NodeStage.Ready;
         public bool Presented;
@@ -1038,37 +1040,95 @@ public sealed class MapOreEncounter
 
     // ---- 8. Starfall Crater Sub-Area Entrance ----
 
+    // No state.Gate here: ChangeArea raises PlayerLeaving, whose handler (OnPlayerLeaving) takes the gate,
+    // so holding it across the transfer deadlocked the area (lockstep and Tick stalled for good).
+    // Instead, node.SubAreaLock + SubAreaOpening serialize the first co-op creation without holding any lock across await.
     async Task EnterStarfallCrater(Player player, InstanceOres state, OreNodeState node)
     {
-        await state.Gate.WaitAsync();
+        ulong subAreaInstance;
+        TaskCompletionSource<ulong>? opener = null;
+        while (true)
+        {
+            Task<ulong>? waitOpen = null;
+            lock (node.SubAreaLock)
+            {
+                if (node.SubAreaInstance != 0)
+                {
+                    subAreaInstance = node.SubAreaInstance;
+                    break;
+                }
+                if (node.SubAreaOpening is { } inFlight)
+                    waitOpen = inFlight.Task;
+                else
+                {
+                    opener = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    node.SubAreaOpening = opener;
+                    subAreaInstance = 0;
+                    break;
+                }
+            }
+            var completed = await Task.WhenAny(waitOpen, Task.Delay(TimeSpan.FromSeconds(5)));
+            if (completed != waitOpen)
+            {
+                lock (node.SubAreaLock)
+                {
+                    if (node.SubAreaOpening?.Task == waitOpen)
+                        node.SubAreaOpening = null;
+                }
+            }
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        }
+
+        var area = new MapDevice.MapArea(MapOreTables.StarfallAreaHash16, MapOreTables.StarfallAreaId, "Starfall Crater", 0)
+        {
+            Level = Math.Max(83, state.AreaLevel),
+        };
+        ushort originArea = player.Layout.Hash;
+        ulong originInstance = player.InstanceNumber;
+        string ownerName = MapOwnerOf(player) ?? CharacterName(player);
+        var run = new MapDevice.Run(ownerName, area, MapMods.None,
+            ReturnTo: new(originArea, originInstance, node.X, node.Y))
+        {
+            Atlas = false,
+        };
+        var transfer = new PendingTransfer(area.Hash16, subAreaInstance, subAreaInstance == 0, AtSpawn: true)
+        {
+            TransitionType = InstanceTransfer.TransitionMapPortal,
+            Map = run,
+            Done = response =>
+            {
+                ulong opened = response.Ok ? response.Instance : 0;
+                lock (node.SubAreaLock)
+                {
+                    if (opened != 0 && node.SubAreaInstance == 0)
+                        node.SubAreaInstance = opened;
+                    if (opener is not null && ReferenceEquals(node.SubAreaOpening, opener))
+                        node.SubAreaOpening = null;
+                }
+                opener?.TrySetResult(opened);
+                if (!response.Ok) return;
+                RecordCustomReturnOrigin(area.Hash16, response.Instance,
+                    originArea, originInstance, node.X, node.Y, ownerName, variation: 0);
+            },
+        };
         try
         {
-            var area = new MapDevice.MapArea(MapOreTables.StarfallAreaHash16, MapOreTables.StarfallAreaId, "Starfall Crater", 0)
-            {
-                Level = Math.Max(83, state.AreaLevel),
-            };
-            ushort originArea = player.Layout.Hash;
-            ulong originInstance = player.InstanceNumber;
-            string ownerName = CharacterName(player);
-            var run = new MapDevice.Run(ownerName, area, MapMods.None,
-                ReturnTo: new(originArea, originInstance, node.X, node.Y))
-            {
-                Atlas = false,
-            };
-            await ChangeArea(player, new PendingTransfer(area.Hash16, node.SubAreaInstance, node.SubAreaInstance == 0, AtSpawn: true)
-            {
-                TransitionType = InstanceTransfer.TransitionMapPortal,
-                Map = run,
-                Done = response =>
-                {
-                    if (!response.Ok) return;
-                    node.SubAreaInstance = response.Instance;
-                    RecordCustomReturnOrigin(area.Hash16, response.Instance,
-                        originArea, originInstance, node.X, node.Y, ownerName, variation: 0);
-                },
-            }, "Starfall Crater entrance");
+            await ChangeArea(player, transfer, "Starfall Crater entrance");
         }
-        finally { state.Gate.Release(); }
+        finally
+        {
+            // If ChangeArea aborted or threw before sending 0x02b4/scheduling Transfer, unblock any waiting party member.
+            if (opener is not null && !opener.Task.IsCompleted
+                && (player.Closed || player.Character.HardcoreDeathRecorded || !ReferenceEquals(player.PendingTransfer, transfer)))
+            {
+                lock (node.SubAreaLock)
+                {
+                    if (ReferenceEquals(node.SubAreaOpening, opener))
+                        node.SubAreaOpening = null;
+                }
+                opener.TrySetResult(0);
+            }
+        }
     }
 
     // ---- Tick Loop: Waves, Verisium Channel, Amber Tree Defense, Marker Light-Up, Tornadoes ----

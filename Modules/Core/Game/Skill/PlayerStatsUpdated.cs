@@ -22,6 +22,7 @@ public static partial class Game
         ChargesOf(player).Observe(Get);
         WakeCharges(player);
         WakeFootsteps(player);
+        ReconcileArcaneWakeSource(player);
         // What the pools are built of (Adrenaline, Fortification, the aspects and aura reservations, conditional items):
         // a change rebuilds them, and the steps that read the pools run in the next phase.
         EnsureConditionalItemPools(player);
@@ -30,6 +31,7 @@ public static partial class Game
         ReconcileDeathAura(player);
         ReconcileFaminebind(player);
         EnsureFortificationPools(player);
+        EnsureEverlastingSacrificePools(player, Get);
         ConfigureFortificationRecovery(player, player.Pools.Life, Get);
         ConfigureLeech(player, Get, CriticalOnLowLife(player, stats));
         ConfigureKillOnslaught(player, Get);

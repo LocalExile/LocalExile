@@ -193,7 +193,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Hideout template export and import (`0x0213`) save and restore doodads and music per account; live check pending.
 - Crafting bench close (`0x02b1`) and Horticrafting quick-move (`0x00f8`) update bench balance and slot state.
 - Guild hideouts (`0x7b` `0x22` arg 1, `0x1f2`/`0x1f5` guild bit, `0x254` bit 15, `Hideout2`): offline verified.
-- Smuggler's Caches in maps: one per map area from the Heist roll, opens on click, back open on re-entry; no loot yet.
+- Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
+  and drop fully revealed Blueprints. Open caches stay open on re-entry.
 - Rogue Harbour: NPCs and stashes at the room's cells; Heist screens open (0x34, 0x35, 0x36), no contract start yet.
 - Tier 17 Marked for Death follows rare/unique kills; monster impales detonate on the fifth stack (checked offline).
 - Rogue Harbour: PlanningNPCs, 0x27c/0x164, 0x279/0x27d–0x27f planning ([21](../docs/protocol/21-hideouts.md)).
@@ -277,7 +278,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
   Bestiary captures persist per account and league; mission identities and claims survive module reload.
   Mission beasts cannot die: their life stops at 1, they are held, and 1.8 s later the capture, harpoon and loot come
-  together; the beast is removed 6.8 s after the net (official capture). Einhar's own net animation is not sent.
+  together; the beast is removed 6.8 s after the net (official capture). The netted beast carries the trapped, captured
+  and disappearing buffs; Einhar's net throw is not shown yet. Mission beasts show a Bestiary minimap icon until the
+  netted beast is removed at 6.8 s (estimated mechanism). Einhar walks after the player (teleports past 120 cells),
+  carries Boon of the First Ones (radius estimated) and fights with his shot, snipe, bombs and bolt volley. His -75%
+  damage against capturable beasts is not applied yet.
   The Menagerie's Blood Altar crafts every 3.29 recipe of the game mode from the stored beasts (4 per recipe; extra
   results drop beside the altar); the challenges panel's Bestiary book lists, names, releases and itemises them.
   Selection weights, party capture chance, full-store replacement and Fumes placement retain local approximations
@@ -329,7 +334,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Dannig (discounted exchanges `0x0173`) persist stock across restarts and refresh via `0x0171`
   ([protocol](../docs/protocol/21-hideouts.md#expedition-logbooks-explosives-and-vendors-3293cd)).
   Map and Act 6 Coast encounters are client-verified; Logbook, subarea, boss and vendor flows need live checks.
-- Incursion (Alva, map master mission): per-instance spots, IncursionPastPlugin sub-area rooms, portal; temple pending.
+- Incursion: per-instance past rooms and portals, one architect choice per room and Time Dilation; temple pending.
 - Betrayal (Jun, map master mission): Transportation or Intervention, kneel, MakeChoice; board pending.
   A completed mission sets LQF 592 (Jun's Invite to Hideout); Jun stands in the Oasis vault, Highgate, Karui Shores.
 
@@ -341,8 +346,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   The `atlas_harvest_*` passives (including Crop Rotation via `atlas_keystone_crop_rotation`: all Tier 1 on spawn and
   per-seed tier upgrades on idle crops of other colours at crop completion),
   the three Harvest scarabs and the Idols' same stats apply, all read from
-  `Game.MapModsOf`, except Nature's Favour (lucky Horticrafting outcomes), the Harvest-scarab weighting
-  (`map_harvest_scarab_more_likely_%`) and Refiner's Bargain's crops (its monsters drop no lifeforce and nothing else).
+  `Game.MapModsOf`, except Refiner's Bargain's crops (its monsters drop no lifeforce and nothing else);
+  `map_harvest_scarab_more_likely_%` weights the scarab drops (`ItemDrops.ScarabFactors`). Nature's Favour (lucky
+  Horticrafting outcomes) is not in the 3.29 Atlas tree (PassiveSkills 3960 has no graph node).
   The memory-line grove (`HarvestLeagueMemoryLine`, or its room in a map) has five single crops of 45-47 mixed-colour
   seeds; Corpse-Grown (Faridun) seeds replace Tier 3 seeds wherever `map_harvest_%_chance_for_faridun_seed` is granted.
   Tier 4 bosses in the Overgrown Grove also drop Crystallised Rancour (80% ESTIMATED; not checked in the client).
@@ -411,6 +417,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Entry, placement, removal, layout import (`0x0213`), and reset emit `S→C 0x0214` in-use decoration record updates.
   A placed map device variant replaces the working device, with its button from MapDevices.dat, a blocker that stops
   short of the button, and its model's own portal places or ring radius; the Puzzle Cube is refused.
+  Hideout objects whose type has shared timers (the Djinn map devices, the Arcane and Kalguuran crafting benches) are
+  sent with them, so placing one no longer ends the client with "Buffer Underflow" (#2031, live 2026-12-08).
   `/save_hideout` (command 50), music box persistence (`0x255`, saved and reported in `/save_hideout`; no re-entry replay packet),
   league-scoped Item Display Case (`0x7b` `0x49`, `0x67`, `0x68`), Horticrafting Ctrl + click (`0xf9`),
   and `RecipeUnlockDisplay` area unlock flags are implemented (offline verified; live client checks pending).
@@ -549,7 +557,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Verified live (3.29.3d, 2026-11-30, one client, sound off): the hub, a Chart and a Voyage, the three encounters,
   Fairgraves and Kishara's Rest; not seen: Cressie's pool leap, the party cases, Fairgraves' waves 2–3, "Keep
   Charting" and "Velka's Barrier", music and beams (sent only).
-  Deferred crafting orbs: Resonator leftovers, Orb of Intention, Reflecting Mist, Memory orbs.
+  Deferred crafting orbs: Resonator leftovers, Orb of Intention, Orb of Unravelling.
 - **Allflame encounters in ordinary areas:** an Allflame character meets the Coral Nest, Cursed Treasure and Brinerot
   Plunder rooms the level generator places: their guards (golems and crabs, Drowned Crawlers, Brinerots), a chest that
   opens once they are dead for one Chart and ordinary chest loot, Ducats from Brinerot guards, and the opener's
@@ -619,10 +627,8 @@ Part of [Status](../Status.md); what to build next in this area is in
     Mine windows follow chart-cell origins so the underground position arrow follows the occupied checkpoint.
     Live Azurite (0x227), chart delta (0x22c), and confirmed route echo (0x242) updates are wired (live check pending).
     General biome/encounter parity, darkness damage and consumable use remain partial.
-  - The Crawler stands on the rails by the mine entrance at (408, 310), facing 90°, on every entry; the stash and the
-    guild stash are at (355, 295) and (344, 295), facing 180°. Lioneye's Watch has them at (327, 270) and (317, 270).
-    The Sarn Encampment has them at (295, 423) and (285, 418), facing 28° (2026-11-04).
-    The user placed all of these live (2026-10-30).
+  - The Crawler stands on the rails by the mine entrance at (408, 310), facing 90°, on every entry (placed live
+    2026-10-30); the stash and the guild stash stand at hub.arm's own lines, (357, 294) and (347, 292).
   - `/stash_place` and `/guild_stash_place <x> <y> <degrees>` move the stash and the guild stash of any area until the
     player leaves it, to find their places.
   - See [21](../docs/protocol/21-hideouts.md) "Delve".

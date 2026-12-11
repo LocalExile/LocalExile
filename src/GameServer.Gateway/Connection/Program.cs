@@ -238,6 +238,10 @@ public sealed partial class Program
     // Destination tickets of waypoint travel: that connection's player arrives next to the area's waypoint.
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte> WaypointArrivals = new();
 
+    /// <summary>Destination tickets of every move the server sends a client on (Travel's 0x27), with expiry ticks:
+    /// a connection whose ticket is not here came from the login (<see cref="Player.LoggedIn"/>).</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, long> TransferTickets = new();
+
     /// <summary>Tickets whose connection arrives at a given cell (back through a town portal).</summary>
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (int X, int Y)> SpotArrivals = new();
     /// <summary>Tickets whose connection asks <see cref="GameEvents.ArrivalSpot"/> for its arrival cell (value-type kind
@@ -258,6 +262,19 @@ public sealed partial class Program
 
     internal static byte? TakeArrivalKind(uint ticket) =>
         ArrivalKinds.TryRemove(ticket, out var entry) && entry.ExpiresTick > Environment.TickCount64 ? entry.Kind : null;
+
+    /// <summary>Records a move destination <paramref name="ticket"/> with bounded TTL eviction.</summary>
+    public static void RecordTransferTicket(uint ticket)
+    {
+        long now = Environment.TickCount64;
+        if (TransferTickets.Count >= 64)
+            foreach (var entry in TransferTickets)
+                if (entry.Value <= now) TransferTickets.TryRemove(entry);
+        TransferTickets[ticket] = now + ArrivalKindTtlMs;
+    }
+
+    internal static bool TakeTransferTicket(uint ticket) =>
+        TransferTickets.TryRemove(ticket, out long expiresTick) && expiresTick > Environment.TickCount64;
     // The game data the rules read, built at startup by WorldLoader before the Gateway listens.
     // The skills granted to players (the default attack).
     public static SkillCatalog Skills = null!;

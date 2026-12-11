@@ -10,7 +10,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   coming within 60 cells of Hillock sets `a1q1-SeenHillock` ("Kill Hillock");
   Hillock has the boss life bar at the top of the screen once he aggroes (StateMachine `boss_life_bar`, 0x2bc), unique
   life (311 at level 1) and a second stage: at half life he pulls out his sword (ZombieBossExtract, Transitionable → 2)
-  and heals at its extracted contact (~750 ms), with separate 3 s recovery; the force wall stands across the
+  and heals at its extracted contact (~750 ms), with separate 3 s recovery (only the Uber variant also summons
+  zombies then, poewiki Hillock); the force wall stands across the
   way to the gate until he dies, and the server closes the way on its own walk map too (`QuestBarriers`), so its
   position estimate stops where the client stops; his death levels the character to 2, removes the wall, transitions
   the Doorman (`Metadata/NPC/Act1/Doorman`, state 1 → 3) and creates the gate
@@ -196,6 +197,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Their first arrival starts lying down, facing the room's fitted start direction, and the first click plays getup
   in place. The introduction is saved once and does not reset progressed characters.
   Other players in the instance see the character standing throughout.
+  Logging back in to the same Strand instance finds the class weapon where it lay; it is not put down a second time.
   A first click on an object gets the character up the same way, instead of walking to it.
   That follows the client's own server code and has not been checked in the client yet.
   A Gateway regression covers the get-up echo and retry, both room-angle formulas and the wake-up bytes alongside

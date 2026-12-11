@@ -14,7 +14,7 @@ public static class FlaskGrounds
 {
     public enum Kind { SmokeCloud, ConsecratedGround, ProfaneGround, Taunt, ChilledGround,
         /// <summary>Shocked ground from an item's skill (Ylfeban's Trickery): enemies on it are Shocked.</summary>
-        ShockedGround }
+        ShockedGround, Slipstream }
 
     /// <summary>What shocked ground makes an enemy on it take, in percent, when nothing states another number (poewiki,
     /// Shocked ground: "Its default value is 15%").</summary>
@@ -147,7 +147,8 @@ public static class FlaskGrounds
         var ids = ClientTables.Table("GroundEffectTypes").Select(r => r.Text("Id")).ToList();
         var e = ClientTables.Table("GroundEffects");
         foreach (var (kind, id) in new[] { (Kind.SmokeCloud, "Smoke"), (Kind.ConsecratedGround, "Consecration"),
-            (Kind.ProfaneGround, "Profane"), (Kind.ChilledGround, "Ice"), (Kind.ShockedGround, "Lightning") })
+            (Kind.ProfaneGround, "Profane"), (Kind.ChilledGround, "Ice"), (Kind.ShockedGround, "Lightning"),
+            (Kind.Slipstream, "Haste") })
             foreach (var r in e)
                 if (r.IntOrNull("GroundEffectTypesKey") is int k && ids.ElementAtOrDefault(k) == id
                     && r.Int("__col1") == 0 && r.Int("__col2") == 2
@@ -168,9 +169,14 @@ public static class FlaskGrounds
         /// <summary>The ground's own id (its zone's key); a copy made with <c>with</c> is the same ground.</summary>
         public uint Id { get; init; } = Interlocked.Increment(ref lastId);
         public Func<double, bool>? SourceAlive { get; init; }
+        public int ActionSpeedPct { get; init; }
         public bool GrantsCurseImmunity { get; init; }
         public int LifeRegenerationPerMinutePct { get; init; } = DefaultConsecratedRegenPerMinutePct;
         public int AdditionalLingerMs { get; init; }
+        public bool GrantsShieldRegeneration { get; init; }
+        /// <summary>The creator's <see cref="LingerStat"/> (Pious Path): its own State lingers by it already
+        /// (<see cref="State.Configure"/>); allies and the shield regeneration take it from the ground.</summary>
+        public int OwnerLingerMs { get; init; }
         public bool InflictsMalediction { get; init; }
         public bool GrantsChaoticMight { get; init; }
         public bool Covers((int X, int Y) at) => (at.X - X) * (at.X - X) + (at.Y - Y) * (at.Y - Y) <= Radius * Radius;
@@ -193,14 +199,14 @@ public static class FlaskGrounds
         readonly Lock _lock = new();
         ushort? _consecrated;
         bool _ticking;
-        int _stationaryRadius;
+        int _stationaryRadius, _lingerMs;
         double _lingerSeconds, _profaneLingerSeconds, _lastCovered = double.NegativeInfinity, _lastChaoticMight = double.NegativeInfinity,
             _chaoticMightSourceEnds = double.NegativeInfinity;
         Ground? _stationary;
         double _lastCurseImmune = double.NegativeInfinity, _lastEnhancedRegen = double.NegativeInfinity;
-        Coverage _coverage, _curseCoverage, _enhancedRegenCoverage;
+        Coverage _coverage, _curseCoverage, _enhancedRegenCoverage, _shieldRegenCoverage;
         int _enhancedRegen, _lastEnhancedRegenValue;
-        bool _curseImmune, _chaoticMight;
+        bool _curseImmune, _chaoticMight, _shieldRegeneration;
 
         public bool Any
         {
@@ -217,7 +223,10 @@ public static class FlaskGrounds
         }
 
         bool Idle => _grounds.Count == 0 && _blinded.Count == 0 && _profane.Count == 0 && _consecrated is null
-            && !_chaoticMight && _stationaryRadius == 0 && _stationary is null;
+            && !_chaoticMight && !_shieldRegeneration && _stationaryRadius == 0 && _stationary is null;
+
+        /// <summary>The player's own <see cref="LingerStat"/> configured via <see cref="Configure"/>.</summary>
+        public int LingerMs { get { lock (_lock) return _lingerMs; } }
 
         /// <summary>The stationary radius and the lingers, from the stats last sent to the client
         /// (Program.PlayerStatsWithCleared).</summary>
@@ -226,7 +235,8 @@ public static class FlaskGrounds
             lock (_lock)
             {
                 _stationaryRadius = Math.Max(0, stationaryRadius);
-                _lingerSeconds = Math.Max(0, lingerMs) / 1000.0;
+                _lingerMs = Math.Max(0, lingerMs);
+                _lingerSeconds = _lingerMs / 1000.0;
                 _profaneLingerSeconds = Math.Max(0, profaneLingerMs) / 1000.0;
             }
         }
@@ -281,16 +291,21 @@ public static class FlaskGrounds
             OnConsecrated(alive, now, coverage, curseCoverage, default, 0, resolveLinger);
 
         public bool OnConsecrated(bool alive, double now, Coverage coverage, Coverage curseCoverage,
-            Coverage enhancedRegenCoverage, int enhancedRegen, Func<Coverage, Coverage, double, Coverage>? resolveLinger)
+            Coverage enhancedRegenCoverage, int enhancedRegen, Func<Coverage, Coverage, double, Coverage>? resolveLinger) =>
+            OnConsecrated(alive, now, coverage, curseCoverage, enhancedRegenCoverage, enhancedRegen, resolveLinger, default);
+
+        public bool OnConsecrated(bool alive, double now, Coverage coverage, Coverage curseCoverage,
+            Coverage enhancedRegenCoverage, int enhancedRegen, Func<Coverage, Coverage, double, Coverage>? resolveLinger,
+            Coverage shieldRegenCoverage)
         {
             lock (_lock)
             {
                 if (!alive)
                 {
                     _lastCovered = _lastCurseImmune = _lastEnhancedRegen = double.NegativeInfinity;
-                    _coverage = _curseCoverage = _enhancedRegenCoverage = default;
+                    _coverage = _curseCoverage = _enhancedRegenCoverage = _shieldRegenCoverage = default;
                     _enhancedRegen = _lastEnhancedRegenValue = 0;
-                    _curseImmune = false;
+                    _curseImmune = _shieldRegeneration = false;
                     return false;
                 }
                 if (coverage.Inside) _lastCovered = now;
@@ -307,7 +322,9 @@ public static class FlaskGrounds
                     ?? enhancedRegenCoverage;
                 _enhancedRegen = enhancedRegenCoverage.Inside || now < EnhancedRegenLingerEnd
                     ? _lastEnhancedRegenValue : 0;
-                return coverage.Inside || now < ConsecratedLingerEnd;
+                _shieldRegenCoverage = resolveLinger?.Invoke(_shieldRegenCoverage, shieldRegenCoverage, now) ?? shieldRegenCoverage;
+                _shieldRegeneration = shieldRegenCoverage.Inside || now < _shieldRegenCoverage.LingersUntil;
+                return coverage.Inside || now < ConsecratedLingerEnd || _shieldRegeneration;
             }
         }
 
@@ -357,6 +374,7 @@ public static class FlaskGrounds
                 if (_consecrated is not null) Next(ConsecratedLingerEnd);
                 if (_curseImmune) Next(CurseLingerEnd);
                 if (_enhancedRegen != 0) Next(EnhancedRegenLingerEnd);
+                if (_shieldRegeneration && _shieldRegenCoverage.LingersUntil is double shieldUntil) Next(shieldUntil);
                 if (_chaoticMight)
                 {
                     Next(_chaoticMightSourceEnds);
@@ -381,13 +399,56 @@ public static class FlaskGrounds
         /// <summary>The grounds now, the stationary one included.</summary>
         public Ground[] Grounds
         {
-            get { lock (_lock) return [.. _grounds.Append(_stationary).OfType<Ground>()]; }
+            get
+            {
+                lock (_lock)
+                {
+                    int n = _grounds.Count + (_stationary is not null ? 1 : 0);
+                    if (n == 0) return [];
+                    var result = new Ground[n];
+                    _grounds.CopyTo(result);
+                    if (_stationary is not null) result[_grounds.Count] = _stationary;
+                    return result;
+                }
+            }
         }
 
-        /// <summary>Whether a ground of this kind covers the cell.</summary>
+        /// <summary>Removes and returns every ground of <paramref name="kind"/>.</summary>
+        public List<Ground> Remove(Kind kind)
+        {
+            lock (_lock)
+            {
+                List<Ground> removed = [.. _grounds.Where(ground => ground.Kind == kind)];
+                _grounds.RemoveAll(ground => ground.Kind == kind);
+                return removed;
+            }
+        }
+
+        public int SlipstreamAt((int X, int Y) at, double now)
+        {
+            lock (_lock)
+            {
+                int strongest = 0;
+                foreach (var ground in _grounds)
+                    if (ground.Kind == Kind.Slipstream && ground.Ends > now && ground.Covers(at))
+                        strongest = Math.Max(strongest, ground.ActionSpeedPct);
+                return strongest;
+            }
+        }
+
+        /// <summary>Whether a ground of the kind covers the cell.</summary>
         public bool Covers(Kind kind, (int X, int Y) at)
         {
-            lock (_lock) return _grounds.Append(_stationary).Any(g => g?.Kind == kind && g.Covers(at));
+            lock (_lock)
+            {
+                if (_stationary is { } s && s.Kind == kind && s.Covers(at)) return true;
+                for (int i = 0; i < _grounds.Count; i++)
+                {
+                    var g = _grounds[i];
+                    if (g.Kind == kind && g.Covers(at)) return true;
+                }
+                return false;
+            }
         }
 
         /// <summary>The increased damage taken an enemy at <paramref name="at"/> gets from the consecrated grounds covering
@@ -560,6 +621,8 @@ public static class FlaskGrounds
                 return _curseImmune ? [.. stats, (Stat.ImmuneToCurses, 1)] : stats;
             }
         }
+
+        public bool ShieldRegeneration { get { lock (_lock) return _shieldRegeneration; } }
 
         public bool CurseImmune { get { lock (_lock) return _curseImmune; } }
         public int EnhancedLifeRegenerationPerMinutePct { get { lock (_lock) return _enhancedRegen; } }

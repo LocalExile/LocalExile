@@ -22,7 +22,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   the bar is restored with S→C 0x53 after login and area changes (binds are C→S 0x4e).
   Code: `CharacterSaves.cs`, `PlayerInventories.cs`, Gateway.
   Docs: [11](../docs/protocol/11-skills.md) §11, [13](../docs/protocol/13-items.md) §7.
-- Playable logins start at the character's last town's spawn point (after logging out, Exit to Character Selection,
+- Playable logins start next to the last town's waypoint (after logging out, Exit to Character Selection,
   a crash, a restart or a disconnect while dead);
   Auth records the town when a town ticket resolves (`Character.LastTown` in `data/characters.db`).
   Code: Auth (`InstanceDirectory`), `WorldAreaTowns.cs`.

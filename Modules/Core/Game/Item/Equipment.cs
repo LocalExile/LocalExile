@@ -423,12 +423,50 @@ public static partial class Game
     // derived stat for a player the server describes.
     public static IEnumerable<(uint Stat, int Value)> CosmeticStats(Player player)
     {
-        var worn = WornCosmetics(player).Where(w => w.Slot != 49).SelectMany(w => MtxEffects.Of(w.MtxTypeHash) is not { } fx ? [] :
-                (fx.Pet != 0 ? [.. fx.Stats, (w.Slot == 19 ? Stat.PetSlot2 : Stat.PetSlot1, fx.Pet)] : fx.Stats)
-                    .Where(s => !IsFlaskEffectSlot(w.Slot) || s.Stat != Stat.FlaskEffectVariation))
-            .GroupBy(s => s.Stat, s => s.Value).Select(g => (Stat: g.Key,
-                Value: ActorScale.IsInput(g.Key) ? ActorScale.Saturate(g.Sum(v => (long)v)) : g.Sum())).ToList();
-        return [.. worn, .. CosmeticDerivedStats(player, worn.ToDictionary(s => s.Stat, s => s.Value))];
+        var equipped = WornCosmetics(player);
+        if (equipped.Count == 0) return [];
+        Dictionary<uint, long>? sums = null;
+        void Add(uint stat, int value)
+        {
+            sums ??= [];
+            sums[stat] = sums.GetValueOrDefault(stat) + value;
+        }
+        // A tiered cosmetic's tier stats (Effect.TierStats) at the worn tier join its own.
+        foreach (var w in equipped)
+        {
+            if (w.Slot == 49 || MtxEffects.Of(w.MtxTypeHash) is not { } fx) continue;
+            bool flask = IsFlaskEffectSlot(w.Slot);
+            for (int i = 0; i < fx.Stats.Count; i++)
+            {
+                var (stat, value) = fx.Stats[i];
+                if (!flask || stat != Stat.FlaskEffectVariation) Add(stat, value);
+            }
+            if (fx.Pet != 0)
+            {
+                uint petStat = w.Slot == 19 ? Stat.PetSlot2 : Stat.PetSlot1;
+                if (!flask || petStat != Stat.FlaskEffectVariation) Add(petStat, fx.Pet);
+            }
+            if (fx.TierCount > 0)
+            {
+                var tierStats = fx.StatsAtTier(fx.ResolveTier(w.Option));
+                for (int i = 0; i < tierStats.Count; i++)
+                {
+                    var (stat, value) = tierStats[i];
+                    if (!flask || stat != Stat.FlaskEffectVariation) Add(stat, value);
+                }
+            }
+        }
+        if (sums is null) return [];
+        var byStat = new Dictionary<uint, int>(sums.Count);
+        var result = new List<(uint Stat, int Value)>(sums.Count);
+        foreach (var (stat, sum) in sums)
+        {
+            int value = ActorScale.IsInput(stat) ? ActorScale.Saturate(sum) : (int)sum;
+            byStat[stat] = value;
+            result.Add((stat, value));
+        }
+        foreach (var derived in CosmeticDerivedStats(player, byStat)) result.Add(derived);
+        return result;
     }
 
     public static IEnumerable<(uint Stat, int Value)> CosmeticScaleSources(Player player) =>

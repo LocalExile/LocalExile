@@ -94,9 +94,10 @@ public static partial class Game
         System.Globalization.CultureInfo.InvariantCulture, out var sp) ? sp : 37f;
 
     // Where the player appears in the area, with the line that says why. Back through a town portal: where the portal
-    // stands (OpenTownPortal). Waypoint travel: next to the destination's waypoint, which a generated area has only from
-    // the walk-map recorder's capture for this seed (live.ps1 -Walkmaps). Otherwise next to the exit back; Resurrect at
-    // Checkpoint and the monster packs' clearance use it too. Read when 0x1d goes out (the packs' plan) and at 0x7d.
+    // stands (OpenTownPortal). Waypoint travel, and a login into a town as in the real game: next to the destination's
+    // waypoint, which a generated area has only from the walk-map recorder's capture for this seed (live.ps1 -Walkmaps).
+    // Otherwise next to the exit back; Resurrect at Checkpoint and the monster packs' clearance use it too. Read when 0x1d
+    // goes out (the packs' plan) and at 0x7d.
     static (AreaLayout Layout, string? Note) ArrivalLayout(Player player)
     {
         var layout = player.Layout;
@@ -106,6 +107,11 @@ public static partial class Game
         {
             var (ax, ay) = layout.Near((arrival.GridX, arrival.GridY));
             return (layout with { SpawnX = ax, SpawnY = ay }, $"arrived by waypoint: spawn ({ax}, {ay}) next to the waypoint at ({arrival.GridX}, {arrival.GridY})");
+        }
+        if (player.LoggedIn && WaypointCatalog.Areas.IsTown(layout.Hash) && layout.Waypoint is { } town)
+        {
+            var (tx, ty) = layout.Near((town.GridX, town.GridY));
+            return (layout with { SpawnX = tx, SpawnY = ty }, $"logged in: spawn ({tx}, {ty}) next to the town's waypoint at ({town.GridX}, {town.GridY})");
         }
         if (layout.Arrival(player.CameFrom, player.ArrivalEntrance) is var (ex, ey) && (ex, ey) != (layout.SpawnX, layout.SpawnY))
             return (layout with { SpawnX = ex, SpawnY = ey }, $"arrival from 0x{player.CameFrom:x4}: ({ex}, {ey})");
@@ -1415,6 +1421,10 @@ public static partial class Game
         if (GameEvents.FirstCurrencyRefusal(player, target.Item, currency.Item.TypeHash) is not null) return null;
         var random = ItemRolls.ForeseeRandom(target.Item, currency.Item.TypeHash);
         string? currencyId = currencyType?.Id;
+        // Reflecting Mist: the preview is the item the target turns into (poewiki: the Lock previews one of the two).
+        if (currencyId == CurrencyEffects.ReflectingMist)
+            return RollsFor(player).ReflectRefusal(target.Item) is null
+                ? RollsFor(player).Reflect(target.Item, random).Kept : null;
         Item? raw;
         if (!target.Item.Mirrored && !target.Item.Vestigial
             && currencyId is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)

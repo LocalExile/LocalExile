@@ -1674,6 +1674,7 @@ public static partial class Game
                 AreaLayouts.CameFrom[r.Ticket] = KitavaActTen.ArrivalSource(player.Layout.Id, t.Area) ?? player.Layout.Hash;
                 if (t.ArrivalEntrance is int entrance) AreaLayouts.ArrivalEntrances[r.Ticket] = entrance;
             }
+            RecordTransferTicket(r.Ticket);
             string host = GatewayEndpoint.Host;
             ushort port = GatewayEndpoint.Port;
             await Send(player, InstanceTransfer.ConnectInstance(host, port, r.Ticket, r.Area, player.Connection.TicketKey(r.Ticket), data8: player.Connection.TicketData8(r.Ticket),
@@ -1684,6 +1685,7 @@ public static partial class Game
         {
             MapDevice.TicketArrivals.TryRemove(r.Ticket, out _);
             ArrivalKinds.TryRemove(r.Ticket, out _);
+            TransferTickets.TryRemove(r.Ticket, out _);
             Program.Instances.ClearPreparedLayoutIfEmpty(r.Instance, r.Created, soloOwner);
             await TryLeaveTicket(r.Ticket).ConfigureAwait(false);
         }

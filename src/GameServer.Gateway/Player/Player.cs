@@ -84,6 +84,7 @@ public sealed record MonsterKitSkill(int Effect, MonsterAttack Attack, double Co
     /// picks).</summary>
     public int TriggerThreshold { get; init; }
     public bool TriggerTracksDot { get; init; }
+    public bool ContinuationOnly { get; init; }
     /// <summary>Whether this kit skill is a boss teleport (<c>BossMoves.IsTeleport</c>).</summary>
     public bool IsTeleport { get; init; }
     /// <summary>Whether one cast of this kit skill fires a barrage of shots (<c>BossMoves.BarrageOf</c>).</summary>
@@ -2020,6 +2021,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // (Game.LockstepAttackStart): the next use of a held skill waits for it, and the step pass runs its walk-up.
     public LockstepAttack? LockstepAttack;
     public bool ArriveAtWaypoint;
+    /// <summary>This connection is the character's login (Play), not a move between areas (<see cref="Program.TransferTickets"/>).</summary>
+    public bool LoggedIn;
 
     /// <summary>A walk estimate for a server object on this area's walk map.</summary>
     public WalkEstimator NewWalk(int x, int y, double speed) =>
