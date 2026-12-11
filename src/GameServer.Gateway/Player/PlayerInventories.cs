@@ -159,72 +159,41 @@ public sealed partial class PlayerInventories
     /// <summary>Monotonic count of all inventory mutations (saved and unsaved).</summary>
     public long Mutations => Interlocked.Read(ref _mutations);
 
+    // One immutable host per equipment slot. Track exact replacements, including a same-type gem swap or
+    // an item removed and put back before the output queue drains. A backpack save cannot invalidate gem XP.
+    readonly InventoryItem?[] _gemHosts = new InventoryItem?[GemExperienceRows.Length];
     long _gemLayout;
-    /// <summary>Counts every change that can change which gems the client's S→C 0x00c3 lands on (a saved change, a gem
+
+    void RefreshGemHosts(bool changed = false)
+    {
+        lock (_lock)
+        {
+            for (int i = 0; i < GemExperienceRows.Length; i++)
+            {
+                _items.TryGetValue(GemExperienceRows[i], out var items);
+                var host = items is { Count: > 0 } ? items[0] : null;
+                // Fall back conservatively if a mod allows multiple items in an equipment slot.
+                if (items is { Count: > 1 } || !ReferenceEquals(host, _gemHosts[i])) changed = true;
+                _gemHosts[i] = host;
+            }
+            if (changed) Interlocked.Increment(ref _gemLayout);
+        }
+    }
+
+    /// <summary>Counts every change that can change which gems the client's S→C 0x00c3 lands on (an equipment change, a gem
     /// level-up, an unsaved change in a <see cref="GemExperienceRows"/> row) and every full resend of gem rows
     /// (<see cref="GemRowsResent"/>), but not a kill's gem experience. A 0x00c3 queued while it is unchanged reaches the
     /// gems that earned it.</summary>
     public long GemLayout => Interlocked.Read(ref _gemLayout);
 
-    long _gemResends;
-
     /// <summary>The client was sent its gem rows in full: a 0x00c3 queued before would count their experience twice.</summary>
-    public void GemRowsResent()
-    {
-        Interlocked.Increment(ref _gemResends);
-        Interlocked.Increment(ref _gemLayout);
-    }
-
-    /// <summary>What a deferred S→C 0x00c3 was committed against: <see cref="GemLayout"/>, the full resends and where each
-    /// gem sat (<see cref="GemPlacement"/>).</summary>
-    public readonly record struct GemStamp(long Layout, long Resends, int Placement);
-
-    public GemStamp GemExperienceStamp() => new(GemLayout, Interlocked.Read(ref _gemResends), GemPlacement());
-
-    /// <summary>Whether a 0x00c3 committed at <paramref name="stamp"/> still reaches the gems that earned it: nothing changed
-    /// since, or only changes that moved no gem (a save, a flask's charges, a pickup). <see cref="GemLayout"/> counts every
-    /// saved change of any row, so a minion's kill whose experience waited behind one was resent as whole items instead,
-    /// each a remove and add the client plays as an unequip and equip.</summary>
-    public bool GemExperienceStillLands(GemStamp stamp) =>
-        GemLayout == stamp.Layout
-        || Interlocked.Read(ref _gemResends) == stamp.Resends && GemPlacement() == stamp.Placement;
-
-    /// <summary>A hash of which gem sits in which socket of which item in <see cref="GemExperienceRows"/>, with each gem's
-    /// quality and the active weapon set (what decides the gems a 0x00c3 lands on), but not their experience.</summary>
-    public int GemPlacement()
-    {
-        var hash = new HashCode();
-        lock (_lock)
-        {
-            hash.Add(WeaponSet);
-            foreach (var row in GemExperienceRows)
-            {
-                if (!_items.TryGetValue(row, out var items)) continue;
-                foreach (var held in items)
-                {
-                    if (held.Item.Sockets is not { Count: > 0 } sockets) continue;
-                    for (int socket = 0; socket < sockets.Count; socket++)
-                        if (sockets[socket] is { Gem: { } gem } entry)
-                        {
-                            hash.Add(row);
-                            hash.Add(held.Id);
-                            hash.Add(socket);
-                            hash.Add(entry.Colour);
-                            hash.Add(gem.TypeHash);
-                            hash.Add(gem.GemVariant);
-                            hash.Add(gem.Quality);
-                        }
-                }
-            }
-        }
-        return hash.ToHashCode();
-    }
+    public void GemRowsResent() => Interlocked.Increment(ref _gemLayout);
 
     void Persist(bool saveWeaponSet = false)
     {
         Interlocked.Increment(ref _changes);
         Interlocked.Increment(ref _mutations);
-        Interlocked.Increment(ref _gemLayout);
+        RefreshGemHosts(saveWeaponSet);
         if (_owner is not { } owner) return;
         Saves.Atomically(() =>
         {
@@ -939,8 +908,9 @@ public sealed partial class PlayerInventories
     {
         var changed = new List<(byte, InventoryItem, IReadOnlyList<(Item, Item)>)>();
         lock (_lock)
-            foreach (var row in GemExperienceRows)
+            for (int slot = 0; slot < GemExperienceRows.Length; slot++)
             {
+                byte row = GemExperienceRows[slot];
                 if (!_items.TryGetValue(row, out var items)) continue;
                 for (int at = 0; at < items.Count; at++)
                 {
@@ -967,6 +937,9 @@ public sealed partial class PlayerInventories
                     _unsaved = true;
                     Interlocked.Increment(ref _mutations);
                     items[at] = original with { Item = updated };
+                    // Plain gains replace the host record without changing any socket. Advance the
+                    // snapshot only if it still describes this host, never masking a pending gear edit.
+                    if (at == 0 && ReferenceEquals(_gemHosts[slot], original)) _gemHosts[slot] = items[at];
                     changed.Add((row, items[at], gems));
                 }
             }
@@ -1758,7 +1731,12 @@ public sealed partial class PlayerInventories
     public uint NextRevision(byte row)
     {
         uint revision;
-        lock (_lock) revision = _revisions[row] = _revisions.GetValueOrDefault(row) + 1;
+        lock (_lock)
+        {
+            revision = _revisions[row] = _revisions.GetValueOrDefault(row) + 1;
+            // A full equipment update can already include a queued gain even if the item never moved.
+            if (GemExperienceRows.Contains(row)) GemRowsResent();
+        }
         Changed?.Invoke();
         return revision;
     }
@@ -1867,6 +1845,7 @@ public sealed partial class PlayerInventories
                 // Stash ids (AccountStash.FirstItemId up) are the account's; the character's own stay below them.
                 if (p.Id < AccountStash.FirstItemId) inv._nextItemId = Math.Max(inv._nextItemId, p.Id + 1);
             }
+        inv.RefreshGemHosts();
         if (save.StartWeapon is { } weapon) inv._startWeapon = CharacterSaves.FromSaved(weapon, catalog);
         return inv;
     }
