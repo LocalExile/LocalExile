@@ -252,7 +252,7 @@ public sealed partial class AbyssEncounter
         {
             int pits = S(Stat.MapAbyssNumAdditionalPits);
             if (S(Stat.MapAbyssPctChanceFor1AdditionalPitWithOverflow) is > 0 and var surpassing)
-                pits += surpassing / 100 + (rng.Next(100) < surpassing % 100 ? 1 : 0);
+                pits += surpassing / 100 + (surpassing % 100 != 0 && rng.Next(100) < surpassing % 100 ? 1 : 0);
             if (S(Stat.MapAbyssPctChanceFor2AdditionalPits) is > 0 and var two && rng.Next(100) < two) pits += 2;
             if (S(Stat.MapAbyssPctChanceFor3AdditionalPits) is > 0 and var three && rng.Next(100) < three) pits += 3;
             return pits;

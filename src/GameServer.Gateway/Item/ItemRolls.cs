@@ -1005,11 +1005,13 @@ public sealed class ItemRolls
         bool respectMetamods = true, string? requiredTag = null) =>
         AffixesToAdd(item, max, respectMetamods ? new MetacraftRules(item, catalog.Mods) : null, requiredTag);
 
-    /// <summary>Harvest's Augment: removes one random explicit mod that is not fractured or on a side Prefixes/Suffixes
-    /// Cannot Be Changed locks, then adds a mod with this <c>Tags.dat</c> tag within the limits. The metamods are read
-    /// before the removal (poewiki Metamod: Cannot Roll Attack/Caster Modifiers is "respected when adding, ignored
-    /// when removing"), so removing that craft does not open its mods to the addition. Null, with nothing changed,
-    /// when the item is not a modifiable magic or rare, or no mod can go or come.</summary>
+    /// <summary>Harvest's Augment, "Add a new {Tag} modifier and remove another random modifier" (HarvestCraftOptions
+    /// rows 62-71): first adds a mod with this <c>Tags.dat</c> tag within the limits of the item as it is, so a full
+    /// item, or one whose open side admits no such mod, is refused; then removes one random other explicit mod that is
+    /// not fractured or on a side Prefixes/Suffixes Cannot Be Changed locks, never the added one. Cannot Roll
+    /// Attack/Caster Modifiers filters the addition and may itself be removed (poewiki Metamod: "respected when adding,
+    /// ignored when removing"). Null, with nothing changed, when the item is not a modifiable magic or rare, no mod can
+    /// be added, or no other mod can be removed.</summary>
     public Item? RemoveAndAddTaggedAffix(Item item, (int Prefix, int Suffix) max, Random rng, string tag)
     {
         if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare) || !TryModifiable(item, out _)) return null;
@@ -1017,10 +1019,13 @@ public sealed class ItemRolls
         var candidates = Enumerable.Range(0, item.Mods.Count)
             .Where(i => item.Mods[i].Section == ModSection.Explicit && !rules.Protected(i)).ToArray();
         if (candidates.Length == 0) return null;
+        var allowed = AffixesToAdd(item, max, rules, tag);
+        if (allowed.Count == 0) return null;
+        var added = Pick(allowed, rng);
+        // The removal only frees a slot and a family, so the added mod still fits what is left; placing it after the
+        // removal keeps it on its side's tooltip order.
         int removed = candidates[rng.Next(candidates.Length)];
-        var rest = item with { Mods = [.. item.Mods.Where((_, i) => i != removed)] };
-        var allowed = AffixesToAdd(rest, max, rules, tag);
-        return allowed.Count == 0 ? null : AddExplicit(rest, Pick(allowed, rng), rng);
+        return AddExplicit(item with { Mods = [.. item.Mods.Where((_, i) => i != removed)] }, added, rng);
     }
 
     /// <summary><see cref="AffixesToAdd(Item, (int Prefix, int Suffix), bool, string?)"/> filtered by

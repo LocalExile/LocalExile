@@ -278,9 +278,12 @@ public interface IItemCrafting
     /// <summary>Adds a mod with this tag, within the limits.</summary>
     Item? AddTaggedAffix(Item item, (int Prefix, int Suffix) max, Random rng, string tag);
 
-    /// <summary>Removes one random explicit mod a metamod or fracture does not keep, then adds a mod with this tag
-    /// within the limits; Cannot Roll Attack/Caster Modifiers is read before the removal and filters the addition.</summary>
-    Item? RemoveAndAddTaggedAffix(Item item, (int Prefix, int Suffix) max, Random rng, string tag);
+    /// <summary>Harvest's Augment: adds a mod with this tag within the limits of the item as it is (Cannot Roll
+    /// Attack/Caster Modifiers filters it), then removes one random other explicit mod a metamod or fracture does not
+    /// keep, never the added one; null when nothing can be added or removed. The default, for implementations built
+    /// before this member, keeps their former <see cref="Annul"/> then <see cref="AddTaggedAffix"/>.</summary>
+    Item? RemoveAndAddTaggedAffix(Item item, (int Prefix, int Suffix) max, Random rng, string tag) =>
+        Annul(item, rng) is { } removed ? AddTaggedAffix(removed, max, rng, tag) : null;
 
     /// <summary>Turns one random explicit mod whose <c>ModType</c> is a key of the map into the nearest-level mod of the
     /// value's type; fractured mods and a side a metamod locks are not candidates.</summary>

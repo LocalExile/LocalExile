@@ -58,6 +58,10 @@ static class LegionStasis
     /// <summary>True once any fighter was registered (the drops' cheap first test); false after the module's cleanup.</summary>
     public static bool AnyFighter => anyFighter;
 
+    /// <summary>The module's registration: kills are batched again until its next cleanup. A reload into a fresh
+    /// load context starts that way anyway; an in-process re-registration reuses these statics.</summary>
+    public static void BatchKills() => unloading = false;
+
     /// <summary>The module's cleanup. Saves the tables that kills left unsaved first: a reload reads them back.</summary>
     public static void ClearFighters()
     {
