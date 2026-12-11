@@ -52,7 +52,9 @@ public sealed partial class BestiaryEncounter
     /// 6.8 s after it (330.429, 332.846).</summary>
     public const double NetSeconds = 1.8, NetRemoveSeconds = 6.8;
     /// <summary>A beast's minimap icon (monster_minimap_icon = MinimapIcons row + 1; beast types have no MinimapIcon component):
-    /// a red beast BestiaryLegendaryBeast (row 35), a yellow one BestiaryRareMonster (row 34). Hidden once netted.</summary>
+    /// a red beast BestiaryLegendaryBeast (row 35), a yellow one BestiaryRareMonster (row 34). Stays until the netted beast
+    /// is removed at <see cref="NetRemoveSeconds"/> (client 0x142191200 always shows icons 35/36 regardless of
+    /// monster_hide_minimap_icon).</summary>
     // ESTIMATE: the official capture of 2026-12-10 15:37 has no monster_minimap_icon in the beast creates; how retail marks
     // them needs its video.
     public const int RedBeastIcon = 36, YellowBeastIcon = 35;
@@ -108,6 +110,7 @@ public sealed partial class BestiaryEncounter
     }
 
     readonly ConditionalWeakTable<InstanceState, Live> lives = new();
+    readonly ConditionalWeakTable<SpawnedMonster, Live> armed = new();
     volatile bool stopped;
 
     /// <summary>Drops the module's tables (module unload); the instance's monsters stay as the area's own.</summary>
@@ -115,8 +118,9 @@ public sealed partial class BestiaryEncounter
     {
         stopped = true;
         // An unloaded module's net must not catch a later lethal hit.
-        foreach (var (body, _) in Armed)
+        foreach (var (body, _) in armed)
             body.OnFirstLethal = null;
+        armed.Clear();
         foreach (var entry in lives)
             lock (entry.Value.Gate)
             {
@@ -518,15 +522,13 @@ public sealed partial class BestiaryEncounter
 
     // ---- the net ------------------------------------------------------------------------------------------------
 
-    static readonly ConditionalWeakTable<SpawnedMonster, Live> Armed = new();
-
     /// <summary>Arms a mission beast once (it replaces a Final Gasp arming: a beast never dies before its capture): the first
     /// damage that would kill it, of any kind, leaves it at 1 life and starts Einhar's net (<see cref="Netted"/>). A beast
     /// found held at 1 life with no net (a module reload mid-net) is netted again.</summary>
-    static void ArmNet(GameArea area, Live live, uint id, SpawnedMonster body)
+    void ArmNet(GameArea area, Live live, uint id, SpawnedMonster body)
     {
-        if (body.Dead || body.Life == 0 || Armed.TryGetValue(body, out var armedFor) && ReferenceEquals(armedFor, live)) return;
-        Armed.AddOrUpdate(body, live);
+        if (body.Dead || body.Life == 0 || armed.TryGetValue(body, out var armedFor) && ReferenceEquals(armedFor, live)) return;
+        armed.AddOrUpdate(body, live);
         lock (live.Gate)
             if (live.Nets.ContainsKey(id)) return;
         if (body.DamageImmune && body.Life <= 1) Netted(area, live, id, body);
@@ -540,12 +542,13 @@ public sealed partial class BestiaryEncounter
         double now = area.Time;
         uint killer = m.LastHitBy is { Closed: false, LeavingArea: false } by && ReferenceEquals(by.Area, area) ? by.Id : 0;
         m.DamageImmune = true;
+        m.ScriptHeld = true;
+        m.EntranceGrace = true;
         var at = m.Walk.Position(now);
         m.Walk.Order(at.X, at.Y, now);
         m.LastTarget = null;
         m.BusyUntil = double.PositiveInfinity;
         m.ActionGeneration++;
-        area.Stats.Set(id, Stat.MonsterHideMinimapIcon, 1);
         area.Buffs.Set(id, new(TrappedBuff, id));
         lock (live.Gate) live.Nets.TryAdd(id, new Net(live.Clock, killer));
         Console.WriteLine($"[bestiary] {m.Label} 0x{id:x} netted at 1 life");
@@ -589,6 +592,8 @@ public sealed partial class BestiaryEncounter
             m.Life = 0;
             m.Aggro = false;
             m.Dead = true;
+            // Captured alive in the net: never usable as a corpse and not deleted early before RemoveNetted at 6.8 s.
+            m.CorpseConsumed = true;
             m.ActionGeneration++;
             global::Game.CleanupDeadMonsterLocked(area, id, m);
             global::Game.CollectVaalSoulAtDeathLocked(killer, m);

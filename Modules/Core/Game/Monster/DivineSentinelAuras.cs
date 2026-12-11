@@ -113,6 +113,12 @@ public static partial class Game
         var emitters = SharedMinionAuraEmitters.GetOrCreateValue(area);
         if (!emitters.TryGetValue(source.Id, out var emitter))
             emitters[source.Id] = emitter = new(owner, source, registered);
+        else if (source.Kind == AllyNpcKind
+            && (!ReferenceEquals(emitter.Owner, owner) || !ReferenceEquals(emitter.Source.Monster, source.Monster)))
+        {
+            ClearSharedMinionAuras(owner, source.Id);
+            emitters[source.Id] = emitter = new(owner, source, registered);
+        }
         emitter.Until = until;
         if (!SharedMinionAuraActive(emitter, now))
         {
