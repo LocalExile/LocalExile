@@ -555,9 +555,9 @@ public static class BlackKnightController
             arena.NextIntermissionWaveAt = now + 1.0;
             await SettlersBosses.PlayBossSkill(player, arena.BossId, boss, BossEffects, EffectSummonPillars, arena.Centre, now, 2.2);
             await SettlersBosses.Speak(player, arena.BossId, SettlersBosses.BlackKnightNpcRow, LinesPillarSlam);
-            // Only the laser covers rise: the stone wall ring made the player glide on the client (server and client
-            // disagreed on its blocked cells) until the boss died.
-            await SpawnPillarRing(player, arena, 24.0, 3, isLaserCover: true);
+            // Only laser cover pillars rise, as a wall around the arena: the stone wall ring made the player glide on the
+            // client (server and client disagreed on its blocked cells) until the boss died.
+            await SpawnCoverPillars(player, arena, phaseIndex == 0 ? CoverWave80 : CoverWave40);
         }
         else
         {
@@ -603,25 +603,20 @@ public static class BlackKnightController
         Persist(player, arena);
     }
 
-    static async Task SpawnPillarRing(Player player, ArenaState arena, double radius, int count, bool isLaserCover)
-    {
-        string type = isLaserCover ? LaserPillarType : PillarType;
-        var rng = AreaRng(player);
-        double offset = rng.NextDouble() * Math.Tau;
-        for (int i = 0; i < count; i++)
-        {
-            double angle = offset + i * Math.Tau / count;
-            int px = arena.Centre.X + (int)Math.Round(Math.Cos(angle) * radius);
-            int py = arena.Centre.Y + (int)Math.Round(Math.Sin(angle) * radius);
-            if (player.Layout.Walkable is { } walk && !walk(px, py)) continue;
-            // Avoid overlapping existing active pillars.
-            if (arena.Pillars.Any(p => !p.Destroyed && SettlersBosses.Near((p.X, p.Y), (px, py), 6))) continue;
+    // Laser cover pillars standing as the arena's wall at 80 % and 40 % life (placed by hand in the live client).
+    static readonly (int X, int Y)[] CoverWave80 = [(459, 515), (455, 520), (448, 526), (463, 508), (441, 530), (434, 534), (425, 537), (467, 497), (468, 488), (468, 479), (468, 470), (465, 460), (461, 450), (455, 443), (449, 437), (443, 431), (435, 427), (427, 425), (418, 424), (408, 424), (399, 427), (390, 430), (382, 436), (375, 442), (367, 451), (362, 459), (358, 468), (358, 477), (358, 485), (359, 494), (362, 503), (366, 511), (372, 520), (379, 527), (387, 532), (396, 535), (405, 537), (414, 538)];
+    static readonly (int X, int Y)[] CoverWave40 = [(458, 457), (460, 466), (462, 476), (462, 486), (460, 497), (455, 505), (450, 513), (443, 520), (434, 525), (425, 528), (417, 530), (408, 530), (399, 528), (389, 525), (382, 519), (375, 511), (371, 503), (367, 496), (366, 486), (366, 477), (366, 469), (369, 460), (375, 453), (381, 446), (389, 440), (397, 435), (406, 432), (415, 430), (424, 432), (432, 433), (440, 438), (446, 444), (452, 451)];
 
+    static async Task SpawnCoverPillars(Player player, ArenaState arena, (int X, int Y)[] spots)
+    {
+        foreach (var (px, py) in spots)
+        {
+            if (player.Layout.Walkable is { } walk && !walk(px, py)) continue;
+            if (arena.Pillars.Any(p => !p.Destroyed && SettlersBosses.Near((p.X, p.Y), (px, py), 2))) continue;
             uint pid = player.Instance.World.NewMonsterId();
             double spawnAt = AreaTime(player) + 1.2;
-            var pillar = new PillarObj { Id = pid, Type = type, X = px, Y = py, Rotation = (float)angle, IsLaserCover = isLaserCover, SpawnAt = spawnAt };
-            arena.Pillars.Add(pillar);
-
+            float rotation = (float)Math.Atan2(py - arena.Centre.Y, px - arena.Centre.X);
+            arena.Pillars.Add(new PillarObj { Id = pid, Type = LaserPillarType, X = px, Y = py, Rotation = rotation, IsLaserCover = true, SpawnAt = spawnAt });
             await SettlersBosses.SpawnTimedEffect(player, arena.Effects, (px, py), ArtPillarBuildup, spawnAt);
         }
     }
