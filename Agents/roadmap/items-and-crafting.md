@@ -7,8 +7,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 ## 1. Quality of life
 
 Essence item crafting (105 currencies, class-specific guaranteed modifiers) and campaign/map imprisoned Essence
-encounters are implemented (see Status and protocol/13-items.md). Remnant of Corruption on monsters and stash-tab
-essence upgrading remain separate features.
+encounters are implemented (see Status and protocol/13-items.md). Stash-tab essence upgrading remains a separate
+feature. (Remnants of Corruption are gone since 3.27: Vaal Orbs corrupt imprisoned monsters instead.)
 
 ## 3. Gameplay
 

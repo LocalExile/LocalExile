@@ -45,10 +45,6 @@ public static class MapEssenceCatalog
         .OfType<Essence>().SelectMany(e => e.MonsterMods).Distinct()
         .Where(PendingBehaviours.ContainsKey).Select(row => PendingBehaviours[row])];
 
-    /// <summary>The Remnant of Corruption essence (Essences' CurrencyCorruptMonolith row): tier 0, so the ordinary pool
-    /// never rolls it, but the atlas Remnant-of-Corruption chance puts it on a monolith.</summary>
-    public const string RemnantItem = "Metadata/Items/Currency/CurrencyCorruptMonolith";
-
     static IReadOnlyList<Essence> Load()
     {
         if (!ClientTables.Has("Essences") || !ClientTables.Has("EssenceType")) return [];
@@ -59,8 +55,8 @@ public static class MapEssenceCatalog
         {
             int key = row.Int("EssenceTypeKey"), tier = row.Int("Level"), at = index++;
             if (key < 0 || key >= types.Count || Program.Items.Row(row.Int("BaseItemTypesKey")) is not { Supported: true } item) continue;
-            // A tier-0 row is an untiered special essence, not a bad row: the Remnant of Corruption (drop level 32, the
-            // atlas chance adds it) and Desolation (CurrencyEssenceFaridun1, drop level 68, its own Faridun daemon) both
+            // A tier-0 row is an untiered special essence, not a bad row: the Remnant of Corruption (drop level 32; nothing
+            // in 3.29 rolls it: Vaal Orbs replaced it in 3.27 and its Atlas nodes are off the tree) and Desolation (CurrencyEssenceFaridun1, drop level 68, its own Faridun daemon) both
             // carry a drop level. Keep those; the ordinary pool still excludes every tier 0 (Pool), so they arrive only
             // through their own source or the dev spawn.
             if (tier <= 0 && row.Ints("DropLevel").Length == 0) continue;
@@ -138,12 +134,6 @@ public static class MapEssenceCatalog
         // highest tier their type reaches in this area's pool.
         for (int i = 0; i < mods.Get(Stat.MapEssenceXEssencesAtHighestTier) && i < chosen.Count; i++)
             chosen[i] = pool.Where(e => e.Type == chosen[i].Type).OrderByDescending(e => e.Tier).First();
-        // Remnant of Corruption Essence Chance (atlas_essence_3_4/3_6, map_essence_monolith_contains_essence_of_corruption_%):
-        // the monolith also holds the Remnant of Corruption essence. It is tier 0 (the ordinary pool never rolls it) and
-        // carries the RemnantOfCorruption monster mods; its on-death fleshmonster summon is a separate mechanic.
-        if (random.Next(100) < mods.Get(Stat.MapEssenceMonolithContainsEssenceOfCorruptionPct)
-            && All.FirstOrDefault(e => e.Item == RemnantItem) is { } remnant)
-            chosen.Add(remnant);
         return [.. chosen.Select(e => e.Row)];
     }
 
