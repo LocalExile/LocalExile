@@ -401,7 +401,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.MonsterHitTaken.Add(id, global::Game.MapRandomCurseOnHit);
         GameEvents.Kill.Add(id, global::Game.MapSynthesisKill);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::SareshPhase.Area, global::SareshPhase.Tick));
-        GameEvents.MonsterKilled.Add(id, global::SareshAltar.OnMonsterKilled);
+        GameEvents.Kill.Add(id, global::SareshAltar.Killed);
         GameEvents.PlayerEntered.Add(id, global::SareshAltar.OnPlayerEntered);
         GameEvents.ObjectUse.Add(id, global::SareshAltar.Use);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::VaalOversoul.Area, global::VaalOversoul.Tick));

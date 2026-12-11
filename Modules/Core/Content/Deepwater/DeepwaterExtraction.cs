@@ -9,7 +9,7 @@ namespace GameServer.Modules.Deepwater;
 /// 2 and 3), a Chart's backup capsule (<c>SummonExtractionObjectFallback</c>), the ride up to the encounter's own deck
 /// with the Sulphur and the CollectionChest (inventory 114), and the failures: death, drowning, leaving another way.
 /// <para>H: the objects, their states (<c>landed</c> 0 suspended, 1 dropped, 2 the start one), the gates (QuestFlags
-/// 3562 on the Bathysphere, a filled 113 for Send to Surface, an empty 113 for Call Bathysphere), the window
+/// 3562 on the Bathysphere, 2020 and a filled 113 for Send to Surface, an empty 113 for Call Bathysphere), the window
 /// kind 0x68 and the ruleset modes. M/G: the window's first u32 = the capsule (what enables its buttons was not found),
 /// the 30 s descent in 3 stages, the backup capsule beside the Bathysphere, "the last capsule" = the last
 /// unsent one, the fail line under 25 % of the run's possible Sulphur, the CollectionChest's window kind 0x6f, a death
@@ -324,7 +324,8 @@ internal static class DeepwaterExtraction
     }
 
     static Device? UsableCapsule(Player player, DeepwaterRun run) =>
-        run.Phase != DeepwaterRun.RunPhase.Ended && player.ModuleWindow == CapsuleWindow
+        run.Phase != DeepwaterRun.RunPhase.Ended && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && player.ModuleWindow == CapsuleWindow
             && OpenCapsuleOf(player, run) is { Sent: false, Called: false } capsule ? capsule : null;
 
     static PlayerInventories CapsuleItemsOf(Player player, string character) =>
@@ -532,7 +533,8 @@ internal static class DeepwaterExtraction
     }
 
     /// <summary>Ruleset op 2. Send the voyage’s stored items to each depositor’s own surface collection in one save.
-    /// The entry or last usable capsule must stay available for calling the Bathysphere.</summary>
+    /// Needs IsMapOwner (the run's controller). The entry or last usable capsule must stay available for calling the
+    /// Bathysphere.</summary>
     public static async Task<IReadOnlyList<uint>> SendToSurface(IModuleContext module, Player player, DeepwaterRun run)
     {
         var modPlayer = PlayerOf(player);
@@ -540,13 +542,18 @@ internal static class DeepwaterExtraction
         var deliveries = new List<(string Character, PlayerInventories Items, List<InventoryItem> Moved)>();
         Device? capsule;
         string? why;
+        bool windowOpen;
         lock (run.Gate)
         {
             capsule = UsableCapsule(player, run);
+            windowOpen = capsule is not null || run.OpenCapsule.ContainsKey(modPlayer.Character) || player.ModuleWindow == CapsuleWindow;
             var deposits = run.CapsuleUsers.Select(name => (Name: name, Items: CapsuleItemsOf(player, name)))
                 .Where(owner => owner.Items.Items(CapsuleRow).Count > 0).ToArray();
             if (capsule is null) why = "no usable capsule window open";
             else if (capsule.Entry) why = "the entry capsule can only call the Bathysphere";
+            // H: the window enables Send to Surface only with IsMapOwner (DeepwaterModule grants it to the run's
+            // controller); guests' deposits still go to their own collections when the controller sends.
+            else if (!player.Character.HasQuestFlag(DeepwaterConstants.MapOwner)) why = "not IsMapOwner";
             else if (deposits.Length == 0) why = "the capsule is empty";
             else if (run.Devices.Count(d => d.Kind == Kind.Capsule && !d.Sent && !d.Called) <= 1)
                 why = "the last capsule (the player would be stranded)";
@@ -572,7 +579,8 @@ internal static class DeepwaterExtraction
                             }));
                         }
                         DeepwaterDredge.Untrack(name, moved.Select(item => item.Id).ToArray());
-                        CharacterSaves.ChangeQuestFlags(name, [DeepwaterConstants.StoredItems], true);
+                        // QuestFlags 3547 is a session flag (SessionQuestFlags), never saved: the live send below and
+                        // SyncFlags (from the collection) set it.
                         deliveries.Add((name, items, moved));
                     }
                 });
@@ -584,7 +592,8 @@ internal static class DeepwaterExtraction
         if (why is not null)
         {
             module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules SendItemsToSurface refused: {why}");
-            await CloseWindow(player, run);
+            // The client closed its window after sending op 2; the server's window state follows when it had one.
+            if (windowOpen) await CloseWindow(player, run);
             if (capsule is { Entry: true })
                 await modPlayer.Send(InstanceChat.ChatLine("This capsule can only call the Bathysphere. Take the items out of it first."),
                     "0x0017 chat line: the entry capsule cannot send to the surface");
@@ -640,17 +649,19 @@ internal static class DeepwaterExtraction
     public static async Task CallBathysphere(IModuleContext module, Player player, DeepwaterRun run)
     {
         var modPlayer = PlayerOf(player);
-        var capsule = OpenCapsuleOf(player, run);
+        Device? capsule = null;
         double now = AreaTime(player);
         string? why = null;
+        bool windowOpen = false;
         Device? bathysphere = null, start = null;
         if (!run.Voyage) why = "a Chart leaves by its Bathysphere or the backup capsule (G)";
-        else if (capsule is null) why = "no capsule window open";
         else
             lock (run.Gate)
             {
+                capsule = UsableCapsule(player, run);
+                windowOpen = capsule is not null || run.OpenCapsule.ContainsKey(modPlayer.Character) || player.ModuleWindow == CapsuleWindow;
                 if (run.Phase != DeepwaterRun.RunPhase.Exploring) why = $"the run is {run.Phase}";
-                else if (capsule.Sent || capsule.Called) why = "the capsule took off";
+                else if (capsule is null) why = "no usable capsule window open";
                 else if (run.CapsuleUsers.Any(name => CapsuleItemsOf(player, name).Items(CapsuleRow).Count > 0))
                     why = "the capsule holds items";
                 else
@@ -669,11 +680,12 @@ internal static class DeepwaterExtraction
         if (why is not null || bathysphere is null)
         {
             module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules RequestExtraction refused: {why}");
-            await CloseWindow(player, run);
+            if (windowOpen) await CloseWindow(player, run);
             return;
         }
         module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules RequestExtraction: {capsule!.Name} 0x{capsule.Id:x} calls the Bathysphere 0x{bathysphere.Id:x}, {Descent:0} s");
         await CloseWindow(player, run);
+        await CloseOtherOpenCapsules(player, run, capsule);
         AfterWindow(module, player, "the Bathysphere call", async () =>
         {
             var members = DeepwaterLoot.Members(player).ToList();
@@ -726,6 +738,12 @@ internal static class DeepwaterExtraction
             }
             catch (Exception ex) { module.Log($"{CharacterName(player)}: {what} failed: {ex.Message}"); }
         });
+    }
+
+    static async Task CloseOtherOpenCapsules(Player caller, DeepwaterRun run, Device capsule)
+    {
+        foreach (var member in DeepwaterLoot.Members(caller))
+            if (!ReferenceEquals(member, caller)) await CloseWindow(member, run, capsule);
     }
 
     static async Task CloseWindow(Player player, DeepwaterRun run, Device? expected = null)

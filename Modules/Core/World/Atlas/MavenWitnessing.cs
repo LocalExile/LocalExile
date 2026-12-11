@@ -793,8 +793,16 @@ public static class MavenWitnessing
     internal static async Task StartCrucibleFight(Player player, CrucibleState state)
     {
         await PrepareCrucibleBosses(player, state);
-        if (state.Started || state.StagedBosses.Count == 0 || player.Closed || player.LeavingArea) return;
-        state.Started = true;
+        // One start however many players click at once: the check and the mark go together under the state's gate.
+        int count;
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (state.Started || state.StagedBosses.Count == 0 || player.Closed || player.LeavingArea) return;
+            count = state.StagedBosses.Count;
+            state.Started = true;
+        }
+        finally { state.Gate.Release(); }
         var activeSm = new StateMachineData([1], 0, ["current_state"]);
         var peers = InstancePeers(player);
         if (state.DeviceId != 0)
@@ -809,7 +817,6 @@ public static class MavenWitnessing
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
 
-        int count = state.StagedBosses.Count;
         bool releaseAll = global::Game.MapModsOf(player)?.Get(Stat.MavenReleaseAllBossesAtOnce) > 0;
         int initial = releaseAll ? count : count >= 6 ? 2 : 1;
         state.NextReleaseAt = global::Game.AreaTime(player) + 12.0;
@@ -943,16 +950,33 @@ public static class MavenWitnessing
     {
         if (!CrucibleStates.TryGetValue(player.Instance, out var state) || !state.Started || state.Completed)
             return;
-        if (monster.ObjectId == 0 || !state.BossIds.Remove(monster.ObjectId)) return;
-        int livingBosses = state.BossIds.Count(id =>
-            player.Area.Monsters.TryGetValue(id, out var boss) && global::Game.MonsterLiving(boss));
-        if (state.NextBossIndex < state.PendingBosses.Count)
+        int livingBosses;
+        bool pending;
+        // BossIds and NextBossIndex change under the gate (ReleaseNextCrucibleBosses); read and change them there too,
+        // and release the gate before releasing more bosses or completing the fight, which take it again.
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (state.Completed || monster.ObjectId == 0 || !state.BossIds.Remove(monster.ObjectId)) return;
+            livingBosses = state.BossIds.Count(id =>
+                player.Area.Monsters.TryGetValue(id, out var boss) && global::Game.MonsterLiving(boss));
+            pending = state.NextBossIndex < state.PendingBosses.Count;
+        }
+        finally { state.Gate.Release(); }
+        if (pending)
         {
             int released = 0;
             if (livingBosses < 2)
                 released = await ReleaseNextCrucibleBosses(player, state, 1, announceDialog: true);
-            if (state.NextBossIndex < state.PendingBosses.Count || released > 0 || livingBosses > 0)
-                return;
+            if (released > 0 || livingBosses > 0) return;
+            await state.Gate.WaitAsync();
+            try
+            {
+                if (state.Completed || state.NextBossIndex < state.PendingBosses.Count) return;
+                livingBosses = state.BossIds.Count(id =>
+                    player.Area.Monsters.TryGetValue(id, out var boss) && global::Game.MonsterLiving(boss));
+            }
+            finally { state.Gate.Release(); }
         }
         if (livingBosses > 0) return;
         await CompleteCrucibleFight(player, state, (monster.X, monster.Y));
@@ -990,8 +1014,14 @@ public static class MavenWitnessing
 
     internal static async Task CompleteCrucibleFight(Player player, CrucibleState state, (int X, int Y) dropAt)
     {
-        if (state.Completed) return;
-        state.Completed = true;
+        // Two last bosses dying at once both reach here: only one completes the fight.
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (state.Completed) return;
+            state.Completed = true;
+        }
+        finally { state.Gate.Release(); }
         var fight = state.Fight;
         string? owner = global::Game.MapRunOf(player)?.Owner;
         bool ownerPresent = false;
