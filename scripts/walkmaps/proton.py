@@ -51,10 +51,11 @@ def prepare():
             if hashlib.sha256(data).hexdigest() != DEVKIT_SHA256:
                 raise RuntimeError("Frida development kit checksum does not match")
             with tarfile.open(fileobj=io.BytesIO(data), mode="r:xz") as archive:
+                members = {member.name.lstrip("./"): member for member in archive.getmembers()}
                 for name in ("frida-gumjs.h", "libfrida-gumjs.a"):
-                    member = archive.getmember(name)
-                    stream = archive.extractfile(member)
-                    if not member.isfile() or stream is None:
+                    member = members.get(name)
+                    stream = archive.extractfile(member) if member and member.isfile() else None
+                    if stream is None:
                         raise RuntimeError("unexpected development kit contents")
                     (TOOLS / name).write_bytes(stream.read())
         if not LIBRARY.exists() or LIBRARY.stat().st_mtime < SOURCE.stat().st_mtime:

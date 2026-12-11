@@ -419,14 +419,16 @@ static class Gate
         uint clientHash = loggedHash ?? t.GetProperty("tileHash").GetUInt32();
         var area = AreaInfo.Load(Shared.Read, areaId, level);
         var rng = new LevelRandom(seed, area.RandomnessDisabled) { Log = [] };
-        // The terrain plugin states the Gateway sent with the load (the Deepwater grid), none for the client's default.
+        // The terrain plugin states (and Delve terrain block) the Gateway sent with the load.
         var pluginStates = t.TryGetProperty("pluginStates", out var ps) && ps.ValueKind == JsonValueKind.Object
             ? ps.EnumerateObject().ToDictionary(p => ushort.Parse(p.Name), p => Convert.FromHexString(p.Value.GetString() ?? "")) : null;
+        var delveTerrain = t.TryGetProperty("delveTerrain", out var dt) && dt.ValueKind == JsonValueKind.String
+            && dt.GetString() is { Length: > 0 } delveHex ? Convert.FromHexString(delveHex) : null;
         GenerationResult? result = null;
         string hash;
         try
         {
-            result = LevelGenerator.Generate(files, area, seed, rng: rng, pluginStates: pluginStates);
+            result = LevelGenerator.Generate(files, area, seed, rng: rng, delveTerrain: delveTerrain, pluginStates: pluginStates);
             hash = result.Grid.Hash() == clientHash ? "match" : "mismatch";
         }
         catch (Exception e) { hash = "stop: " + Reason(e); }

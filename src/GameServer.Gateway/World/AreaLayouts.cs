@@ -288,8 +288,9 @@ public static class AreaLayouts
             {
                 id = layout.Id, seed, hash = layout.Hash, written = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 nonce = Guid.NewGuid().ToString("N"),
-                // The terrain plugin states of the load, for the trace: levelgen generates with them.
+                // The terrain plugin states (and Delve terrain block) of the load, for the trace: levelgen generates with them.
                 pluginStates = ServerLevels.PluginStatesOf(layout.Id, seed)?.ToDictionary(p => p.Key.ToString(), p => Convert.ToHexString(p.Value)),
+                delveTerrain = layout.Id == "Delve_Main" && ServerLevels.DelveTerrain(seed) is { } dt ? Convert.ToHexString(dt) : null,
             });
             SaveFiles.Write($"{Folder}/current.json", json);
         }

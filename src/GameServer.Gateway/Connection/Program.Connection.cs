@@ -317,6 +317,8 @@ public partial class Program
                 {
                     instance.UpdatePreparedLayout(resolved.Seed, requestAreaLevel, seed, layout, Instances.Now);
                 }
+                if (headerReplacedLayout || droppedPluginStates)
+                    AreaLayouts.Announce(layout, seed);
                 byte[]? terrainData = moduleHeader?.Terrain ?? (labyrinthNode is not null ? LabyrinthDay.ExtraData(labyrinthNode)
                     : pluginStates.Count > 0 ? InstanceProtocol.TerrainPluginStates(pluginStates) : null);
                 // A map area always carries the level it is played at, as the official does: over every first message
