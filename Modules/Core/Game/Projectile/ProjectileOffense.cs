@@ -117,6 +117,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal int RemainingChainDamagePercent { get; init; }
     internal int CompletedChainDamagePercent { get; init; }
     internal ProjectileDistanceDamage DistanceDamage { get; init; }
+    internal int CloseArrowHitMorePct { get; init; }
     internal int DamageIncreasePerChain { get; init; }
     internal int DamageIncreasePerRemainingChain { get; init; }
     internal int DamageIncreasePerPreviousHit { get; init; }
