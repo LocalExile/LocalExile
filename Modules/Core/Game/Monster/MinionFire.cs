@@ -221,6 +221,8 @@ public static partial class Game
         var basePenetration = Penetration.Of(monster.Mods.Effects.Stats, Stats, attack: false);
         int cursedPen = cannotPenetrate == 0 ? GolemStat(minion.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies) : 0;
         var rng = AreaRng(player);
+        var cull = Cull.Of(null, minion.Own, critical: false, spell: false, weaponHit: false)
+            with { MinionRecipient = minion };
         GolemDieLocked(player, minion, now);
         if (affliction is not null) ExplodeAfflictionLocked(player, minion, affliction.ExplosionPct, at, now);
         if (TakeExplosionArt(player, now))
@@ -239,7 +241,7 @@ public static partial class Game
             var mitigated = MitigateMonsterHit(target, contact, now, penetration,
                 cannotPenetrateOrIgnore: cannotPenetrate, random: rng);
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
-            if (damage > 0 && CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion)
+            if (damage > 0 && CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion, cull)
                 && target.Life > 0 && !target.Dead && ignite.Max > 0
                 && IgniteOnHitLocked(player, id, target, ignite, critical: false, now, playerIgnite: false) is { } ignitePackets)
                 foreach (var packet in ignitePackets)
@@ -276,9 +278,10 @@ public static partial class Game
     }
 
     static bool CommitMinionFireDamage(Player player, uint id, SpawnedMonster target, int damage,
-        (int X, int Y) at, double now, string effect, GolemState.Golem minion)
+        (int X, int Y) at, double now, string effect, GolemState.Golem minion, Cull cull = default)
     {
-        var cull = MinionIgniteKillRule(PlayerStatValues(player), target, now);
+        if (MinionIgniteKillRule(PlayerStatValues(player), target, now).CannotKill)
+            cull = cull with { CannotKill = true };
         if (ApplyMonsterHitLocked(player, target, damage, allyAt: at, cull: cull) is not { } hit) return false;
         if (hit.StageStarts)
         {
