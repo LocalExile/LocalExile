@@ -466,3 +466,4 @@ Part of [Status](../Status.md); what to build next in this area is in
   waypoint either, puts the player at an arbitrary cell; every act area has a seed-1 capture, so this is what any other
   seed does. Quest flags are derived from visited areas and waypoints, not from quests
   ([16](../docs/protocol/16-waypoints.md) "Open").
+- Allflame Capsule space is shared by a voyage party, and each deposit goes to its owner's surface collection.
