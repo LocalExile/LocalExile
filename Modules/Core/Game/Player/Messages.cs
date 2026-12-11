@@ -1503,6 +1503,20 @@ public static partial class Game
         var (usedSpot, currency) = Locate(items, stash, req.CurrencyInventory, req.CurrencyId);
         var (firstSpot, first) = Locate(items, stash, req.FirstTargetInventory, req.FirstTargetId);
         var (secondSpot, second) = Locate(items, stash, req.SecondTargetInventory, req.SecondTargetId);
+        // An Awakener's Orb works on the pair: the donor (first) is destroyed and the target (second) is the preview.
+        if (currency is not null && first is not null && second is not null
+            && ItemsFor(player).ByHash(currency.Item.TypeHash) is { Id: InfluencedItems.AwakenersOrb })
+        {
+            Item? awakened = AwakenPreview(player, stash, usedSpot, currency, firstSpot, first, secondSpot, second);
+            player.ForesightRequest = (req.Key, req.CurrencyInventory, req.CurrencyId, req.SecondTargetInventory,
+                req.SecondTargetId, second.Item.ForeseeSeed, awakened);
+            await Send(player, InstanceItems.CurrencyApplicationForesightResult(req.Key,
+                    awakened is null ? InstanceItems.CurrencyApplicationForesightFailure : (ushort)0,
+                    awakened is null ? [] : [awakened]),
+                $"0x02a0 dual foresight preview key {req.Key} for Awakener's Orb from item {req.FirstTargetId} "
+                + $"onto item {req.SecondTargetId}: {(awakened is null ? "refused" : "preview")}");
+            return;
+        }
         var previews = new List<Item>(2);
         Item? firstPreview = await ComputeForesightPreview(player, usedSpot, currency, firstSpot, first, stash);
         if (firstPreview is not null) previews.Add(firstPreview);

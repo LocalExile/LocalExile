@@ -32,48 +32,15 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0073 {what}: not handled: {hex}");
             return;
         }
-        if (usedSpot.Tab is int publicTab && stash.IsPublic(publicTab))
+        if (AwakenRefusal(player, stash, usedSpot, used, donorSpot, donor, targetSpot, target) is var (why, code))
         {
-            Refused($"the currency is in public stash tab {publicTab}");
+            Refused(why);
+            if (code is ushort error)
+                await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, error);
             return;
         }
-        foreach (var (spot, item) in new[] { (usedSpot, used), (donorSpot, donor), (targetSpot, target) })
-            if (spot.Tab is null && GameEvents.HoldsItems(player, spot.Row))
-            {
-                Refused($"row {spot.Row} keeps item {item.Id}");
-                return;
-            }
-        foreach (var (spot, item) in new[] { (donorSpot, donor), (targetSpot, target) })
-        {
-            if (item.Item.MercenaryLocked || spot.Tab is null && spot.Row == PlayerInventories.MercenaryTemporary)
-            {
-                Refused($"item {item.Id} is locked mercenary gear");
-                return;
-            }
-            ushort? error = RefusedOnWorn(player, used.Item, spot) ? InstanceItems.ItemErrorItemEquipped
-                : item.Item.Mirrored ? InstanceItems.ItemErrorItemMirrored
-                : ItemModStats.IsLockedByCorruption(item.Item, ItemsFor(player).Mods) ? InstanceItems.ItemErrorTargetCorrupted : null;
-            if (error is ushort code)
-            {
-                Refused($"item {item.Id} is {(code == InstanceItems.ItemErrorItemEquipped ? "equipped" : item.Item.Mirrored ? "mirrored" : "corrupted")}");
-                await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, code);
-                return;
-            }
-        }
-        // The donor is destroyed: a gem or jewel in its sockets would go with it, and what the game does with them is not
-        // known (neither the client nor Craft of Exile says), so such a donor is refused (a local rule).
-        if (donor.Item.Sockets.Any(s => s.Gem is not null))
-        {
-            Refused($"item {donor.Id} has something socketed");
-            return;
-        }
-        if ((GameEvents.FirstCurrencyRefusal(player, donor.Item, used.Item.TypeHash)
-            ?? GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash)) is { } objection)
-        {
-            Refused(objection);
-            return;
-        }
-        // A Hinekora's Lock on the target: its seed decides the result, and the lock is spent with the orb.
+        // A Hinekora's Lock on the target: its seed decides the result, and the lock is spent with the orb. The use
+        // commits the item a two-item preview (0x29e) showed for this orb and target, as the one-item path does.
         bool foreseeing = target.Item.Foreseeing;
         var random = foreseeing ? ItemRolls.ForeseeRandom(target.Item, used.Item.TypeHash) : AreaRng(player);
         if (InfluencedItems.Awaken(ItemsFor(player), RollsFor(player), donor.Item, target.Item, random, out string refusal) is not { } result)
@@ -81,7 +48,12 @@ public static partial class Game
             Refused(refusal);
             return;
         }
-        result = GameEvents.ResolveCurrencyCrafted(player, target.Item, result, used.Item.TypeHash, random, used.Item, preview: false);
+        bool cached = foreseeing && player.ForesightRequest is { Preview: not null } foresight
+            && foresight.TargetId == target.Id && foresight.CurrencyId == used.Id
+            && foresight.Seed == target.Item.ForeseeSeed;
+        result = cached ? player.ForesightRequest!.Value.Preview!
+            : GameEvents.ResolveCurrencyCrafted(player, target.Item, result, used.Item.TypeHash, random, used.Item,
+                preview: false);
         if (foreseeing)
         {
             player.ForesightRequest = null;
@@ -117,5 +89,52 @@ public static partial class Game
         await CheckCraftingAchievements(player, type.Id, target.Item, changed.Item);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0073 {what}: {changed.Item.Influences}; "
             + string.Join("; ", changed.Item.Mods.Select(ItemsFor(player).Mods.Describe)));
+    }
+
+    /// <summary>Why an Awakener's Orb may not take this donor and target, and the client's item error if it has one;
+    /// null when it may. Shared by the use (0x73) and its Hinekora's Lock preview (0x29e).</summary>
+    static (string Why, ushort? Error)? AwakenRefusal(Player player, AccountStash stash, ItemMoves.Spot usedSpot,
+        InventoryItem used, ItemMoves.Spot donorSpot, InventoryItem donor, ItemMoves.Spot targetSpot,
+        InventoryItem target)
+    {
+        if (usedSpot.Tab is int publicTab && stash.IsPublic(publicTab))
+            return ($"the currency is in public stash tab {publicTab}", null);
+        foreach (var (spot, item) in new[] { (usedSpot, used), (donorSpot, donor), (targetSpot, target) })
+            if (spot.Tab is null && GameEvents.HoldsItems(player, spot.Row))
+                return ($"row {spot.Row} keeps item {item.Id}", null);
+        foreach (var (spot, item) in new[] { (donorSpot, donor), (targetSpot, target) })
+        {
+            if (item.Item.MercenaryLocked || spot.Tab is null && spot.Row == PlayerInventories.MercenaryTemporary)
+                return ($"item {item.Id} is locked mercenary gear", null);
+            if (RefusedOnWorn(player, used.Item, spot))
+                return ($"item {item.Id} is equipped", InstanceItems.ItemErrorItemEquipped);
+            if (item.Item.Mirrored) return ($"item {item.Id} is mirrored", InstanceItems.ItemErrorItemMirrored);
+            if (ItemModStats.IsLockedByCorruption(item.Item, ItemsFor(player).Mods))
+                return ($"item {item.Id} is corrupted", InstanceItems.ItemErrorTargetCorrupted);
+        }
+        // The donor is destroyed: a gem or jewel in its sockets would go with it, and what the game does with them is
+        // not known (neither the client nor Craft of Exile says), so such a donor is refused (a local rule).
+        if (donor.Item.Sockets.Any(s => s.Gem is not null)) return ($"item {donor.Id} has something socketed", null);
+        return (GameEvents.FirstCurrencyRefusal(player, donor.Item, used.Item.TypeHash)
+            ?? GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash)) is { } objection
+            ? (objection, null) : null;
+    }
+
+    /// <summary>The Hinekora's Lock preview of an Awakener's Orb (C→S 0x29e names the donor first, the target second):
+    /// the awakened target from its Lock seed, the item the use then commits; null when the use would be
+    /// refused.</summary>
+    static Item? AwakenPreview(Player player, AccountStash stash, ItemMoves.Spot usedSpot, InventoryItem used,
+        ItemMoves.Spot donorSpot, InventoryItem donor, ItemMoves.Spot targetSpot, InventoryItem target)
+    {
+        if (!target.Item.Foreseeing || donor.Id == target.Id) return null;
+        if ((usedSpot.Tab is not null || donorSpot.Tab is not null || targetSpot.Tab is not null)
+            && !StashItemsUsable(player)) return null;
+        if (AwakenRefusal(player, stash, usedSpot, used, donorSpot, donor, targetSpot, target) is not null) return null;
+        var random = ItemRolls.ForeseeRandom(target.Item, used.Item.TypeHash);
+        if (InfluencedItems.Awaken(ItemsFor(player), RollsFor(player), donor.Item, target.Item, random, out _) is not
+            { } result) return null;
+        result = GameEvents.ResolveCurrencyCrafted(player, target.Item, result, used.Item.TypeHash, random, used.Item,
+            preview: true);
+        return ItemRolls.ClearForesee(result);
     }
 }

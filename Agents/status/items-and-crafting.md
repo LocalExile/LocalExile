@@ -256,7 +256,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   split. Refusals follow the client's checks (veiled, influenced, synthesised, corrupted, mirrored, socketed, not
   rare). The second copy lands on the cursor, as on retail; only its art is flipped.
   Docs: [13](../docs/protocol/13-items.md).
-- **Hinekora's Lock** (server rules verified live; dual-item 0x29e and type 0x29f foresight wired, live check pending).
+- **Hinekora's Lock** (server rules verified live; the Awakener's Orb's two-item 0x29e preview live 2026-12-11; type
+  0x29f foresight wired, live check pending).
   Docs: [13](../docs/protocol/13-items.md), "Hinekora's Lock", [evidence](../docs/re/hinekora-lock.md).
   Anointing clears the foresight.
 - Labyrinth Divine Font crafting (0x246/0x2a2/0x245/0x247/0x2a3) is wired.

@@ -1296,6 +1296,10 @@ The 0x71 commit uses the preview stored for the matching key/currency/target/see
 preview item and the committed item are byte-for-byte the same payload. Bench, Harvest, essence and every successful
 currency clear the state; a refused modification keeps it.
 
+An Awakener's Orb asks with **C→S 0x029e** (28 bytes: key, the currency, then the donor and the target, each an
+inventory and an item id; live 2026-12-11). The preview is the awakened target from its Lock seed, and the 0x73 use
+commits that item (`AwakenPreview` and `AwakenRefusal` in `AwakenersOrb.cs`).
+
 The client's preview popup is the item popup's foresight element (`HinekoraForesightPopupIcon`,
 `HinekorasLockFutureSight`). The item popup's controller sends 0x29d when a currency is used in use mode on a
 foreseeing item; 0x2a0 status 0 shows the preview, any non-zero status plays `HinekorasLockFail`. The server-side
