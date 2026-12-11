@@ -209,7 +209,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   `fx_aura_effects`, `fx_rules`) and league-scoped `ModFxData` overlays drive conditional stats, charge scaling, aura
   effects, aliases, per-attribute stats, slot-gated item local stats, skill-specific stats, area modifiers, projected
   bundle `fx_rules` (`Bundles.ResolveBundleRules`, `MonsterRules` / `Grants` / `AreaGrants` with `include_rules`
-  guard), and 185 active built effect rules (verified against `world.db`, `ModCompat`, and Gateway tests).
+  guard), and 183 active built effect rules (verified against `world.db`, `ModCompat`, and Gateway tests).
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.
 - Surveillance increases damage taken around each living totem. Replacing or moving a totem updates its own affected area.
 
