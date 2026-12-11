@@ -1107,8 +1107,8 @@ public sealed partial class MercenaryModule
                 return;
         }
 
-        // 3. For non-Hire duels: if ShouldRecruit was checked, recruit as temporary ally (key 3) AND spawn allied body
-        if (run.ShouldRecruit)
+        // An over-level recruit cannot follow. Leave the current follower and its inventory intact.
+        if (run.ShouldRecruit && MercenaryTables.UsableBy(run.Level, player.Pools.Level))
         {
             await CompleteTemporaryRecruit(player, run, kind, build, at);
             return;
@@ -1153,7 +1153,11 @@ public sealed partial class MercenaryModule
                     ReviveCost = MercenaryTables.ReviveGoldCost(run.Level, build.Infamous),
                 };
                 roster.Slots[key] = hiredRecord;
-                if (joins) roster.InvitedKey = key;
+                if (joins)
+                {
+                    roster.InvitedKey = key;
+                    roster.InvitedBeforeTemporary = null;
+                }
             });
 
             if (assignedKey is byte k && PlayerInventories.MercenaryRowForKey(k) is byte row)
@@ -1227,15 +1231,10 @@ public sealed partial class MercenaryModule
                     LastAreaSeed = player.Seed,
                 };
                 roster.Slots[3] = tempRecord;
-                // The recruit follows at once (it is only worth having now). A permanent follower goes to the reserve and
-                // follows again when the recruit leaves: kept invited, it stayed out and the recruit was left standing as a
-                // static body that only said its line.
-                if (MercenaryTables.UsableBy(run.Level, player.Pools.Level))
-                {
-                    if (roster.InvitedKey is byte was && was != 3 && roster.Slots.ContainsKey(was))
-                        roster.InvitedBeforeTemporary = was;
-                    roster.InvitedKey = 3;
-                }
+                // Replacing one recruit with another keeps the same permanent follower in reserve.
+                if (roster.InvitedKey != 3)
+                    roster.InvitedBeforeTemporary = roster.InvitedKey;
+                roster.InvitedKey = 3;
             });
 
             var toPlace = run.GearItems.Count > 0 ? run.GearItems : MercenaryEquipment.ToInventoryItems(run.Equipment);
@@ -1256,7 +1255,7 @@ public sealed partial class MercenaryModule
                 "0x02c9 ruleset 0xa2 sub 3 insert temporary mercenary key 3");
 
         var latest = LoadRoster(player);
-        if (latest.InvitedKey == 3)
+        if (EffectiveInvitedKey(player, latest) == 3)
         {
             await Send(player, InstanceMercenaries.AreaSetInvited(3), "0x02c9 ruleset 0xa2 sub 6 invited temporary key 3");
             await SpawnActiveCompanionIfEligible(player, latest, at);

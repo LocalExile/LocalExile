@@ -601,7 +601,7 @@ public sealed partial class MercenaryModule
             await SayVoice(player, leaving.Kind, leaving.Build, "SetToReserve", "sent to the reserve");
         else if (wasInvited is byte reserved)
             await VoiceForKey(player, reserved, MercenaryWire.ReserveFunction, "SetToReserve", "sent to the reserve");
-        var roster = MutateRoster(player, r => r.InvitedKey = null);
+        MutateRoster(player, r => r.InvitedKey = r.InvitedBeforeTemporary = null);
         await DespawnCompanion(player);
         await Send(player, InstanceMercenaries.AreaSetInvited(null), "0x02c9 ruleset 0xa2 sub 6 reserve (none invited)");
         return true;
@@ -649,13 +649,13 @@ public sealed partial class MercenaryModule
         IReadOnlyList<uint> clearedIds = [];
         byte? invRow = PlayerInventories.MercenaryRowForKey(key);
         RosterState roster = new();
-        var dismissed = LoadRoster(player).Slots.GetValueOrDefault(key);
+        HiredMercenary? dismissed = null;
 
         Saves.Atomically(() =>
         {
             roster = MutateRoster(player, r =>
             {
-                if (!r.Slots.Remove(key)) return;
+                if (!r.Slots.Remove(key, out dismissed)) return;
                 removed = true;
                 if (r.InvitedBeforeTemporary == key) r.InvitedBeforeTemporary = null;
                 if (r.InvitedKey == key)
@@ -692,9 +692,10 @@ public sealed partial class MercenaryModule
         await Send(player, InstanceMercenaries.AreaRemove(key), $"0x02c9 ruleset 0xa2 sub 1 dismiss key {key}");
         if (wasInvited)
         {
-            await Send(player, InstanceMercenaries.AreaSetInvited(roster.InvitedKey),
-                roster.InvitedKey is byte back ? $"0x02c9 ruleset 0xa2 sub 6 key {back} follows again" : "0x02c9 ruleset 0xa2 sub 6 invited cleared on dismiss");
-            if (roster.InvitedKey is not null && !IsTownOrHideout(player))
+            byte? invited = EffectiveInvitedKey(player, roster);
+            await Send(player, InstanceMercenaries.AreaSetInvited(invited),
+                invited is byte back ? $"0x02c9 ruleset 0xa2 sub 6 key {back} follows again" : "0x02c9 ruleset 0xa2 sub 6 invited cleared on dismiss");
+            if (invited is not null && !IsTownOrHideout(player))
                 await SpawnActiveCompanionIfEligible(player, roster);
         }
         return true;
