@@ -22,7 +22,7 @@ public static class LeceHandshake
 
     static IReadOnlyDictionary<ushort, ModArea> areas = new Dictionary<ushort, ModArea>();
     static string? expected;
-    static readonly ConditionalWeakTable<Player, string> Sent = new(); // the digest each connection's handshake carried, "" for none
+    static readonly ConditionalWeakTable<Player, string> Sent = new(); // expected digest on a match, empty otherwise
 
     /// <summary>The server's mod areas and their digest; null or no areas turns the handshake off.</summary>
     public static void Configure(IReadOnlyList<ModArea> modAreas, string? digest)
@@ -38,9 +38,11 @@ public static class LeceHandshake
         if (expected is not { } mine || !TryReadClientHandshake(payload.Span, out ushort protocol, out string? theirs))
             return false;
         bool same = string.Equals(theirs, mine, StringComparison.OrdinalIgnoreCase);
-        Sent.AddOrUpdate(channel.Player, same ? mine : theirs ?? "");
+        Sent.AddOrUpdate(channel.Player, same ? mine : "");
+        string clientDigest = theirs is null ? "none"
+            : theirs.Length == 64 && theirs.All(char.IsAsciiHexDigit) ? theirs[..8] : "invalid";
         Console.WriteLine($"[lece] {channel.Player.Character.Name}: handshake, mod areas " + (same
-            ? "match" : $"differ (client {theirs ?? "none"}, server {mine}): no travel to them"));
+            ? "match" : $"differ (client {clientDigest}, server {mine[..Math.Min(8, mine.Length)]}): no travel to them"));
         await channel.SendRuleset(Client.DefaultRulesetId, ServerHandshake(protocol, mine), "lece ServerHandshake");
         return true;
     }

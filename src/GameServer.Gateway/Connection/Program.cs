@@ -37,12 +37,13 @@ try
     GameServer.Storage.ModAreaRows.Update(ClientTables.DefaultPath, modAreas, sqlLog);
     // The level generator's WorldAreas (the game files with the same areas) is read now: an area it cannot make, or
     // makes at another row, stops the start instead of the first time the area is generated.
-    if (modAreas.Count > 0 && File.Exists(GameServer.Data.Ggpk.GamePack.DefaultFile))
-        GameServer.Data.Dat.DatAppend.CheckRows(GameServer.Storage.ModAreaRows.RowsOf(ClientTables.DefaultPath),
-            GameServer.Data.Ggpk.GamePack.Default.Read("Data/WorldAreas.datc64"));
-    // LECE clients send the same digest in their handshake; travel to the mod areas needs a match (LeceHandshake).
-    LeceHandshake.Configure(modAreas, modAreas.Count == 0 ? null
-        : GameServer.Core.Accounts.ModAreaDigest.Compute(modAreas, GameServer.Storage.ModAreaRows.RowsOf(ClientTables.DefaultPath)));
+    if (modAreas.Count > 0)
+    {
+        var rows = GameServer.Storage.ModAreaRows.RowsOf(ClientTables.DefaultPath);
+        if (File.Exists(GameServer.Data.Ggpk.GamePack.DefaultFile))
+            GameServer.Data.Dat.DatAppend.CheckRows(rows, GameServer.Data.Ggpk.GamePack.Default.Read("Data/WorldAreas.datc64"));
+        LeceHandshake.Configure(modAreas, GameServer.Core.Accounts.ModAreaDigest.Compute(modAreas, rows));
+    }
 }
 catch (Exception e) when (e is GameServer.Storage.SqlUpdateException or IOException or InvalidDataException
     or System.Text.Json.JsonException or Microsoft.Data.Sqlite.SqliteException or GameServer.Data.Dat.DatFormatException)

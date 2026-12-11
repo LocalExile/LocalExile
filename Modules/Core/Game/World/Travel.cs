@@ -1377,7 +1377,7 @@ public static partial class Game
         if (LeceHandshake.Refusal(player, t.Area) is { } modArea)
         {
             t.Done?.Invoke(new() { Ok = false, Error = modArea });
-            await player.Commands!.Reply(modArea);
+            await PlayerOf(player).Tell(modArea);
             return;
         }
         foreach (var check in GameEvents.TravelRefusal.For(player))
