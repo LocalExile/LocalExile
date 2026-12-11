@@ -1491,9 +1491,13 @@ item overrides remain open. No extracted-data changes are required.
   Metamod); equal tiers are refused before spending.
 - **Orb of Unmaking**, used from the bag (C→S 0x58), grants one Atlas passive respec point and is consumed
   (CurrencyItems "Grants an atlas passive skill refund point"; [15](15-progression.md) §2).
-- **Orb of Binding** turns a normal uncorrupted weapon or armour piece into a rare (as Alchemy) with up to four linked
-  sockets: existing sockets keep their colour and added ones are White. The cap is the base's socket capacity plus the
-  item's local maximum-sockets stat; the item-level socket limit does not apply (it works below item level 25).
+- **Orb of Binding** checks the item (normal, not corrupted or mirrored, no socketed gem), rolls it rare as an Orb of
+  Alchemy (so no flask), then gives a weapon or armour piece up to four linked sockets: existing sockets keep their
+  colour and added ones are White. Anything else the Alchemy takes (maps, logbooks, rings, amulets, belts, jewels,
+  cluster jewels) keeps its sockets as they are (an Unset Ring keeps its one). The White sockets, the items taken and
+  the refusals follow a player's retail report (2026-12-11).
+  The cap is the base's socket capacity plus the item's local maximum-sockets stat; the item-level socket limit does
+  not apply (it works below item level 25).
 - **Tempering and Tailoring Orbs** (Heist module) add or replace a weapon or body armour Heist enchant: an equally
   likely row of `WeaponEnchantmentHeist*`/`ArmourEnchantmentHeist*` (no weights) up to the item level, never the
   White-socket or all-sockets-one-colour ones (3.29).

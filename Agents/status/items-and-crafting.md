@@ -194,9 +194,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Orb of Unmaking** (live 2026-12-11: the Atlas shows the points and a removal takes one): grants one Atlas respec
   point.
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
-- **Orb of Binding and the Tainted family** (local rules; the Tainted orbs live 2026-11-14).
-  Binding makes up to four linked sockets (existing ones keep their colour, added ones are White), capped by the base
-  capacity plus the item's local max-sockets stat, also below item level 25.
+- **Orb of Binding** (not checked live): up to four linked sockets (existing ones keep their colour, added ones White,
+  more than four lost), capped by the base capacity plus the item's local max-sockets stat, also below item level 25;
+  anything else an Orb of Alchemy takes keeps its sockets.
+  Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
+- **The Tainted family** (local rules; live 2026-11-14).
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - **Orb of Conflict** (local rule, not checked live): the lower of the Eater and Exarch implicits rises more often.
   Docs: [13](../docs/protocol/13-items.md), "Eldritch Ichors and Embers".
