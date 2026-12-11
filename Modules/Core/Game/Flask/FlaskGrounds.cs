@@ -124,6 +124,20 @@ public static partial class Game
         return PublishFlaskChanges(player);
     }
 
+    static void CreateFreezeRewardGroundLocked(Player player, SpawnedMonster target, FlaskGrounds.Kind kind, double now,
+        IReadOnlyDictionary<uint, int> stats)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var at = target.Walk.Position(now);
+        const int radius = 14;
+        const double seconds = 3;
+        var ground = kind == FlaskGrounds.Kind.ConsecratedGround
+            ? CreateOwnConsecratedGroundLocked(player, at, radius, now + seconds, stats)
+            : new FlaskGrounds.Ground(kind, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, kind, at, radius));
+        player.FlaskGrounds.Add(ground);
+        PresentNearby(player);
+    }
+
     static void MaybeCreateProfaneGroundLocked(Player player, (int X, int Y) at, IReadOnlyDictionary<uint, int> playerStats)
     {
         int chance = FlaskGrounds.ProfaneChance(name => name is var key ? playerStats.GetValueOrDefault(key) : 0);
