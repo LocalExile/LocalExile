@@ -2368,22 +2368,7 @@ public static partial class Game
                 return;
             double now = ProjectileWorldTime(player);
             origin = player.Walk.Position(now);
-            var own = SupportedSkill(player, skillId).Stats;
-            var playerStats = CharacterPlayerStats(player);
-            int travelPct = GolemStat(own, Stat.SkillMaximumTravelDistancePlusPct)
-                + GolemStat(playerStats, Stat.SkillMaximumTravelDistancePlusPct);
-            var resolvedAim = aim;
-            if (targetId is uint tid && player.Area.Monsters.TryGetValue(tid, out var target)
-                && !target.Dead && target.Life > 0 && target.Variety is { ObjectSize: >= 1 and <= 128 } variety)
-            {
-                var targetPos = target.Walk.Position(now);
-                if (InstantLocationSkill.ObjectAim(origin, targetPos, 1, variety.ObjectSize - 1) is { } trace)
-                    resolvedAim = trace.End;
-                else
-                    resolvedAim = targetPos;
-            }
-            if (!InstantLocationSkill.TryResolveLanding(player, origin, resolvedAim, travelPct, allowTerrainFallback: true, out landing))
-                landing = origin;
+            landing = WintryBlastLanding(player, skillId, origin, aim, targetId, now);
             if (landing != origin)
                 player.Walk.Teleport(landing.X, landing.Y, now);
         }
@@ -2394,6 +2379,48 @@ public static partial class Game
                 Immediate = true, ActionToken = actionToken, CooldownUse = cooldownUse, Repeat = repeat,
                 UseOverlay = new() { CriticalRoll = criticalRoll, Sacrifice = sacrifice, DamageMore = damageMore },
             });
+    }
+
+    static (int X, int Y) WintryBlastLanding(Player player, ushort skillId, (int X, int Y) origin,
+        (int X, int Y) aim, uint? targetId, double now)
+    {
+        var own = SupportedSkill(player, skillId).Stats;
+        int travelPct = GolemStat(own, Stat.SkillMaximumTravelDistancePlusPct)
+            + GolemStat(CharacterPlayerStats(player), Stat.SkillMaximumTravelDistancePlusPct);
+        if (targetId is uint id && player.Area.Monsters.TryGetValue(id, out var target)
+            && !target.Dead && target.Life > 0 && target.Variety is { ObjectSize: >= 1 and <= 128 } variety)
+        {
+            var position = target.Walk.Position(now);
+            aim = InstantLocationSkill.ObjectAim(origin, position, 1, variety.ObjectSize - 1)?.End ?? position;
+        }
+        return InstantLocationSkill.TryResolveLanding(player, origin, aim, travelPct, allowTerrainFallback: true, out var landing)
+            ? landing : origin;
+    }
+
+    static Action PrepareTriggeredWintryBlast(Player player, ProjectileSession session, ushort skillId,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, uint targetId,
+        (int X, int Y) aim, Func<bool> current)
+    {
+        var critical = CaptureSkillCriticalRoll(player, skillId);
+        var sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem, triggered: true);
+        bool Current() => current() && sacrifice.Current && player.PlayerLife > 0 && !InTown(player);
+        return () => session.Enqueue(async () =>
+        {
+            if (!Current()) return;
+            var now = ProjectileWorldTime(player);
+            var origin = player.Walk.Position(now);
+            var landing = WintryBlastLanding(player, skillId, origin, aim, targetId, now);
+            if (landing != origin)
+            {
+                if (await CommitTravelLanding(player, landing, Current) is not { } departure) return;
+                origin = departure;
+            }
+            await Hit(origin);
+            if (landing != origin) await Hit(landing);
+        });
+
+        Task Hit((int X, int Y) centre) => AreaSkillHit(player, skillId, gem, centre, centre,
+            immediate: true, sacrifice: sacrifice, criticalRoll: critical, triggeredCurrent: Current);
     }
 
     // Aura skills toggle: the first cast reserves their mana and puts their buff on the player, the next cast turns them
