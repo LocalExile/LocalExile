@@ -2,11 +2,15 @@ using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Modding;
+using GameServer.Data.Terrain.Generation;
 
 /// <summary>What the framework asks of the game. The <c>Game</c> module (Modules/Core/Game) gives it when it loads: the Gateway holds the
 /// connections, the state and the saves, and the module the rules. Agents/docs/dev/modules.md.</summary>
 public interface IGameLogic
 {
+    /// <summary>Collects additional exits and quest objects for the generated area.</summary>
+    void AddGeneratedObjects(string area, TerrainCache files, GenerationResult layout,
+        List<PlacedExit> exits, List<PlacedTileObject> questObjects) { }
     /// <summary>Validate an imported character's native progress against this game's rules, without saving it.</summary>
     void ValidateImportedBuild(GameServer.Core.Accounts.Character character, CharacterSaves.Save save) { }
     /// <summary>Claim this already active area's player updates after entry or game replacement.</summary>

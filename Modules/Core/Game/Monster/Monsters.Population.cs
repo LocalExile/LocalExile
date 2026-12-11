@@ -111,7 +111,9 @@ public static partial class Game
         bool useWetlandsFallback = false;
         // A boss a quest brings (an NPC that turns into it, a second form, an object's use: Quests.QuestSpawned) is not
         // placed with the area.
+        var vinktar = layout.Id == VinktarSquare.Area ? VinktarSquare.Plan(layout.Level) : null;
         bool Spawnable(int row) => Monsters.Find(row.ToString()) is { Supported: true } v && Emerges.CanPlace(v)
+            && !(vinktar is not null && (v.Row == VinktarSquare.AvatarRow || VinktarSquare.IsGuardian(v.Row)))
             && !(layout.Id == BossForms.MaelstromArea && v.Id == BossForms.MaelstromSecond)
             // The Apex Assembly rises once its three arms are augmented (Machinarium.cs).
             && !Machinarium.HoldsBoss(layout.Id, v.Id)
@@ -373,6 +375,16 @@ public static partial class Game
             spawns.AddRange(MapScarabBosses.Guards(player,
                 [.. MapShrines.Plan(shrineRooms.RoomObjects, walkable, player.Seed, mapMods).Select(p => (p.X, p.Y))], spawns, layout));
         spawns.AddRange(nests);
+        if (vinktar is not null)
+        {
+            int packId = spawns.Count == 0 ? 1 : spawns.Max(s => s.PackId) + 1;
+            foreach (var guard in vinktar.Guards)
+            {
+                var at = layout.Near((guard.Point.X, guard.Point.Y));
+                spawns.Add(new AreaPopulation.Spawn(guard.Row, at.X, at.Y, MonsterRarity.Unique, "Vinktar guardian")
+                    { PackId = packId++ });
+            }
+        }
         var directPlaced = new HashSet<(int Variety, int X, int Y)>();
         foreach (var chest in QuestsOf(player).Chests(layout.Id).Where(r => r.Guards is not null))
             foreach (var room in placedRooms.Where(r => !trialRooms.Contains(r) && r.Objects.Any(o => o.Type == chest.ChestType)))
