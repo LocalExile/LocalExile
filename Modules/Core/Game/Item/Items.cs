@@ -2474,8 +2474,20 @@ public static partial class Game
     }
 
     /// <summary>The result of applying a currency to an item, or null when the currency refuses the target. The random is
-    /// AreaRng(player) normally and <see cref="ItemRolls.ForeseeRandom"/> for a Hinekora preview/commit.</summary>
+    /// AreaRng(player) normally and <see cref="ItemRolls.ForeseeRandom"/> for a Hinekora preview/commit. On an item with
+    /// Memory Strands, a currency that adds random explicit mods rolls them at the item's modifier tier rating and then
+    /// spends strands.</summary>
     internal static Item? CurrencyResult(Player player, Item target, uint currencyTypeHash, Random random)
+    {
+        string? action = target.MemoryStrands > 0 && ItemsFor(player).ByHash(currencyTypeHash) is { } type
+            ? ItemsFor(player).CurrencyAction(type) : null;
+        if (!CurrencyEffects.SpendsMemoryStrands(action))
+            return CurrencyEffect(player, target, currencyTypeHash, random);
+        var result = ItemRolls.WithMemoryStrands(target.MemoryStrands, () => CurrencyEffect(player, target, currencyTypeHash, random));
+        return result is null ? null : result with { MemoryStrands = CurrencyEffects.SpendMemoryStrands(target, action!, random) };
+    }
+
+    static Item? CurrencyEffect(Player player, Item target, uint currencyTypeHash, Random random)
     {
         const string Wisdom = "Metadata/Items/Currency/CurrencyIdentification";
         var type = ItemsFor(player).ByHash(currencyTypeHash);
@@ -2840,7 +2852,9 @@ public static partial class Game
             : isEssence || type.Id is Wisdom or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling or CurrencyEffects.OrbOfAlchemy or CurrencyEffects.ChaosOrb or CurrencyEffects.DivineOrb or CurrencyEffects.BlessedOrb or CurrencyEffects.OrbOfScouring or CurrencyEffects.OrbOfTransmutation or CurrencyEffects.OrbOfAlteration or CurrencyEffects.OrbOfAugmentation or CurrencyEffects.RegalOrb or CurrencyEffects.ExaltedOrb or CurrencyEffects.OrbOfAnnulment or CurrencyEffects.AncientOrb or CurrencyEffects.ArmourersScrap or CurrencyEffects.BlacksmithsWhetstone or CurrencyEffects.OrbOfChance or CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt or VaalCorruption.DjinnOrb or VaalCorruption.VolatileOrb or CurrencyEffects.GlassblowersBauble or CurrencyEffects.GemcuttersPrism or CurrencyEffects.FracturingOrb or CurrencyEffects.LesserEldritchIchor or CurrencyEffects.GreaterEldritchIchor or CurrencyEffects.GrandEldritchIchor or CurrencyEffects.ExceptionalEldritchIchor or CurrencyEffects.LesserEldritchEmber or CurrencyEffects.GreaterEldritchEmber or CurrencyEffects.GrandEldritchEmber or CurrencyEffects.ExceptionalEldritchEmber
                 || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
             ? string.Join("; ", identified.Item.Mods.Select(ItemsFor(player).Mods.Describe))
-            : $"sockets {string.Join(" ", identified.Item.Sockets.Select(k => k.Colour))}; link groups {string.Join(",", identified.Item.Links ?? [])}"));
+            : $"sockets {string.Join(" ", identified.Item.Sockets.Select(k => k.Colour))}; link groups {string.Join(",", identified.Item.Links ?? [])}")
+            + (type.Id != CurrencyEffects.OrbOfRemembrance && target.Item.MemoryStrands != identified.Item.MemoryStrands
+                ? $"; memory strands {target.Item.MemoryStrands} -> {identified.Item.MemoryStrands}" : ""));
     }
 
     static Item? RollTaintedMythic(Player player, Item target, Random rng)

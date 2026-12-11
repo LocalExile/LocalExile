@@ -924,7 +924,42 @@ public static class CurrencyEffects
     static DelveTableCache _delveTables = new([], [], []);
 
     /// <summary>Builds the Delve fossil crafting lookup tables once at Gateway startup (<see cref="WorldLoader"/>).</summary>
-    public static void LoadGameData() => _delveTables = LoadDelveTables();
+    public static void LoadGameData()
+    {
+        _delveTables = LoadDelveTables();
+        _strandCosts = LoadStrandCosts();
+    }
+
+    /// <summary>ZanaInfluenceCostPerCurrency: the Memory Strand cost of each CurrencyItems action that adds random
+    /// explicit mods, and whether it scales with the mods already on the item (its unnamed BOOLEAN, set on every
+    /// add-a-mod-to-a-rare action).</summary>
+    static Dictionary<string, (int Cost, bool PerMod)> _strandCosts = [];
+
+    static Dictionary<string, (int Cost, bool PerMod)> LoadStrandCosts()
+    {
+        var costs = new Dictionary<string, (int, bool)>(StringComparer.Ordinal);
+        if (ClientTables.TableOrNull("ZanaInfluenceCostPerCurrency") is not { } table) return costs;
+        foreach (var row in table)
+            if (row.Text("Action") is { Length: > 0 } action)
+                costs[action] = (row.Int("Cost"), row.Has("__col2") && !row.IsNull("__col2") && row.Long("__col2") != 0);
+        return costs;
+    }
+
+    /// <summary>Whether a currency with this CurrencyItems action spends Memory Strands.</summary>
+    public static bool SpendsMemoryStrands(string? action) => action is not null && _strandCosts.ContainsKey(action);
+
+    /// <summary>The item's Memory Strands after a craft by <paramref name="action"/> (<see cref="SpendsMemoryStrands"/>)
+    /// added random explicit mods to <paramref name="before"/>: 0 to 2 × Cost are consumed (poewiki Memory strand,
+    /// measured on 3.29 by /u/Macookta: Chaos 0-50, essences 0-80). ESTIMATED: a uniform draw, and for the actions that
+    /// scale, a maximum of 2 × Cost × √(explicit mods before the craft), which fits the measured Exalted maxima 16, 22,
+    /// 26, 32 and 34 for 1-5 mods and Foulborn Exalted's 62 for 5.</summary>
+    public static byte SpendMemoryStrands(Item before, string action, Random random)
+    {
+        var (cost, perMod) = _strandCosts[action];
+        int explicits = before.Mods.Count(m => m.Section == ModSection.Explicit);
+        int max = (int)(2 * cost * (perMod ? Math.Sqrt(Math.Max(1, explicits)) : 1));
+        return (byte)Math.Max(0, before.MemoryStrands - random.Next(max + 1));
+    }
 
     static readonly IReadOnlyDictionary<string, string> EssenceClassColumns = new Dictionary<string, string>
     {
