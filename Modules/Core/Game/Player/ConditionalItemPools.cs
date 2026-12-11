@@ -353,6 +353,7 @@ public static partial class Game
         public bool AppliedBastionAttackedRecently;
         public bool AppliedBastionCastSpellRecently;
         public bool AppliedAugyreCriticalWindow;
+        public bool AppliedEverlastingSacrifice;
         // The poison count the pools were last built with (-1 before any build through PoolsFor).
         // The sources sum never reads the count, so the cached key keeps the count from the last sum
         // build; only this record can tell whether the pools still match the poison count now.

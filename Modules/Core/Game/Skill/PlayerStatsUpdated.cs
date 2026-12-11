@@ -30,6 +30,7 @@ public static partial class Game
         ReconcileDeathAura(player);
         ReconcileFaminebind(player);
         EnsureFortificationPools(player);
+        EnsureEverlastingSacrificePools(player, Get);
         ConfigureFortificationRecovery(player, player.Pools.Life, Get);
         ConfigureLeech(player, Get, CriticalOnLowLife(player, stats));
         ConfigureKillOnslaught(player, Get);

@@ -311,6 +311,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Acrobatics, The Agnostic, Solipsism, Runebinder, Ghost Dance, Divine Shield, Imbalanced Guard, Wicked Ward,
   Corrupted Soul and Transcendence resolve their defences and drawbacks (not checked live).
   Two-handed melee and mace stun modifiers, and doubled stun duration, apply on qualifying hits.
+- Everlasting Sacrifice empties full Energy Shield and raises maximum resistances for four seconds.
+- Pious Path mirrors Life regeneration to Energy Shield for allies covered by the creator's Consecrated Ground.
 - Ghost Dance and Divine Shield stop Energy Shield recharge, regeneration, leech and instant gains at Evasion or Armour
   (moving Armour while walking), and send the client a 0 recovery rate there so its globe stops at the ceiling.
   Shrine, daemon, essence and Breach hits feed Divine Shield and use a Ghost Shroud.
@@ -374,10 +376,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Some kill paths remain open.
 - Bane and Bane of Condemnation: independent chaos damage over time and linked Hex application. Damage and duration
   use the Hexes applied to each target. The Bane-specific buff presentation remains open.
-- Essence Drain: a surviving hit leaves a chaos damage over time that recovers life for its caster. The projectile
-  bursts where it stops and puts the debuff on nearby enemies without hitting them. Affected monsters show it, and
-  Contagion's spread carries it (except Essence Drain of Wickedness). Desperation drains the caster's Life and
-  Energy Shield while its debuff deals damage. Survivors support remains open.
+- Essence Drain regenerates Life from the active debuff's damage before mitigation. A surviving hit applies it.
+  Its projectile bursts where it stops, applying the debuff to nearby enemies without hitting them. Affected
+  monsters show the debuff. Contagion spreads it, except for Essence Drain of Wickedness. Desperation drains
+  the caster's Life and Energy Shield while its debuff deals damage. Survivors support remains open.
 - Mines, traps, channels, and proliferated ignites: mine detonation enforces arming and chain radius, Multiple Traps
   and Locus Mine use line/arc formations, Cold Snap ground expands over time, moving channels stop walking on silence
   retirement, Spectral Wolf/Tiger inherit claw crit mods, Energy Blade reconciles
