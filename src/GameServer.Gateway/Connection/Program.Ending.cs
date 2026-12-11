@@ -23,18 +23,10 @@ public partial class Program
         if (!player.Closed)
         {
             player.Connection.CloseReason ??= reason;
-            if (player.Connection.Outbox is { } outbox)
+            if (message is { Length: > 0 } && player.Connection.Outbox is { } outbox)
             {
-                if (player.TransferAccepted)
-                {
-                    try { await outbox(InstanceProtocol.Disconnect(InstanceProtocol.DisconnectTransferCode), "0x0026 transfer disconnect (0x0014)"); }
-                    catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException) { }
-                }
-                else if (message is { Length: > 0 })
-                {
-                    try { await outbox(InstanceChat.ChatLine(message), $"0x0017 chat line \"{message}\""); }
-                    catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException) { }
-                }
+                try { await outbox(InstanceChat.ChatLine(message), $"0x0017 chat line \"{message}\""); }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException) { }
             }
             // Closed stops the frame loops (WorldOutput.Close); closing the stream is what ends the pending read.
             player.Closed = true;

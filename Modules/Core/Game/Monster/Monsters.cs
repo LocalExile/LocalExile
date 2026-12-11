@@ -459,7 +459,9 @@ public static partial class Game
     static async Task EnsureMonsterTypeSent(Player player, MonsterCatalog.Variety variety, byte level,
         Func<bool>? ownedCurrent = null)
     {
-        if (player.MonsterTypes.Contains((variety.Row, level))) return;
+        bool registered;
+        lock (player.Area.MonsterTypes) registered = player.Area.MonsterTypes.Contains((variety.Row, level));
+        if (registered) return;
         string typeLog = $"0x0020 monster type {variety.Id}@{level} (row {variety.Row})";
         if (player.Area.Owned)
         {

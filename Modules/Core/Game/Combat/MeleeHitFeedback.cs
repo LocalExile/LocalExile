@@ -29,7 +29,9 @@ public static partial class Game
         ushort u3c = 0, u3e = 0;
         if (!blocked)
             ApplyNativeKnockback(knockback, ref flags, ref kind, ref angle, out u3c, out u3e);
-        return InstanceProtocol.ActionHit(attacker, impactArt is null ? sequence : (ushort)0xffff, target,
+        // Even sentinel 0xfffe when stunned avoids 3.29.3c FUN_141e97e20 ES stun suppression ((seq * 0x41a7) & 1).
+        ushort hitSequence = impactArt is null ? sequence : (ushort)(stunMs > 0 ? 0xfffe : 0xffff);
+        return InstanceProtocol.ActionHit(attacker, hitSequence, target,
             actionByte: actionByte, flags: flags, kind: kind, code: code, angle: angle, u34: stunMs,
             u3c: u3c, u3e: u3e, orderKey: orderKey, checkpoint: checkpoint);
     }

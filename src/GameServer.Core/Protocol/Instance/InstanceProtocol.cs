@@ -68,7 +68,8 @@ public static class InstanceProtocol
     /// default permission mode 0 (bit 6, instead of falling through to mode 3).</summary>
     public const byte EnterAreaDefaultHideoutPermissions = 0x78;
 
-    /// <summary>Default 3.29/3.30 EnterArea trailing party/social flags byte (+0x7b = 1, +0x7c = 1, +0x7d = 0).</summary>
+    /// <summary>Default 3.29/3.30 EnterArea trailing 3-bit <c>CosmeticDisplayFlags</c> byte
+    /// (<c>+0x7b/+0x7c/+0x7d</c> → <c>session +0xd5f8..+0xd5fa</c>, matching <c>0x01f3</c>).</summary>
     public const byte EnterAreaDefaultTailBits = 0x03;
 
     public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab>? stash = null, bool secondWeaponSet = false,
@@ -859,9 +860,6 @@ public static class InstanceProtocol
     /// or popup).</summary>
     public const ushort DisconnectId = 0x26;
     public const ushort DisconnectCleanCode = 0x2d2;
-    /// <summary>1-based <c>BackendErrors.dat</c> row 20 (<c>TransferredToInstance</c>): sent in S→C 0x26 when closing
-    /// the old instance connection after an area transfer (retail 3.30 capture: <c>0026 0014 0000</c>).</summary>
-    public const ushort DisconnectTransferCode = 0x0014;
 
     public static byte[] Disconnect(ushort code = DisconnectCleanCode, string message = "") =>
         new LoginWriter().U16(DisconnectId).U16(code).WStr(message).ToArray();

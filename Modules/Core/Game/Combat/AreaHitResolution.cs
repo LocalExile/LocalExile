@@ -20,7 +20,6 @@ public static partial class Game
         StunHit Stun,
         SpawnedMonster.NativeKnockback? NativeKnockback,
         bool StopLoop,
-        bool BlockedFlinched = false,
         bool Evaded = false,
         bool MonsterBlocked = false,
         byte BlockedAngle = 0,
@@ -1333,12 +1332,6 @@ public static partial class Game
                                 $"0x01af {gem.Name} on monster 0x{id:x} blocked (sequence 0x{state.FeedbackSequence:x4})");
                     }
                     continue;
-                }
-                if (outcome.BlockedFlinched)
-                {
-                    if (overlay.ScheduledSession is { } scheduledBlocked)
-                        scheduledBlocked.Enqueue(() => PublishMinionOutcomes(player));
-                    else await PublishMinionOutcomes(player);
                 }
                 if (outcome.Applied is not { } hit) continue;
 

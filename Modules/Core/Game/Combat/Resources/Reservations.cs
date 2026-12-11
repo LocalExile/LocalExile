@@ -204,7 +204,7 @@ public static partial class Game
         if (rawPercentBp <= 0 || maxPool == 0) return ((uint)Math.Max(0, totalReserved), 0);
         ushort bp = (ushort)Math.Clamp(rawPercentBp, 0L, 10000L);
         static int ClientPctReserved(uint max, ushort basisPoints) =>
-            basisPoints == 0 ? 0 : (int)Math.Ceiling((double)max * basisPoints / 10000.0);
+            basisPoints == 0 ? 0 : (int)MathF.Ceiling((float)basisPoints * (float)max * 0.0001f);
         int pctPoints = ClientPctReserved(maxPool, bp);
         if (pctPoints > totalReserved)
         {

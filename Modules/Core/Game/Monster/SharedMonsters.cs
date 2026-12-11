@@ -225,6 +225,7 @@ public static partial class Game
         if (!m.Asleep && nearest > WakeZoneTileRadius)
         {
             m.Asleep = true;
+            EquipmentStancesShown(view).Remove(id);
             if (!corpse)
             {
                 m.Walk.StopAt(now);
@@ -399,7 +400,7 @@ public static partial class Game
         void AddRow(int row, byte lvl)
         {
             if (row is < 0 or > ushort.MaxValue) return;
-            if (Monsters.Find(row.ToString()) is not { Supported: true }) return;
+            if (Monsters.Find(row) is not { Supported: true }) return;
             var entry = ((ushort)row, lvl);
             if (seen.Add(entry)) list.Add(entry);
         }

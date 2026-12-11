@@ -384,6 +384,16 @@ public sealed class WorldOutput
         record.Kind == OutputRecord.RecordKind.Remove ? record.Object : null,
         record.Kind != OutputRecord.RecordKind.Immediate, record.SharedView);
 
+    internal void CollectPendingCreateIds(ref List<uint>? into)
+    {
+        lock (sync)
+        {
+            for (int i = 0; i < frame.Count; i++)
+                if (frame[i].Creates is { } obj)
+                    (into ??= []).Add(obj.Id);
+        }
+    }
+
     public Frame TakeFrame()
     {
         lock (sync)

@@ -231,20 +231,16 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickMapRunBoss(player)));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickSporeguardFungalGround(player, Rules.AreaTime(player))));
         GameEvents.MonsterKilled.Add(module.Manifest.Id, kill => Rules.TickMapRunBoss(kill.Player, force: true));
-        // A dead monster's debuffs come off: each player's step for it. Also guarantee Stat.IsDead = 1 and
-        // S→C 0x0261 Actor::OnKill across every kill path (including projectile kills; deduplicated per monster).
-        GameEvents.MonsterKilled.Add(module.Manifest.Id, async kill =>
+        // A dead monster's debuffs come off: each player's step for it.
+        GameEvents.MonsterKilled.Add(module.Manifest.Id, kill =>
         {
             // A Misery proximity shield dies with its monster: the counter is a hot-path guard, not a state that
             // outlives the monster (nothing would ever decrement it for a monster that leaves the area).
             MapEssences.ClearProximityShield(kill.Player, kill.Monster.ObjectId);
             if (kill.Player.Area.Monsters.TryGetValue(kill.Monster.ObjectId, out var killedMonster))
-            {
                 Rules.CleanupDeadMonsterLocked(kill.Player.Area, kill.Monster.ObjectId, killedMonster);
-                Rules.SetStats(kill.Player, kill.Monster.ObjectId, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
-                await Rules.EmitActorOnKill(kill.Player, kill.Monster.ObjectId, killedMonster);
-            }
             foreach (var p in kill.Player.Frames.Players()) global::Game.MonsterDebuffsChanged(p, kill.Monster.ObjectId);
+            return Task.CompletedTask;
         });
         GameEvents.MonsterKilled.Add(module.Manifest.Id, global::Game.DeathsOathKilled);
         GameEvents.Kill.Add(module.Manifest.Id, global::KingInMists.CommitKill);

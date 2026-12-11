@@ -256,7 +256,7 @@ public static partial class Game
                     ushort speed = 0, distance = 0;
                     if (enemy.NativeKnockbackPending is not null)
                         ConsumeNativeKnockbackLocked(enemy, ref flags, ref kind, ref angle, out speed, out distance);
-                    session.World(player.Id, InstanceProtocol.ActionHit(player.Id, 0xffff, id,
+                    session.World(player.Id, InstanceProtocol.ActionHit(player.Id, (ushort)(stunMs > 0 ? 0xfffe : 0xffff), id,
                         flags: flags, kind: kind, code: HitCode(resisted), angle: angle, u34: stunMs, u3c: speed, u3e: distance));
                 }
             }

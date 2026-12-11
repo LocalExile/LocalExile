@@ -282,6 +282,7 @@ public static partial class Game
                 {
                     foreach (var update in batch[..^1])
                         if (update.Length > 0) player.Area.Objects.RecordDirect(id, update, AreaDelta.Kind.World, player, log);
+                    player.Area.Objects.RecordDirect(id, destroy, AreaDelta.Kind.World, player, null);
                     player.Area.Objects.RecordDirect(id, batch[^1], AreaDelta.Kind.Remove, player, log);
                 }
                 return [.. batch[..^1].SelectMany(record => record), .. destroy, .. batch[^1]];
@@ -320,7 +321,10 @@ public static partial class Game
             {
                 sent = true;
                 if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
+                {
+                    player.Area.Objects.RecordDirect(id, destroy, AreaDelta.Kind.World, player, null);
                     player.Area.Objects.RecordDirect(id, remove, AreaDelta.Kind.Remove, player, log);
+                }
                 return [.. destroy, .. remove];
             });
             return sent;

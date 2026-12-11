@@ -428,8 +428,9 @@ public static partial class Game
                 ushort hitFlags = (ushort)(MonsterHitFlags(blocked: false, critical)
                     | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
                     | (hit.Life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
-                // Immediate kind 3 before the life update reaches the client's result consumer; 0xffff has no consuming action.
-                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionHit(player.Id, 0xffff, id,
+                // Immediate kind 3 before the life update reaches the client's result consumer; 0xfffe/0xffff have no
+                // consuming action, and even 0xfffe avoids 3.29.3c FUN_141e97e20 ES stun suppression ((seq * 0x41a7) & 1).
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionHit(player.Id, (ushort)(stunMs > 0 ? 0xfffe : 0xffff), id,
                     flags: hitFlags, kind: 0x03, code: HitCode(mitigated),
                     angle: HitAngle(to.X - origin.X, to.Y - origin.Y), u34: stunMs),
                     aura.Name + " triggered hit", id, m, WorldId: player.Id));

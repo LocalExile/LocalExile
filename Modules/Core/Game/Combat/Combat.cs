@@ -1089,21 +1089,14 @@ public static partial class Game
             {
                 byte blockAngle = HitAngle(target.X - stop.X, target.Y - stop.Y);
                 var blockOrder = HitOrder(player, player.Id);
-                bool blockStunRolled = false;
-                await SendWorldRecord(player, player.Id, [],
-                    $"0x01af player hit on monster 0x{targetId:x} blocked (sequence 0x{use.Sequence:x4})",
-                    atGate: () =>
-                    {
-                        blockStunRolled = true;
-                        ushort blockMs = blockedStun is { } blocked
-                            ? RollActionHitRecoveryLocked(player, targetId, m, blocked, AreaTime(player), AreaRng(player), log: true)
-                            : (ushort)0;
-                        return MeleeHitFeedback(player.Id, use.Sequence, targetId, hitCode, blockAngle, critical,
-                            impactArt: null, orderKey: blockOrder.Key, checkpoint: blockOrder.Hit,
-                            stunMs: blockMs, blocked: true);
-                    });
-                if (!blockStunRolled && blockedStun is { } fallbackBlocked)
-                    RollActionHitRecoveryLocked(player, targetId, m, fallbackBlocked, AreaTime(player), AreaRng(player), log: true);
+                ushort blockMs = blockedStun is { } blocked
+                    ? RollActionHitRecoveryLocked(player, targetId, m, blocked, AreaTime(player), AreaRng(player), log: true)
+                    : (ushort)0;
+                await SendWorldRecord(player, player.Id,
+                    MeleeHitFeedback(player.Id, use.Sequence, targetId, hitCode, blockAngle, critical,
+                        impactArt: null, orderKey: blockOrder.Key, checkpoint: blockOrder.Hit,
+                        stunMs: blockMs, blocked: true),
+                    $"0x01af player hit on monster 0x{targetId:x} blocked (sequence 0x{use.Sequence:x4})");
                 return true;
             }
             ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
@@ -1119,24 +1112,17 @@ public static partial class Game
             // killing-blow audio (0x8000); 0x1b1 stays authoritative on life.
             var order = HitOrder(player, player.Id);
             byte hitAngle = HitAngle(target.X - stop.X, target.Y - stop.Y);
-            bool stunRolled = false;
-            await SendWorldRecord(player, player.Id, [],
-                $"0x01af player hit on monster 0x{targetId:x} (sequence 0x{use.Sequence:x4})",
-                atGate: () =>
-                {
-                    stunRolled = true;
-                    ushort stunMs = RollActionHitRecoveryLocked(player, targetId, m, stun, AreaTime(player), AreaRng(player), log: true);
-                    ushort hitFlags = (ushort)(0x4201 | (critical ? 0x0020 : 0)
-                        | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
-                        | (life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
-                    byte hitKind = 0x03, angle = hitAngle;
-                    ApplyNativeKnockback(nativeKnockback, ref hitFlags, ref hitKind, ref angle, out ushort hitU3c, out ushort hitU3e);
-                    return InstanceProtocol.ActionHit(player.Id, use.Sequence, targetId,
-                        flags: hitFlags, kind: hitKind, code: hitCode, angle: angle, u34: stunMs,
-                        u3c: hitU3c, u3e: hitU3e, orderKey: order.Key, checkpoint: order.Hit);
-                });
-            if (!stunRolled)
-                RollActionHitRecoveryLocked(player, targetId, m, stun, AreaTime(player), AreaRng(player), log: true);
+            ushort stunMs = RollActionHitRecoveryLocked(player, targetId, m, stun, AreaTime(player), AreaRng(player), log: true);
+            ushort hitFlags = (ushort)(0x4201 | (critical ? 0x0020 : 0)
+                | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
+                | (life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
+            byte hitKind = 0x03, angle = hitAngle;
+            ApplyNativeKnockback(nativeKnockback, ref hitFlags, ref hitKind, ref angle, out ushort hitU3c, out ushort hitU3e);
+            await SendWorldRecord(player, player.Id,
+                InstanceProtocol.ActionHit(player.Id, use.Sequence, targetId,
+                    flags: hitFlags, kind: hitKind, code: hitCode, angle: angle, u34: stunMs,
+                    u3c: hitU3c, u3e: hitU3e, orderKey: order.Key, checkpoint: order.Hit),
+                $"0x01af player hit on monster 0x{targetId:x} (sequence 0x{use.Sequence:x4})");
             if (stored > 0)
                 await SendWorldRecord(player, player.Id,
                     SecondaryHitFeedback(player.Id, targetId, hitAngle, killingBlow: life == 0,
@@ -4416,18 +4402,11 @@ public static partial class Game
             var (px, py) = player.Walk.Position(now);
             var (mx, my) = m.Walk.Position(now);
             byte hitAngle = HitAngle(mx - px, my - py);
-            bool stunRolled = false;
-            await SendWorldRecord(player, player.Id, [],
-                !log ? null : $"0x01af player hit on monster 0x{id:x} (skill, sequence 0x{sequence:x4})",
-                atGate: () =>
-                {
-                    stunRolled = true;
-                    ushort stunMs = RollActionHitRecoveryLocked(player, id, m, effectiveStun, AreaTime(player), AreaRng(player), log);
-                    return MeleeHitFeedback(player.Id, sequence, id, hitCode, hitAngle, critical, impactArt,
-                        order.Key, order.Hit, knockback, actionByte: actionByte, stunMs: stunMs, killingBlow: life == 0);
-                });
-            if (!stunRolled)
-                RollActionHitRecoveryLocked(player, id, m, effectiveStun, AreaTime(player), AreaRng(player), log);
+            ushort stunMs = RollActionHitRecoveryLocked(player, id, m, effectiveStun, now, AreaRng(player), log);
+            await SendWorldRecord(player, player.Id,
+                MeleeHitFeedback(player.Id, sequence, id, hitCode, hitAngle, critical, impactArt,
+                    order.Key, order.Hit, knockback, actionByte: actionByte, stunMs: stunMs, killingBlow: life == 0),
+                !log ? null : $"0x01af player hit on monster 0x{id:x} (skill, sequence 0x{sequence:x4})");
             if (impaleReflected)
                 await SendWorldRecord(player, player.Id,
                     SecondaryHitFeedback(player.Id, id, hitAngle, killingBlow: life == 0, order.Key, order.Hit),
@@ -4442,24 +4421,19 @@ public static partial class Game
             var hitOrder = HitOrder(player, player.Id);
             byte code = HitCodeWithVariation(hitCode, damage, m.MaxLife, critical || life == 0);
             byte baseAngle = HitAngle(mx - px, my - py);
-            bool stunRolled = false;
-            await SendWorldRecord(player, player.Id, [],
-                !log ? null : $"0x01af spell/area hit on monster 0x{id:x} (sequence 0x{sequence:x4})",
-                atGate: () =>
-                {
-                    stunRolled = true;
-                    ushort stunMs = RollActionHitRecoveryLocked(player, id, m, effectiveStun, AreaTime(player), AreaRng(player), log);
-                    ushort flags = (ushort)(0x4000 | HitTypeFlag(code) | (critical ? 0x0020 : 0)
-                        | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
-                        | (life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
-                    byte kind = 0x03, angle = baseAngle;
-                    ApplyNativeKnockback(knockback, ref flags, ref kind, ref angle, out ushort u3c, out ushort u3e);
-                    return InstanceProtocol.ActionHit(player.Id, sequence == 0 ? (ushort)0xffff : sequence, id,
-                        actionByte: actionByte, flags: flags, kind: kind, code: code, angle: angle, u34: stunMs,
-                        u3c: u3c, u3e: u3e, orderKey: hitOrder.Key, checkpoint: hitOrder.Hit);
-                });
-            if (!stunRolled)
-                RollActionHitRecoveryLocked(player, id, m, effectiveStun, AreaTime(player), AreaRng(player), log);
+            ushort stunMs = RollActionHitRecoveryLocked(player, id, m, effectiveStun, now, AreaRng(player), log);
+            ushort flags = (ushort)(0x4000 | HitTypeFlag(code) | (critical ? 0x0020 : 0)
+                | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
+                | (life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
+            byte kind = 0x03, angle = baseAngle;
+            ApplyNativeKnockback(knockback, ref flags, ref kind, ref angle, out ushort u3c, out ushort u3e);
+            // Even sentinel 0xfffe when stunned avoids 3.29.3c FUN_141e97e20 ES stun suppression ((seq * 0x41a7) & 1).
+            ushort hitSeq = sequence == 0 ? (ushort)(stunMs > 0 ? 0xfffe : 0xffff) : sequence;
+            await SendWorldRecord(player, player.Id,
+                InstanceProtocol.ActionHit(player.Id, hitSeq, id,
+                    actionByte: actionByte, flags: flags, kind: kind, code: code, angle: angle, u34: stunMs,
+                    u3c: u3c, u3e: u3e, orderKey: hitOrder.Key, checkpoint: hitOrder.Hit),
+                !log ? null : $"0x01af spell/area hit on monster 0x{id:x} (sequence 0x{sequence:x4})");
             if (impaleReflected)
                 await SendWorldRecord(player, player.Id,
                     SecondaryHitFeedback(player.Id, id, baseAngle, killingBlow: life == 0, hitOrder.Key, hitOrder.Hit),
@@ -5001,17 +4975,26 @@ public static partial class Game
     sealed class KillNotified { public int Sent; }
     static readonly RuleTable<SpawnedMonster, KillNotified> ActorOnKillSent = new();
 
+    /// <summary>Builds <c>S→C 0x0261 Actor::OnKill</c> once per monster kill, notifying the client's Actor observers
+    /// (kill counter + on-kill effects, <c>0x141e9c0f0</c>) for <paramref name="creditedId"/>.</summary>
+    internal static byte[]? TryBuildActorOnKill(Player player, uint victimId, SpawnedMonster m, uint creditedId)
+    {
+        if (player.Closed || player.LeavingArea || !m.Hostile || creditedId == 0) return null;
+        if (creditedId != player.Id && !player.Area.Monsters.ContainsKey(creditedId)) return null;
+        if (Interlocked.Exchange(ref ActorOnKillSent.GetOrCreateValue(m).Sent, 1) != 0) return null;
+        var order = HitOrder(player, creditedId);
+        return InstanceProtocol.ActorOnKill(creditedId, victimId, creditedId, flag: false,
+            orderKey: order.Key, checkpoint: order.Hit);
+    }
+
     /// <summary>Emits <c>S→C 0x0261 Actor::OnKill</c> once per monster kill, notifying the client's Actor observers
     /// (kill counter + on-kill effects, <c>0x141e9c0f0</c>).</summary>
-    internal static async Task EmitActorOnKill(Player player, uint victimId, SpawnedMonster m)
+    internal static async Task EmitActorOnKill(Player player, uint victimId, SpawnedMonster m, uint? creditedId = null)
     {
-        if (player.Closed || player.LeavingArea || !m.Hostile) return;
-        if (Interlocked.Exchange(ref ActorOnKillSent.GetOrCreateValue(m).Sent, 1) != 0) return;
-        var order = HitOrder(player, player.Id);
-        await SendWorldRecord(player, player.Id,
-            InstanceProtocol.ActorOnKill(player.Id, victimId, player.Id, flag: false,
-                orderKey: order.Key, checkpoint: order.Hit),
-            $"0x0261 actor on kill player=0x{player.Id:x} victim=0x{victimId:x}");
+        uint killerId = creditedId ?? player.Id;
+        if (TryBuildActorOnKill(player, victimId, m, killerId) is not { } packet) return;
+        await SendWorldRecord(player, killerId, packet,
+            $"0x0261 actor on kill killer=0x{killerId:x} victim=0x{victimId:x}");
     }
 
     static async Task MonsterKilledBy(Player player,

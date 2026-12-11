@@ -50,7 +50,7 @@ public static partial class Game
     // __col51 == 0x33 (ChayulaLeague), plus hardcoded HASH16s HeistHub (0xb5be), HeistHubEndless (0x3064), and
     // KalguuranSettlersLeague / Kingsmarch (0x8f53). Combat hubs like Delve_Hub (Mine Encampment), Delve_Main,
     // Delve_Endless, and Menagerie_Hub are intentionally NOT excluded and allow pausing as on retail.
-    static HashSet<ushort> NonPausableAreaHashes = [0xb5be, 0x3064, 0x8f53, 0xcb44, 0xfe2f];
+    static volatile HashSet<ushort> NonPausableAreaHashes = [0xb5be, 0x3064, 0x8f53, 0xcb44, 0xfe2f];
 
     public static void LoadPauseData()
     {
@@ -63,7 +63,7 @@ public static partial class Game
                 bool nonPausable = r.BoolOrNull("IsTown") == true
                     || r.BoolOrNull("IsHideout") == true
                     || r.BoolOrNull("IsLabyrinthAirlock") == true
-                    || (r.IntOrNull("PVPType") ?? 0) != 0
+                    || !r.IsNull("PVPType")
                     || r.IntOrNull("__col51") == 0x33;
                 if (nonPausable) excluded.Add((ushort)h);
             }

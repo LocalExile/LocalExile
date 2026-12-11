@@ -45,8 +45,13 @@ public static partial class Game
                 HitAnimations = Monsters.TakeHit(variety.Id) };
             player.RampageWorld.Actors[id] = new(id, epoch, weapon, actorLevel, now + lifetime, now, effect);
             var bytes = new WorldRecordBuilder(player, admission);
-            if (player.MonsterTypes.Add((variety.Row, actorLevel)))
+            bool added;
+            lock (player.Area.MonsterTypes) added = player.Area.MonsterTypes.Add((variety.Row, actorLevel));
+            if (added)
+            {
+                player.Connection.SentMonsterTypes.TryAdd(((ushort)variety.Row, actorLevel), 0);
                 bytes.Immediate(InstanceEntities.MonsterTypes([((ushort)variety.Row, actorLevel)], preload: 0));
+            }
             uint type = InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, actorLevel));
             bytes.Create(id, InstanceEntities.CreateObject(id, type, blob.Blob()));
             bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));

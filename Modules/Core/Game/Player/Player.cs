@@ -3009,7 +3009,7 @@ public static partial class Game
                     hideoutEditable: ownHideout,
                     paused: player.Paused,
                     hasOpenPortals: hasOpenPortals,
-                    tailBits: InstanceProtocol.EnterAreaDefaultTailBits)));
+                    tailBits: mtxFlags)));
             int partySize = Math.Max(1, player.PartySize);
             messages.Add(($"0x0231 party modifiers: {partySize} player(s)",
                 InstanceSocial.PartyModifiers((ushort)(100 + 100 * (partySize - 1)), (byte)partySize, 0)));

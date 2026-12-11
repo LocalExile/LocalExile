@@ -69,30 +69,29 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
         }
     }
 
-    /// <summary>Takes all queued frame-synced <c>0x001b</c> ticks once prior input batches have been handled, computing
-    /// the elapsed <paramref name="serverDelayMs"/> since the newest tick arrived and coalescing them into one
-    /// <paramref name="ackIndex"/> (<see cref="ClearQueue"/> after resync, else <c>count - 1</c>).</summary>
-    public bool TryTakeFramePong(long nowTimestamp, int maxDelayMs, out ushort serverDelayMs, out ushort ackIndex, out long latestReadAt)
+    /// <summary>Takes queued frame-synced <c>0x001b</c> ticks as a raw <paramref name="tickCount"/> once prior input
+    /// batches have been handled and no deferred tick is queued or in flight, so the caller can compute both
+    /// <see cref="NextAckIndex(int)"/> and the HNC side-channel word atomically under the wire gate.</summary>
+    internal bool TryTakeFramePongCount(long nowTimestamp, int maxDelayMs, out ushort serverDelayMs, out int tickCount, out long latestReadAt)
     {
-        int count;
         long latest;
         lock (_ticks)
         {
-            if (_frameTickCount == 0 || Interlocked.Read(ref _handled) < _frameTickTarget)
+            if (_frameTickCount == 0 || _draining || _ticks.Count > 0 || _ready.Count > 0
+                || Interlocked.Read(ref _handled) < _frameTickTarget)
             {
                 serverDelayMs = 0;
-                ackIndex = 0;
+                tickCount = 0;
                 latestReadAt = 0;
                 return false;
             }
-            count = _frameTickCount;
+            tickCount = _frameTickCount;
             latest = _frameTickLatestReadAt;
             _frameTickCount = 0;
             _frameTickLatestReadAt = 0;
         }
         int elapsed = latest != 0 ? (int)Math.Round(Stopwatch.GetElapsedTime(latest, nowTimestamp).TotalMilliseconds) : 0;
         serverDelayMs = (ushort)Math.Clamp(elapsed, 0, Math.Max(0, maxDelayMs));
-        ackIndex = NextAckIndex(count);
         latestReadAt = latest;
         return true;
     }
