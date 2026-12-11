@@ -315,7 +315,12 @@ public static partial class Game
         return list;
     }
 
-    public static ItemDrops.Drop? RollMapDropForKill(Player player, int level, MonsterRarity rarity, int tier, Random rng, double chanceFactor)
+    public static ItemDrops.Drop? RollMapDropForKill(Player player, int level, MonsterRarity rarity, int tier,
+        Random rng, double chanceFactor) => RollMapDropForKill(player, level, rarity, tier, rng, chanceFactor,
+            player.Instance is { } instance ? LootStateOf(instance).Equity : null);
+
+    static ItemDrops.Drop? RollMapDropForKill(Player player, int level, MonsterRarity rarity, int tier,
+        Random rng, double chanceFactor, MapDropEquity? equity)
     {
         var mods = MapModsOf(player);
         var league = LeagueFor(player);
@@ -359,7 +364,7 @@ public static partial class Game
             goldQuantityFactor: effectiveAreaIiqFactor,
             goldIncreasedRarity: effectiveAreaIir,
             useTierDistribution: tier >= 2,
-            equity: player.Instance is { } equityInstance ? LootStateOf(equityInstance).Equity : null,
+            equity: equity,
             goldMultiplier: league.Rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier);
     }
 
@@ -428,7 +433,7 @@ public static partial class Game
     /// Chittering Champions scarab, Shaping the World adjacent map, Remnants of the Past Shaper/Elder guardian map,
     /// Vivid Memories Synthesis map, Cartography Scarab of Singularity unique map, extra card/map, and master scarabs).</summary>
     static IEnumerable<ItemDrops.Drop> AtlasBossExtraDrops(Player player, int monsterLevel, int mapTier, string? areaId,
-        Random rng, DropWeights? weights = null)
+        Random rng, DropWeights? weights, MapDropEquity? equity)
     {
         if (mapTier <= 0 || MapModsOf(player) is not { } mods) yield break;
         var drops = DropsFor(player);
@@ -458,7 +463,7 @@ public static partial class Game
         int extraMapPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalMapPermillage) * 10
             + mods.Get(Stat.MapBossAdditionalChanceToDropAdjacentMapPermyriad);
         if (extraMapPermyriad > 0 && rng.Next(10000) < extraMapPermyriad
-            && RollMapDropForKill(player, monsterLevel, MonsterRarity.Unique, mapTier, rng, chanceFactor: BossExtraMapChanceFactor.Value) is { } bossMap)
+            && RollMapDropForKill(player, monsterLevel, MonsterRarity.Unique, mapTier, rng, BossExtraMapChanceFactor.Value, equity) is { } bossMap)
             yield return bossMap;
 
         // Cartography Scarab of Singularity: map boss drops X additional Unique Maps.
@@ -475,7 +480,7 @@ public static partial class Game
 
         int elderGuardianPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalElderGuardianMapPermyriad);
         if (mapTier >= GuardianMinTier.Value && elderGuardianPermyriad > 0 && rng.Next(10000) < elderGuardianPermyriad
-            && RollMapDropForKill(player, monsterLevel, MonsterRarity.Unique, Math.Max((int)GuardianMinTier.Value, mapTier), rng, chanceFactor: BossExtraMapChanceFactor.Value) is { } elderMap)
+            && RollMapDropForKill(player, monsterLevel, MonsterRarity.Unique, Math.Max((int)GuardianMinTier.Value, mapTier), rng, BossExtraMapChanceFactor.Value, equity) is { } elderMap)
             yield return elderMap;
 
         int synthPermyriad = mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad);
