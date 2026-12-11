@@ -339,8 +339,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   The `atlas_harvest_*` passives (including Crop Rotation via `atlas_keystone_crop_rotation`: all Tier 1 on spawn and
   per-seed tier upgrades on idle crops of other colours at crop completion),
   the three Harvest scarabs and the Idols' same stats apply, all read from
-  `Game.MapModsOf`, except Nature's Favour (lucky Horticrafting outcomes), the Harvest-scarab weighting
-  (`map_harvest_scarab_more_likely_%`) and Refiner's Bargain's crops (its monsters drop no lifeforce and nothing else).
+  `Game.MapModsOf`, except Refiner's Bargain's crops (its monsters drop no lifeforce and nothing else);
+  `map_harvest_scarab_more_likely_%` weights the scarab drops (`ItemDrops.ScarabFactors`). Nature's Favour (lucky
+  Horticrafting outcomes) is not in the 3.29 Atlas tree (PassiveSkills 3960 has no graph node).
   The memory-line grove (`HarvestLeagueMemoryLine`, or its room in a map) has five single crops of 45-47 mixed-colour
   seeds; Corpse-Grown (Faridun) seeds replace Tier 3 seeds wherever `map_harvest_%_chance_for_faridun_seed` is granted.
   Tier 4 bosses in the Overgrown Grove also drop Crystallised Rancour (80% ESTIMATED; not checked in the client).

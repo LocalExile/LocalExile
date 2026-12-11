@@ -574,10 +574,18 @@ public static class BreachTables
         }
 
         // Standard container items (respecting Ruthless scarcity; do not leak monster-only BrequelMonsterRarityPct into chests).
+        // A chest takes the area's item quantity and rarity and the party bonus, never the player's own (poewiki Chest).
         var rules = LeagueFor(player).Rules;
+        var scale = ContainerLoot.Of(player, areaLevel: level, at: cell);
         int rawWant = isFortress ? rng.Next(4, 7) : isLarge ? rng.Next(4, 7) : rng.Next(2, 4);
-        int want = Math.Max(1, (int)Math.Round(rawWant * Math.Max(LootConstants.Get("breach.chest.item_drop_multiplier_floor", 0.2), rules.ItemDropMultiplier)));
-        var items = DropsFor(player).Container(level, want, 0, rng, null, null, rules.EquipmentRarityMultiplier);
+        double quantity = rawWant * scale.Quantity()
+            * Math.Max(LootConstants.Get("breach.chest.item_drop_multiplier_floor", 0.2), rules.ItemDropMultiplier);
+        // At most ItemDrops.Container's limit, which throws above 2000. A whole quantity draws nothing.
+        double fraction = quantity - Math.Floor(quantity);
+        int want = Math.Clamp((int)Math.Floor(quantity) + (fraction > 0 && rng.NextDouble() < fraction ? 1 : 0), 1, 2000);
+        var items = new List<ItemDrops.Drop>(DropsFor(player).Container(level, want, scale.IncreasedRarity(), rng, null, null,
+            out int regular, rules.EquipmentRarityMultiplier, scale.UniqueChanceRatio));
+        scale.KeepSoloRate(items, rng, DropsFor(player), level, null, scaledCount: regular);
         int idx = 0;
         foreach (var drop in items)
         {
