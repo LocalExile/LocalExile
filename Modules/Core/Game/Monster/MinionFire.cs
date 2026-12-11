@@ -221,8 +221,13 @@ public static partial class Game
         var basePenetration = Penetration.Of(monster.Mods.Effects.Stats, Stats, attack: false);
         int cursedPen = cannotPenetrate == 0 ? GolemStat(minion.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies) : 0;
         var rng = AreaRng(player);
-        var cull = Cull.Of(null, minion.Own, critical: false, spell: false, weaponHit: false)
-            with { MinionRecipient = minion };
+        // Same sources as the minion's melee hits: its own stats, its linked supports, and Kingmaker's nearby aura.
+        var cull = Cull.Of(monster.Mods.Effects.Stats, minion.Own, critical: false, spell: false, weaponHit: false);
+        cull = cull with
+        {
+            Threshold = Math.Max(cull.Threshold, MinionCullLocked(player, minion, at, now).Threshold),
+            MinionRecipient = minion,
+        };
         GolemDieLocked(player, minion, now);
         if (affliction is not null) ExplodeAfflictionLocked(player, minion, affliction.ExplosionPct, at, now);
         if (TakeExplosionArt(player, now))
