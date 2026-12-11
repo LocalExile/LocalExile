@@ -260,6 +260,7 @@ public partial class Program
                 HotReload.Register(player);
                 InGame[player] = 0;
                 player.ArriveAtWaypoint = WaypointArrivals.TryRemove(ticket, out _) || HideoutCatalog.ByArea(layout.Hash) is not null;
+                player.LoggedIn = !TakeTransferTicket(ticket);
                 player.ArriveAt = SpotArrivals.TryRemove(ticket, out var spot) ? spot
                     : TakeArrivalKind(ticket) is byte arrivalKind ? GameEvents.ResolveArrivalSpot(player, arrivalKind) : null;
                 string pinnedName = CharacterName(player);
@@ -538,6 +539,7 @@ public partial class Program
         if (ticket != 0)
         {
             ArrivalKinds.TryRemove(ticket, out _);
+            TransferTickets.TryRemove(ticket, out _);
             await InstanceControl.CallAsync(new ControlRequest { Op = "leave", Ticket = ticket });
         }
         string? dump = left is not null && PacketHistory.DumpFolder is { } folder

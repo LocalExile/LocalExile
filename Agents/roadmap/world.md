@@ -80,7 +80,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - **Known:** items, equipment, the skill bar, experience and passives are saved per character in `data/characters.db`
   ([saves](../docs/saves.md)) ([13](../docs/protocol/13-items.md) §7, [11](../docs/protocol/11-skills.md) §11,
-  [15](../docs/protocol/15-progression.md)), and every login starts at the last town's spawn point
+  [15](../docs/protocol/15-progression.md)), and every login starts at the last town's waypoint
   ([09](../docs/protocol/09-area-change.md) §4).
   This follows the real game on purpose: the area and position a character was in are not saved, because the real
   client never logs anyone into them.

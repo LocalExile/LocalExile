@@ -2021,6 +2021,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // (Game.LockstepAttackStart): the next use of a held skill waits for it, and the step pass runs its walk-up.
     public LockstepAttack? LockstepAttack;
     public bool ArriveAtWaypoint;
+    /// <summary>This connection is the character's login (Play), not a move between areas (<see cref="Program.TransferTickets"/>).</summary>
+    public bool LoggedIn;
 
     /// <summary>A walk estimate for a server object on this area's walk map.</summary>
     public WalkEstimator NewWalk(int x, int y, double speed) =>
