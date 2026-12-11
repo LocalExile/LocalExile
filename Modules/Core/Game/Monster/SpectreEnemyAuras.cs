@@ -73,8 +73,9 @@ public static partial class Game
                 {
                     aura.Recipients.Add(id.Value);
                     SpectreEnemyRecipients.GetOrCreateValue(target).TryAdd(aura, AreaTime(owner));
-                    owner.Area.Buffs.Set(id.Value, new(row, source.Id,
-                        Values: row == AuraCatalog.PrideBuffRow ? [(uint)min, 0, 0] : [unchecked((uint)min)]));
+                    owner.Area.Buffs.Set(id.Value, row == AuraCatalog.PrideBuffRow
+                        ? new(row, source.Id, List: [(uint)Math.Max(0, min), (uint)Math.Max(0, max)])
+                        : new(row, source.Id, Values: [unchecked((uint)min)]));
                 }
                 else ClearSpectreEnemyRecipient(aura, id.Value);
             }));

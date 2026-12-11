@@ -14,7 +14,7 @@ public static partial class Game
         public bool Ended;
         public int CooldownVersion = -1;
         public ushort[] PublishedGuardSkills = [];
-        public int Percent, Remaining, Absorbed, AbsorbedSincePulse, Armour, Reflection, LightningDamage, LifeRegenPerMinute;
+        public int Percent, Remaining, InitialRemaining, Absorbed, AbsorbedSincePulse, Armour, Reflection, LightningDamage, LifeRegenPerMinute;
         public double Physical = 1, Elemental = 1;
         public DamageTakenWindow PhysicalDamageWindow, ElementalDamageWindow;
         public ushort Buff, Skill;
@@ -85,6 +85,7 @@ public static partial class Game
         }
         guard.Until = guard.NextPulseAt = 0;
         guard.Remaining = 0;
+        guard.InitialRemaining = 0;
         guard.Percent = 0;
         guard.Ended = true;
         guard.Armour = 0;
@@ -269,7 +270,7 @@ public static partial class Game
         guard.FromAlly = false;
         guard.Effect = effect!;
         guard.Physical = guard.Elemental = 1;
-        guard.Percent = guard.Remaining = guard.Absorbed = guard.AbsorbedSincePulse = guard.Armour = guard.Reflection
+        guard.Percent = guard.Remaining = guard.InitialRemaining = guard.Absorbed = guard.AbsorbedSincePulse = guard.Armour = guard.Reflection
             = guard.LightningDamage = guard.LifeRegenPerMinute = 0;
         if (cooldown is not null) guard.CooldownVersion = cooldown.UseVersion;
         double duration = GuardDuration(Own(Stat.BaseSkillEffectDuration), name => GolemStat(playerStats, name), Own);
@@ -345,8 +346,11 @@ public static partial class Game
         AfterSeconds(player, duration, () => { _ = CurrentTriggeredGuard(player, AreaTime(player)); });
         player.Pools = PoolsFor(player, player.Pools.Level);
         if (MoltenShellGuard(guard.Effect))
+        {
             guard.Remaining = (int)Math.Min(Math.Max(0, Own(Stat.MoltenShellMaxDamageAbsorbed)),
                 (long)player.Pools.Armour * Math.Max(0, Own(Stat.MoltenShellDamageAbsorbLimitPctOfArmour)) / 100);
+        }
+        guard.InitialRemaining = guard.Remaining;
         guard.Buff = player.NextBuff++;
         ScheduleGuardPulse(player, guard, now);
         if (arcaneCloakManaSpent > 0)
@@ -481,7 +485,7 @@ public static partial class Game
         guard.CooldownVersion = -1;
         guard.Physical = guard.Elemental = 1;
         guard.Percent = Math.Clamp(absorbPct, 0, 100);
-        guard.Remaining = absorbLimit;
+        guard.Remaining = guard.InitialRemaining = absorbLimit;
         guard.Absorbed = guard.AbsorbedSincePulse = guard.Armour = guard.Reflection
             = guard.LightningDamage = guard.LifeRegenPerMinute = 0;
         guard.ExpiryRate = RecipientEffectTime.Rate(1, key => GolemStat(playerStats, key));
@@ -515,10 +519,18 @@ public static partial class Game
         // Non-recovery definitions have no inline stats. The guard's native backend reads additional-data[0]
         // through Buff+0x80 (0x141f84000); an empty list leaves a null pointer and crashes the HUD.
         ushort? action = guard.Gem is { } gem ? SkillsFor(player).ActionHash(gem.Effect) : null;
+        uint remaining = (uint)Math.Max(0, guard.Remaining);
+        // Retail sends Molten Shell (row 114) with Stacks = remaining and List = [remaining, initial, absorbPct, 0, 0].
+        bool moltenShell = MoltenShellGuard(guard.Effect);
+        IReadOnlyList<uint> list = moltenShell
+            ? [remaining, (uint)Math.Max(0, guard.InitialRemaining), (uint)Math.Clamp(guard.Percent, 0, 100), 0, 0]
+            : [remaining];
+        ushort? stacks = moltenShell ? (ushort)Math.Min(ushort.MaxValue, remaining) : null;
         player.Area.Buffs.Set(player.Id, new(GuardRow(guard.Effect), GuardSource(player, guard), guard.Skill,
             U68: Buff.Seconds(guard.Until - now),
             ActiveSkill: action is ushort a ? (guard.Skill, a) : null,
-            List: [(uint)guard.Remaining], KeepInstance: true));
+            Stacks: stacks,
+            List: list, KeepInstance: true));
     }
 
     public static Dictionary<uint, int> WithTriggeredGuard(Player player, Dictionary<uint, int> stats)

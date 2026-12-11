@@ -162,19 +162,27 @@ public sealed class CosmeticEffects(string folder = "data")
         public byte ResolveTier(byte option) =>
             TierCount > 0 ? (byte)Math.Clamp(option == 0 ? 1 : option, 1, TierCount) : option;
 
-        /// <summary>What the cosmetic plays where a monster it killed lies (a rare or unique finisher), or null.</summary>
-        public OnKill? Finisher { get; init; }
+        /// <summary>What the cosmetic plays where a monster it killed lies (rare/unique finishers or tier-gated corpse
+        /// effects), or null.</summary>
+        public IReadOnlyList<OnKill>? Finishers { get; init; }
+
+        // Retain the singular getter and init accessor for mods built against the original API.
+        public OnKill? Finisher
+        {
+            get => Finishers?.FirstOrDefault();
+            init => Finishers = value is null ? null : [value];
+        }
     }
 
     /// <summary>A cosmetic's on-kill effect (<c>ItemisedVisualEffect.OnKillEffect</c> → <c>MicrotransactionOnKillEffects</c>):
-    /// the rarities its <c>KillCondition</c> fires on (<c>MicrotransactionOnKillConditions.Rarity</c>) with the chance
-    /// for each (<c>__col6</c>, by the rarity's place in the list; empty: always), the stat the wearer must have
-    /// (<c>Stat</c> row + 1, 0 for none: a tier-gated one such as the Night Lotus Gloves' petal blood) and the art
-    /// its corpse effect (<c>ObjectEffect2</c> → <c>MicrotransactionObjectEffects</c>) draws: each <c>MiscAnimated</c>
-    /// .ao, and each <c>MiscObject</c>'s object type's own .ao. The effect's <c>EffectPack</c>s and corpse scripts
-    /// (dragging, slowing or sinking the body) act on the corpse itself and are not played.</summary>
+    /// its <c>HASH32</c> sent via <c>S→C 0x0230</c> (<see cref="InstanceProtocol.MicrotransactionOnKillEffect"/>), the
+    /// rarities its <c>KillCondition</c> fires on (<c>MicrotransactionOnKillConditions.Rarity</c>) with the chance for
+    /// each (<c>__col6</c>, by the rarity's place in the list; empty: always), and the stat the wearer must have
+    /// (<c>Stat</c> row + 1, 0 for none: a tier-gated one such as the Night Lotus Gloves' petal blood).</summary>
     public sealed record OnKill(IReadOnlyList<MonsterRarity> Rarities, IReadOnlyList<int> Chances, uint Stat, IReadOnlyList<string> Arts)
     {
+        public uint Hash32 { get; init; }
+
         /// <summary>Whether a kill of this rarity plays it; <paramref name="roll"/> is 0 to 99.</summary>
         public bool Fires(MonsterRarity rarity, int roll)
         {
@@ -235,7 +243,7 @@ public sealed class CosmeticEffects(string folder = "data")
             effects.TryAdd(hash, new Effect(visual, effect, stats)
             {
                 ItemClasses = row.Ints("ItemClasses"),
-                Finisher = row.Has("OnKillEffect") && row.Ints("OnKillEffect") is [int onKill, ..] ? onKills.Read(onKill) : null,
+                Finishers = row.Has("OnKillEffect") ? onKills.ReadAll(row.Ints("OnKillEffect")) : null,
                 Skill = skillEffects.Contains(hash) && row.Ints("__col8").Contains(27)
                     && Int(row, "EffectSlotType") is int slotType
                     ? new(slotType, row.Ints("BaseItemTypes"), row.Ints("ItemClasses")) : null,
@@ -302,6 +310,15 @@ public sealed class CosmeticEffects(string folder = "data")
         Dictionary<string, string>? _typeArt;
         readonly Dictionary<int, OnKill?> _read = [];
 
+        public IReadOnlyList<OnKill>? ReadAll(int[] rows)
+        {
+            if (rows.Length == 0) return null;
+            List<OnKill>? list = null;
+            foreach (int r in rows)
+                if (Read(r) is { } ok) (list ??= []).Add(ok);
+            return list;
+        }
+
         public OnKill? Read(int row)
         {
             if (_read.TryGetValue(row, out var known)) return known;
@@ -318,6 +335,8 @@ public sealed class CosmeticEffects(string folder = "data")
         {
             if (row < 0 || row >= _effects.Count) return null;
             var effect = _effects[row];
+            uint hash32 = effect.UInt("HASH32");
+            if (hash32 == 0) return null;
             // Only the conditions this reads in full: a rarity list and a chance per rarity (__col6). A condition that
             // also asks for a curse on the monster (Stats) or has an unread number in __col4 (1 elsewhere; the
             // Sandwraith Mastodon's 40) is left out.
@@ -326,16 +345,17 @@ public sealed class CosmeticEffects(string folder = "data")
             if (condition.Ints("Stats").Length > 0 || Int(condition, "__col4") is not 1) return null;
             var rarities = condition.Ints("Rarity").Where(r => r is >= 0 and <= 3).Select(r => (MonsterRarity)r).ToList();
             if (rarities.Count == 0) return null;
-            if (Int(effect, "ObjectEffect2") is not int o || o < 0 || o >= _objectEffects.Count) return null;
             var arts = new List<string>();
-            foreach (int a in _objectEffects[o].Ints("MiscAnimated"))
-                if (a >= 0 && a < _animated.Count && _animated[a].TextOrNull("AOFile") is { Length: > 0 } ao) arts.Add(ao);
-            foreach (int m in _objectEffects[o].Ints("MiscObject"))
-                if (m >= 0 && m < _objects.Count && _objects[m].TextOrNull("EffectVirtualPath") is { Length: > 0 } type
-                    && TypeArt().GetValueOrDefault(type) is { } ao) arts.Add(ao);
-            if (arts.Count == 0) return null;
+            if (Int(effect, "ObjectEffect2") is int o && o >= 0 && o < _objectEffects.Count)
+            {
+                foreach (int a in _objectEffects[o].Ints("MiscAnimated"))
+                    if (a >= 0 && a < _animated.Count && _animated[a].TextOrNull("AOFile") is { Length: > 0 } ao) arts.Add(ao);
+                foreach (int m in _objectEffects[o].Ints("MiscObject"))
+                    if (m >= 0 && m < _objects.Count && _objects[m].TextOrNull("EffectVirtualPath") is { Length: > 0 } type
+                        && TypeArt().GetValueOrDefault(type) is { } ao) arts.Add(ao);
+            }
             uint stat = Int(effect, "Stat") is int s and >= 0 ? (uint)s + 1 : 0;
-            return new OnKill(rarities, condition.Ints("__col6"), stat, arts);
+            return new OnKill(rarities, condition.Ints("__col6"), stat, arts) { Hash32 = hash32 };
         }
 
         Dictionary<string, string> TypeArt() => _typeArt ??= ObjectTypes.All()
