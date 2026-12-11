@@ -761,6 +761,7 @@ public static partial class Game
         {
             DistanceCritical = distanceCritical,
             WeaponAttack = weaponAttack,
+            FinalSpellRepeat = spell && repeat > 0 && repeatsLeft == 0,
             DirectAttackContact = hitInputs is { Attack: true, Secondary: false },
             Secondary = hitInputs?.Secondary == true,
             FreezingBowTrigger = weaponAttack && totem is null && swingHand == AttackHand.Main && attackSource?.Bow == true

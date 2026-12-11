@@ -1377,7 +1377,9 @@ public static partial class Game
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
             bool twiceCritical = false;
             bool critical = !target.Effects.CannotBeCrit
-                && RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), out twiceCritical, shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
+                && RollCriticalStrikeCore(Player, WeaponCriticalChanceOverride(chance, weaponLocal), out twiceCritical,
+                    shot.SkillStats, attack: !shot.Spell, spell: shot.Spell, shot.CriticalRoll, player,
+                    forced: false, random: null, shot.FinalSpellRepeat)
                 && (shot.Spell || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom));
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, random, critical, criticalDoubleDamage, lightningLuck);
             int criticalMultiplier = formCrit?.MultiplierPlus is int bonus and not 0

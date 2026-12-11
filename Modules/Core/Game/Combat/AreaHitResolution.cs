@@ -1102,7 +1102,8 @@ public static partial class Game
         if (overlay.SuspendedSpell is { } savedCrit)
         {
             int chance = CriticalChanceOn(player, id, savedCrit.CriticalChance, savedCrit.CriticalVsBlind, savedCrit.CriticalVsGround);
-            return RollCriticalStrike(player, chance, skillStats, attack: false, skillRoll: state.CriticalRoll, playerStats: playerStats);
+            return RollCriticalStrikeCore(player, chance, out _, skillStats, attack: false, spell: true,
+                state.CriticalRoll, playerStats, forced: false, random: null, state.FinalSpellRepeat);
         }
 
         if (snap.HasElusiveCrit)
@@ -1235,8 +1236,9 @@ public static partial class Game
             criticalChance = TargetStateCriticalChance(player, m, criticalChance, playerStats, skillStats, state.Spell,
                 includeFullLifeIncrease: false, at: at, targetId: id, melee: snap.IsMeleeSkill);
         int targetChance = overlay.ForceCritical || state.ShatteringCritical ? 10_000 : fullLifeStrike.CriticalChance(criticalChance);
-        return RollCriticalStrike(player, WeaponCriticalChanceOverride(targetChance, snap.WeaponLocal), out twiceCritical, skillStats,
-                attack: !state.Spell, skillRoll: state.CriticalRoll, playerStats: playerStats, forced: overlay.ForceCritical || state.ShatteringCritical)
+        return RollCriticalStrikeCore(player, WeaponCriticalChanceOverride(targetChance, snap.WeaponLocal), out twiceCritical, skillStats,
+                attack: !state.Spell, spell: state.Spell, state.CriticalRoll, playerStats,
+                forced: overlay.ForceCritical || state.ShatteringCritical, random: null, state.FinalSpellRepeat)
             && (state.Spell || GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
     }
 
