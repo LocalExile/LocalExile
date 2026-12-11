@@ -1925,7 +1925,8 @@ public sealed partial class MercenaryModule
         foreach (var skill in comp.Kit)
         {
             if (skill.TriggerThreshold > 0 || skill.Attack.Summon is not { } sum) continue;
-            if (!IsReady(skill) || distance > Math.Max(45, skill.Attack.Range) + targetSize) continue;
+            // Summons can also hit the selected enemy directly (Absolution, Holy Strike).
+            if (!sightClear || !IsReady(skill) || distance > Math.Max(45, skill.Attack.Range) + targetSize) continue;
             comp.SupportStatsByEffect.TryGetValue(skill.Effect, out var supp);
             int limit = Math.Max(1, sum.Limit) + Math.Max(0,
                 comp.Computed.StatValues.GetValueOrDefault(Stat.BaseNumberOfTotemsAllowed)
