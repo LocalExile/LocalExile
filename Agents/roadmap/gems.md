@@ -70,6 +70,8 @@ What is known about the client and the data is in [19](../docs/protocol/19-gems.
   Item-granted support references and local socketed-gem level/quality bonuses now share the resolver and calculations.
   Item-support records, duplicate resolution, rolled levels and Delve more damage have automated coverage.
   A 23-skill Smite replay verified skill records as Unholy Trinity resonance changed.
+- The 3.29.3d Ruthless replay covers zombie and Ursa melee stuns, bleeding, poison and ignite.
+  Verify the counter across cancelled melee uses.
 - **Next:** implement remaining trigger payloads beyond CWDT projectile spells, attack repeats (Multistrike), Ice Nova's
   repeated rings and Spell Echo's final-repeat stats (Greater and Awakened Spell Echo), projectile branching,
   remaining totem payloads (beams, channels and pulses; melee monsters now target closer ordinary player totems;

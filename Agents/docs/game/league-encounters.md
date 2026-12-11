@@ -175,7 +175,7 @@ one frame. The Crystal Daemon (`Daemon/AbyssCrystalDaemon`) has no Emerge action
 The encounter belongs to the instance; the area's object records give a late joiner the pieces. Walking on a crack did not
 start an arm; kills of monsters created 62 to 85 cells from a piece did, one created 91 away did not.
 
-3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (Vise from Ulaman and Amanamu, 5% ESTIMATED), so no other
+3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (Vise from Ulaman and Amanamu, every kill, poewiki), so no other
 reward pool rolls them. No Abyss spawns inside a Breach Hive (3.29.2): the Breach module answers
 `GameEvents.LeagueContentBlockedAt` for the Hive's area (its purple area once placed, else the outer wall ring's reach
 round its planned centre), and the Abyss skips spots and arm cells there; the rest of the area keeps its Abyss. A map's

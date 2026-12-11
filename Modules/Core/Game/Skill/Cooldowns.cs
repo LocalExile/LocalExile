@@ -588,7 +588,7 @@ public static partial class Game
             sideEffects();
             if (!instant && reserve && !triggered && (plan is not null || attack is not null) && skillId is ushort nonInstantSkill)
                 RecordNonInstantSkillBusyLocked(player, nonInstantSkill, effect, 0, player.ActionCount, AreaTime(player));
-            if (reserve && vaal is not null) CommitVaalUse(player, vaal, vaalAttackDeadline);
+            if (reserve && vaal is not null && !CommitVaalUse(player, vaal, vaalAttackDeadline)) return false;
             StanceUseReceipt? stance = stancePlan is { } committedPlan && skillId is ushort receiptSkill
                 ? ApplyStancePlanLocked(player, receiptSkill, committedPlan, player.ActionCount, player.ProjectileEpoch)
                 : null;

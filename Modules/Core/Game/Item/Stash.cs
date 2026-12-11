@@ -90,13 +90,22 @@ public static partial class Game
         lock (sent) return [.. sent];
     }
 
+    // Each town room's own Stash and GuildStash lines, through the room's placement in TownNpcs (Room.Cell, Room.Angle):
+    // code 3 (R270) is (y, w - 1 - x) and a quarter turn less, code 0 adds the origin.
     static (StashCatalog.Placement Personal, StashCatalog.Placement Guild)? AdditionalTownStashes(Player player) => player.Layout.Id switch
     {
-        "1_2_town" => (new(192, 283, 0), new(182, 283, 0)),
-        "1_4_town" or "2_9_town" => (new(214, 512, 310 * MathF.PI / 180), new(213, 485, 210 * MathF.PI / 180)),
-        "1_5_town" => (new(337, 336, 282 * MathF.PI / 180), new(335, 347, 282 * MathF.PI / 180)),
-        "2_7_town" => (new(598, 628, 0), new(598, 588, MathF.PI)),
-        "2_8_town" => (new(296, 423, 31 * MathF.PI / 180), new(287, 418, 31 * MathF.PI / 180)),
+        // forest_town.arm (391 x 483, code 3 at (0, 92)): Stash (186, 191) 1.13009, GuildStash (180, 206) 2.296.
+        "1_2_town" => (new(191, 296, 1.13009f + 3 * MathF.PI / 2), new(206, 302, 2.296f + 3 * MathF.PI / 2 - 2 * MathF.PI)),
+        // Act 4's town.arm (759 x 943, code 3): Stash (238, 201) 0.225264, GuildStash (274, 217) -0.772305.
+        "1_4_town" => (new(201, 520, 0.225264f + 3 * MathF.PI / 2), new(217, 484, -0.772305f + 3 * MathF.PI / 2)),
+        // Act 9's town.arm (759 x 943, code 3): Stash (237, 199) 0.359542, GuildStash as Act 4's.
+        "2_9_town" => (new(199, 521, 0.359542f + 3 * MathF.PI / 2), new(217, 484, -0.772305f + 3 * MathF.PI / 2)),
+        // town_01.arm (code 0 at (138, 138)): Stash (200, 199) -1.10249, GuildStash (198, 209) -1.5231.
+        "1_5_town" => (new(338, 337, 2 * MathF.PI - 1.10249f), new(336, 347, 2 * MathF.PI - 1.5231f)),
+        // broken_bridge_town.arm (code 0 at (437, 207)): Stash (164, 425) -0.446008, GuildStash (173, 415) -0.982503.
+        "2_7_town" => (new(601, 632, 2 * MathF.PI - 0.446008f), new(610, 622, 2 * MathF.PI - 0.982503f)),
+        // Act 8's city_town.arm (code 0 at (69, 69)): Stash (225, 353) 0.398396, GuildStash (234, 359) 0.749202.
+        "2_8_town" => (new(294, 422, 0.398396f), new(303, 428, 0.749202f)),
         _ => null,
     };
 
