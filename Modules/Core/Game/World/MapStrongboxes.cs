@@ -398,7 +398,9 @@ public static partial class MapStrongboxes
         // Boxes the area already keeps (a map's own, placed by SpawnAt: Oba's treasure room) are shown to every
         // newcomer, re-entrant and, after a module reload, again from the instance's save, even where nothing rolls;
         // so are the unique maps' fixed objective chests and the Vaal vessels.
-        bool rolls = AllowsRandomLeagueEncounters(player) || AreaMods(player).Get(CountStat) > 0;
+        // No random box in an Atlas memory (Eagon's Moment of Trauma/Reverence...): a fragment's or the atlas's
+        // "additional strongbox" put one in the middle of the Incarnation of Dread's hall, unopenable there (live 2026-12-10).
+        bool rolls = !IsAtlasMemory(player) && (AllowsRandomLeagueEncounters(player) || AreaMods(player).Get(CountStat) > 0);
         bool kept = player.Instance.ContentState.ContainsKey(SaveKey);
         if (!rolls && !kept && !StrongboxCatalog.HasFixedUniqueMapChests(player.Layout.Id) && !HasVessels(player)
             && player.Layout.Id != ChemistArea) return;
@@ -425,13 +427,17 @@ public static partial class MapStrongboxes
         finally { area.Gate.Release(); }
     }
 
+    /// <summary>The Atlas memories' arenas (MapWorldsMemoryBoss1-3 and their _Uber).</summary>
+    static bool IsAtlasMemory(Player player) =>
+        player.Layout.Id.StartsWith("MapWorldsMemoryBoss", StringComparison.Ordinal);
+
     static List<Box> Plan(Player player)
     {
         var boxes = new List<Box>();
         EnsureUniqueMapChests(player, boxes);
         PlanVaalVessels(player, boxes, VaalVessel, Stat.MapVaalTempleSpawnAdditionalVaalVessels, 0x5641564C);
         PlanVaalVessels(player, boxes, EmpoweredVaalVessel, Stat.MapSpawnAdditionalEmpoweredVaalChests, 0x5641454C);
-        if (!AllowsRandomLeagueEncounters(player) && AreaMods(player).Get(CountStat) <= 0)
+        if (IsAtlasMemory(player) || !AllowsRandomLeagueEncounters(player) && AreaMods(player).Get(CountStat) <= 0)
             return boxes;
         int firstRandom = boxes.Count;
         int level = AreaLevel(player);
