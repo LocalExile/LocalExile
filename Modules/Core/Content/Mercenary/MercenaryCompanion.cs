@@ -237,7 +237,8 @@ public sealed partial class MercenaryModule
         return SpawnActiveCompanionIfEligible(player, LoadRoster(player));
     }
 
-    async Task SpawnActiveCompanionIfEligible(Player player, RosterState roster, (int X, int Y)? spawnAt = null)
+    async Task SpawnActiveCompanionIfEligible(Player player, RosterState roster, (int X, int Y)? spawnAt = null,
+        KeptCompanion? resume = null)
     {
         if (IsTownOrHideout(player)) return;
         if (EffectiveInvitedKey(player, roster) is not byte key) return;
@@ -246,7 +247,8 @@ public sealed partial class MercenaryModule
         if (Monsters.Find(kind.AlliedPath) is not { Supported: true } allied) return;
         if (States(allied, MercenaryWire.HiredStates) is not { } hired) return;
 
-        await DespawnCompanion(player);
+        if (resume is null) await DespawnCompanion(player);
+        else if (resume.Key != key || resume.Seed != merc.Seed) return;
 
         var invRow = PlayerInventories.MercenaryRowForKey(key);
         var items = invRow is byte r ? ItemsOf(player).Items(r) : [];
@@ -254,26 +256,37 @@ public sealed partial class MercenaryModule
         var computed = MercenaryEquipment.ComputeStats(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent, merc.Skills);
         var builtKit = BuildCompanionKit(player, allied, merc, computed);
         var actorSkills = BuildCompanionActorSkills(player, allied, merc.Level, builtKit.ScaledKit);
-        var at = spawnAt ?? NextToPlayer(player, Math.Clamp(allied.ObjectSize - 1, 0, 127));
+        uint id;
+        SpawnedMonster monster;
+        if (resume is not null)
+        {
+            id = resume.Id;
+            if (!player.Area.Monsters.TryGetValue(id, out monster!) || !monster.IsAlliedCompanion
+                || monster.Dead || monster.Life == 0) return;
+        }
+        else
+        {
+            var at = spawnAt ?? NextToPlayer(player, Math.Clamp(allied.ObjectSize - 1, 0, 127));
 
-        string displayName = MercenaryTables.FormatName(merc.FirstNameHash32, merc.SecondNameHash32) ?? build.Name;
-        uint id = await SpawnMonster(player, allied, merc.Level, MonsterRarity.Unique, at.X, at.Y,
-            friendly: true, instanceOwned: false, scripted: true, ownedLooks: looks,
-            mods: computed.Mods, extraStats: computed.ClientStats,
-            owned: (_, _) => { },
-            ownedSkills: actorSkills,
-            ownedBaseData: self => [(MonsterObject.OwnerKey, 0, player.Id), (MonsterObject.SelfKey, 1, self)],
-            ownedMaximumLife: computed.MaxLife, ownedMaximumEnergyShield: computed.MaxEnergyShield,
-            ownedEnergyShield: computed.MaxEnergyShield,
-            shape: m => m with
-            {
-                Name = displayName,
-                Team = MercenaryWire.AlliedTeam,
-                StateMachine = hired,
-                MercenaryBuild = build.Hash16,
-                NpcFlags = 0,
-            });
-        if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var monster)) return;
+            string displayName = MercenaryTables.FormatName(merc.FirstNameHash32, merc.SecondNameHash32) ?? build.Name;
+            id = await SpawnMonster(player, allied, merc.Level, MonsterRarity.Unique, at.X, at.Y,
+                friendly: true, instanceOwned: false, scripted: true, ownedLooks: looks,
+                mods: computed.Mods, extraStats: computed.ClientStats,
+                owned: (_, _) => { },
+                ownedSkills: actorSkills,
+                ownedBaseData: self => [(MonsterObject.OwnerKey, 0, player.Id), (MonsterObject.SelfKey, 1, self)],
+                ownedMaximumLife: computed.MaxLife, ownedMaximumEnergyShield: computed.MaxEnergyShield,
+                ownedEnergyShield: computed.MaxEnergyShield,
+                shape: m => m with
+                {
+                    Name = displayName,
+                    Team = MercenaryWire.AlliedTeam,
+                    StateMachine = hired,
+                    MercenaryBuild = build.Hash16,
+                    NpcFlags = 0,
+                });
+            if (id == 0 || !player.Area.Monsters.TryGetValue(id, out monster!)) return;
+        }
 
         monster.States = hired;
         monster.Mods = computed.Mods;
@@ -303,6 +316,15 @@ public sealed partial class MercenaryModule
         foreach (var (eff, supp) in builtKit.SupportStatsByEffect) runtime.SupportStatsByEffect[eff] = supp;
         runtime.ShieldPool.SetMaximum(computed.MaxEnergyShield, refill: true);
 
+        if (resume is not null)
+        {
+            runtime.LastCombatVoice = resume.LastCombatVoice ?? double.NegativeInfinity;
+            runtime.ShieldPool.Restore(resume.Shield, runtime.LastTick);
+            runtime.LastSentEs = runtime.ShieldPool.Current;
+            foreach (var (effect, ready) in resume.Cooldowns) runtime.Cooldowns[effect] = ready;
+            foreach (var (effect, used) in resume.LastUsedAt) runtime.LastUsedAt[effect] = used;
+        }
+
         var activeHandle = new ActiveCompanion(id, monster, merc.IsPermanent)
         {
             EquippedUniqueCount = computed.EquippedUniqueCount,
@@ -321,6 +343,11 @@ public sealed partial class MercenaryModule
 
         // Ensure client gets initial Defence & Luminary stats on entity
         SetStats(player, id, computed.ClientStats);
+        if (resume is not null)
+        {
+            context.Log($"{player.Layout.Id}: resumed mercenary {build.Name} (key {key}) on 0x{id:x}");
+            return;
+        }
         await SendCompanionMinion(player, id, listed: true);
         context.Log($"{player.Layout.Id}: spawned {(merc.IsPermanent ? "permanent" : "temporary")} mercenary {build.Name} (key {key}, lvl {merc.Level}, {actorSkills.Count} skills) as 0x{id:x}");
     }

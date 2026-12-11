@@ -111,35 +111,62 @@ public sealed partial class MercenaryModule : IModule
         string id = module.Manifest.Id;
         module.Lifetime.Own(new Cleanup(() =>
         {
-            HashSet<Player>? allyRefresh = null;
             foreach (var (p, comp) in companions)
             {
-                using (ProjectileMutation(p))
+                void Clear(GameArea area)
                 {
-                    comp.Closed = true;
-                    ClearCompanionSharedAuras(p, comp.EntityId);
-                    ClearCompanionBlasphemyAurasLocked(p, comp, p.Closed ? p.Area.Time : AreaTime(p));
-                    ClearCompanionTauntsLocked(p, comp.EntityId);
-                    ClearCompanionAllyBuffsLocked(p, comp, ref allyRefresh);
-                    bool hadFloorAura = p.Companion?.EntityId == comp.EntityId && p.Companion.ActionSpeedFloorAura;
-                    if (p.Companion?.EntityId == comp.EntityId) p.Companion = null;
-                    if (hadFloorAura) NotifyActionSpeedFloorChanged(p);
+                    if (!ReferenceEquals(p.Area, area)) return;
+                    HashSet<Player>? allyRefresh = null;
+                    using (ProjectileMutation(p, advance: false))
+                    {
+                        // The body remains in the area. The next module binds its own callbacks to that same
+                        // body, without spawning a second one or counting this as another area for a recruit.
+                        if (!comp.Closed && !p.Closed && !p.LeavingArea && !comp.Monster.Dead
+                            && p.Companion?.EntityId == comp.EntityId && p.Instance is { } instance)
+                        {
+                            var kept = new KeptCompanion(comp.EntityId, comp.Mercenary.Key, comp.Mercenary.Seed,
+                                comp.ShieldPool.Capture(AreaTime(p)), comp.Cooldowns, comp.LastUsedAt,
+                                CollectAndClearCompanionObjects(comp),
+                                double.IsFinite(comp.LastCombatVoice) ? comp.LastCombatVoice : null);
+                            instance.ContentState[CompanionKey(p)] = JsonSerializer.Serialize(kept);
+                        }
+                        comp.Closed = true;
+                        ClearCompanionSelfBuffs(p, comp);
+                        ClearCompanionSharedAuras(p, comp.EntityId);
+                        ClearCompanionBlasphemyAurasLocked(p, comp, p.Closed ? p.Area.Time : AreaTime(p));
+                        ClearCompanionTauntsLocked(p, comp.EntityId);
+                        ClearCompanionAllyBuffsLocked(p, comp, ref allyRefresh);
+                        bool hadFloorAura = p.Companion?.EntityId == comp.EntityId && p.Companion.ActionSpeedFloorAura;
+                        if (p.Companion?.EntityId == comp.EntityId) p.Companion = null;
+                        if (hadFloorAura) NotifyActionSpeedFloorChanged(p);
+                    }
+                    RefreshAllyBuffRecipientsOutsideLock(allyRefresh);
                 }
+                if (p.Area.Driven && !p.Area.Owned) p.Area.Defer(Clear);
+                else Clear(p.Area);
             }
             foreach (var (p, holder) in playerAllyBuffs)
             {
-                using (ProjectileMutation(p))
+                void Clear(GameArea area)
                 {
-                    var cleared = holder.ClearAll();
-                    if (cleared.Length > 0)
+                    if (!ReferenceEquals(p.Area, area)) return;
+                    HashSet<Player>? allyRefresh = null;
+                    using (ProjectileMutation(p, advance: false))
                     {
-                        foreach (var g in cleared)
-                            if (g.Area == p.Area)
-                                p.Area.Buffs.Clear(p.Id, g.BuffRow, g.SourceEntityId, tag: g.Tag);
-                        InvalidatePlayerStatSources(p);
-                        (allyRefresh ??= []).Add(p);
+                        var cleared = holder.ClearAll();
+                        if (cleared.Length > 0)
+                        {
+                            foreach (var g in cleared)
+                                if (g.Area == p.Area)
+                                    p.Area.Buffs.Clear(p.Id, g.BuffRow, g.SourceEntityId, tag: g.Tag);
+                            InvalidatePlayerStatSources(p);
+                            (allyRefresh ??= []).Add(p);
+                        }
                     }
+                    RefreshAllyBuffRecipientsOutsideLock(allyRefresh);
                 }
+                if (p.Area.Driven && !p.Area.Owned) p.Area.Defer(Clear);
+                else Clear(p.Area);
             }
             PendingWarrants.Clear();
             Plans.Clear();
@@ -155,7 +182,6 @@ public sealed partial class MercenaryModule : IModule
             lastPlayerSnapshot.Clear();
             lastEntitySync.Clear();
             refreshingPlayer.Clear();
-            RefreshAllyBuffRecipientsOutsideLock(allyRefresh);
         }));
         GameEvents.AreaRuleset.Add(id, player =>
         {
@@ -175,7 +201,7 @@ public sealed partial class MercenaryModule : IModule
         GameEvents.PlayerEntered.Add(id, Enter);
         GameEvents.ShrineBuffGranted.Add(id, ShareShrineBuff);
         GameEvents.HideoutObjectMoved.Add(id, BannerMoved);
-        GameEvents.AreaTick.Add(id, _ => (player, seconds) => Tick(player, seconds));
+        GameEvents.AreaTick.Add(id, BindAreaTick);
         GameEvents.CompanionTick.Add(id, TickCompanion);
         GameEvents.AreaQuestFlags.Add(id, EncounterQuestFlags);
         GameEvents.NpcTalk.Add(id, Talk);
@@ -195,6 +221,36 @@ public sealed partial class MercenaryModule : IModule
         GameEvents.Kill.Add(id, KillUniqueVoice);
         GameEvents.MapOpening.Add(id, Opening);
         GameEvents.MapDeviceAcceptsItem.Add(id, AcceptsMapDeviceItem);
+    }
+
+    sealed record KeptCompanion(uint Id, byte Key, int Seed, EnergyShield.Snapshot Shield,
+        Dictionary<int, double> Cooldowns, Dictionary<int, double> LastUsedAt, List<uint> Removals, double? LastCombatVoice);
+
+    static string CompanionKey(Player player) => $"Mercenary.Follower.{player.Id}";
+
+    Func<Player, double, Task> BindAreaTick(Player start)
+    {
+        // AreaTick binds once per subscription and player. A previous module's cleanup can still be
+        // queued for the next frame when this subscription binds.
+        if (companions.TryGetValue(start, out _) ||
+            (start.Companion is null && start.Instance?.ContentState.ContainsKey(CompanionKey(start)) != true)) return Tick;
+        bool resume = true;
+        return async (player, seconds) =>
+        {
+            if (resume && player.Companion is null)
+            {
+                resume = false;
+                if (player.Instance.ContentState.TryRemove(CompanionKey(player), out var json)
+                    && JsonSerializer.Deserialize<KeptCompanion>(json) is { } kept && !player.Closed && !player.LeavingArea)
+                {
+                    foreach (uint obj in kept.Removals)
+                        await SendWorldRemoval(player, obj, $"0x02bd remove mercenary object 0x{obj:x} on reload");
+                    if (Alive(player) && player.Companion is null)
+                        await SpawnActiveCompanionIfEligible(player, LoadRoster(player), resume: kept);
+                }
+            }
+            await Tick(player, seconds);
+        };
     }
 
     static byte AreaLevelOf(Player player) =>
