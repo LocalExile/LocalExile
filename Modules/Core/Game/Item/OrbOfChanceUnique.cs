@@ -227,7 +227,7 @@ public static class OrbOfChanceUnique
         return true;
     }
 
-    static Item? TryBuildChancedUnique(ItemCatalog catalog, UniqueCatalog uniques,
+    internal static Item? TryBuildChancedUnique(ItemCatalog catalog, UniqueCatalog uniques,
         ItemCatalog.BaseType targetType, Item target, UniqueCatalog.Definition definition, Random random)
     {
         if (uniques.Create(definition with { ItemLevel = target.ItemLevel }, random) is not { } created)
