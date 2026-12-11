@@ -228,12 +228,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   module); refusing corrupted and mirrored items is the general currency rule.
 - **Orb of Remembrance** (live 2026-12-09): a normal weapon, armour piece, amulet, ring, belt or quiver gets 10-100
   Memory Strands, rerolled if it had some (`apply_zana_influence` in `CurrencyEffects`). The distribution is fitted
-  to 2255 measured 3.29 uses (estimated formula, see `Remembrance`). Strands do not yet affect anything (added mods
-  are not weighted toward higher tiers and do not consume them; no Orb of Unravelling).
+  to 2255 measured 3.29 uses (estimated formula, see `Remembrance`).
 - **Orb of Intention** (live 2026-12-12): on a Memory Influenced Map each orb adds 20% less item quantity and +12
   Memory Strands on found strand items to one enchant, up to three; other items, a fourth orb, corrupted and mirrored
   maps are refused (`OrbOfIntention`). Equipment found in Originator maps can carry strands (estimated odds,
   `OriginatorStrandDrops`).
+- **Memory Strands and Orb of Unravelling** (live 2026-12-12): currencies listed in `ZanaInfluenceCostPerCurrency`
+  roll added mods at the 3.29 modifier tier rating and then consume 0 to 2× their cost (`Items.CurrencyResult`,
+  `ItemRolls.WithMemoryStrands`); Unravelling consumes all strands to upgrade explicit mods (`ItemRolls.Unravel`).
+  Estimated: the uniform consumption, the Exalted √mods scaling and the community Unravelling model. Bench crafts do
+  not yet consume strands, and Scroll of Wisdom gives no identify bonus.
 - **Influenced Exalted Orbs** (right-click and Allflame crafting; not checked live): a rare item with no influence gets
   the orb's influence and one mod of its pool; Ichors and Embers refuse influenced items, and influenced drops get an
   influenced affix. Docs: [13](../docs/protocol/13-items.md) §2f.
