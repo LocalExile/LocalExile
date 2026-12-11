@@ -285,7 +285,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Resplendent Tempests and Wildwood Wisps apply typed effects and rewards; unexported curves use replica balance.
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
   Bestiary captures persist per account and league; mission identities and claims survive module reload, and Einhar
-  missions drive the native HUD tracker (`S→C 0x015f` `NonQuestTrackerRecord`, live check pending).
+  missions drive the native HUD tracker (`S→C 0x015f` `NonQuestTrackerRecord`, entry and capture count verified live).
   Mission beasts cannot die: their life stops at 1, they are held, and 1.8 s later the capture, harpoon and loot come
   together; the beast is removed 6.8 s after the net (official capture). The netted beast carries the trapped, captured
   and disappearing buffs; Einhar's net throw is not shown yet. Mission beasts show a Bestiary minimap icon until the
@@ -613,9 +613,9 @@ Part of [Status](../Status.md); what to build next in this area is in
     Its shared window requires permanent achievement set 2 in AreaInstance; an empty list hides all its tabs.
     Azurite, upgrade levels and flare/dynamite counts persist per account/league with atomic costs, caps and rollback.
     Server transactions have automated coverage; live purchases remain unverified because the current balance is zero.
-    Equipment stats and depths (`0x0228`) are sent in Delve areas, and in-mine Flare/Dynamite throwing (`0x0190` /
-    `0x022f`) and darkness/light buffs (`delve_immunity`, `delve_degen_buff`, `delve_monster_light_weakness_*`,
-    depth-scaled damage and monster immunity) await live checks. Fractured Walls remain partial.
+    Delve areas receive equipment stats and depths (`0x0228`). In-mine Flare/Dynamite throwing (`0x0190` /
+    `0x022f`) is wired. Darkness stacks, life loss and recovery of light were checked live with generated rails.
+    Flares, Dynamite, depth scaling and monster immunity await live checks. Fractured Walls remain partial.
   - Delve chart routes now persist completed points/edges and the last successful checkpoint per account/league.
     The entrance layout is used only for the first trip; later edges connect two mine checkpoint rooms in the selected
     direction. Later trips generate fresh native Mines windows with new seeds, varied rooms and authored rail shapes;

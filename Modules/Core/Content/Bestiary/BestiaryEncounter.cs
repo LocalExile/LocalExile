@@ -280,7 +280,6 @@ public sealed partial class BestiaryEncounter
         int placedRed = run.Beasts.Count(b => b.Red), placedYellow = run.Beasts.Count(b => !b.Red);
         Console.WriteLine($"[bestiary] {layout.Id}: mission {plan.Mission.Id}, {run.Total} beast(s) ({placedRed} red, {placedYellow} yellow), level {area.Level}: "
             + string.Join(", ", run.Beasts.Select(b => $"0x{b.Id:x}{(b.Red ? " red" : "")}")));
-        foreach (var peer in Clients(player)) await SyncTracker(peer, run);
     }
 
     // ---- the players ---------------------------------------------------------------------------------------------
@@ -328,10 +327,11 @@ public sealed partial class BestiaryEncounter
             entries.Add(InstanceTimers.TrackerEntry.ForFlag(0, BestiaryTables.EinharCompleteFlagRow1Based, BestiaryTables.MissionCompleteStringRow1Based));
             entries.Add(InstanceTimers.TrackerEntry.ForFlag(1, BestiaryTables.EinharCompleteFlagRow1Based, 0));
         }
+        // Each numeric argument uses format 0. Format 1 displays an unwanted plus sign before the total.
         bool scored = captured > 0 && BestiaryTables.KillBeastsScoreStringRow1Based != 0;
         entries.Add(InstanceTimers.TrackerEntry.ForFlag(0, BestiaryTables.EinharReceivedFlagRow1Based,
             scored ? BestiaryTables.KillBeastsScoreStringRow1Based : BestiaryTables.KillBeastsStringRow1Based,
-            scored ? [(0, captured), (1, total)] : null));
+            scored ? [(0, captured), (0, total)] : null));
         await Send(player, InstanceTimers.NonQuestTrackerRecord(BestiaryTables.EinharNpcRow,
             InstanceTimers.TrackerKind.MasterNpc, entries),
             $"0x015f Bestiary mission tracker ({captured}/{total})");
@@ -348,7 +348,7 @@ public sealed partial class BestiaryEncounter
             await Send(peer, InstanceTimers.NonQuestTrackerRecord(BestiaryTables.EinharNpcRow,
                 InstanceTimers.TrackerKind.MasterNpc,
                 [InstanceTimers.TrackerEntry.ForFlag(0, BestiaryTables.EinharReceivedFlagRow1Based,
-                    BestiaryTables.KillBeastsScoreStringRow1Based, [(0, captured), (1, total)])]),
+                    BestiaryTables.KillBeastsScoreStringRow1Based, [(0, captured), (0, total)])]),
                 $"0x015f Bestiary tracker progress ({captured}/{total})");
     }
 
