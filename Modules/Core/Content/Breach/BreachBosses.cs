@@ -117,7 +117,7 @@ public sealed class BreachBosses
         {
             double now = AreaTime(runner);
             var rng = AreaRng(runner);
-            bool dirty = false;
+            bool dirty = false, stale = false;
             foreach (var rec in state.Bosses)
             {
                 if (rec.Dead) continue;
@@ -140,12 +140,14 @@ public sealed class BreachBosses
                 // His three bells right after he rises (retail 3.30); the bell-or-hand mechanic below after that.
                 while (rec.BellsAt is { Count: > 0 } bells && now >= bells[0])
                 {
-                    if (!Current(runner) || !ReferenceEquals(runner.Instance, instance)) break;
+                    if (!Current(runner) || !ReferenceEquals(runner.Instance, instance)) { stale = true; break; }
                     rec.BellsAt.RemoveAt(0);
                     try { await SpawnAdd(WildBossBellId); }
                     catch (Exception e) { Console.WriteLine($"[breach] Vruun 0x{rec.BossId:x}: a bell failed to spawn: {e.Message}"); }
                     dirty = true;
                 }
+                // A runner gone during a bell's spawn steps nothing more (the next runner takes over).
+                if (stale) break;
                 if (now < rec.NextMechanicAt) continue;
                 rec.NextMechanicAt = now + 7.5;
                 // Trim dead adds

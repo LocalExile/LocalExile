@@ -797,16 +797,18 @@ public sealed class BreachEncounter
 
                 case Expanding:
                 {
+                    float max = atlas.EffectiveMaxRadius;
+                    // A save from before the kill bar was a radius (a touched Breach of ours starts at KillStart): give it
+                    // a touch's head start over the timer plus any kill credited since the restore, capped below a full
+                    // bar so it does not stabilise on its first tick (a save near main's 60 s timeout, whose timer is
+                    // past the cap, collapses at once; main's score is not convertible). Before the kills below credit.
+                    if (breach.KillRadius < KillStart * max)
+                        breach.KillRadius = Math.Min((TimerRadius(Clock(breach, atlas, now)) + KillStart) * max + breach.KillRadius, 0.95 * max);
                     // Fallback death sync in case any wave monster died outside standard Kill dispatch.
                     await SyncMissedDeaths(runner, breach, atlas);
                     // Proximity activation of Stabilisers when player walks onto them
                     await CheckStabiliserProximity(runner, members, breach, atlas);
                     await SpawnWave(runner, encounter, breach, atlas, now);
-                    float max = atlas.EffectiveMaxRadius;
-                    // A save from before the kill bar was a radius: give it a touch's head start over the timer, capped
-                    // below a full bar so it does not stabilise on its first tick (a save near main's 60 s timeout, whose
-                    // timer is past the cap, collapses at once; main's score is not convertible).
-                    if (breach.KillRadius <= 0) breach.KillRadius = Math.Min(TimerRadius(Clock(breach, atlas, now)) + KillStart, 0.95) * max;
                     // Two bars (3.30 capture): the kill bar (the ring's target) moves only with the kills; the timer (the
                     // ground the client draws) runs on its own up to it. A full kill bar stabilises the Breach once the
                     // timer has run up to it; the timer catching the kill bar first collapses it.
@@ -884,6 +886,8 @@ public sealed class BreachEncounter
                     // Vruun rises in the frame the last of the stabilise rares dies (3.30 captures, 5 Breaches).
                     if (breach.BossDue && Alive(runner, breach.FinalMonsters) == 0)
                     {
+                        // A runner gone since the tick began (the sends above await) leaves the raise to the next one.
+                        if (!Current(runner)) break;
                         // Cleared first and never retried: a raise that threw may already have put him up, and a
                         // second Vruun is worse than a Breach won without him.
                         breach.BossDue = false;
@@ -912,19 +916,21 @@ public sealed class BreachEncounter
                         // The fall is committed before the sends, so a send that throws cannot lose the held loot.
                         StartFall(runner, breach, now);
                         changed = true;
+                        // A close saved by main mid-shrink (state 3) ends in state 4 like ours.
+                        if (breach.State != Closing) await SetState(runner, breach, Closing, breach.Since);
                         await SendLine(members, row, breach, Closing, atlas, now, "closed");
-                        await RemoveWave(runner, encounter, breach);
-                        await RemoveStabilisers(runner, breach);
                     }
-                    // Restored after the closed line (the fall is not saved), or a tick that threw before its fall: its
-                    // wave may still stand, and loot held since falls.
+                    // Restored after the closed line (the fall is not saved), or a tick that threw before its fall: loot
+                    // held since falls.
                     else if (breach.Falling is null)
                     {
-                        await RemoveWave(runner, encounter, breach);
                         bool held;
                         lock (breach.HeldLoot) held = breach.HeldLoot.Count > 0;
                         if (held) StartFall(runner, breach, now);
                     }
+                    // The wave and stabilisers go with the closed line; a removal that threw is tried again next tick.
+                    if (breach.Monsters.Count > 0) await RemoveWave(runner, encounter, breach);
+                    await RemoveStabilisers(runner, breach);
                     if (await DropFallingLoot(runner, breach, now))
                     {
                         breach.Gone = true;
@@ -1056,25 +1062,30 @@ public sealed class BreachEncounter
         int baseBlood = stabilised ? 75 + Math.Min(100, breach.Kills * 2) : 20 + Math.Min(50, breach.Kills);
         foreach (var member in members)
         {
-            await BreachHub.UnlockMonasteryForAsync(member);
-            await GiveHiveblood(member, atlas.ScaleHiveblood(member, baseBlood, enragedBonus: stabilised));
-            if (stabilised)
+            // One member's failed payout (a peer disconnecting) does not cost the others theirs.
+            try
             {
-                // Guaranteed Wombgift on stabilised Unstable Breach, plus chance for a second with Atlas bonuses.
-                double bonusChance = Math.Min(StabilisedBonusMax.Value, StabilisedBonusBase.Value * atlas.WombgiftChanceFactor(enragedBonus: true));
-                int drops = bonusChance >= 1.0 ? 1 + (rng.NextDouble() < bonusChance - 1.0 ? 1 : 0) : (rng.NextDouble() < bonusChance ? 1 : 0);
-                for (int d = 0; d < drops; d++)
+                await BreachHub.UnlockMonasteryForAsync(member);
+                await GiveHiveblood(member, atlas.ScaleHiveblood(member, baseBlood, enragedBonus: stabilised));
+                if (stabilised)
                 {
-                    string giftId = atlas.RollWombgiftBaseId(member, rng);
-                    if (MakeWombgift(member, giftId, level, rng) is { } gift)
-                        await DropGroundItem(member, member.Walk.Position(AreaTime(member)), gift, "Stabilised Breach Wombgift");
-                }
-                if (BreachHub.TryRollBodyPart(member, level, rng) is { } bodyPart)
-                {
-                    await DropGroundItem(member, member.Walk.Position(AreaTime(member)), bodyPart, "Breach quest body part");
-                    await BreachHub.NotifyBodyPartDroppedAsync(member, bodyPart);
+                    // Guaranteed Wombgift on stabilised Unstable Breach, plus chance for a second with Atlas bonuses.
+                    double bonusChance = Math.Min(StabilisedBonusMax.Value, StabilisedBonusBase.Value * atlas.WombgiftChanceFactor(enragedBonus: true));
+                    int drops = bonusChance >= 1.0 ? 1 + (rng.NextDouble() < bonusChance - 1.0 ? 1 : 0) : (rng.NextDouble() < bonusChance ? 1 : 0);
+                    for (int d = 0; d < drops; d++)
+                    {
+                        string giftId = atlas.RollWombgiftBaseId(member, rng);
+                        if (MakeWombgift(member, giftId, level, rng) is { } gift)
+                            await DropGroundItem(member, member.Walk.Position(AreaTime(member)), gift, "Stabilised Breach Wombgift");
+                    }
+                    if (BreachHub.TryRollBodyPart(member, level, rng) is { } bodyPart)
+                    {
+                        await DropGroundItem(member, member.Walk.Position(AreaTime(member)), bodyPart, "Breach quest body part");
+                        await BreachHub.NotifyBodyPartDroppedAsync(member, bodyPart);
+                    }
                 }
             }
+            catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: {member.Character} payout failed: {e.Message}"); }
         }
         Console.WriteLine($"[breach] Breach {breach.Index} {(stabilised ? "stabilised" : "collapsed")} (kills={breach.Kills}, kill bar {breach.KillRadius:0.0})");
     }
