@@ -23,7 +23,10 @@ public sealed partial class DelveModule
 
     static (int CrawlerRadius, int FlareRadius, int DarknessResistancePct) DelveLightStats(Player player, IPlayer modPlayer, State state)
     {
-        int depth = state.Journey?.Depth ?? Math.Max(1, DelveMine.Load(WorldOf(modPlayer).AccountData).Current.Depth);
+        // Equipment upgrades are bought in the hub. A new in-place trip can change the depth.
+        if (state.LightStats is { } cached && state.LightDepth == state.Journey?.Depth) return cached;
+        state.LightDepth = state.Journey?.Depth;
+        int depth = state.LightDepth ?? Math.Max(1, DelveMine.Load(WorldOf(modPlayer).AccountData).Current.Depth);
         var scale = DelveMine.Scaling(depth);
         int lightPlusPct = 0, flarePlusPct = 0, darkResist = 0;
         foreach (var (key, value) in DelveEquipment.Stats(Equipment(WorldOf(modPlayer).AccountData)))
@@ -35,7 +38,8 @@ public sealed partial class DelveModule
         int crawlerRadius = Math.Clamp((int)Math.Round(BaseLightRadius * Math.Max(10, 100 + scale.LightRadius + lightPlusPct) / 100.0), 10, 80);
         int flareRadius = Math.Clamp((int)Math.Round(BaseLightRadius * Math.Max(10, 100 + scale.LightRadius + flarePlusPct) / 100.0), 10, 80);
         int netDarkResist = Math.Clamp(darkResist + scale.DarknessResistance, -1000, MaxDarknessResistancePct);
-        return (crawlerRadius, flareRadius, netDarkResist);
+        state.LightStats = (crawlerRadius, flareRadius, netDarkResist);
+        return state.LightStats.Value;
     }
 
     static void AttachLightSourceAuras(Player player, uint entityId, byte lightRadius)
@@ -56,8 +60,8 @@ public sealed partial class DelveModule
     static void ClearLightSourceAuras(Player player, uint entityId)
     {
         if (entityId == 0) return;
-        player.Area.Buffs.Clear(entityId, DelveImmunityBuff, entityId);
-        player.Area.Buffs.Clear(entityId, DelveMonsterLightWeaknessAura, entityId);
+        player.Area.Buffs.Clear(entityId, DelveImmunityBuff, entityId, auraSource: true);
+        player.Area.Buffs.Clear(entityId, DelveMonsterLightWeaknessAura, entityId, auraSource: true);
     }
 
     static void RegisterTrailLight(Player player, State state, uint entityId, (int X, int Y) at)
@@ -102,6 +106,7 @@ public sealed partial class DelveModule
         }
         foreach (uint mid in state.DarkImmuneMonsters)
             if (player.Area.Monsters.TryGetValue(mid, out var m) && !m.Dead) m.DamageImmune = false;
+        state.LightStats = null;
         state.PlayerLightSource = 0;
         state.DarknessStacks = 0;
         state.DarknessClock = 0;
@@ -115,20 +120,31 @@ public sealed partial class DelveModule
         public void Dispose() => run();
     }
 
-    void ClearAllDarkImmuneMonsters()
+    static void ClearDarkness(Player player, State state)
+    {
+        ClearLightSourceAuras(player, state.Crawler);
+        ClearAllTrailLights(player, state);
+        lock (state.LightLock)
+        {
+            foreach (uint id in state.FlareLights.Keys) ClearLightSourceAuras(player, id);
+            state.FlareLights.Clear();
+        }
+        ResetDarknessState(player, state, clearBuffs: true);
+    }
+
+    void ClearDarknessOnUnload()
     {
         foreach (var (modPlayer, state) in _states)
         {
             var player = PlayerOf(modPlayer);
-            if (player.Area is null) continue;
-            foreach (uint mid in state.DarkImmuneMonsters)
-                if (player.Area.Monsters.TryGetValue(mid, out var m) && !m.Dead) m.DamageImmune = false;
-            state.DarkImmuneMonsters.Clear();
-            state.LitMonsters.Clear();
+            if (player.Area is not { } area || player.Layout.Id != MineId) continue;
+            if (area.Driven && !area.Owned)
+                area.Defer(_ => { if (player.Area == area) ClearDarkness(player, state); });
+            else ClearDarkness(player, state);
         }
     }
 
-    async Task StepDarkness(IModuleContext module, Player player, double seconds)
+    async Task StepDarkness(Player player, double seconds)
     {
         if (player.Layout.Id != MineId || !player.Connection.PlayerSent || player.Closed || player.LeavingArea
             || player.Paused || seconds <= 0) return;
@@ -150,18 +166,7 @@ public sealed partial class DelveModule
         var playerAt = player.Walk.Position(now);
         uint litBy = FindLightSource(sources, playerAt, useMonsterRadius: false);
 
-        if (player.PlayerLife == 0 || InGracePeriod(player))
-        {
-            if (state.DarknessStacks > 0)
-            {
-                player.Area.Buffs.Clear(player.Id, DelveDegenBuff, 0);
-                state.DarknessStacks = 0;
-                state.DarknessClock = 0;
-                state.DarknessCarry = 0;
-            }
-            SyncPlayerLightBuff(player, state, litBy);
-        }
-        else if (litBy != 0)
+        if (player.PlayerLife == 0 || InGracePeriod(player) || litBy != 0)
         {
             if (state.DarknessStacks > 0)
             {
@@ -227,7 +232,7 @@ public sealed partial class DelveModule
         }
 
         // Monster light weakness aura (53-cell radius): monsters in darkness are invulnerable until lit.
-        if (IsMonsterRunner(player)) StepMonsterLightWeakness(player, state, sources, now);
+        if (!player.Closed && !player.LeavingArea && IsMonsterRunner(player)) StepMonsterLightWeakness(player, state, sources, now);
     }
 
     static void SyncPlayerLightBuff(Player player, State state, uint lightSource)

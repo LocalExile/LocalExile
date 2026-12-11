@@ -349,9 +349,8 @@ public static partial class Game
         {
             guard.Remaining = (int)Math.Min(Math.Max(0, Own(Stat.MoltenShellMaxDamageAbsorbed)),
                 (long)player.Pools.Armour * Math.Max(0, Own(Stat.MoltenShellDamageAbsorbLimitPctOfArmour)) / 100);
-            guard.InitialRemaining = guard.Remaining;
         }
-        else guard.InitialRemaining = guard.Remaining;
+        guard.InitialRemaining = guard.Remaining;
         guard.Buff = player.NextBuff++;
         ScheduleGuardPulse(player, guard, now);
         if (arcaneCloakManaSpent > 0)

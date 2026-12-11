@@ -56,7 +56,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Tier stats (`TieredMicrotransactions` __col6-8: Night Lotus vines, petal blood, Elemancer variations) join
   `CosmeticStats` at the worn tier. Seen live 2026-12-10 (on 0.7.3-beta as a core patch).
 - Finishers (`OnKillEffect`): worn cosmetics emit native `S→C 0x0230` (`MicrotransactionOnKillEffect`, carrying
-  `MicrotransactionOnKillEffects.HASH32` and the dead monster's object id) so the client plays `ObjectEffect1`/`ObjectEffect2`,
+  `MicrotransactionOnKillEffects.HASH32` and the victim id) for `ObjectEffect1`/`ObjectEffect2`,
   `OnKillBeam`, effect packs and corpse scripts directly (live recheck pending).
 - Offline local MTX shop & mystery/salvage boxes (`0x12c`–`0x139`, `0x204`–`0x206`, `0x26e`, `0x282`): offline ok.
 - Cosmetics skill target lifetime and request validation (issue [#306](https://github.com/Wrathen/LocalExile/issues/306)).

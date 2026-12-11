@@ -7,8 +7,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Retail combat/buff/stat parity: `0x01b4` zero-clear stat deltas, `0x01b1` change reasons and basis-point reservation,
   `0x01c1` bit-6 replace, live aura metadata and retail `List[]` values on Pride (`[min, max]`) and Molten Shell
-  (`[remaining, initial, absorbPct, 0, 0]` + `Stacks`), `0x01af`/`0x01b0`/`0x0261` hit/block/stun/kill feedback, and solo
-  stall auto-pause.
+  (`[remaining, initial, absorbPct, 0, 0]` + `Stacks`), `0x01af`/`0x01b0`/`0x0261` hit/block/stun/kill feedback,
+  and solo stall auto-pause.
 - Vaal Earthquake spends souls for a slam and delayed aftershock, then deals footstep hits while moving.
 - Mods can observe monster hits and typed damage over time on players. [Combat hooks](../docs/dev/modding.md#hooks)
 - Equipment-granted Fire, Cold, Lightning and Elemental Aegis shields absorb matching elemental hits and recharge

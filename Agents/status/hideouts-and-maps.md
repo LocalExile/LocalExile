@@ -609,7 +609,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     Server transactions have automated coverage; live purchases remain unverified because the current balance is zero.
     Equipment stats and depths (`0x0228`) are sent in Delve areas, and in-mine Flare/Dynamite throwing (`0x0190` /
     `0x022f`) and darkness/light buffs (`delve_immunity`, `delve_degen_buff`, `delve_monster_light_weakness_*`,
-    depth-scaled darkness degen and monster darkness immunity) work; Fractured Walls remain partial (live check pending).
+    depth-scaled damage and monster immunity) await live checks. Fractured Walls remain partial.
   - Delve chart routes now persist completed points/edges and the last successful checkpoint per account/league.
     The entrance layout is used only for the first trip; later edges connect two mine checkpoint rooms in the selected
     direction. Later trips generate fresh native Mines windows with new seeds, varied rooms and authored rail shapes;
@@ -636,7 +636,8 @@ Part of [Status](../Status.md); what to build next in this area is in
     DelveOwner enables chart continuity; Niko and Crawler center it on the last saved account checkpoint.
     Mine windows follow chart-cell origins so the underground position arrow follows the occupied checkpoint.
     Live Azurite shards (`0x0227`), trip cost (`0x022d`), completion ack (`0x022e`), full route `0x022c`, incremental
-    `0x0240`, entry `0x015b`, Crawler `0x01b9`/`0x01bb` (`StopMovement`), and in-place multi-run routes are wired (live check pending).
+    `0x0240`, entry `0x015b`, Crawler `0x01b9`/`0x01bb` (`StopMovement`), and in-place multi-run routes are wired.
+    Live checks are pending.
     General biome/encounter parity and Fractured Walls remain partial.
   - The Crawler stands on the rails by the mine entrance at (408, 310), facing 90°, on every entry (placed live
     2026-10-30); the stash and the guild stash stand at hub.arm's own lines, (357, 294) and (347, 292).

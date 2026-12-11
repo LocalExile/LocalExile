@@ -165,6 +165,13 @@ public sealed class CosmeticEffects(string folder = "data")
         /// <summary>What the cosmetic plays where a monster it killed lies (rare/unique finishers or tier-gated corpse
         /// effects), or null.</summary>
         public IReadOnlyList<OnKill>? Finishers { get; init; }
+
+        // Retain the singular getter and init accessor for mods built against the original API.
+        public OnKill? Finisher
+        {
+            get => Finishers?.FirstOrDefault();
+            init => Finishers = value is null ? null : [value];
+        }
     }
 
     /// <summary>A cosmetic's on-kill effect (<c>ItemisedVisualEffect.OnKillEffect</c> → <c>MicrotransactionOnKillEffects</c>):
@@ -172,8 +179,10 @@ public sealed class CosmeticEffects(string folder = "data")
     /// rarities its <c>KillCondition</c> fires on (<c>MicrotransactionOnKillConditions.Rarity</c>) with the chance for
     /// each (<c>__col6</c>, by the rarity's place in the list; empty: always), and the stat the wearer must have
     /// (<c>Stat</c> row + 1, 0 for none: a tier-gated one such as the Night Lotus Gloves' petal blood).</summary>
-    public sealed record OnKill(uint Hash32, IReadOnlyList<MonsterRarity> Rarities, IReadOnlyList<int> Chances, uint Stat)
+    public sealed record OnKill(IReadOnlyList<MonsterRarity> Rarities, IReadOnlyList<int> Chances, uint Stat, IReadOnlyList<string> Arts)
     {
+        public uint Hash32 { get; init; }
+
         /// <summary>Whether a kill of this rarity plays it; <paramref name="roll"/> is 0 to 99.</summary>
         public bool Fires(MonsterRarity rarity, int roll)
         {
@@ -296,7 +305,9 @@ public sealed class CosmeticEffects(string folder = "data")
     /// <summary>Reads <see cref="OnKill"/> rows, caching the lookups they share.</summary>
     sealed class OnKillReader
     {
-        readonly IReadOnlyList<ClientRow> _effects = Rows("MicrotransactionOnKillEffects"), _conditions = Rows("MicrotransactionOnKillConditions");
+        readonly IReadOnlyList<ClientRow> _effects = Rows("MicrotransactionOnKillEffects"), _conditions = Rows("MicrotransactionOnKillConditions"),
+            _objectEffects = Rows("MicrotransactionObjectEffects"), _animated = Rows("MiscAnimated"), _objects = Rows("MiscObjects");
+        Dictionary<string, string>? _typeArt;
         readonly Dictionary<int, OnKill?> _read = [];
 
         public IReadOnlyList<OnKill>? ReadAll(int[] rows)
@@ -334,9 +345,23 @@ public sealed class CosmeticEffects(string folder = "data")
             if (condition.Ints("Stats").Length > 0 || Int(condition, "__col4") is not 1) return null;
             var rarities = condition.Ints("Rarity").Where(r => r is >= 0 and <= 3).Select(r => (MonsterRarity)r).ToList();
             if (rarities.Count == 0) return null;
+            var arts = new List<string>();
+            if (Int(effect, "ObjectEffect2") is int o && o >= 0 && o < _objectEffects.Count)
+            {
+                foreach (int a in _objectEffects[o].Ints("MiscAnimated"))
+                    if (a >= 0 && a < _animated.Count && _animated[a].TextOrNull("AOFile") is { Length: > 0 } ao) arts.Add(ao);
+                foreach (int m in _objectEffects[o].Ints("MiscObject"))
+                    if (m >= 0 && m < _objects.Count && _objects[m].TextOrNull("EffectVirtualPath") is { Length: > 0 } type
+                        && TypeArt().GetValueOrDefault(type) is { } ao) arts.Add(ao);
+            }
             uint stat = Int(effect, "Stat") is int s and >= 0 ? (uint)s + 1 : 0;
-            return new OnKill(hash32, rarities, condition.Ints("__col6"), stat);
+            return new OnKill(rarities, condition.Ints("__col6"), stat, arts) { Hash32 = hash32 };
         }
+
+        Dictionary<string, string> TypeArt() => _typeArt ??= ObjectTypes.All()
+            .Where(t => t.Row.TextOrNull("animated_object") is { Length: > 0 })
+            .GroupBy(t => t.Type, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().Row.Text("animated_object")!, StringComparer.Ordinal);
     }
 
     /// <summary>The Metadata/Pet/ types' deserialized components and StateMachine defaults, as MonsterCatalog reads them.</summary>

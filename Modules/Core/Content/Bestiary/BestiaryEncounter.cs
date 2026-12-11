@@ -725,12 +725,8 @@ public sealed partial class BestiaryEncounter
         await SayEinhar(player, einharId,
             capture.Beast.Red ? BestiaryTables.EinharRedCaptureVoices : BestiaryTables.EinharCaptureVoices,
             capture.Beast.Red ? "red capture" : "capture");
-        if (!capture.Last)
-        {
-            await UpdateTrackerProgress(player, live.Run);
-            return;
-        }
         await UpdateTrackerProgress(player, live.Run);
+        if (!capture.Last) return;
         await SetFlagsForAll(player, live.Run);
         await SendCompleteDialogue(player, live);
         lock (live.Gate) live.CompletedAt ??= live.Clock;

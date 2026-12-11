@@ -110,6 +110,8 @@ public sealed partial class DelveModule : IModule
         public readonly object LightLock = new();
         public readonly Dictionary<uint, (int X, int Y)> TrailLights = [];
         public readonly Dictionary<uint, (int X, int Y)> FlareLights = [];
+        public (int CrawlerRadius, int FlareRadius, int DarknessResistancePct)? LightStats;
+        public int? LightDepth;
         public readonly Dictionary<uint, uint> LitMonsters = [];
         public readonly HashSet<uint> DarkImmuneMonsters = [];
         public uint PlayerLightSource;
@@ -261,7 +263,7 @@ public sealed partial class DelveModule : IModule
         LoadData();
         DelveRailRoute.Warmup();
         module.Lifetime.Own(DelveRailRoute.ForgetOnUnload());
-        module.Lifetime.Own(new DarknessCleanup(ClearAllDarkImmuneMonsters));
+        module.Lifetime.Own(new DarknessCleanup(ClearDarknessOnUnload));
         RegisterSulphite(module);
         RegisterTrips(module);
         GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) =>
@@ -316,15 +318,15 @@ public sealed partial class DelveModule : IModule
             await HandleDelveEquipmentThrow(module, player, skill == InstanceDelve.ThrowFlareSkillId, ((int)x, (int)y));
             return true;
         });
-        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, seconds) =>
-            player.Layout.Id == MineId ? StepDarkness(module, player, seconds) : Task.CompletedTask));
+        GameEvents.AreaTick.Add(module.Manifest.Id, player =>
+            player.Layout.Id == MineId ? StepDarkness : null);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, why) =>
         {
             if (why == "disconnected") _lastWorldArea.TryRemove(CharacterName(player), out _);
             if (_states.TryGetValue(PlayerOf(player), out var st))
             {
                 st.GeneratorOpen = false;
-                ResetDarknessState(player, st, clearBuffs: false);
+                ClearDarkness(player, st);
             }
             return Task.CompletedTask;
         });
