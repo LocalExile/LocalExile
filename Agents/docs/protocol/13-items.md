@@ -1300,8 +1300,8 @@ currency clear the state; a refused modification keeps it.
 An Awakener's Orb asks with **C→S 0x029e** (28 bytes: key, the currency, then the donor and the target, each an
 inventory and an item id; live 2026-12-11). The preview is the awakened target from its Lock seed, and the 0x73 use
 commits that item (`AwakenPreview` and `AwakenRefusal` in `AwakenersOrb.cs`). A Shift-held currency whose stack is
-used up asks with **C→S 0x029f** by type (25 bytes; read from the client code,
-[Hinekora's Lock](../re/hinekora-lock.md)); the server previews from a stack of that type.
+used up asks with **C→S 0x029f** by type (25 bytes, live 2026-12-11, [Hinekora's Lock](../re/hinekora-lock.md));
+the server previews from a stack of that type.
 
 The client's preview popup is the item popup's foresight element (`HinekoraForesightPopupIcon`,
 `HinekorasLockFutureSight`). The item popup's controller sends 0x29d when a currency is used in use mode on a

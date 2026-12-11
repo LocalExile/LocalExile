@@ -41,7 +41,8 @@ tab: `029D 0002 00000807 4000002B 00000001 40000051` came from an orb in stash i
 item (`0x141587580`); if found, kind 4 (a two-item use, the Awakener's Orb) sends `0x29e` and anything else `0x29d`.
 If the item is gone, it sends **`0x29f`** with the type hash, inventory, tab and sub index and the flags byte: a
 Shift-held currency whose stack is used up while the inventory has more, whose use the client then sends as `0x72`
-by type. Read from the code; not yet seen live.
+by type. Live 2026-12-11: `029F 0001 D7328257 00000001 0009 0002 00000001 000008BF 00` = key 1, Orb of Alteration,
+inventory 1, cell (9, 2) of the used-up stack, onto item 2239; the server previewed it and the `0x72` use followed.
 
 The client sends C→S `0x71` immediately after the `0x29d` on the same use: `0x29d` asks for the preview, `0x71` is
 the commit.

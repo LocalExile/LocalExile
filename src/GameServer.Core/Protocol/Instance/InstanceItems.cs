@@ -1163,8 +1163,9 @@ public static class InstanceItems
     /// <summary>
     /// C→S 0x72 (23 bytes, live 2026-10-21): the held currency used again with Shift (the client keeps it on the cursor
     /// while the inventory has more). It names the currency by its BaseItemTypes HASH32, not by item: u32 type, then u32
-    /// inventory id and u32 item id of the target, all big-endian; then nine uninterpreted bytes, varying by currency.
-    /// Fusing capture: 00 00 00 00 01 00 06 00 00; Chromatic: 00 00 00 00 01 00 07 00 02.
+    /// inventory id and u32 item id of the target, all big-endian; then u8 0, u32 BE inventory and u16 BE x, y of the
+    /// stack the client picked up (in a stash tab, its tab and sub index, as in 0x29f). Fusing capture:
+    /// 00 00000001 0006 0000; Chromatic: 00 00000001 0007 0002; Alteration (live 2026-12-11): 00 00000001 0009 0002.
     /// </summary>
     public sealed record UseItemTypeOn(uint TypeHash, uint TargetInventoryId, uint TargetId);
 
