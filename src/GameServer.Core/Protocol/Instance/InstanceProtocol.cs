@@ -667,6 +667,18 @@ public static class InstanceProtocol
         new LoginWriter().U16(ActorOnKillId).U32(creditedObjectId).U32(orderKey).U16(checkpoint)
             .U32(victimId).U32(killerId).U8(flag ? (byte)1 : (byte)0).ToArray();
 
+    public const ushort MicrotransactionOnKillEffectId = 0x230;
+
+    /// <summary>S→C 0x230 (world group, class 0x1435e81d8, read 0x1421cc8e0 → handler 0x1415e18c0; 20 bytes):
+    /// plays a worn cosmetic finisher (<c>Data/MicrotransactionOnKillEffects.dat</c> row looked up by
+    /// <paramref name="effectHash32"/>) on the dead monster <paramref name="victimId"/>, including delayed/instant
+    /// <c>ObjectEffect1</c>/<c>ObjectEffect2</c>, <c>OnKillBeam</c>, <c>EffectPack</c>s and corpse scripts. Retail: 36 in
+    /// the 3.30 capture (opcode 0x023d), e.g. <c>023d 00000573 00000573 9004 18813233 00000396</c>.</summary>
+    public static byte[] MicrotransactionOnKillEffect(uint killerObjectId, uint effectHash32, uint victimId,
+        uint orderKey = 0, ushort checkpoint = 0) =>
+        new LoginWriter().U16(MicrotransactionOnKillEffectId).U32(killerObjectId).U32(orderKey).U16(checkpoint)
+            .U32(effectHash32).U32(victimId).ToArray();
+
     /// <summary>
     /// S→C 0x1ba (world group, class 0x1435e85f8, read 0x141fe7810; Positioned handler 0x141e33fd0): move an object to a
     /// grid cell. Object header, i32 x, i32 y, u32 height marker (+0x28: 0x7fffffff = follow the terrain;
