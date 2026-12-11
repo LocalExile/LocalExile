@@ -1142,15 +1142,19 @@ The reloaded stash vest kept roll 9, quality 20 and its 50% local increase, disp
 `CurrencyWeaponQuality`, the same as Armourer's Scrap for items with a Weapon component (`CurrencyEffects.Whetstone`):
 quality based on item level, or 1% for uniques, up to the maximum quality, Shift included.
 
-### Orb of Chance (2026-10-21, verified live; CoE boundary 2026-10-30)
+### Orb of Chance (2026-10-21, verified live; CoE boundary 2026-10-30; unique model 2026-12-11)
 
-`CurrencyUpgradeRandomly`, same handler (0x71, 0x72 with Shift). A server rule, not the official one (which can also
-make uniques): `CurrencyEffects.Chance` delegates to `ItemRolls.Chance`, which turns a normal weapon or armour piece
-(Weapon or Armour component) rare with a 30% chance (4-6 affixes, rare name) and magic otherwise (the ordinary magic
-limit: 1-2 affixes, at most one prefix and one suffix, as a Transmutation rolls); the item ends identified.
-Corrupted/mirrored items, unsupported/unknown or `Unmodifiable` bases and empty pools are refused before spending.
-The CoE beta method tree has no Chance handler, so the official unique/rarity outcome remains separate work; see
-[the admission check and boundary](../re/chance-coe.md).
+`CurrencyUpgradeRandomly`, same handler (0x71, 0x72 with Shift). `OrbOfChanceUnique.Apply` first rolls against the
+base's chanceable unique pool using `chance_orb_base_unique_chance_pct * min(1, TotalWeight / poolWeightCap)` (3.29
+default `0.4%`, cap `0.406` from `loot_constants.drop_engine.unique_pool_weight_cap`, ~0.967x T5 = 0.42), selecting by
+`ItemDrops.UniqueWeight` (with T0 weights tweakable via `system_settings.unique_t0_weight_multiplier`) and ignoring
+item level / drop level; Synthesised and Fractured bases cannot roll unique. Crafting Bench `Action 7` ("Reroll the
+Rarity of a non-Unique item") and Ritual's Omen of Fortune share `OrbOfChanceUnique.TryRollUnique` (preserving
+influences, base implicits, enchants, quality, defence roll, sockets and fixed-socket rules). Non-unique outcomes fall
+back to `ItemRolls.Chance`, turning a normal modifiable item rare with a 30% chance (4-6 affixes, rare name) and magic
+otherwise (1-2 affixes, at most one prefix and one suffix); the item ends identified. Corrupted/mirrored items,
+Eldritch-implicit targets, unsupported/unknown or `Unmodifiable` bases and empty pools are refused before spending.
+See [the admission check and boundary](../re/chance-coe.md).
 
 ### Glassblower's Bauble
 

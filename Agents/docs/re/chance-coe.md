@@ -28,10 +28,10 @@ divine, blessed, fracture, vaal and other currencies, but not Chance.
 The adapter therefore cannot simulate the official Chance unique/rarity outcome, and no CoE probability or pool is
 claimed here.
 
-The official Orb of Chance can create uniques and uses per-unique rarity weights; the local server rule does not.
-Implementing the official table is a separate feature per the roadmap, together with the Vaal outcomes.
-The local 30%/70% split is a server rule. The magic outcome keeps the magic limit (poewiki "Orb of Chance", "Magic
-item"): the earlier 2-4 affixes with two of each side was a magic item the game cannot make.
+The official Orb of Chance can create uniques and uses per-unique rarity weights. `ItemRolls.Chance` remains the
+Magic/Rare fallback (30%/70% split keeping the magic 1-2 affix limit), while `OrbOfChanceUnique` layers the capped
+weight-pool unique roll (`chance_orb_base_unique_chance_pct * min(1, TotalWeight / poolWeightCap)`) on top for Orb of
+Chance, Crafting Bench `Action 7`, and Omen of Fortune.
 
 ## Verification
 
