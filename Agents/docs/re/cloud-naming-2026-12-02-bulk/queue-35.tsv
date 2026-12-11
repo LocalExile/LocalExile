@@ -1,0 +1,2001 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslots	reachable	literal	slot
+0x142e2e0c0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e0cc	12	18	0	0		Action dispatcher helper					
+0x142e2e0d8	16	41	0	0							
+0x142e2e0e8	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e0f8	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e108	19	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e11b	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e2e127	41	13	0	1		Frees memory					
+0x142e2e150	12	16	0	0		Action dispatcher helper					
+0x142e2e15c	12	16	0	0		Action dispatcher helper					
+0x142e2e168	12	16	0	0		Action dispatcher helper					
+0x142e2e180	12	16	0	0							
+0x142e2e18c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e198	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e1a4	12	24	0	0							
+0x142e2e1b0	12	34	0	0							
+0x142e2e1bc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e1c8	12	16	0	0							
+0x142e2e1d4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e1e0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e1ec	12	18	0	0		Action dispatcher helper					
+0x142e2e1f8	16	41	0	0							
+0x142e2e208	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e218	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e228	19	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e23b	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e2e247	41	13	0	1		Frees memory					
+0x142e2e270	12	16	0	0		Action dispatcher helper					
+0x142e2e27c	12	16	0	0		Action dispatcher helper					
+0x142e2e288	12	16	0	0		Action dispatcher helper					
+0x142e2e2a0	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e2ac	12	24	0	0							
+0x142e2e2b8	12	16	0	0							
+0x142e2e2c4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e2d0	12	16	0	0							
+0x142e2e2dc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e2e8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e2f4	12	18	0	0		Action dispatcher helper					
+0x142e2e300	16	41	0	0							
+0x142e2e310	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e320	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e330	19	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e343	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e2e34f	41	13	0	1		Frees memory					
+0x142e2e378	12	34	0	0							
+0x142e2e384	12	16	0	0		Action dispatcher helper					
+0x142e2e390	12	16	0	0		Action dispatcher helper					
+0x142e2e39c	12	16	0	0		Action dispatcher helper					
+0x142e2e3a8	12	16	0	0		Action dispatcher helper					
+0x142e2e3b4	12	16	0	0		Action dispatcher helper					
+0x142e2e3c0	12	16	0	0		Action dispatcher helper					
+0x142e2e3cc	12	61	0	0							
+0x142e2e3d8	12	16	0	0		Action dispatcher helper					
+0x142e2e3e4	12	16	0	0		Action dispatcher helper					
+0x142e2e3f0	12	16	0	0		Action dispatcher helper					
+0x142e2e3fc	12	16	0	0		Action dispatcher helper					
+0x142e2e410	12	18	0	0		Action dispatcher helper					
+0x142e2e41c	12	18	0	0		Action dispatcher helper					
+0x142e2e428	12	42	0	0							
+0x142e2e434	12	21	0	0							
+0x142e2e440	16	41	0	0							
+0x142e2e450	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e460	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e470	19	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e483	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e2e490	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e49c	12	24	0	0							
+0x142e2e4a8	12	16	0	0							
+0x142e2e4b4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e4c0	12	16	0	0							
+0x142e2e4cc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e4d8	12	18	0	0		Action dispatcher helper					
+0x142e2e4e4	16	41	0	0							
+0x142e2e4f4	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e504	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e514	19	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e527	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e2e533	41	13	0	1		Frees memory					
+0x142e2e55c	12	16	0	0		Action dispatcher helper					
+0x142e2e568	12	16	0	0		Action dispatcher helper					
+0x142e2e574	12	61	0	0							
+0x142e2e580	12	16	0	0		Action dispatcher helper					
+0x142e2e58c	12	16	0	0		Action dispatcher helper					
+0x142e2e598	12	16	0	0		Action dispatcher helper					
+0x142e2e5a4	12	16	0	0		Action dispatcher helper					
+0x142e2e5b0	12	16	0	0		Action dispatcher helper					
+0x142e2e5bc	12	16	0	0		Action dispatcher helper					
+0x142e2e5c8	12	16	0	0		Action dispatcher helper					
+0x142e2e5e0	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e5ec	12	24	0	0							
+0x142e2e5f8	12	16	0	0							
+0x142e2e604	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e610	12	16	0	0							
+0x142e2e61c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e628	12	16	0	0							
+0x142e2e634	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e640	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e64c	12	18	0	0		Action dispatcher helper					
+0x142e2e658	16	41	0	0							
+0x142e2e668	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e678	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e688	19	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e69b	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e2e6a7	41	13	0	1		Frees memory					
+0x142e2e6d0	12	16	0	0		Action dispatcher helper					
+0x142e2e6e0	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e6ec	12	24	0	0							
+0x142e2e6f8	12	21	0	0		ground fxgraph list ctor helper					
+0x142e2e704	12	16	0	0							
+0x142e2e710	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e71c	12	16	0	0							
+0x142e2e728	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e734	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e740	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e74c	12	18	0	0		Action dispatcher helper					
+0x142e2e758	16	41	0	0							
+0x142e2e768	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e778	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e788	19	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e79b	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e2e7a7	41	13	0	1		Frees memory					
+0x142e2e7d0	12	16	0	0		Action dispatcher helper					
+0x142e2e7dc	12	16	0	0		Action dispatcher helper					
+0x142e2e7f0	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e7fc	12	24	0	0							
+0x142e2e808	12	16	0	0							
+0x142e2e814	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e820	12	16	0	0							
+0x142e2e82c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e838	12	18	0	0		Action dispatcher helper					
+0x142e2e844	16	41	0	0							
+0x142e2e854	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e864	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e874	19	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e887	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e2e893	41	13	0	1		Frees memory					
+0x142e2e8bc	12	35	0	0							
+0x142e2e8c8	12	16	0	0		Action dispatcher helper					
+0x142e2e8d4	12	16	0	0		Action dispatcher helper					
+0x142e2e8e0	12	16	0	0		Action dispatcher helper					
+0x142e2e8ec	12	16	0	0		Action dispatcher helper					
+0x142e2e900	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e2e90c	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e2e940	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e94c	12	24	0	0							
+0x142e2e958	12	16	0	0							
+0x142e2e964	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e970	12	16	0	0							
+0x142e2e97c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e988	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e994	12	18	0	0		Action dispatcher helper					
+0x142e2e9a0	16	41	0	0							
+0x142e2e9b0	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e9c0	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2e9d0	19	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2e9e3	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e2e9ef	41	13	0	1		Frees memory					
+0x142e2ea18	12	16	0	0		Action dispatcher helper					
+0x142e2ea30	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2ea3c	12	24	0	0							
+0x142e2ea48	12	16	0	0							
+0x142e2ea54	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ea60	12	16	0	0							
+0x142e2ea6c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ea78	12	18	0	0		Action dispatcher helper					
+0x142e2ea84	16	41	0	0							
+0x142e2ea94	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2eaa4	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2eab4	19	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2eac7	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e2ead3	41	13	0	1		Frees memory					
+0x142e2eafc	12	16	0	0		Action dispatcher helper					
+0x142e2eb10	12	28	0	0							
+0x142e2eb1c	12	28	0	0							
+0x142e2eb28	12	28	0	0							
+0x142e2eb34	12	26	0	0							
+0x142e2eb40	16	26	0	0							
+0x142e2eb50	12	12	0	0							
+0x142e2eb5c	12	16	0	0		Action dispatcher helper					
+0x142e2eb68	12	16	0	0		Action dispatcher helper					
+0x142e2eb80	12	53	0	0							
+0x142e2eb8c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2eb98	12	16	0	0							
+0x142e2eba4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ebb0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ebc0	12	16	0	0							
+0x142e2ebcc	12	21	0	0		ground fxgraph list ctor helper					
+0x142e2ebd8	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e2ebf0	12	16	0	0		Action dispatcher helper					
+0x142e2ec00	12	16	0	0							
+0x142e2ec0c	12	21	0	0		ground fxgraph list ctor helper					
+0x142e2ec18	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e2ec24	12	21	0	0		ground fxgraph list ctor helper					
+0x142e2ec30	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e2ec40	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2ec4c	12	24	0	0							
+0x142e2ec58	12	16	0	0							
+0x142e2ec64	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ec70	12	16	0	0							
+0x142e2ec7c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ec88	12	16	0	0							
+0x142e2ec94	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2eca0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ecac	12	18	0	0		Action dispatcher helper					
+0x142e2ecb8	16	41	0	0							
+0x142e2ecc8	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ecd8	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ece8	19	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2ecfb	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e2ed07	41	13	0	1		Frees memory					
+0x142e2ed30	12	16	0	0		Action dispatcher helper					
+0x142e2ed40	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2ed4c	12	24	0	0							
+0x142e2ed58	12	16	0	0							
+0x142e2ed64	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ed70	12	16	0	0							
+0x142e2ed7c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ed88	12	16	0	0							
+0x142e2ed94	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2eda0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2edac	12	18	0	0		Action dispatcher helper					
+0x142e2edb8	16	41	0	0							
+0x142e2edc8	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2edd8	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ede8	19	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2edfb	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e2ee07	41	13	0	1		Frees memory					
+0x142e2ee30	12	16	0	0		Action dispatcher helper					
+0x142e2ee40	12	16	0	0							
+0x142e2ee4c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ee58	12	16	0	0							
+0x142e2ee64	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ee70	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ee7c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ee90	12	16	0	0							
+0x142e2ee9c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2eea8	12	16	0	0							
+0x142e2eeb4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2eec0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2eecc	12	21	0	0		ground fxgraph list ctor helper					
+0x142e2eed8	12	21	0	0		ground fxgraph list ctor helper					
+0x142e2eee4	12	21	0	0		ground fxgraph list ctor helper					
+0x142e2eef0	12	16	0	0							
+0x142e2eefc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ef08	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ef14	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ef20	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ef2c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ef38	12	16	0	0							
+0x142e2ef44	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ef50	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ef5c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ef68	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ef74	12	16	0	0							
+0x142e2ef80	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ef8c	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e2ef98	12	16	0	0							
+0x142e2efa4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2efb0	12	29	0	0		0x350-byte element buffer cleanup: calls range helper, frees storage and clears the three pointers					
+0x142e2efbc	12	21	0	0		ground fxgraph list ctor helper					
+0x142e2efc8	12	15	0	0							
+0x142e2efd4	12	21	0	0		ground fxgraph list ctor helper					
+0x142e2efe0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2efec	12	21	0	0		ground fxgraph list ctor helper					
+0x142e2eff8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f004	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e2f010	12	16	0	0							
+0x142e2f01c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f028	12	16	0	0							
+0x142e2f034	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f040	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f04c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f058	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f064	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f070	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f080	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f08c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f098	12	32	0	0		Frees memory					
+0x142e2f0a4	12	32	0	0		Frees memory					
+0x142e2f0b0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f0bc	47	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f0eb	12	34	0	0							
+0x142e2f0f7	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e2f103	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e2f10f	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f11b	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f127	12	34	0	0							
+0x142e2f133	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e2f13f	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e2f14b	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f157	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f170	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f17c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f188	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f194	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f1a0	12	21	0	0		ground fxgraph list ctor helper					
+0x142e2f1ac	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f1b8	12	53	0	0							
+0x142e2f1c4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f1d0	12	16	0	0							
+0x142e2f1dc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f1e8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f1f4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f200	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f20c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f218	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f224	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f230	12	53	0	0							
+0x142e2f23c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f248	12	16	0	0							
+0x142e2f254	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f260	12	16	0	0							
+0x142e2f26c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f278	47	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f2a7	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f2c0	12	16	0	0							
+0x142e2f2cc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f2d8	12	16	0	0							
+0x142e2f2e4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f2f0	47	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f31f	47	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f34e	47	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f37d	12	53	0	0							
+0x142e2f389	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f395	12	16	0	0							
+0x142e2f3a1	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f3ad	12	16	0	0							
+0x142e2f3b9	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f3c5	12	16	0	0							
+0x142e2f3d1	47	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f400	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f434	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f468	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f49c	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f4d0	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f504	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f510	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f544	12	16	0	0							
+0x142e2f550	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f584	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f5b8	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f5ec	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f620	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f654	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f688	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f6a0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f6ac	12	34	0	0							
+0x142e2f6b8	12	16	0	0		Action dispatcher helper					
+0x142e2f6d0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f6dc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f6e8	12	24	0	0							
+0x142e2f6f4	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2f700	12	18	0	0		Action dispatcher helper					
+0x142e2f70c	16	41	0	0							
+0x142e2f71c	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f72c	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f73c	19	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2f74f	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e2f75b	41	13	0	1		Frees memory					
+0x142e2f784	12	34	0	0							
+0x142e2f790	12	16	0	0		Action dispatcher helper					
+0x142e2f79c	12	16	0	0		Action dispatcher helper					
+0x142e2f7b0	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2f7bc	12	24	0	0							
+0x142e2f7c8	12	16	0	0							
+0x142e2f7d4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f7e0	12	16	0	0							
+0x142e2f7ec	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f7f8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f804	12	18	0	0		Action dispatcher helper					
+0x142e2f810	16	41	0	0							
+0x142e2f820	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f830	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f840	19	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2f853	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e2f85f	41	13	0	1		Frees memory					
+0x142e2f888	12	16	0	0		Action dispatcher helper					
+0x142e2f8a0	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2f8ac	12	24	0	0							
+0x142e2f8b8	12	16	0	0							
+0x142e2f8c4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f8d0	12	16	0	0							
+0x142e2f8dc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f8e8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f8f4	12	18	0	0		Action dispatcher helper					
+0x142e2f900	16	41	0	0							
+0x142e2f910	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f920	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f930	19	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e2f943	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e2f94f	41	13	0	1		Frees memory					
+0x142e2f978	12	16	0	0		Action dispatcher helper					
+0x142e2f984	12	16	0	0		Action dispatcher helper					
+0x142e2f990	12	16	0	0							
+0x142e2f99c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f9a8	12	16	0	0							
+0x142e2f9b4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2f9c0	12	21	0	0		ground fxgraph list ctor helper					
+0x142e2f9cc	47	13	0	1							
+0x142e2f9fb	12	72	0	0							
+0x142e2fa07	47	13	0	1							
+0x142e2fa36	12	72	0	0							
+0x142e2fa42	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fa4e	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fa5a	52	13	0	1							
+0x142e2fa8e	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fa9a	52	13	0	1							
+0x142e2face	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fada	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fae6	49	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fb17	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fb23	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fb2f	49	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fb60	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fb70	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fb7c	41	13	0	1							
+0x142e2fba5	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e2fbc2	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e2fbce	12	40	0	0							
+0x142e2fbda	12	61	0	0		Frees memory					
+0x142e2fbe6	12	16	0	0		Action dispatcher helper					
+0x142e2fbf2	12	61	0	0		Frees memory					
+0x142e2fbfe	12	61	0	0		Frees memory					
+0x142e2fc0a	12	61	0	0		Frees memory					
+0x142e2fc16	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e2fc33	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e2fc3f	12	40	0	0							
+0x142e2fc4b	12	61	0	0		Frees memory					
+0x142e2fc57	12	61	0	0		Frees memory					
+0x142e2fc63	12	15	0	0							
+0x142e2fc6f	12	61	0	0		Frees memory					
+0x142e2fc7b	12	61	0	0		Frees memory					
+0x142e2fc90	41	13	0	1							
+0x142e2fcb9	12	21	0	0		ground fxgraph list ctor helper					
+0x142e2fcc5	12	21	0	0		ground fxgraph list ctor helper					
+0x142e2fcd1	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e2fcee	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e2fcfa	12	40	0	0							
+0x142e2fd06	12	61	0	0		Frees memory					
+0x142e2fd20	41	13	0	1							
+0x142e2fd49	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e2fd69	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e2fd75	12	40	0	0							
+0x142e2fd81	12	61	0	0		Frees memory					
+0x142e2fd8d	12	16	0	0							
+0x142e2fd99	41	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fdc2	41	13	0	1		ground fxgraph list ctor helper					
+0x142e2fdeb	12	16	0	0							
+0x142e2fdf7	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fe03	12	16	0	0							
+0x142e2fe0f	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fe1b	12	61	0	0		Frees memory					
+0x142e2fe27	12	16	0	0		Action dispatcher helper					
+0x142e2fe33	12	61	0	0		Frees memory					
+0x142e2fe3f	12	16	0	0							
+0x142e2fe4b	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fe57	12	61	0	0		Frees memory					
+0x142e2fe63	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fe6f	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fe7b	38	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2fea1	41	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2feca	12	35	0	0		0x10-byte vector teardown: destroys entries, frees backing storage and resets the pointer triple					
+0x142e2fed6	12	35	0	0		0x10-byte vector teardown: destroys entries, frees backing storage and resets the pointer triple					
+0x142e2fee2	12	35	0	0		0x10-byte vector teardown: destroys entries, frees backing storage and resets the pointer triple					
+0x142e2feee	12	34	0	0							
+0x142e2fefa	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ff06	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ff12	12	34	0	0							
+0x142e2ff1e	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ff2a	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ff36	12	34	0	0							
+0x142e2ff42	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ff4e	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ff5a	12	16	0	0							
+0x142e2ff66	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e2ff72	12	16	0	0		Action dispatcher helper					
+0x142e2ff7e	12	61	0	0		Frees memory					
+0x142e2ff8a	12	26	0	0							
+0x142e2ff96	12	61	0	0		Frees memory					
+0x142e2ffa2	12	61	0	0		Frees memory					
+0x142e2ffae	12	26	0	0							
+0x142e2ffba	12	26	0	0							
+0x142e2ffc6	12	26	0	0							
+0x142e2ffd2	12	28	0	0							
+0x142e2ffde	12	28	0	0							
+0x142e2ffea	12	61	0	0		Frees memory					
+0x142e30000	41	13	0	1							
+0x142e30029	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e30046	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e30052	12	40	0	0							
+0x142e3005e	12	61	0	0		Frees memory					
+0x142e3006a	12	61	0	0		Frees memory					
+0x142e30076	12	61	0	0		Frees memory					
+0x142e30090	41	13	0	1							
+0x142e300b9	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e300d6	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e300e2	12	40	0	0							
+0x142e300ee	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e300fa	12	16	0	0							
+0x142e30106	12	61	0	0		Frees memory					
+0x142e30112	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3011e	12	16	0	0							
+0x142e3012a	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30136	12	61	0	0		Frees memory					
+0x142e30142	12	61	0	0		Frees memory					
+0x142e3014e	12	16	0	0							
+0x142e3015a	12	16	0	0							
+0x142e30166	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30172	12	61	0	0		Frees memory					
+0x142e3017e	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3018a	12	16	0	0							
+0x142e30196	12	61	0	0		Frees memory					
+0x142e301a2	12	61	0	0		Frees memory					
+0x142e301ae	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e301cb	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e301d7	12	40	0	0							
+0x142e301e3	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e301ef	12	16	0	0							
+0x142e301fb	12	61	0	0		Frees memory					
+0x142e30207	12	61	0	0		Frees memory					
+0x142e30213	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3021f	12	16	0	0							
+0x142e3022b	12	61	0	0		Frees memory					
+0x142e30237	12	61	0	0		Frees memory					
+0x142e30250	41	13	0	1							
+0x142e30279	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e30296	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e302a2	12	40	0	0							
+0x142e302ae	12	61	0	0		Frees memory					
+0x142e302ba	12	61	0	0		Frees memory					
+0x142e302c6	12	61	0	0		Frees memory					
+0x142e302d2	12	61	0	0		Frees memory					
+0x142e302de	12	16	0	0							
+0x142e302ea	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e302f6	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e30313	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e3031f	12	40	0	0							
+0x142e3032b	12	16	0	0							
+0x142e30337	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30343	12	61	0	0		Frees memory					
+0x142e3034f	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e3036c	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e30378	12	40	0	0							
+0x142e30384	12	61	0	0		Frees memory					
+0x142e30390	12	16	0	0							
+0x142e3039c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e303a8	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e303c5	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e303d1	12	40	0	0							
+0x142e303dd	12	16	0	0							
+0x142e303e9	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e303f5	12	61	0	0		Frees memory					
+0x142e30401	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e3041e	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e3042a	12	40	0	0							
+0x142e30436	12	61	0	0		Frees memory					
+0x142e30442	12	61	0	0		Frees memory					
+0x142e3044e	12	61	0	0		Frees memory					
+0x142e3045a	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e30477	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e30483	12	40	0	0							
+0x142e3048f	12	61	0	0		Frees memory					
+0x142e3049b	12	61	0	0		Frees memory					
+0x142e304a7	12	61	0	0		Frees memory					
+0x142e304b3	12	61	0	0		Frees memory					
+0x142e304bf	12	61	0	0		Frees memory					
+0x142e304cb	12	61	0	0		Frees memory					
+0x142e304d7	12	61	0	0		Frees memory					
+0x142e304e3	12	61	0	0		Frees memory					
+0x142e304f0	41	13	0	1							
+0x142e30519	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30525	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30531	38	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30557	41	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30580	12	35	0	0		0x10-byte vector teardown: destroys entries, frees backing storage and resets the pointer triple					
+0x142e3058c	12	35	0	0		0x10-byte vector teardown: destroys entries, frees backing storage and resets the pointer triple					
+0x142e30598	12	34	0	0							
+0x142e305a4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e305b0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e305bc	12	34	0	0							
+0x142e305c8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e305d4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e305e0	12	26	0	0							
+0x142e305ec	12	26	0	0							
+0x142e305f8	12	21	0	0		ground fxgraph list ctor helper					
+0x142e30604	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e30624	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e30630	12	40	0	0							
+0x142e3063c	12	16	0	0							
+0x142e30648	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30654	12	16	0	0							
+0x142e30660	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3066c	12	61	0	0		Frees memory					
+0x142e30678	12	16	0	0							
+0x142e30684	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30690	12	16	0	0							
+0x142e3069c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e306a8	12	61	0	0		Frees memory					
+0x142e306b4	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e306c0	12	16	0	0							
+0x142e306cc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e306d8	12	61	0	0		Frees memory					
+0x142e306e4	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e306f0	12	16	0	0							
+0x142e306fc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30708	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e30714	12	23	0	0		Frees memory					
+0x142e30720	12	16	0	0		Action dispatcher helper					
+0x142e3072c	12	61	0	0		Frees memory					
+0x142e30738	12	16	0	0							
+0x142e30744	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30750	12	61	0	0		Frees memory					
+0x142e3075c	12	61	0	0		Frees memory					
+0x142e30768	12	61	0	0		Frees memory					
+0x142e30774	12	28	0	0							
+0x142e30780	12	28	0	0							
+0x142e3078c	12	61	0	0		Frees memory					
+0x142e30798	12	16	0	0		Action dispatcher helper					
+0x142e307a4	12	61	0	0		Frees memory					
+0x142e307b0	41	13	0	1							
+0x142e307d9	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e307f6	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e30802	12	40	0	0							
+0x142e3080e	12	16	0	0		Action dispatcher helper					
+0x142e3081a	12	61	0	0		Frees memory					
+0x142e30830	41	13	0	1							
+0x142e30859	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e30876	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e30882	12	40	0	0							
+0x142e3088e	12	16	0	0							
+0x142e3089a	12	61	0	0		Frees memory					
+0x142e308a6	12	16	0	0		Action dispatcher helper					
+0x142e308b2	12	61	0	0		Frees memory					
+0x142e308be	12	16	0	0		Action dispatcher helper					
+0x142e308ca	12	61	0	0		Frees memory					
+0x142e308d6	12	61	0	0		Frees memory					
+0x142e308e2	12	16	0	0		Action dispatcher helper					
+0x142e308ee	12	61	0	0		Frees memory					
+0x142e308fa	12	16	0	0							
+0x142e30906	12	16	0	0		Action dispatcher helper					
+0x142e30912	12	61	0	0		Frees memory					
+0x142e3091e	12	16	0	0		Action dispatcher helper					
+0x142e3092a	12	61	0	0		Frees memory					
+0x142e30936	12	61	0	0		Frees memory					
+0x142e30942	12	16	0	0		Action dispatcher helper					
+0x142e3094e	12	61	0	0		Frees memory					
+0x142e3095a	12	61	0	0		Frees memory					
+0x142e30966	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30972	12	61	0	0		Frees memory					
+0x142e3097e	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3098a	12	61	0	0		Frees memory					
+0x142e30996	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e309b3	12	34	0	0		0x1090-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e309bf	12	40	0	0							
+0x142e309cb	12	61	0	0		Frees memory					
+0x142e309d7	12	61	0	0		Frees memory					
+0x142e309f0	12	16	0	0		Action dispatcher helper					
+0x142e309fc	12	61	0	0		Frees memory					
+0x142e30a08	12	61	0	0		Frees memory					
+0x142e30a14	12	61	0	0		Frees memory					
+0x142e30a20	12	61	0	0		Frees memory					
+0x142e30a2c	12	61	0	0		Frees memory					
+0x142e30a38	12	61	0	0		Frees memory					
+0x142e30a44	12	61	0	0		Frees memory					
+0x142e30a50	41	13	0	1							
+0x142e30a79	12	34	0	0							
+0x142e30a85	12	34	0	0							
+0x142e30a91	41	13	0	1							
+0x142e30aba	12	34	0	0							
+0x142e30ad0	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e30adc	12	24	0	0							
+0x142e30ae8	12	34	0	0							
+0x142e30af4	12	30	0	0		Two inline-buffer cleanup: frees external storage at +0x120 and +0, preserving inline +0x138 and +0x18					
+0x142e30b00	12	27	0	0		0x60-stride container destructor: cleans elements backward at +0x10 and frees non-inline storage					
+0x142e30b10	12	16	0	0							
+0x142e30b1c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30b28	12	34	0	0							
+0x142e30b40	12	34	0	0							
+0x142e30b4c	12	16	0	0							
+0x142e30b58	44	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30b84	44	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30bb0	44	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30bdc	12	34	0	0							
+0x142e30be8	12	16	0	0							
+0x142e30bf4	44	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30c20	44	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30c4c	44	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30c78	12	34	0	0							
+0x142e30c84	12	16	0	0							
+0x142e30c90	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30c9c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30cb0	12	34	0	0							
+0x142e30cbc	12	16	0	0							
+0x142e30cc8	44	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30cf4	47	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30d23	44	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30d4f	47	13	0	1		ground fxgraph list ctor helper					
+0x142e30d7e	44	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30daa	47	13	0	1		ground fxgraph list ctor helper					
+0x142e30dd9	44	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30e10	12	16	0	0							
+0x142e30e1c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30e28	12	34	0	0							
+0x142e30e34	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30e40	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30e4c	12	34	0	0							
+0x142e30e58	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30e70	50	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e30eb0	47	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e30ee0	12	45	0	0							
+0x142e30eec	12	28	0	0							
+0x142e30ef8	16	28	0	0							
+0x142e30f10	12	20	0	0							
+0x142e30f20	12	20	0	0							
+0x142e30f30	12	20	0	0							
+0x142e30f40	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30f50	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30f60	12	21	0	0		ground fxgraph list ctor helper					
+0x142e30f6c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30f78	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30f90	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30f9c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30fa8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30fb4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30fc0	38	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e30ff0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e30ffc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e31010	12	16	0	0							
+0x142e31020	12	42	0	0		Scalar deleting destructor helper					
+0x142e3102c	16	41	0	0		Scalar deleting destructor helper					
+0x142e3103c	16	41	0	0		Scalar deleting destructor helper					
+0x142e3104c	16	41	0	0		Scalar deleting destructor helper					
+0x142e3105c	19	41	0	0		Scalar deleting destructor helper					
+0x142e3106f	19	41	0	0		Scalar deleting destructor helper					
+0x142e31082	19	41	0	0		Scalar deleting destructor helper					
+0x142e310a0	12	15	0	0		builds passive tree graphics helper					
+0x142e310ac	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e310bc	12	15	0	0		builds passive tree graphics helper					
+0x142e310c8	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e310d8	12	15	0	0		builds passive tree graphics helper					
+0x142e310e4	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e310f4	12	15	0	0		builds passive tree graphics helper					
+0x142e31100	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31110	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e3111c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e31128	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e31134	12	15	0	0		builds passive tree graphics helper					
+0x142e31140	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31150	12	15	0	0		builds passive tree graphics helper					
+0x142e3115c	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3116c	12	15	0	0		builds passive tree graphics helper					
+0x142e31178	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31190	47	13	0	1							
+0x142e311bf	12	72	0	0							
+0x142e311cb	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e311d7	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e311e3	44	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3120f	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31220	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3122c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31238	52	13	0	1							
+0x142e3126c	12	72	0	0							
+0x142e31278	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31284	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31290	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3129c	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e312d0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e312e0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e312ec	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e312f8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31304	12	21	0	0		ground fxgraph list ctor helper					
+0x142e31310	12	21	0	0		ground fxgraph list ctor helper					
+0x142e3131c	52	13	0	1							
+0x142e31350	12	72	0	0							
+0x142e3135c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31368	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31374	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31380	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e313b4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e313c0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e313cc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e313d8	52	13	0	1							
+0x142e3140c	12	72	0	0							
+0x142e31418	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31424	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31430	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3143c	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31470	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31480	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3148c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31498	52	13	0	1							
+0x142e314cc	12	72	0	0							
+0x142e314d8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e314e4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e314f0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e314fc	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31530	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31540	12	21	0	0		ground fxgraph list ctor helper					
+0x142e3154c	12	21	0	0		ground fxgraph list ctor helper					
+0x142e31558	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31564	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31570	52	13	0	1							
+0x142e315a4	12	72	0	0							
+0x142e315b0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e315bc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e315c8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e315d4	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31608	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31620	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3162c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31638	52	13	0	1							
+0x142e3166c	12	72	0	0							
+0x142e31678	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31684	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31690	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3169c	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e316d0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e316e0	47	13	0	1							
+0x142e3170f	12	72	0	0							
+0x142e3171b	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31727	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31733	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3173f	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3174b	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31757	49	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31788	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e317a0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e317ac	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e317b8	52	13	0	1							
+0x142e317ec	12	72	0	0							
+0x142e317f8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31804	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31810	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3181c	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31850	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31860	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3186c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31878	12	21	0	0		ground fxgraph list ctor helper					
+0x142e31884	12	21	0	0		ground fxgraph list ctor helper					
+0x142e31890	52	13	0	1							
+0x142e318c4	12	72	0	0							
+0x142e318d0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e318dc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e318e8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e318f4	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31928	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31940	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3194c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31958	12	21	0	0		ground fxgraph list ctor helper					
+0x142e31964	12	21	0	0		ground fxgraph list ctor helper					
+0x142e31970	12	21	0	0		ground fxgraph list ctor helper					
+0x142e3197c	52	13	0	1							
+0x142e319b0	12	72	0	0							
+0x142e319bc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e319c8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e319d4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e319e0	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31a14	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31a20	12	34	0	0							
+0x142e31a2c	12	34	0	0							
+0x142e31a38	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31a44	12	34	0	0							
+0x142e31a50	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31a5c	12	34	0	0							
+0x142e31a68	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31a74	12	34	0	0							
+0x142e31a80	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31a8c	12	34	0	0							
+0x142e31a98	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31aa4	12	34	0	0							
+0x142e31ab0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31ac0	12	34	0	0							
+0x142e31acc	12	34	0	0							
+0x142e31ad8	12	34	0	0							
+0x142e31af0	12	34	0	0							
+0x142e31afc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31b08	12	34	0	0							
+0x142e31b14	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31b20	12	34	0	0							
+0x142e31b2c	12	34	0	0							
+0x142e31b38	12	34	0	0							
+0x142e31b50	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31b5c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31b68	12	21	0	0		ground fxgraph list ctor helper					
+0x142e31b74	52	13	0	1							
+0x142e31ba8	12	72	0	0							
+0x142e31bb4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31bc0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31bcc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31bd8	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31c0c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31c20	47	13	0	1							
+0x142e31c4f	12	72	0	0							
+0x142e31c5b	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31c67	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31c73	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31c7f	52	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31cb3	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31cc0	42	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142e31cea	16	21	0	0							
+0x142e31cfa	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31d0d	19	19	0	0		builds passive tree graphics helper					
+0x142e31d20	19	19	0	0		builds passive tree graphics helper					
+0x142e31d33	19	19	0	0		builds passive tree graphics helper					
+0x142e31d46	19	19	0	0		builds passive tree graphics helper					
+0x142e31d59	19	19	0	0		builds passive tree graphics helper					
+0x142e31d70	12	16	0	0							
+0x142e31d7c	12	16	0	0							
+0x142e31d88	12	21	0	0		ground fxgraph list ctor helper					
+0x142e31da0	12	16	0	0							
+0x142e31dac	12	16	0	0							
+0x142e31dc0	12	17	0	0							
+0x142e31dcc	12	17	0	0							
+0x142e31dd8	12	16	0	0		Action dispatcher helper					
+0x142e31de4	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e31df0	12	27	0	0							
+0x142e31dfc	12	17	0	0							
+0x142e31e08	12	17	0	0							
+0x142e31e14	12	16	0	0		Action dispatcher helper					
+0x142e31e20	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e31e2c	12	27	0	0							
+0x142e31e40	12	15	0	0							
+0x142e31e50	16	39	0	0		releases three heap-backed buffers while preserving inline storage					
+0x142e31e60	52	11	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142e31e94	19	22	0	0		0x2a8-byte object deleter helper					
+0x142e31ea7	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e31eba	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e31ed0	16	50	0	0		0x5f0-byte indexed pool teardown: clean entries at +0x338, bump generations, and free heap storage					
+0x142e31ee0	19	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e31ef3	19	39	0	0		container cleanup: invoke the 72-byte entry clearer, then release backing buffers at +0x338, +0x218 and +0x0					
+0x142e31f06	19	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e31f19	19	14	0	0							
+0x142e31f2c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e31f38	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e31f48	19	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e31f5b	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e31f6e	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e31f81	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e31f94	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e31fa7	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e31fba	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e31fcd	19	21	0	0		ground fxgraph list ctor helper					
+0x142e31fe0	19	50	0	0		Destroy keyed tree-owner slots, advance slot generations, and free three backing arrays					
+0x142e31ff3	12	32	0	0		0x128-byte-element vector destructor: destroys four 0x48-byte reference holders at +0x8 and frees storage					
+0x142e31fff	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e3200f	19	26	0	0		Frees memory					
+0x142e32022	12	32	0	0		0x40-stride vector teardown: cleans subobjects +0x8, updates allocation accounting, frees and clears storage					
+0x142e3202e	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e32040	12	16	0	0		Action dispatcher helper					
+0x142e3204c	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e32058	12	27	0	0							
+0x142e32070	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e320a6	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e320b2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e320be	12	16	0	0							
+0x142e320ca	12	16	0	0							
+0x142e320e0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e320ec	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e320f8	12	16	0	0							
+0x142e32104	12	16	0	0							
+0x142e32110	12	16	0	0							
+0x142e3211c	12	16	0	0							
+0x142e32128	12	16	0	0							
+0x142e32140	12	16	0	0							
+0x142e3214c	19	16	0	0							
+0x142e3215f	19	21	0	0		ground fxgraph list ctor helper					
+0x142e32172	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e32185	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e32198	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e321b0	12	16	0	0							
+0x142e321bc	12	16	0	0							
+0x142e321d0	12	22	0	0		Frees memory					
+0x142e321dc	12	22	0	0		Frees memory					
+0x142e321e8	12	16	0	0							
+0x142e321f4	12	16	0	0							
+0x142e32200	12	16	0	0							
+0x142e3220c	12	16	0	0							
+0x142e32218	12	16	0	0							
+0x142e32230	12	16	0	0							
+0x142e3223c	12	16	0	0							
+0x142e32250	12	16	0	0		Action dispatcher helper					
+0x142e3225c	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e32268	12	16	0	0		Action dispatcher helper					
+0x142e32274	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e32280	12	16	0	0		Action dispatcher helper					
+0x142e3228c	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e322a0	12	16	0	0		Action dispatcher helper					
+0x142e322ac	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e322b8	12	16	0	0		Action dispatcher helper					
+0x142e322c4	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e322d0	12	16	0	0		Action dispatcher helper					
+0x142e322dc	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e322e8	12	16	0	0		Action dispatcher helper					
+0x142e322f4	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e32300	12	16	0	0		Action dispatcher helper					
+0x142e3230c	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e32318	12	16	0	0		Action dispatcher helper					
+0x142e32324	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e32330	12	16	0	0		Action dispatcher helper					
+0x142e3233c	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e32348	12	16	0	0		Action dispatcher helper					
+0x142e32354	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e32360	12	16	0	0		Action dispatcher helper					
+0x142e3236c	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e32378	12	16	0	0		Action dispatcher helper					
+0x142e32384	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e32390	12	15	0	0							
+0x142e323a0	12	130	0	0							
+0x142e323ac	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e323b8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e323c8	19	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e323e0	16	22	0	0							
+0x142e323f0	16	22	0	0							
+0x142e32400	47	13	0	1							
+0x142e3242f	12	72	0	0							
+0x142e3243b	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e32447	44	13	0	1							
+0x142e32473	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3247f	12	24	0	0							
+0x142e3248b	12	34	0	0							
+0x142e32497	12	34	0	0							
+0x142e324a3	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e324af	12	34	0	0							
+0x142e324bb	12	34	0	0							
+0x142e324c7	49	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e324f8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e32510	12	34	0	0							
+0x142e3251c	12	34	0	0							
+0x142e32528	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e32534	12	34	0	0							
+0x142e32540	12	34	0	0							
+0x142e32550	12	23	0	0		Frees memory					
+0x142e3255c	41	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e32590	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3259c	41	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e325d0	12	11	0	0							
+0x142e325dc	12	16	0	0							
+0x142e325e8	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e325f4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e32600	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e3260c	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e32618	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e32624	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e32630	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e32640	47	13	0	1							
+0x142e3266f	12	72	0	0							
+0x142e3267b	47	13	0	1							
+0x142e326aa	12	72	0	0							
+0x142e326b6	47	13	0	1							
+0x142e326e5	12	72	0	0							
+0x142e326f1	49	13	0	1							
+0x142e32722	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3272e	49	13	0	1							
+0x142e3275f	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3276b	49	13	0	1							
+0x142e3279c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e327a8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e327b4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e327c0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e327cc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e327d8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e327e4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e327f0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e327fc	45	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142e32829	45	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142e32860	45	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142e3288d	12	16	0	0		Action dispatcher helper					
+0x142e32899	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e328b0	12	11	0	0							
+0x142e328bc	12	16	0	0							
+0x142e328d0	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e328e0	16	21	0	0							
+0x142e328f0	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e32900	19	41	0	0		Scalar deleting destructor helper					
+0x142e32913	19	41	0	0		Scalar deleting destructor helper					
+0x142e32926	19	41	0	0		Scalar deleting destructor helper					
+0x142e32939	19	19	0	0		builds passive tree graphics helper					
+0x142e3294c	19	132	0	0							
+0x142e3295f	12	32	0	0		0x18-stride vector teardown: visits each element at +8, frees allocation and zeroes its three-pointer header					
+0x142e3296b	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e3297b	16	26	0	0		block and frees its header-aligned allocation with accounting helper					
+0x142e3298b	19	26	0	0							
+0x142e3299e	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e329b1	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e329c4	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e329d7	19	41	0	0							
+0x142e329ea	19	37	0	0		thread-safe singleton accessor helper					
+0x142e329fd	19	55	0	0							
+0x142e32a10	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e32a23	19	41	0	0							
+0x142e32a40	12	15	0	0		builds passive tree graphics helper					
+0x142e32a4c	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e32a60	12	26	0	0		thread-safe singleton accessor helper					
+0x142e32a6c	12	26	0	0		thread-safe singleton accessor helper					
+0x142e32a80	12	26	0	0							
+0x142e32a90	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e32a9c	12	26	0	0							
+0x142e32aa8	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e32ac0	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e32acc	12	26	0	0							
+0x142e32ae0	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e32aec	12	21	0	0		ground fxgraph list ctor helper					
+0x142e32af8	12	26	0	0							
+0x142e32b10	12	17	0	0		Frees memory					
+0x142e32b1c	12	16	0	0							
+0x142e32b28	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e32b48	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e32b54	12	16	0	0							
+0x142e32b60	12	13	0	0							
+0x142e32b6c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e32b8c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e32ba0	12	16	0	0		Action dispatcher helper					
+0x142e32bac	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e32bb8	12	27	0	0							
+0x142e32bc4	12	16	0	0		Action dispatcher helper					
+0x142e32bd0	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e32bdc	12	27	0	0							
+0x142e32bf0	12	34	0	0							
+0x142e32bfc	12	34	0	0							
+0x142e32c08	12	34	0	0							
+0x142e32c14	12	34	0	0							
+0x142e32c20	12	34	0	0							
+0x142e32c2c	12	34	0	0							
+0x142e32c38	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e32c44	12	34	0	0							
+0x142e32c50	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e32c5c	12	34	0	0							
+0x142e32c68	12	34	0	0							
+0x142e32c74	12	34	0	0							
+0x142e32c80	12	34	0	0							
+0x142e32c8c	12	34	0	0							
+0x142e32c98	12	34	0	0							
+0x142e32ca4	12	34	0	0							
+0x142e32cb0	12	34	0	0							
+0x142e32cbc	12	34	0	0							
+0x142e32cc8	12	34	0	0							
+0x142e32cd4	12	34	0	0							
+0x142e32ce0	12	34	0	0							
+0x142e32cf0	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e32cfc	16	34	0	0		0x568-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e32d0c	16	36	0	0		0x6e0-byte element vector destructor: cleans each element, frees storage and clears the pointer triple					
+0x142e32d1c	16	24	0	0							
+0x142e32d30	12	38	0	0							
+0x142e32d3c	12	34	0	0		Shader: returns the polymorphic singleton					
+0x142e32d48	12	38	0	0							
+0x142e32d54	12	34	0	0		Shader: returns the polymorphic singleton					
+0x142e32d60	12	38	0	0							
+0x142e32d70	12	20	0	0							
+0x142e32d7c	16	20	0	0							
+0x142e32d8c	16	20	0	0							
+0x142e32d9c	16	16	0	0							
+0x142e32dac	16	30	0	0		Two inline-buffer cleanup: frees external storage at +0x418 and +0, preserving inline +0x430 and +0x18					
+0x142e32dbc	12	24	0	0		thread-safe polymorphic singleton accessor helper					
+0x142e32dc8	19	23	0	0							
+0x142e32de0	12	37	0	0							
+0x142e32dec	12	16	0	0							
+0x142e32e00	12	26	0	0							
+0x142e32e0c	12	20	0	0							
+0x142e32e20	12	16	0	0							
+0x142e32e2c	31	11	0	2		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e32e50	12	16	0	0							
+0x142e32e5c	50	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e32e90	12	16	0	0							
+0x142e32e9c	47	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e32ed0	12	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e32edc	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e32eec	16	37	0	0							
+0x142e32efc	16	37	0	0							
+0x142e32f0c	16	10	0	0		Frees memory					
+0x142e32f1c	19	36	0	0		0x358-stride vector teardown: destroys each element, frees header-backed storage and clears the pointer triple					
+0x142e32f2f	19	36	0	0		0x638-byte element vector destructor: cleans two inline buffers per element, frees storage and clears pointers					
+0x142e32f50	12	34	0	0		Shader: returns the polymorphic singleton					
+0x142e32f5c	12	34	0	0		Shader: returns the polymorphic singleton					
+0x142e32f70	12	38	0	0							
+0x142e32f7c	12	19	0	0							
+0x142e32f90	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e32fb0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e32fbc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e32fc8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e32fd4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e32fe0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e32fec	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e32ff8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33004	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33010	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3301c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33028	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33034	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33040	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3304c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33058	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33064	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33070	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3307c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33088	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33094	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e330a0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e330ac	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e330b8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e330c4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e330d0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e330dc	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e330e8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e330f4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33100	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3310c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33118	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33124	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33130	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3313c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33148	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33154	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33160	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3316c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33178	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33184	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33190	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3319c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e331a8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e331b4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e331c0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e331cc	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e331d8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e331e4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e331f0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e331fc	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33208	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33214	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33220	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3322c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33238	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33244	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33250	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3325c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33268	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33274	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33280	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3328c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33298	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e332a4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e332b0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e332bc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e332c8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e332d4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e332e0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e332ec	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e332f8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33304	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33310	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3331c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33328	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33334	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33340	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3334c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33358	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33364	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33370	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3337c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33390	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3339c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e333b0	12	20	0	0							
+0x142e333bc	12	20	0	0							
+0x142e333d0	12	20	0	0							
+0x142e333dc	12	26	0	0							
+0x142e333f0	47	13	0	1							
+0x142e33420	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3342c	44	20	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33460	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33490	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e334c0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e334cc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e334d8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e334e4	45	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142e33511	12	38	0	0							
+0x142e3351d	12	16	0	0							
+0x142e33529	12	35	0	0							
+0x142e33535	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33550	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e3355c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e33568	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e33574	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e33580	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3358c	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e335b5	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e335de	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e336ad	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e336ca	12	16	0	0							
+0x142e336e0	12	16	0	0							
+0x142e336ec	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e33700	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3370c	12	15	0	0							
+0x142e33718	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e33724	12	16	0	0		Action dispatcher helper					
+0x142e33730	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e3373c	12	27	0	0							
+0x142e33750	41	13	0	1							
+0x142e33779	12	44	0	0							
+0x142e33790	12	15	0	0							
+0x142e337a0	12	48	0	0							
+0x142e337ac	12	48	0	0							
+0x142e337b8	12	16	0	0		Action dispatcher helper					
+0x142e337c4	12	16	0	0		Action dispatcher helper					
+0x142e337d0	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e337dc	12	27	0	0							
+0x142e337f0	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e33823	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e3382f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e3383b	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e3385b	12	130	0	0							
+0x142e33867	12	32	0	0		0x18-stride vector teardown: visits each element at +8, frees allocation and zeroes its three-pointer header					
+0x142e33873	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e33883	16	26	0	0		block and frees its header-aligned allocation with accounting helper					
+0x142e338a0	38	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e338c6	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e338d2	90	16	0	2		throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e33930	12	24	0	0		object teardown helper					
+0x142e3393c	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e33972	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e3397e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e3398a	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e33996	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e339a2	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e339ae	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e339c0	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e339cc	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e339dc	12	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e339e8	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e339f4	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e33a04	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e33a14	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e33a27	12	28	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142e33a33	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e33a43	12	26	0	0							
+0x142e33a4f	12	28	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142e33a5b	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e33a6b	19	14	0	0							
+0x142e33a7e	16	10	0	0							
+0x142e33a90	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e33ac3	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e33acf	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e33adb	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e33b0e	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e33b1a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e33b26	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e33b59	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e33b65	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e33b71	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e33ba4	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e33bb0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e33bbc	56	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e33bf4	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e33c00	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e33c10	38	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e33c40	12	15	0	0							
+0x142e33c50	12	16	0	0							
+0x142e33c5c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e33c7c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e33c90	12	16	0	0							
+0x142e33c9c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e33cbc	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e33cd0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33cdc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33ce8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33d00	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33e79	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e33e85	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e33e91	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e33e9d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e33eb0	12	44	0	0							
+0x142e33ec0	12	44	0	0							
+0x142e33ecc	12	44	0	0							
+0x142e33ee0	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e33eec	16	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e33efc	12	34	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e33f10	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33f1c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33f28	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33f34	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33f40	16	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33f50	16	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33f60	16	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33f70	12	13	0	0							
+0x142e33f80	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33f8c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33f98	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e33fb0	38	13	0	1							
+0x142e33fe0	38	13	0	1		Frees memory					
+0x142e34010	19	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e34023	19	26	0	0		member cleanup helper					
+0x142e34036	19	26	0	0		member cleanup helper					
+0x142e34049	19	26	0	0		member cleanup helper					
+0x142e3405c	19	21	0	0		ground fxgraph list ctor helper					
+0x142e3406f	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e3407b	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e34090	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3409c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e340a8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e340b4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e340c0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e340cc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e340e0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e340ec	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e340f8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34104	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34110	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3411c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34130	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3413c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34148	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34154	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34160	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3416c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34178	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34184	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34190	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e341a0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e341ac	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e341b8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e341c4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e341d0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e341dc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e341f0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e341fc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34208	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34214	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34220	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3422c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34238	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34244	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34250	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3425c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34268	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34274	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34280	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3428c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34298	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e342a4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e342b0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e342bc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e342c8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e342d4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e342e0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e342f0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e342fc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34308	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34314	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34320	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3432c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34338	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34344	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34350	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3435c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34368	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34374	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34380	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3438c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34398	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e343a4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e343b0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e343bc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e343d0	12	21	0	0		ground fxgraph list ctor helper					
+0x142e343e0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e343ec	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e343f8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34410	12	21	0	0		ground fxgraph list ctor helper					
+0x142e34420	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3442c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34438	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34444	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34450	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3445c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34470	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34480	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3448c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34498	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e344b0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e344bc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e344d0	12	21	0	0		ground fxgraph list ctor helper					
+0x142e344e0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e344ec	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34500	12	21	0	0		ground fxgraph list ctor helper					
+0x142e3450c	41	13	0	1		Destroys the array elements					
+0x142e34535	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3455b	12	23	0	0		Frees memory					
+0x142e34567	12	23	0	0		Frees memory					
+0x142e34580	19	34	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e34593	19	34	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e345a6	19	34	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e345b9	19	21	0	0		ground fxgraph list ctor helper					
+0x142e345cc	19	21	0	0		ground fxgraph list ctor helper					
+0x142e345df	19	21	0	0		ground fxgraph list ctor helper					
+0x142e345f2	12	39	0	0		releases non-inline buffers at +0x1288/+0xa70/+0x9d8 and clears three paired pointer-triple containers					
+0x142e34600	12	21	0	0		ground fxgraph list ctor helper					
+0x142e3460c	12	26	0	0		member cleanup: frees header-backed storage at +0xa20 unless null or inline at +0xa38					
+0x142e34618	12	21	0	0		ground fxgraph list ctor helper					
+0x142e34624	12	21	0	0		ground fxgraph list ctor helper					
+0x142e34630	36	10	0	1		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e34660	12	40	0	0		Aggregate container teardown: destroys embedded record arrays and frees non-inline buffers at +0x5890 and +0x5478					
+0x142e3466c	19	34	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e3467f	19	34	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e34692	12	39	0	0		releases non-inline buffers at +0x1288/+0xa70/+0x9d8 and clears three paired pointer-triple containers					
+0x142e346a0	12	28	0	0		Frees memory					
+0x142e346ac	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e346c0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e346cc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e346d8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e346e4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e346f0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e346fc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34708	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34714	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34720	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34730	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3473c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34748	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34754	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34760	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3476c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34778	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34784	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34790	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e347a0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e347ac	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e347c0	12	19	0	0							
+0x142e347cc	16	21	0	0							
+0x142e347dc	16	21	0	0							
+0x142e347ec	16	21	0	0							
+0x142e34800	12	50	0	0							
+0x142e34810	12	16	0	0							
+0x142e34820	12	16	0	0							
+0x142e34830	12	25	0	0							
+0x142e3483c	12	25	0	0							
+0x142e34848	12	25	0	0							
+0x142e34860	12	25	0	0							
+0x142e34870	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34899	12	17	0	0							
+0x142e348b0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e348bc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e348c8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e348d4	47	13	0	1		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e34903	12	17	0	0							
+0x142e3490f	29	9	0	0							
+0x142e3492d	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e34939	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e34945	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e34951	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e3495d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e34969	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e3499f	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e349ab	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e349b7	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e349c3	12	15	0	0							
+0x142e34a9a	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e34aa6	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e34ab2	12	22	0	0							
+0x142e34b9a	42	10	0	1		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e34bc4	39	10	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e34bf0	39	10	0	1		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e34c20	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34c4c	12	15	0	0							
+0x142e34c58	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34c84	12	15	0	0							
+0x142e34c90	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34cbc	12	15	0	0							
+0x142e34cc8	49	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34cf9	12	15	0	0							
+0x142e34d05	49	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34d36	12	15	0	0							
+0x142e34d42	49	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34d73	12	15	0	0							
+0x142e34d7f	49	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34db0	12	15	0	0							
+0x142e34dbc	49	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34ded	12	15	0	0							
+0x142e34e00	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e34e0c	16	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e34e1c	12	34	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e34e30	12	15	0	0							
+0x142e34e3c	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e34e72	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e34e7e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e34e8a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e34ea0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34eac	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34ed5	12	10	0	0							
+0x142e34ee1	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e34f10	41	13	0	1		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e34f40	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e34f50	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e34f60	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e34f73	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e34f86	19	34	0	0		0x3e8-byte-element vector destructor: destroys four 4-byte subobjects at +0xe8, frees storage					
+0x142e34f99	19	34	0	0		0x78-byte record vector teardown: destroy narrow string 0x10, free accounted backing storage, reset pointer triple					
+0x142e34fac	19	34	0	0							
+0x142e34fbf	19	34	0	0							
+0x142e34fd2	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e34fe5	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e34ff8	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e3500b	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e35017	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e350b6	12	15	0	0							
+0x142e350d0	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e350e0	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e350f3	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e35106	19	34	0	0		0x3e8-byte-element vector destructor: destroys four 4-byte subobjects at +0xe8, frees storage					
+0x142e35119	19	34	0	0		0x78-byte record vector teardown: destroy narrow string 0x10, free accounted backing storage, reset pointer triple					
+0x142e3512c	19	34	0	0							
+0x142e3513f	19	34	0	0							
+0x142e35152	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e35165	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e35178	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e3518b	12	15	0	0							
+0x142e351a0	12	15	0	0							
+0x142e351ac	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e351c0	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e351cc	16	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e351dc	12	34	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e351f0	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e351fc	16	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e3520c	12	34	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e35220	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e3522c	16	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e3523c	12	34	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e35248	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e35254	16	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e35264	12	34	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e35270	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e3527c	16	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e3528c	12	34	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e35298	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e352b0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e352bc	12	20	0	0							
+0x142e352c8	12	20	0	0							
+0x142e352d4	12	20	0	0							
+0x142e352e0	12	20	0	0							
+0x142e352ec	12	44	0	0							
+0x142e35300	12	28	0	0							
+0x142e3530c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e35318	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e35324	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e35330	50	15	0	3		Destroys the narrow string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e35370	50	15	0	3		Destroys the array elements; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e353a3	119	22	0	4		Destroys the array elements; copy a range of 0x3e8-byte records, constructing the embedded block at +0xe8; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e3541b	75	17	0	3		Destroys the array elements; copy a range of 0x3e8-byte records, constructing the embedded block at +0xe8; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e35470	50	15	0	3		Destroys the narrow string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e354a3	113	22	0	4		Destroys the narrow string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e35515	74	17	0	3		Destroys the narrow string; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e35560	12	16	0	0							
+0x142e3556c	47	15	0	3		Destroys the narrow string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e3559c	12	16	0	0							
+0x142e355a8	114	22	0	4		Destroys the narrow string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e3561b	12	16	0	0							
+0x142e35627	71	17	0	3		Destroys the narrow string; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e35670	41	13	0	1		Destroys the array elements					
+0x142e356a0	12	21	0	0		ground fxgraph list ctor helper					
+0x142e356b0	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e356bc	12	72	0	0							
+0x142e356c8	12	11	0	0		Destroys the array elements					
+0x142e356d4	12	72	0	0							
+0x142e356e0	12	11	0	0		Destroys the array elements					
+0x142e356ec	12	72	0	0							
+0x142e356f8	12	10	0	0							
+0x142e35710	12	20	0	0							
+0x142e3571c	12	20	0	0							
+0x142e35728	12	20	0	0							
+0x142e35734	12	20	0	0							
+0x142e35740	12	20	0	0							
+0x142e3574c	12	20	0	0							
+0x142e35760	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e3576c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35778	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35784	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35790	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e357a0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e357ac	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e357b8	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e35860	12	16	0	0							
+0x142e35870	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e3587c	31	13	0	1		throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e3589b	17	9	0	0							
+0x142e358b0	12	33	0	0							
+0x142e358bc	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e358d9	12	33	0	0							
+0x142e358e5	12	28	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142e358f1	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e35910	12	15	0	0							
+0x142e35920	12	16	0	0							
+0x142e3592c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e3594c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e35960	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3596c	12	22	0	0							
+0x142e35978	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e359ae	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e359ba	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e359c6	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e359e0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e359ec	16	25	0	0		Crypto++ helper					
+0x142e359fc	12	32	0	0		0x40-byte record vector teardown: destroy narrow string 0x8, free accounted backing storage, reset pointer triple					
+0x142e35a08	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e35a18	16	26	0	0		Crypto++ helper					
+0x142e35a28	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e35a38	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e35a44	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35a50	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35a5c	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e35a68	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35a74	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35a80	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e35a8c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35a98	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35aa4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35ab0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e35abc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35ac8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35ad4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e35ae0	12	23	0	0							
+0x142e35aec	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e35af8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e35b04	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e35b10	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35b1c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35b28	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35b34	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35b40	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e35b4c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35b58	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35b70	30	10	0	1		MSVC STL: LMDB database corrupted: '					
+0x142e35b90	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35b9c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e35ba8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e35bc0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35bcc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e35bd8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e35bf0	12	23	0	0							
+0x142e35c00	30	10	0	1		MSVC STL: LMDB database corrupted: '					
+0x142e35c20	30	10	0	1		MSVC STL: LMDB database corrupted: '					
+0x142e35c40	12	23	0	0							
+0x142e35c50	50	15	0	3		Destroys the narrow string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142e35c90	12	17	0	0							
+0x142e35ca0	12	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e35cac	16	21	0	0		ground fxgraph list ctor helper					
+0x142e35cbc	12	26	0	0							
+0x142e35cd0	12	130	0	0							
+0x142e35cdc	12	28	0	0		Frees memory					
+0x142e35ce8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e35cf8	16	26	0	0		Frees memory					
+0x142e35d10	12	16	0	0							
+0x142e35d1c	12	19	0	0							
+0x142e35d30	12	15	0	0							
+0x142e35d40	12	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e35d4c	16	21	0	0		ground fxgraph list ctor helper					
+0x142e35d60	12	26	0	0							
+0x142e35d6c	12	34	0	0		Shader: returns the polymorphic singleton					
+0x142e35d78	12	26	0	0							
+0x142e35d84	12	34	0	0		Shader: returns the polymorphic singleton					
+0x142e35d90	12	130	0	0							
+0x142e35d9c	12	38	0	0		releases 0x18-byte entry vector, returning +0x10 blocks through +8 object's slot +0x10 with size 0x80					
+0x142e35da8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e35db8	16	26	0	0		Frees memory					
+0x142e35dd0	12	16	0	0							
+0x142e35ddc	12	19	0	0							
+0x142e35df0	12	15	0	0							
+0x142e35e00	46	12	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142e35e2e	19	132	0	0							
+0x142e35e41	12	32	0	0		0x18-stride vector teardown: cleans subobjects +0x8, updates allocation accounting, frees and clears storage					
+0x142e35e4d	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e35e5d	16	26	0	0		thread-safe singleton accessor helper					
+0x142e35e6d	19	26	0	0							
+0x142e35e80	19	52	0	0							
+0x142e35e93	19	52	0	0							
+0x142e35ea6	19	52	0	0							
+0x142e35eb9	19	19	0	0		builds passive tree graphics helper					
+0x142e35ecc	19	19	0	0		builds passive tree graphics helper					
+0x142e35edf	19	19	0	0		builds passive tree graphics helper					
+0x142e35f00	12	15	0	0							
+0x142e35f10	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35f1c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35f28	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e35f34	12	16	0	0							
+0x142e35f40	12	44	0	0							
+0x142e35f50	12	15	0	0							
+0x142e35f60	12	21	0	0		ground fxgraph list ctor helper					
+0x142e35f6c	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e35fa0	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e35fcf	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e35fdb	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3600f	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3601b	12	21	0	0		ground fxgraph list ctor helper					
+0x142e36027	12	21	0	0		ground fxgraph list ctor helper					
+0x142e36033	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e36062	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3606e	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e360a0	12	34	0	0							
+0x142e360ac	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e360b8	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e360e4	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e36110	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3613f	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3614b	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3617f	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3618b	12	21	0	0		ground fxgraph list ctor helper					
+0x142e36197	12	21	0	0		ground fxgraph list ctor helper					
+0x142e361a3	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e361d2	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e361de	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e36210	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e36240	12	15	0	0							
+0x142e36250	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e3625c	12	53	0	0							
+0x142e36268	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e36274	12	21	0	0		ground fxgraph list ctor helper					
+0x142e36280	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e362ac	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e362c0	12	24	0	0		object teardown helper					
+0x142e362cc	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e362e0	41	13	0	1		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e36309	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36315	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36330	12	17	0	0							
+0x142e3633c	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e36350	12	17	0	0							
+0x142e3635c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36368	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142e36374	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e36380	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e3638c	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e363a0	12	17	0	0							
+0x142e363ac	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e363c0	12	73	0	0							
+0x142e363d0	12	73	0	0							
+0x142e363e0	12	55	0	0							
+0x142e363f0	12	73	0	0							
+0x142e363fc	12	73	0	0							
+0x142e36408	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e36414	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e36420	29	9	0	0							
+0x142e3643e	12	16	0	0							
+0x142e3644a	12	15	0	0							
+0x142e36460	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e3646c	29	9	0	0							
+0x142e3648a	12	15	0	0							
+0x142e364a0	12	16	0	0							
+0x142e364ac	12	16	0	0							
+0x142e364c0	12	15	0	0							
+0x142e364cc	12	16	0	0							
+0x142e364d8	12	16	0	0		Action dispatcher helper					
+0x142e364e4	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e364f0	12	27	0	0							
+0x142e364fc	12	16	0	0							
+0x142e36510	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e36543	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e3654f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e3655b	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e3658e	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e3659a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e365a6	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e365d9	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e365e5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36600	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e36636	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e36642	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e3664e	12	16	0	0							
+0x142e3665a	12	16	0	0							
+0x142e36670	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e366a6	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e366b2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e366be	12	16	0	0							
+0x142e366ca	12	16	0	0							
+0x142e366e0	12	15	0	0							
+0x142e366f0	12	16	0	0							
+0x142e366fc	12	16	0	0							
+0x142e36710	12	11	0	0							
+0x142e3671c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e36730	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e3673c	12	16	0	0		Action dispatcher helper					
+0x142e36748	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36754	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36760	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e3676c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36778	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36784	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36790	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e3679c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e367a8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e367b4	12	10	0	0							
+0x142e367c0	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e367d0	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e367dc	12	23	0	0							
+0x142e367e8	12	16	0	0		Action dispatcher helper					
+0x142e367f4	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e36800	12	27	0	0							
+0x142e3680c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36818	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36824	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36830	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e3683c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36848	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36854	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36860	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e3686c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36878	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36884	12	25	0	0		Frees memory					
+0x142e36890	12	16	0	0		Action dispatcher helper					
+0x142e3689c	12	44	0	0							
+0x142e368a8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e368b4	12	16	0	0		Action dispatcher helper					
+0x142e368c0	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e368cc	12	27	0	0							
+0x142e368e0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e368ec	12	10	0	0							
+0x142e368f8	12	13	0	0							
+0x142e36904	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36910	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e3691c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e36928	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36934	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36940	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e3694c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36960	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e3696c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36978	12	21	0	0		ground fxgraph list ctor helper					
+0x142e36984	12	21	0	0							
+0x142e36990	16	50	0	0		16-byte owned-entry pool teardown: clean +0x338 entries, bump generations, and free non-inline arrays					
+0x142e369a0	19	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e369b3	12	130	0	0							
+0x142e369bf	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e369cb	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e369db	19	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e369f0	12	15	0	0							
+0x142e369fc	45	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142e36a40	12	16	0	0							
+0x142e36a4c	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e36a60	12	16	0	0							
+0x142e36a6c	12	16	0	0		Action dispatcher helper					
+0x142e36a78	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142e36a84	12	27	0	0							
+0x142e36a90	12	67	0	0							
+0x142e36aa0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36aac	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36ab8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36ac4	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e36af0	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e36b23	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e36b2f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36b40	12	44	0	0							
+0x142e36b4c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36b58	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e36b70	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e36b7c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e36b88	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e36b94	12	16	0	0							
+0x142e36ba0	12	22	0	0		Frees memory					
+0x142e36bb0	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x418 and +0, preserving inline +0x430 and +0x18					
+0x142e36bbc	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x418 and +0, preserving inline +0x430 and +0x18					
+0x142e36bc8	12	37	0	0							
+0x142e36bd4	12	21	0	0		ground fxgraph list ctor helper					
+0x142e36be0	12	21	0	0		ground fxgraph list ctor helper					
+0x142e36bec	12	37	0	0							
+0x142e36bf8	12	21	0	0		ground fxgraph list ctor helper					
+0x142e36c04	12	37	0	0							
+0x142e36c10	12	21	0	0		ground fxgraph list ctor helper					
+0x142e36c20	12	130	0	0							
+0x142e36c2c	12	32	0	0		0x18-stride vector teardown: visits each element at +8, frees allocation and zeroes its three-pointer header					
+0x142e36c38	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e36c48	16	26	0	0		block and frees its header-aligned allocation with accounting helper					
+0x142e36c58	19	26	0	0							
+0x142e36c6b	19	52	0	0							
+0x142e36c7e	19	52	0	0							
+0x142e36c91	19	52	0	0							
+0x142e36ca4	19	52	0	0							
+0x142e36cb7	19	52	0	0							
+0x142e36cca	19	52	0	0							
+0x142e36cdd	19	52	0	0							
+0x142e36cf0	19	28	0	0							
+0x142e36d03	52	11	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142e36d37	12	16	0	0							
+0x142e36d43	12	16	0	0							
+0x142e36d4f	12	16	0	0							
+0x142e36d5b	12	16	0	0							
+0x142e36d67	12	16	0	0							
+0x142e36d73	12	16	0	0							
+0x142e36d7f	12	16	0	0							
+0x142e36d90	41	13	0	1		Shader: returns the polymorphic singleton					
+0x142e36db9	12	55	0	0		Shader: returns the polymorphic singleton					
+0x142e36dd0	12	16	0	0							
+0x142e36ddc	12	16	0	0							
+0x142e36df0	12	15	0	0							
+0x142e36e00	12	16	0	0							
+0x142e36e10	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e36e1c	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e36e2c	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e36e3c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e36e48	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e36e58	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142e36e68	19	132	0	0							
+0x142e36e7b	12	28	0	0		Frees memory					
+0x142e36e87	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e36e97	16	26	0	0		Wrapped allocation cleanup helper					
+0x142e36eb0	12	15	0	0							
+0x142e36ec0	12	17	0	0							

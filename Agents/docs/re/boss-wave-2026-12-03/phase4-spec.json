@@ -1,0 +1,114 @@
+{
+ "section": "Names from the 2026-12-03 boss wave, phase 4: the monster action vtables",
+ "note": "The client's monster action classes, each with the Animation.dat row it asks for. The rule they carry: a monster's action does not hit after N seconds - the client plays a clip, and the hit or the shot happens at a named animation event of that clip (Agents/docs/re/monster-ai-and-combat.md).",
+ "ledgers": [
+  "F:/local exile/Agents/docs/re/boss-wave-2026-12-03/phase4-ai-combat/names.jsonl",
+  "F:/local exile/Agents/docs/re/boss-wave-2026-12-03/phase4-ai-combat/disputes.jsonl"
+ ],
+ "new": [
+  [
+   "0x1435219a8",
+   "Vt",
+   "Melee action vtable (the native melee action; it asks the actor's .act for the Melee animation row)"
+  ],
+  [
+   "0x14355a9d8",
+   "Vt",
+   "Frenzy action vtable (the frenzy attack action; it asks for the Frenzy animation row)"
+  ],
+  [
+   "0x14353d088",
+   "Vt",
+   "Puncture action vtable (the puncture attack action; it asks for the Puncture animation row)"
+  ],
+  [
+   "0x143362fa0",
+   "Vt",
+   "MonsterMortarAttack action vtable (a monster's mortar shot at a target; the animation row comes from the skill)"
+  ],
+  [
+   "0x1433512f8",
+   "Vt",
+   "MonsterMortar action vtable (a monster's mortar shot; the animation row comes from the skill)"
+  ],
+  [
+   "0x143351a88",
+   "Vt",
+   "MonsterMortarAroundCaster action vtable (a monster's mortar shot around itself; it asks for the SpellProjectile row)"
+  ],
+  [
+   "0x1434d5608",
+   "Vt",
+   "MonsterProjectileSpell action vtable (a monster's spell projectile; the animation row comes from the skill)"
+  ],
+  [
+   "0x143526a90",
+   "Vt",
+   "MonsterProjectileWeapon action vtable (a thrown weapon; the SpectralThrow or Throw row, else the skill's)"
+  ],
+  [
+   "0x14336b388",
+   "Vt",
+   "MonsterProjectileEquippedWeapon action vtable (an equipped weapon throw; the Throw row, else the skill's)"
+  ],
+  [
+   "0x14334ce60",
+   "Vt",
+   "MonsterFadingProjectileSpell action vtable (a monster's fading spell projectile; it asks for the SpellProjectile row)"
+  ],
+  [
+   "0x14334a808",
+   "Vt",
+   "MonsterSoulrend action vtable (a monster's soulrend; it asks for the SpellProjectileChaos row)"
+  ],
+  [
+   "0x14334e570",
+   "Vt",
+   "MonsterFrostFury action vtable (a monster's frost fury; it asks for the SpellProjectileLightning row)"
+  ],
+  [
+   "0x1433538f0",
+   "Vt",
+   "MonsterStormBurst action vtable (a monster's storm burst; it asks for the SpellProjectileLightning row)"
+  ],
+  [
+   "0x143546cf8",
+   "Vt",
+   "MonsterAreaOfEffectSpell action vtable (a monster's area spell; it asks for the SpellAreaOfEffect row)"
+  ],
+  [
+   "0x1433d2680",
+   "Vt",
+   "MonsterTornado action vtable (a monster's tornado; it asks for the SpellAreaOfEffect row)"
+  ],
+  [
+   "0x1432d4440",
+   "Vt",
+   "MonsterDetonateDeadArea action vtable (a monster's dead-area detonation; it asks for the SpellAreaOfEffect row)"
+  ],
+  [
+   "0x14332e590",
+   "Vt",
+   "MonsterSlam action vtable (a monster's ground slam; it asks for the GroundSlam row)"
+  ],
+  [
+   "0x143331f80",
+   "Vt",
+   "MonsterSelfSlam action vtable (a monster's slam on itself; it asks for the GroundSlam row)"
+  ],
+  [
+   "0x143527a08",
+   "Vt",
+   "MonsterSnipe action vtable (a monster's aimed shot; it asks for the Snipe row, else the skill's)"
+  ],
+  [
+   "0x143525af0",
+   "Vt",
+   "MonsterIceSpearAttack action vtable (a monster's ice spear; it asks for the Melee row, else the skill's)"
+  ]
+ ],
+ "rename": {
+  "0x141b0d420": "Animation playback setup: sets the track rate from the actor's slow-animation flag and the clip's slow span",
+  "0x141b0d090": "Animation metadata: matches the clip's slow_begin and slow_end events and returns the two event vectors"
+ }
+}

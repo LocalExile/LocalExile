@@ -1,0 +1,26 @@
+{
+ "remaining": 128,
+ "slices": [
+  {
+   "slice": 1,
+   "file": "queue-1.tsv",
+   "count": 43,
+   "first": "0x14122cfc0",
+   "last": "0x142c993e0"
+  },
+  {
+   "slice": 2,
+   "file": "queue-2.tsv",
+   "count": 43,
+   "first": "0x142ca1d60",
+   "last": "0x142d17f18"
+  },
+  {
+   "slice": 3,
+   "file": "queue-3.tsv",
+   "count": 42,
+   "first": "0x142d17f84",
+   "last": "0x142f42850"
+  }
+ ]
+}

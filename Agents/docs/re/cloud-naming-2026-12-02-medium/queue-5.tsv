@@ -1,0 +1,41 @@
+va	size	lines	callers	callees	strings
+0x140006c70	1362	153	0	0	AffectsAllies; AffectsCorpses; AffectsEnemies; AffectsFriendlyNPCs; AffectsLinkedTargets; AffectsOwner
+0x1400071d0	1362	153	0	0	AffectsAllies; AffectsCorpses; AffectsEnemies; AffectsFriendlyNPCs; AffectsLinkedTargets; AffectsOwner
+0x1400079b0	1362	153	0	0	AffectsAllies; AffectsCorpses; AffectsEnemies; AffectsFriendlyNPCs; AffectsLinkedTargets; AffectsOwner
+0x1403ebbf0	697	130	0	0	CruciblePopupFade; ruciblePopup
+0x140489a40	1372	196	0	0	SharpNormal; SharpSmall
+0x1404c7270	1552	247	0	0	SharpNormal; UIClick2Down
+0x1405e95c0	1509	192	0	0	NecropolisLeague_LanternClickDown; NecropolisLeague_LanternClickUp
+0x1406265d0	900	180	0	0	SanctumLeagueBoonsUI; anctumLeagueAfflictionsUI
+0x140645270	835	122	0	0	SanctumLyciaPactNegativeColour; anctumLyciaPactPositiveColour
+0x14069f080	996	154	0	0	UltimatumReturnToRingLabelColour; ltimatumReturnToRingLabel
+0x1406b4a70	758	126	0	0	ArbiterofDivinityMapMapDeviceBoard; rbiterofDivinityMapDeviceTableControl
+0x1406b4e80	1358	245	0	0	ArbiterofDivinityMapDeviceRedMapsPopup; ArbiterofDivinityMapDeviceYellowMapsPopup
+0x1406b6280	1114	153	0	0	ArbiterofDivinityMapDeviceIconDefault; ArbiterofDivinityMapDeviceIconHover
+0x1406e1fe0	701	102	0	0	contents_layout.item_slot_background.item_slot; title_bar.league_name_label
+0x1406fc940	619	95	0	0	lose_button_Legend; oggle_tracking_gamepad_legend_anchor
+0x1407180c0	619	95	0	0	lose_button_Legend; oggle_tracking_gamepad_legend_anchor
+0x14072c2b0	818	137	0	0	CharactersPerMinute; dsPerMinute
+0x140795120	799	123	0	0	BagClose; agOpen
+0x14085c410	841	133	0	0	MarketplaceClose; MarketplaceOpen
+0x14088c4b0	1082	208	0	0	crucible; disabled
+0x1408924c0	1097	205	0	0	ETradeMarketMessageWhisperFailedDNDModeEnabled; message
+0x140892920	637	146	0	0	complexity; inexact
+0x1408945c0	604	145	0	0	pagination; per_page
+0x140952710	881	193	0	0	gine_multithreading_mode; rformance_metrics_bars
+0x140997440	1009	114	0	0	ChayulaHighShineColour; yulaSlowShineColour
+0x1409a1340	872	172	0	0	AtlasPassiveTreeGatewayHoverLeft; AtlasPassiveTreeGatewayHoverRight
+0x140a33220	880	204	0	0	DollarPack; DollarPackTW
+0x140a91840	1181	179	0	0	article; layout_buffer
+0x140aba780	1561	210	0	0	Button; imator
+0x140add620	728	148	0	0	ConsoleSkillPadIn; ConsoleSkillPadOut
+0x140b5f2e0	1130	199	0	0	elected; electedHover
+0x140b704d0	990	169	0	0	AscendancySelect; AscendancyZoom
+0x140ba61c0	1317	245	0	0	ost_label; rror_label
+0x140bb2a90	1132	199	0	0	effect_phase; muddle_tex
+0x140c855b0	1178	216	0	0	Highlight; Pressed
+0x140cef032	1281	159	0	0	MOTDCache; condary
+0x1429cd3d0	861	69	0	0	AreaCircle; AreaCone; DynamicParam; EPKParam; EmitterDuration; IsInfinite
+0x142cec050	1533	303	0	0	char16_t; char32_t; char8_t; double; volatile; wchar_t
+0x142d2de40	523	102	0	0	arping; darkening-parameters; default-script; fallback-script; glyph-to-script-map; increase-x-height
+0x142d2ea10	644	103	0	0	arping; darkening-parameters; default-script; fallback-script; increase-x-height; no-stem-darkening

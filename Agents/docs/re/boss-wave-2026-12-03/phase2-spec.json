@@ -1,0 +1,16 @@
+{
+ "section": "Names from the 2026-12-03 boss wave, phase 2: the boss life bar",
+ "note": "The client's boss life bar: the stat listener that reads the row's life, ward and hidden-monster flags, and the thunk that re-applies the frame art. The rule they carry: a variety gets the big bar iff its MonsterVarieties row has BossHealthBar set and its .ot chain reaches Metadata/Monsters/BossLifeBar.ot or BossBase.ot (Agents/docs/re/boss-life-bar.md).",
+ "ledger": "F:/local exile/Agents/docs/re/boss-wave-2026-12-03/phase2-life-bar/names.jsonl",
+ "new": [
+  [
+   "0x1402c0570",
+   "Fn",
+   "enemy health bar stat listener (ward 0x38d0, ward_broken 0x38d4, virtual_is_hidden_monster 0x59d0)"
+  ]
+ ],
+ "rename": {
+  "0x14028ca20": "Mini life bar row: adds a monster row to the bar strip and binds its observer",
+  "0x1402c1e30": "thunk to the StaticLifeBarStyle applier"
+ }
+}

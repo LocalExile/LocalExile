@@ -126,7 +126,8 @@ abstract class AtlasBossFight
 
     /// <summary>The same, for a skill whose numbers the controller adjusts (a slam that hits harder than the melee it is
     /// built from); <paramref name="effect"/> still names the clip.</summary>
-    protected void SwingWith(Player player, MonsterAttack attack, int effect, bool area = false, double radius = 0)
+    protected void SwingWith(Player player, MonsterAttack attack, int effect, bool area = false, double radius = 0,
+        bool updateSkillRecord = false, bool traceTuning = false)
     {
         int action;
         double now = AreaTime(player);
@@ -134,17 +135,27 @@ abstract class AtlasBossFight
         boss.Walk.Order(at.X, at.Y, now);
         action = ++boss.ActionGeneration;
         busyUntil = Math.Max(busyUntil, now) + attack.Seconds + 0.2;
-        _ = Run(player, action, attack, area, radius, effect);
+        _ = Run(player, action, attack, area, radius, effect, updateSkillRecord, traceTuning);
     }
 
     async Task Run(Player player,
-        int action, MonsterAttack attack, bool area, double radius, int effect)
+        int action, MonsterAttack attack, bool area, double radius, int effect, bool updateSkillRecord, bool traceTuning)
     {
         try
         {
-            await MonsterSwing(player, id, boss, action, attack, area, radius);
+            // A calibration can change the Actor skill's animation clock. Publish the replacement record before its
+            // action; ordinary fights keep their original one-record wire sequence.
+            if (updateSkillRecord)
+                await All(InstanceEntities.SkillStatsUpdate(id, attack.SkillId, 0, attack.SkillStats()), monster: true);
+            if (traceTuning)
+                Console.WriteLine($"[boss-tuning] {Name} sending skill=0x{attack.SkillId:x4} duration={attack.Seconds:0.###} area={area} grace={InGracePeriod(player)}");
+            bool played = await MonsterSwingCore(player, id, boss, action, attack, area, radius);
+            if (traceTuning) Console.WriteLine($"[boss-tuning] {Name} MonsterSwingCore returned {played}");
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
+        {
+            if (traceTuning) Console.WriteLine($"[boss-tuning] {Name} MonsterSwing stopped: {ex.GetType().Name}: {ex.Message}");
+        }
         catch (Exception ex)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} {Name} 0x{id:x} skill {effect} failed: {ServerLog.Describe(ex)}");
@@ -195,11 +206,11 @@ abstract class AtlasBossFight
         }
     }
 
-    protected async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale = 1)
+    protected async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale = 1, float rotation = 0)
     {
         uint effect;
         effect = player.NextObjectId++;
-        var obj = new EffectObject(at.X, at.Y, ao) { Scale = scale };
+        var obj = new EffectObject(at.X, at.Y, ao) { Scale = scale, Rotation = rotation };
         await All(InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob()));
         await All(InstanceProtocol.EnterWakeZone(effect));
         effects.Add((effect, AreaTime(player) + life));

@@ -1,0 +1,51 @@
+va	size	lines	callers	callees	strings
+0x141f4c160	538	80	2	3	TEMPLATE_BlankRoom; TEMPLATE_LockedDoor1; TEMPLATE_LockedDoor2; TEMPLATE_OpenDoor1; TEMPLATE_OpenDoor2
+0x141f85210	663	177	1	2	dd_map_alt_quality; dd_map_quality; dentify; eroll_deepwater_chart; orrupt_item; pply_affliction_reward
+0x142092300	1530	319	0	12	emoveFirst; emoveLast; ercentFirst; ercentLast; everseOrder
+0x14209e9d0	529	114	0	7	aceAway; aceDirection; aceLeft; aceRight; ontFace
+0x14214aef0	964	149	3	7	waypointeffect_idle; waypointeffect_prestartidle; waypointeffect_start
+0x14247a300	846	106	0	4	dismiss_level_up; skill_gem; slot1_primary_unbound; slot1_secondary_unbound; slot2_primary_unbound; slot2_secondary_unbound
+0x1424adcc0	570	134	0	9	ppliable; pplyToAtlas; pplyToPassive; use_type
+0x142901980	954	160	0	1	bb_max_x; bb_max_y; bb_max_z; bb_min_x; bb_min_y; bb_min_z
+0x142901d40	1043	287	0	1	cannot_be_disabled; disable_automatic_roof_fade; enable_roof_fade; flip_lock; ignore_parent_bone_rotation; ignore_parent_bone_scale
+0x14291a930	820	138	0	1	animation_force_factor; animation_max_velocity; animation_velocity_factor; animation_velocity_multiplier; bend_allowed_angle; bend_stiffness
+0x14294daf0	1449	293	0	24	animation; effect_pack; event_bone_name
+0x14295bb60	858	131	1	7	child_bone; child_bone_group; parent_bone; parent_bone_group
+0x14295cd00	1391	192	1	4	child_bone; child_bone_group; parent_bone; parent_bone_group
+0x14296f410	1288	239	0	22	doodad_layer_properties; fixed_mesh; material_override
+0x14297e300	591	126	0	1	distance_threshold; penumbra; penumbra_dist; penumbra_radius; radius; style_speed
+0x14298c320	1401	171	0	10	Explosion; Vortex; anim_speed_scale; condary_wavelength; duration; is_persistent
+0x14299ae20	963	134	0	15	LinearDown; NoDampening; duration; frequency; lateral; one_group
+0x14299b1f0	905	148	0	7	duration; frequency; lateral; one_group
+0x14299bae0	798	118	0	15	mat_circle; mat_tri; material_section
+0x1429a08c0	950	137	0	18	Geschwindigkeit; Velocidad; Velocidade; Vitesse
+0x1429ade50	802	119	1	6	average; highest; lowest; samples; stddev
+0x1429c5260	831	157	3	16	ECLARATIONS; RAGMENT; XTENSIONPOINT
+0x1429ce9e0	623	80	1	1	Along_Camera; Camera; Camera_Along; Camera_Emitter; Camera_Velocity; EmitterShape_Camera
+0x1429e38e0	1409	224	2	11	DataTrack5; PixelTmp3Flag; SampleDataTrack5
+0x1429e3ee0	1417	223	1	11	oup_id; put_slots; stom_parameter; tput_slots
+0x1429ffde0	1258	265	1	12	asWater; ideRoof; ynthesisBackground
+0x142bc0fa0	1970	486	1	13	DebugLine_Pixel; DebugLine_Vertex; m_WorldViewProj
+0x142c12800	1336	253	4	8	Content-Disposition; Content-Transfer-Encoding; Content-Type; attachment; form-data
+0x142c1bbc0	1195	203	1	14	localhost; socks4; socks4a; socks5; socks5h
+0x142c21c80	641	109	1	13	AddDllDirectory; LoadLibraryExA; if_nametoindex; kernel32; phlpapi.dll
+0x142c2b830	850	150	2	7	Authorization:; Connection:; Content-Length:; Cookie:; Transfer-Encoding:
+0x142c2c280	821	149	1	4	Authorization:; Connection:; Content-Length:; Cookie:; Transfer-Encoding:
+0x142c2c800	708	116	1	11	Content-Type; Transfer-Encoding; Transfer-Encoding:; chunked
+0x142c2e150	798	150	2	10	Bearer; Digest; Negotiate
+0x142c2ff60	877	158	2	10	AWS_SIGV4; Authorization; Bearer; Digest; Negotiate; Proxy-
+0x142c38990	1247	282	0	5	CAPABILITY; EXAMINE; EXPUNGE; GETQUOTAROOT; SEARCH; SELECT
+0x142c38fc0	807	147	1	5	MAILINDEX; PARTIAL; SECTION; UIDVALIDITY
+0x142c47320	928	157	1	11	BINARY; NEW_ENV; XDISPLOC
+0x142c49aa0	1449	269	1	11	imeout; lksize; netascii
+0x142c4e0a0	1100	262	1	9	macdef; machine; password
+0x142c524b0	725	91	1	10	CONNECT; Keep-Alive; Proxy-Connection; User-Agent; ontent-Type:
+0x142c53110	685	104	1	10	Connection:; Content-Length:; Proxy-Connection:; Proxy-authenticate:; Transfer-Encoding:; WWW-Authenticate:
+0x142c5f430	977	179	1	7	dhpublicnumber; ecPublicKey; rsaEncryption
+0x142c622b0	1219	182	5	16	CRAM-MD5; DIGEST-MD5; GSSAPI; OAUTHBEARER; XOAUTH2; XTERNAL
+0x142d46b10	962	141	1	4	CharStrings; FontDirectory; Notice; closefile
+0x142d576d0	870	169	0	7	Regular; postscript-cmaps; truetype
+0x142d5bd20	619	115	1	4	ADD_STYLE_NAME; Italic; Oblique; Regular; SETWIDTH_NAME; WEIGHT_NAME
+0x142d740b0	965	159	2	9	COMMENT; DEFAULT_CHAR; FONT_ASCENT; FONT_DESCENT; SPACING
+0x142d75750	769	114	0	8	COMMENT; ENDPROPERTIES; FONT_ASCENT; FONT_DESCENT
+0x142d76ac0	807	135	1	4	ADD_STYLE_NAME; Italic; Oblique; Regular; SETWIDTH_NAME; WEIGHT_NAME

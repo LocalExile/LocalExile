@@ -45,6 +45,7 @@ PathOfExile*.exe
 /Leagues/*/Binaries/
 
 # Active gameplay tuning is local; commit reusable defaults, not a server's current settings.
+/Config/boss-tuning.json
 
 # --- Secrets ---
 *.pfx

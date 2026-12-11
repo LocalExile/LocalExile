@@ -1,0 +1,441 @@
+[
+ {
+  "component": "StateMachine",
+  "varieties": 2789,
+  "types": 1834,
+  "vtable_slots": [
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435a86b0"
+   ],
+   [
+    "slot17",
+    "0x141e42430",
+    "0x1435ab870"
+   ],
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435a2078"
+   ],
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435ab700"
+   ]
+  ],
+  "read_lines": [
+   "u8",
+   "u8",
+   "if \u2026 {",
+   "  loop {",
+   "    if \u2026 {",
+   "      sub 0x141e4c7e0(reader arg 0) [min 1]",
+   "      raw",
+   "    }",
+   "  }",
+   "}",
+   "if \u2026 {",
+   "  loop {",
+   "    if \u2026 {",
+   "      u32",
+   "      u8",
+   "    }",
+   "  }",
+   "}"
+  ],
+  "min": 2,
+  "server_supported": true
+ },
+ {
+  "component": "DiesAfterTime",
+  "varieties": 2380,
+  "types": 1083,
+  "vtable_slots": [
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435a7888"
+   ],
+   [
+    "slot17",
+    "0x141e13180",
+    "0x1435a88f0"
+   ]
+  ],
+  "read_lines": [
+   "vcall [?](reader arg 0)"
+  ],
+  "min": 0,
+  "server_supported": true
+ },
+ {
+  "component": "Transitionable",
+  "varieties": 1533,
+  "types": 964,
+  "vtable_slots": [
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435aa420"
+   ],
+   [
+    "slot17",
+    "0x1421c8e20",
+    "0x1435e7d30"
+   ]
+  ],
+  "read_lines": [
+   "u8 (flags)"
+  ],
+  "min": 1,
+  "server_supported": true
+ },
+ {
+  "component": "MinimapIcon",
+  "varieties": 482,
+  "types": 326,
+  "vtable_slots": [
+   [
+    "slot20",
+    "0x141e75c60",
+    "0x1435b0828"
+   ]
+  ],
+  "read_lines": [
+   "u8 (flags)",
+   "if bit 0x1 set {",
+   "  u16",
+   "}",
+   "if bit 0x8 set {",
+   "  sub 0x141e66a30(reader arg 0) [min 1]",
+   "}"
+  ],
+  "min": 1,
+  "server_supported": true
+ },
+ {
+  "component": "Preload",
+  "varieties": 256,
+  "types": 128,
+  "vtable_slots": [
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435aa730"
+   ],
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435ab500"
+   ]
+  ],
+  "read_lines": null,
+  "min": null,
+  "server_supported": true
+ },
+ {
+  "component": "Functions",
+  "varieties": 247,
+  "types": 220,
+  "vtable_slots": [
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435a8478"
+   ],
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435a77b0"
+   ]
+  ],
+  "read_lines": null,
+  "min": null,
+  "server_supported": true
+ },
+ {
+  "component": "NPC",
+  "varieties": 204,
+  "types": 157,
+  "vtable_slots": [
+   [
+    "slot17",
+    "0x141e7b6e0",
+    "0x1435b35d8"
+   ],
+   [
+    "slot17",
+    "0x141e7b6e0",
+    "0x143471228"
+   ]
+  ],
+  "read_lines": [
+   "u8",
+   "u8"
+  ],
+  "min": 2,
+  "server_supported": true
+ },
+ {
+  "component": "PlayerClass",
+  "varieties": 141,
+  "types": 90,
+  "vtable_slots": [
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435aa590"
+   ]
+  ],
+  "read_lines": null,
+  "min": null,
+  "server_supported": true
+ },
+ {
+  "component": "ControlZone",
+  "varieties": 77,
+  "types": 49,
+  "vtable_slots": [
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435a86b0"
+   ],
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435a8840"
+   ],
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435a2078"
+   ],
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435a7218"
+   ]
+  ],
+  "read_lines": null,
+  "min": null,
+  "server_supported": true
+ },
+ {
+  "component": "InteractionAction",
+  "varieties": 56,
+  "types": 42,
+  "vtable_slots": [
+   [
+    "slot17",
+    "0x141e218a0",
+    "0x1435a7c28"
+   ]
+  ],
+  "read_lines": [
+   "u8 (flags)",
+   "if bit 0x4 clear {",
+   "else {",
+   "  u8",
+   "  u16 (flags)",
+   "}"
+  ],
+  "min": 1,
+  "server_supported": true
+ },
+ {
+  "component": "BlightTower",
+  "varieties": 31,
+  "types": 31,
+  "vtable_slots": [
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435b5728"
+   ]
+  ],
+  "read_lines": null,
+  "min": null,
+  "server_supported": true
+ },
+ {
+  "component": "Mercenary",
+  "varieties": 26,
+  "types": 13,
+  "vtable_slots": [
+   [
+    "slot17",
+    "0x141e74ae0",
+    "0x1435b30f8"
+   ]
+  ],
+  "read_lines": [
+   "sub 0x141e895a0(reader arg 0) [min 2]"
+  ],
+  "min": 2,
+  "server_supported": true
+ },
+ {
+  "component": "LimitedLifespan",
+  "varieties": 15,
+  "types": 15,
+  "vtable_slots": [
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435b2e28"
+   ]
+  ],
+  "read_lines": null,
+  "min": null,
+  "server_supported": true
+ },
+ {
+  "component": "SectorEvents",
+  "varieties": 10,
+  "types": 10,
+  "vtable_slots": [
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435ab920"
+   ]
+  ],
+  "read_lines": null,
+  "min": null,
+  "server_supported": false
+ },
+ {
+  "component": "TriggerableBlockage",
+  "varieties": 8,
+  "types": 8,
+  "vtable_slots": [
+   [
+    "slot17",
+    "0x141e47880",
+    "0x1435ab268"
+   ],
+   [
+    "slot17",
+    "0x141e47880",
+    "0x1435e7a68"
+   ]
+  ],
+  "read_lines": [
+   "u8",
+   "if \u2026 {",
+   "  u8",
+   "  if \u2026 {",
+   "    loop {",
+   "      u8",
+   "    }",
+   "  }",
+   "}"
+  ],
+  "min": 1,
+  "server_supported": true
+ },
+ {
+  "component": "DelveLight",
+  "varieties": 5,
+  "types": 5,
+  "vtable_slots": [
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435a7f98"
+   ],
+   [
+    "slot17",
+    "0x1415dab80",
+    "0x143470be8"
+   ]
+  ],
+  "read_lines": [
+   "u32",
+   "u32",
+   "u8",
+   "u8",
+   "if \u2026 {",
+   "  u32",
+   "}",
+   "if \u2026 {",
+   "  loop {",
+   "    u32",
+   "  }",
+   "}"
+  ],
+  "min": 10,
+  "server_supported": false
+ },
+ {
+  "component": "/*StateMachine",
+  "varieties": 3,
+  "types": 1,
+  "vtable_slots": [],
+  "read_lines": null,
+  "min": null,
+  "server_supported": false
+ },
+ {
+  "component": "Timer",
+  "varieties": 2,
+  "types": 2,
+  "vtable_slots": [
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435ab790"
+   ]
+  ],
+  "read_lines": null,
+  "min": null,
+  "server_supported": true
+ },
+ {
+  "component": "/*DiesAfterTime",
+  "varieties": 2,
+  "types": 2,
+  "vtable_slots": [],
+  "read_lines": null,
+  "min": null,
+  "server_supported": false
+ },
+ {
+  "component": "BeamController",
+  "varieties": 1,
+  "types": 1,
+  "vtable_slots": [
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435a7040"
+   ]
+  ],
+  "read_lines": null,
+  "min": null,
+  "server_supported": false
+ },
+ {
+  "component": "Brackets",
+  "varieties": 1,
+  "types": 1,
+  "vtable_slots": [
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435a76a0"
+   ],
+   [
+    "ret",
+    "0x1400f1180",
+    "0x1435a8188"
+   ]
+  ],
+  "read_lines": null,
+  "min": null,
+  "server_supported": false
+ }
+]

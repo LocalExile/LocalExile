@@ -1,0 +1,22 @@
+{
+ "section": "Names from the 2026-12-03 boss wave, phase 1: the action registry",
+ "note": "The client's action-class registry: the registrar hashes an ActionType name and stores its factory and label under a 16-bit key, and the insert and the lookup that key. The rule they carry: a granted effect becomes an attack iff its ActiveSkills row names an ActionType the client registered (Agents/docs/re/monster-skills.md).",
+ "ledger": "F:/local exile/Agents/docs/re/boss-wave-2026-12-03/phase1-skills/names.jsonl",
+ "new": [
+  [
+   "0x14197bd40",
+   "Fn",
+   "Action class registry insert: sorted vector keyed by the 16-bit action key and a flag byte"
+  ],
+  [
+   "0x14197bee0",
+   "Fn",
+   "Action class registry lookup: binary search by the 16-bit action key and a flag byte"
+  ]
+ ],
+ "rename": {
+  "0x1419473e0": "Action class registry call: builds the action for a 16-bit action key and a flag byte",
+  "0x141947300": "Action class registrar: hashes an ActionType name and stores its factory and label",
+  "0x141eef350": "Action key resolution: the instance's u16 action key looked up in the ActionTypes table"
+ }
+}

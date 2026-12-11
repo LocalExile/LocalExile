@@ -1,0 +1,930 @@
+va	size	lines	callers	callees	strings
+0x140c039d0	1407	210			Art/2DArt/UIImages/InGame/MysteryBox/Rarity
+0x140c313b0	1067	187			Art/2DArt/UIImages/InGame/Console/StashPanelBackground
+0x140c31e50	628	96			Audio/Sound Effects/UI/Trade/AcceptTrade.ogg
+0x140c38a30	621	95			Audio/Sound Effects/UI/Trade/AcceptTrade.ogg
+0x140c38ca0	580	87			Audio/Sound Effects/UI/Trade/CancelTrade.ogg; Audio/Sound Effects/UI/Trade/SuccessfulTrade.ogg
+0x140c48240	662	121			Art/2DArt/UIImages/InGame/CraftingWindow/FilterButtons/
+0x140c484f0	535	96			Art/2DArt/UIImages/InGame/CraftingWindow/FilterButtons/
+0x140c487d0	1243	168			Art/2DArt/UIImages/Common/SelectionBorderBottom; Art/2DArt/UIImages/Common/SelectionBorderBottomLeft; Art/2DArt/UIImages/Common/SelectionBorderTop
+0x140c6a7c0	1384	180			Art/2DArt/UIImages/InGame/MTX/SphinxMysticIndentifier/SphinxMysticIconDefault; Art/2DArt/UIImages/InGame/MTX/SphinxMysticIndentifier/SphinxMysticIconGlow; Art/2DArt/UIImages/InGame/MTX/SphinxMysticIndentifier/SphinxMysticIconHover
+0x140cb2a30	820	122			Art/2DArt/UIImages/Common/Border3Bottom; Art/2DArt/UIImages/Common/Border3Top; Art/2DArt/UIImages/Common/Border3TopLeft; Art/2DArt/UIImages/Common/Border3TopRight
+0x140cbb490	772	115			Art/2DArt/UIImages/InGame/Royale/FlaskFountainAvailableIcon; Art/2DArt/UIImages/InGame/Royale/FlaskFountainNotches; Art/2DArt/UIImages/InGame/Royale/FlaskFountainPopupBase; Art/2DArt/UIImages/InGame/Royale/FlaskFountainRechargingIcon
+0x140cd2ff0	955	138			Art/2DArt/UIImages/Login/LeagueInfo/Play; Art/2DArt/UIImages/Login/LeagueInfo/PlayHover; Art/2DArt/UIImages/Login/LeagueInfo/PlayPressed; Art/2DArt/UIImages/Login/LeagueInfo/Stop; Art/2DArt/UIImages/Login/LeagueInfo/StopHover
+0x140cfbe60	575	107			My Games\\Path of Exile
+0x140d2ebd0	1452	233			Art/Videos/Tutorial_SkillGems_PC.bk2; Art/Videos/Tutorial_SkillGems_Xbox.bk2
+0x140d58a80	809	135			tags/3.29.3
+0x140d81b60	564	86			Audio/Sound Effects/UI/Party_Note/Declare_Hostile.ogg
+0x140d84c70	1259	172			Art/2DArt/UIImages/InGame/Console/PressToViewBackground
+0x140dd04f0	610	100			Audio/Sound Effects/UI/Party_Note/Declare_Hostile.ogg
+0x140df54b0	785	140			 --crash-upload-crash;  327984;  tags/3.29.3c; \\My Games\\Path of Exile\\
+0x140df6960	666	116			 Windows x64; /tags/3.29.3c
+0x140dfc360	516	97			 not used
+143201990	string	InputBuffer
+1432019a0	string	PK_MessageEncodingMethod: this signature scheme does not support message recovery
+143201a50	string	0x66c7ea5ba0aef7301b3621bee45a1e7d80f1aaa066ebcd917b05b6356a63bab8f7e220d44619f45d65535e651f284ceac5420ad9a90bd288cda759c49f8a395cf68b411861e54c179910132c7c44acc40e0deecc211d7bce5652ea8baa278490a727f9e9730847d10bbb3a4d7b41413b8bccaba934a83de34d905b375ba683af2bd2dcb6098c01315954b751e2170945e60327ada73d228f89783a5e97326a19d59c024a76a9e8e22edcbe6259ed1445f9a99a4cd2fb03daa8bae60ebf7c8ba2cf47bbb2c31c6c8c711ba9e794a14dc236e6a0872a0d42af5da6826832b13d8012dd9bd153ab99e32dfce854f25755e583f75111f3554e0425c370e080641d788dedd19d61a74057d771017fc288fa228da4748a486bb9c0b77f999746d90ddf1f45f98685a2045df195aed934ada09f0fc3880f5e2a3a23780f63b882ef40eda2a56b3b71a00d6ec238d2196d1a128c7024befb6dbf2ce584df9d665b42b0bb4ae83e7fb543aef25f60b9b4284e8156f2aad496ea55ed7b62218029b656eed5h
+143201d60	string	0xcd8fd4b7415dee60366c437dc8b43cfb01e35540cdd79b22f60b6c6ad4c77571efc441a88c33e8bacaa6bcca3e5099d58a8415b35217a5119b4eb3893f1472b9ed168230c3ca982f32202658f88959881c1bdd98423af79caca5d517544f09214e4ff3d2e6108fa21776749af68282771799575269507bc69b20b66eb74d075e57a5b96c13180262b2a96ea3c42e128bcc064f5b4e7a451f12f074bd2e64d433ab380494ed53d1c45db97cc4b3da288bf3533499a5f607b55175cc1d7ef917459e8f77658638d918e23753cf29429b846dcd410e541a855ebb4d04d065627b0025bb37a2a75733c65bf9d0a9e4aeabcb07eea223e6aa9c084b86e1c100c83af11bdba33ac34e80afaee202ff8511f4451b48e91490d773816eff332e8db21bbe3e8bf30d0b4408bbe32b5db2695b413e1f87101ebc547446f01ec77105de81db454ad676e3401add8471a432da342518e0497df6db7e59cb09bf3accb685617695d07cff6a875de4bec17368509d02ade555a92dd4abdaf6c44300536cadddabh
+143202070	string	0x62e8fffb70f05adad211051b4d27a826ace3a41392029e06a582a13194018b19de3c924e0e2c648d997340179050f3b1342ced100f3fd56c20363813cb65ef9904536665bbdd514df63b1d4d0fdc346bc8c17804abf4486bb14035a21f3fe97baf79776afab74972c9cf60aa99d321591092825b15d396547363ff145de47b43h
+143202180	string	0xc5d1fff6e1e0b5b5a4220a369a4f504d59c7482724053c0d4b05426328031633bc79249c1c58c91b32e6802f20a1e7626859da201e7faad8406c702796cbdf3208a6cccb77baa29bec763a9a1fb868d79182f00957e890d762806b443e7fd2f75ef2eed5f56e92e5939ec15533a642b2212504b62ba72ca8e6c7fe28bbc8f687h
+143202288	string	General Rhoa Failure #2
+1432022b0	string	DL_ElgamalLikeSignatureAlgorithm: this signature scheme does not support message recovery
+143202320	string	OutputStringPointer
+143202338	string	StringSink: OutputStringPointer not specified
+143202370	string	Unflushable<T>: this object has buffered input that cannot be flushed
+143202970	string	General Rhoa Failure #1
+143202988	string	General Rhoa Failure #3
+1432029a0	string	SubgroupGenerator
+1432029b8	string	PrivateExponent
+1432029c8	string	PublicElement
+1432029d8	string	SubgroupOrder
+1432029f0	string	Log2Base
+143202a00	string	DecodingLookupArray
+143202a18	string	InsertLineBreaks
+143202a30	string	MaxLineLength
+143202a40	string	EncodingParameters
+143202a58	string	Separator
+143202a68	string	Terminator
+143202a78	string	GroupSize
+143202a90	string	AllocatorBase: requested size would cause integer overflow
+143202ae0	string	: Missing required parameter '
+143202b14	string	PSSR-
+143202b20	string	Tried to serialise more than 255 items in one packet
+143202b60	string	Protocol violation reading wstring from the network
+143202cb0	unicode	Data/GemTags.dat
+143202d68	unicode	Data/GemEffects.dat
+143202de2	unicode	temLevel
+143202df8	unicode	DropLevel
+143202e40	unicode	^((https?|ftp):\\/\\/)?([\\da-z\\.-]+)\\.([a-z\\.]{2,6})[\\/\\w\\.-]*\\/?$
+143202ed0	unicode	^((https?|ftp):\\/\\/)?([\\da-z\\.-]+)\\.([a-z\\.]{2,6})[\\/\\w\\.-]*\\/? [0-9]{1,5}$
+143202f78	unicode	Shaper
+143202f88	unicode	Elder
+143203030	unicode	PlayEffect
+1432030c4	unicode	ayAlertSound
+1432030f0	unicode	0, 1, 2
+143203102	unicode	ustomAlertSoundOptional
+14320313a	unicode	etBackgroundColor
+143203162	unicode	etBorderColor
+1432031b8	unicode	DisableDropSound
+1432031e0	string	PrecalcSoundEffects
+1432031f8	string	PrecalcDropEffects
+143203210	string	PrecalcNonEnchantModHashes
+143203230	string	PrecalcRuleNameToTypeMap
+143203250	string	PrecalcCJESPNIndexMap
+143203268	string	PrecalcTransfiguredGemsIndexMap
+143203290	string	content
+1432032a2	unicode	amite Helmet
+1432032c0	string	PrecalcBaseTypeHashMap
+1432032d8	string	PrecalcModNameHashMap
+1432032f0	string	PrecalcItemClassMap
+143203380	string	Loaders::PassiveTreeExpansionSkills>(void)
+143203420	string	Loaders::GemTags>(void)
+1432034b0	string	Loaders::ItemClassCategories>(void)
+143203550	string	Loaders::GemEffects>(void)
+143203678	unicode	Width
+143203688	unicode	Height
+14320373a	unicode	lightedMap
+143203b0a	unicode	ptional
+143203b20	unicode	<unknown exception>
+143203b58	unicode	Hide
+143203b98	unicode	ItemFilterAlert
+143203c12	unicode	ruthlessfilter
+143203c32	unicode	HOLEWORD
+143203c4a	unicode	ARTIAL
+143203c5a	unicode	NWORD
+143203c6a	unicode	TARTSWITH
+143203c82	unicode	AFEWORDS
+143203c9a	unicode	NDSWITH
+143203cc0	string	Buffer Underflow
+143203cd8	string	Buffer Overflow
+143203cf0	unicode	[EOS SDK] Platform Create Failed!
+143203d38	unicode	\\EOSTemp
+143203d50	unicode	EpicPlatform not intiialised
+143203d90	unicode	[EOS SDK] Query offer warning: 
+143203dd0	unicode	[EOS SDK] Querying Entitlements
+143203e10	unicode	[EOS SDK] Entitlement 
+143203e40	unicode	[EOS SDK] Failed to find Catalogue item for Entitlement 
+143203eb8	unicode	[EOS SDK] Checkout error:  
+143203ef0	unicode	Generated Entitlement Data
+143203f28	unicode	Purchase complete
+143203f50	unicode	[EOS SDK] Checkout complete
+143203f88	unicode	[EOS SDK] Query offer complete
+143203fc8	unicode	[EOS SDK] Query offer error: 
+143204008	unicode	[EOS SDK] Offer 
+143204030	unicode	[EOS SDK] NumOffers: 
+143204060	unicode	[EOS SDK] Query entitlement error: 
+1432040a8	unicode	Generated Offer Data
+1432040d8	unicode	[EOS SDK] NumEntitlements:
+143204110	unicode	[EOS SDK] Query entitlement complete - User ID: 
+143204180	unicode	Data/WarbandsGraph.dat
+143204220	string	Loaders::WarbandsGraph>(void)
+143204240	string	 UNABLE TO LOG MESSAGE BECAUSE: 
+1432042d0	string	DEBUG
+143204460	string	Failed to getpeername 
+143204478	string	%d.%d.%d.%d
+143204490	string	Bad vector size (out of sync protocol) in StreamVectorOut: casted size (
+1432044e0	string	 != vector size (
+1432044f8	unicode	login3.pathofexile.tw
+14320452a	unicode	ogin.pathofexile.tw
+143204558	unicode	login2.pathofexile.tw
+143204588	string	EPIC_CLIENT_SECRET
+1432045a0	string	EPIC_ASSOCIATE_SANDBOX_ID
+1432045c0	string	EPIC_DEPLOYMENT_ID
+1432045d8	string	EPIC_CLIENT_ID
+1432045e8	string	HOTCOOL_BASE_WEBSITE_URL
+143204608	string	KAKAO_AUTH_API_URL
+143204622	string	TCOOL_LOGIN_SERVER
+143204638	string	HOTCOOL_LOGIN_SERVER_PORT
+143204658	string	GGG_BASE_WEB_CDN_URL
+143204670	string	GGG_REMOTE_SHADER_COMPILER_URL
+143204690	string	GGG_MINIDMP_UPLOAD_URL
+1432046a8	string	GGG_BASE_WEBSITE_URL
+1432046c0	string	EPIC_PRODUCT_ID
+1432046d0	string	EPIC_SANDBOX_ID
+1432046e0	string	STEAM_APP_ID
+1432046f0	string	HOTCOOL_STEAM_APP_ID
+143204710	unicode	Unexpected configuration name: 
+143204750	string	KAKAO_PCBANG_API_URL
+143204768	string	KAKAO_BASE_URL
+143204778	string	config.json
+143204788	string	_Config.ini
+143204798	string	_login.credentials
+1432047b0	unicode	www.pathofexile.com
+1432047d8	unicode	web.poecdn.com
+143204800	unicode	www.pathofexile.com/client/upload-core/
+143204860	string	92de632eda766486
+143204888	string	L2BWtGi1t1JQvYJZ
+1432048b0	string	ba1cec71b86cec29
+1432048d8	string	8056f1d1a0189ae2
+1432048f0	string	 is not a string
+143204908	string	 is not a string array
+143204920	string	 is not a valid integer
+143204938	string	Config property 
+1432049a0	string	GGG_STAFF_DISABLED_CLASSES
+1432049c0	string	CONFIGURATION_NAME
+1432049d8	string	 at offset 
+1432049e8	string	GGG_DISABLED_CLASSES
+143204a00	string	GGG_CREDENTIAL_FILE_NAME
+143204a20	string	GGG_LOGIN_SERVER_PORT
+143204a38	string	CONFIGURATION_DISPLAY_NAME
+143204a58	string	GGG_CONFIG_FILE_NAME
+143204a78	unicode	pathofexile.tw
+143204ad8	string	bf52b014bb81d33b
+143204af0	unicode	poe.kakaogames.com
+143204b18	unicode	Loading config file: 
+143204b98	unicode	kernel32.dll
+143204bb8	string	SetThreadDescription
+143204bd0	string	MEDIUM
+143204be0	string	GetSystemCpuSetInformation
+143204c10	unicode	[JOB] Test Many Queues: 
+143204c50	unicode	[JOB] Enable medium thread priority boost = 
+143204cb0	string	Unknown job type
+143204cd0	string	Invalid job type
+143204cf8	unicode	[JOB] 
+143204d08	unicode	[JOB] Stop
+143204d28	unicode	[JOB] Emulate Platforms: 
+143204d60	unicode	[JOB] Tight Buffers: 
+143204d90	unicode	[JOB] Start
+143204db0	unicode	[JOB] Failed to set timer resolution (error: 
+143204e10	unicode	NOT SET
+143204e20	unicode	[JOB] Irrecoverable Exception Callback: 
+143204ed0	string	Unknown
+143205070	string	[MEMORY] Warning: leaks in allocator '
+143205098	unicode	Unknown
+1432050a8	string	Global
+1432050b0	string	K32GetProcessMemoryInfo
+143205180	string	wxyz0123456789-_
+1432051a0	unicode	Quoted string doesn't have a closing quotation mark.
+143205230	unicode	\\\\u([0-9a-fA-F]{4})
+143205260	unicode	\\\\([0-7]{1,3})
+143205280	unicode	\\\\x([0-9a-fA-F]{1,4})
+1432052b0	string	Unable to convert wstring to string
+1432052d8	string	Unable to convert wstring to string (after size check)
+143205310	string	Unable to convert string to wstring: 
+143205338	string	Unable to convert string to wstring (after size check): 
+143205378	unicode	\\\\\\\\
+143205548	string	%d-%d-%d %d:%d:%d
+143205560	string	%d-%02d-%02dT%02d:%02d:%02dZ
+143205580	string	vulkan-1.dll
+143205590	unicode	Vulkan drivers not installed.
+1432055d0	string	ntdll.dll
+1432055e0	string	wine_get_version
+1432055f8	string	vkCreateInstance
+143205610	unicode	Vulkan is malfunctioning (vkCreateInstance)
+143205668	string	vkGetInstanceProcAddr
+143205680	unicode	Vulkan is malfunctioning (vkGetInstanceProcAddr).
+1432056f0	unicode	open
+143205700	string	Windows 10
+143205710	string	Windows 8.1
+143205720	string	RtlGetVersion
+143205731	string	indows 11
+143205748	string	Windows
+143205750	string	Windows 
+143205760	string	GetLogicalProcessorInformationEx
+143205788	string	GetPhysicallyInstalledSystemMemory
+1432057b0	string	d3d12.dll
+1432057c0	unicode	D3D12 is not available.
+1432057f0	unicode	Failed to prefetch virtual memory (error: 
+143205848	string	RtlVerifyVersionInfo
+143205860	string	GlobalMemoryStatusEx
+143205878	string	PrefetchVirtualMemory
+143205898	string	 Build 
+1432058b0	string	ms; no running graph
+1432058c8	string	ms; running graph nodes: 
+1432058f0	unicode	Deadlock detected with timeout 
+143205930	unicode	No running nodes [
+1432059a0	unicode	Recovered from deadlock
+1432059d0	unicode	Exceeded max number of pseudo variables: 
+143205a30	unicode	Unexpected end of file during pseudo-variable expansion.
+143205ab0	unicode	Unrecognized pseudo variable name
+143205af8	unicode	Ranger
+143205b08	unicode	Witch
+143205b18	unicode	Scion
+143205b28	unicode	Marauder
+143205b40	unicode	Shadow
+143205b58	unicode	Duelist
+143205b68	unicode	Templar
+143205b78	unicode	ground
+143205b8c	unicode	mour
+143205b9a	unicode	eapon
+143205baa	unicode	mall
+143205bb8	unicode	medium
+143205bc8	unicode	unarmed
+143205bd8	unicode	bow_arrow
+143205bf0	unicode	water
+143205c00	unicode	flat_stone
+143205c18	unicode	large
+143205c30	unicode	character_class
+143205c50	unicode	cleaving
+143205c68	unicode	object_size
+143205c80	unicode	hit_success
+143205c98	unicode	puncturing
+143205cb0	unicode	animal_claw
+143205cc8	unicode	slashing
+143205ce0	unicode	bludgeoning
+143205cf8	unicode	stone
+143205d08	unicode	energy
+143205d18	unicode	mail
+143205d28	unicode	plate
+143205d38	unicode	metal
+143205d48	unicode	liquid
+143205d58	unicode	bone
+143205d68	unicode	ghost
+143205d78	unicode	dirt_and_grass
+143205da0	unicode	rough_stone
+143205db8	unicode	sand
+143205dc8	unicode	light
+143205dd8	unicode	hard
+143205de8	unicode	miss
+143205df8	unicode	flesh
+143205e28	string	_.index.high.bin
+143205ef0	string	GenuineIntel
+143205f00	string	AuthenticAMD
+143206160	unicode	.otc
+143206178	unicode	.aoc
+143206190	unicode	PatchingTable.dat
+1432061b8	unicode	shadercache
+1432061f0	unicode	[DOWNLOAD] Start [
+143206220	unicode	[DOWNLOAD] Failed to load from drive, requesting [
+143206290	unicode	[DOWNLOAD] Invalid downloaded contents hash, downloading again [
+143206320	unicode	[DOWNLOAD] Retried too many times, aborting [
+143206380	unicode	[DOWNLOAD] Complete [
+1432063b0	unicode	[DOWNLOAD] Error, retrying [
+1432063f0	unicode	[DOWNLOAD] Failed to write temp file [
+143206450	unicode	[DOWNLOAD] Failed to open file for writing [
+1432064b0	unicode	[DOWNLOAD] Failed to open file for reading [
+143206510	unicode	[DOWNLOAD] Failed to check from drive, requesting [
+143206580	unicode	[DOWNLOAD] Failed to delete temp file [
+1432065d0	unicode	[DOWNLOAD] Failed to rename temp file [
+143206620	unicode	] to [
+143206630	unicode	[DOWNLOAD] Failed to save downloaded file [
+143206688	unicode	[BUNDLE] Found 
+1432066a8	unicode	 entries (
+1432066c0	unicode	[BUNDLE] Bundle index: 
+1432066f0	unicode	Failed to open bundle index.
+143206730	unicode	 directories (
+143206750	unicode	 slots (
+143206768	unicode	high
+143206780	unicode	 file
+143206790	unicode	Failed to open bundle index file
+1432067e0	unicode	[DOWNLOAD] Cache is full, removing older download [
+143206850	unicode	[DOWNLOAD] Removing stale download [
+1432068a0	unicode	] (reason: 
+1432068b8	unicode	[DOWNLOAD] Found 
+1432068e0	string	 to trim back to 
+1432068f8	unicode	[DOWNLOAD] Removed 
+143206920	string	 stale files
+143206930	string	invalid name hash
+143206948	string	invalid name format
+143206960	string	invalid extension
+143206978	string	 cached files
+143206988	string	old contents
+143206998	string	old file
+1432069a8	string	invalid contents hash
+1432069c0	unicode	[DOWNLOAD] Exception while garbage collecting cached downloads
+143206a40	unicode	[DOWNLOAD] Garbage collect cached downloads
+143206a98	unicode	[DOWNLOAD] Currently cached: 
+143206ad8	unicode	.header
+143206ae8	unicode	[STORAGE] Linearize: 
+143206b18	string	Streamings
+143206b28	unicode	.itc
+143206b40	string	[STORAGE] Failed to create file mapping (error: 
+143206b78	string	[STORAGE] Failed to get file size (error: 
+143206ba8	unicode	, Table hash: 
+143206bc8	unicode	, data_hash: 
+143206be8	string	[STORAGE] Failed to map view of file (error: 
+143206c18	string	[Storage] Error getting file size (path = 
+143206c48	string	File not found
+143206c58	string	(not specified)
+143206c68	string	Mappings
+143206c78	string	Strings
+143206c80	unicode	[STORAGE] Init bundle cache
+143206cb8	unicode	[STORAGE] Init download cache
+143206cf8	unicode	[STORAGE] Consolidate: 
+143206d30	unicode	[STORAGE] Mapping bucket count: 
+143206d78	unicode	[STORAGE] Async: 
+143206da0	unicode	[BUNDLE] Index not found, bundles will be disabled
+143206e08	unicode	Job Counters: 
+143206e28	string	 frames ago
+143206e38	string	 running
+143206e50	unicode	 jobs: 
+1432070b0	string	DescriptorCreate
+1432070d8	string	BufferCreate
+143207144	string	Shader
+143207160	string	TextureCreate
+143207188	string	PipelineFree
+1432071a0	unicode	Oodle failed to decompress after 
+1432071e8	unicode	 times. Aborting... 
+143207220	unicode	Oodle failed to decompress. Retrying attempt #
+143207280	unicode	, compressed data: 
+1432072a8	unicode	Block index: 
+1432072c8	unicode	, compressed size: 
+1432072f0	unicode	, compressed data hash: 
+143207328	unicode	Compressed data ptr: 
+143207360	string	Unknow device type
+1432076d0	string	Disabled
+143207710	string	Enabled
+1432077d2	string	rticleTickBucket
+14320781b	string	dadBegin
+143207859	string	articleTickBegin
+143207890	string	RenderGraphSetup
+14320791e	string	oadBegin
+14320792c	string	ploadEnd
+14320793b	string	tInterpolateEngineUpdate
+143207959	string	reRender
+14320796b	string	inRender
+14320797c	string	ationUploadBegin
+14320799a	string	lkabilityTexture
+143207a17	string	ricFXUploadBegin
+143207a59	string	oodadLayerUpdate
+143207a9e	string	leUpload
+143207afc	string	adUpload
+143207b08	string	GetDpiForMonitor
+143207b20	string	Window class already exists
+143207b40	string	Window class cannot be instantiated
+143207b68	unicode	[WINDOW] Dpi Scale = 
+143207b98	string	user32.dll
+143207ba8	string	SetThreadDpiAwarenessContext
+143207bc8	string	shcore.dll
+143207bd8	string	SetProcessDpiAwareness
+143207bf0	unicode	[WINDOW] TriggerDeviceCreate
+143207c30	unicode	[WINDOW] TriggerDeviceReset
+143207c70	unicode	[WINDOW] TriggerDeviceDestroyed
+143207cc8	string	SceneEnd
+143207cf0	string	BeginInterpolate
+143207d20	unicode	 HWS?
+143207d30	unicode	[ENGINE] OS: 
+143207d50	unicode	[ENGINE] Use Safe Graph: 
+143207d90	unicode	[RENDER] Hardware-accelerated GPU scheduling: 
+143207df0	unicode	[ENGINE] Windows Version: 
+143207e2a	unicode	HWS+
+143207e38	unicode	 HWS-
+143207e48	unicode	[RENDER] Driver Version: 
+143207edf	string	erpolate
+143207eef	string	erpolate
+143207eff	string	lsUpdate
+143207f59	string	layerInterpolate
+143207f70	string	OtherInterpolate
+143207f8e	string	rameMove
+143207f9c	string	neUpdate
+143207fa8	unicode	[WINDOW] Lost focus
+143207fd0	unicode	[WINDOW] Minimized
+143207ff8	unicode	[WINDOW] Restored
+143208020	unicode	[WINDOW] Gained focus
+143208236	unicode	/2DArt/Lookup/black_transparent.dds
+143208280	unicode	Art/2DArt/Lookup/black_opaque.dds
+1432082d0	unicode	Art/2DArt/Lookup/grey_opaque.dds
+1432083c0	unicode	Art/2DArt/Cubemaps/black_cube.dds
+143208420	string	Vulkan
+143208428	string	DirectX11
+143208438	string	DirectX12
+143208450	string	Assert failed: f != slots.end() && f->texture == texture && f->mip_level == mip_level Please contact the Engine Team about this.
+143208500	string	Assert failed: slots[binding->index].mip_level == mip_level Please contact the Engine Team about this.
+143208570	string	Assert failed: slots[binding->index].texture == texture Please contact the Engine Team about this.
+1432085d4	string	cpass
+1432085e0	string	Invalid uniform input type
+143208600	string	Unknow input type
+1432088f0	unicode	r_input_motion_vectors
+143208988	unicode	[STREAMLINE][FSR] 
+1432089e0	string	Fsr3Upscaler-LumaPyramid
+143208ab8	unicode	r_current_luma
+143208b28	string	Fsr3Upscaler-PrepareInputs
+143208b4a	unicode	bFSR3Upscaler
+143208b70	unicode	Shaders/UpscaleFSR_PrepareInputs.hlsl
+143208bc0	string	PrepareInputsCS
+143208bd0	unicode	r_reconstructed_previous_nearest_depth
+143208c20	unicode	Shaders/UpscaleFSR_SC.hlsl
+143208cc0	unicode	r_spd_mips
+143208cd8	string	ShadingChangeCS
+143208ce8	string	Fsr3Upscaler-ShadingChange
+143208d08	string	Fsr3Upscaler-ShadingChangePyramid
+143208d30	unicode	r_input_exposure
+143208d60	unicode	Shaders/UpscaleFSR_SCPyramid.hlsl
+143208da8	string	ShadingChangePyramidCS
+143208dc0	unicode	Shaders/UpscaleFSR_LumaPyramid.hlsl
+143208e08	string	LumaPyramidCS
+143208e70	string	fTanHalfFOV
+143208e80	string	fMotionVectorJitterCancellation
+143208ea0	string	fDeltaTime
+143208eb0	string	fJitterSequenceLength
+143208ec8	string	fPreviousFrameJitter
+143208ee0	string	fJitter
+143208ee8	string	fDownscaleFactor
+143208f00	string	fMotionVectorScale
+143208f18	string	iMaxRenderSize
+143208f28	string	iPreviousFrameUpscaleSize
+143208f48	string	fDeviceToViewDepth
+143208f60	string	iMaxUpscaleSize
+143208f70	string	iRenderSize
+143208f90	string	iptorSet
+143208fa0	string	iUpscaleSize
+143208fb0	string	iPreviousFrameRenderSize
+143208fd0	string	gen_reactive_binaryValue
+143208ff0	string	gen_reactive_threshold
+143209018	string	gen_reactive_flags
+143209030	string	renderSize
+143209040	string	workGroupOffset
+143209050	string	gen_reactive_scale
+14320906a	unicode	bGenerateReactive
+143209092	unicode	bSPD
+1432090a0	string	rcasConfig
+1432090b0	string	numWorkGroups
+1432090c8	string	fViewSpaceToMetersFactor
+1432090e8	string	fDeltaPreExposure
+143209102	unicode	bRCAS
+143209110	string	fFrameIndex
+143209120	string	ffxFsr3UpscalerContextDispatch(&context.ffx, &desc)
+143209168	unicode	libxess.dll
+143209180	unicode	[STREAMLINE][XeSS] Failed to load: Requires Windows 10.
+1432091f0	unicode	exposure
+143209208	unicode	mvec
+143209228	unicode	reactive
+143209240	string	ffxFsr3UpscalerContextDestroy(&context->ffx)
+143209270	unicode	[STREAMLINE][FSR] Error 
+1432092f0	unicode	\n\tWhen calling '
+143209318	string	ffxFsr3UpscalerContextCreate(&context->ffx, &cd)
+143209350	string	xessGetExposureMultiplier
+143209370	string	xessSetExposureMultiplier
+143209390	string	xessIsOptimalDriver
+1432093a8	string	xessSetLoggingCallback
+1432093c0	string	xessDestroyContext
+1432093d8	string	xessGetVelocityScale
+1432093f0	string	xessSetVelocityScale
+143209408	string	xessSetJitterScale
+143209420	string	xessGetProperties
+143209438	string	xessGetIntelXeFXVersion
+143209450	string	xessGetJitterScale
+143209468	string	xessGetOptimalInputResolution
+143209490	unicode	[STREAMLINE][XeSS] Failed to load: Error 0x
+1432094f0	unicode	[STREAMLINE][XeSS] Failed to load: DLL not found.
+143209560	unicode	[STREAMLINE][XeSS] Failed to load function '
+1432095c0	string	xessGetVersion
+143209620	string	Fsr3Upscaler-LumaInstability
+1432096a0	unicode	Shaders/UpscaleFSR_PrepareReactivity.hlsl
+143209778	string	PrepareReactivityCS
+143209790	string	Fsr3Upscaler-PrepareReactivity
+143209874	string	RCASCS
+143209880	string	Fsr3Upscaler-Rcas
+143209898	string	Fsr3Upscaler-DebugView
+1432098b0	unicode	Shaders/UpscaleFSR_RCAS.hlsl
+1432098f0	unicode	Shaders/UpscaleFSR_Accumulate.hlsl
+143209938	string	AccumulateCS
+143209968	string	Fsr3Upscaler-AccumulateSharpen
+1432099e8	string	Fsr3Upscaler-Accumulate
+143209a30	unicode	Shaders/UpscaleFSR_LumaInstability.hlsl
+143209a80	string	LumaInstabilityCS
+143209af0	string	FFX_FSR3UPSCALER_OPTION_APPLY_SHARPENING
+143209b20	string	FFX_FSR3UPSCALER_OPTION_INVERTED_DEPTH
+143209b48	string	INPUT_FLOAT
+143209b58	string	FFX_HALF
+143209b68	string	FFX_FSR3UPSCALER_OPTION_HDR_COLOR_INPUT
+143209b90	string	FFX_FSR3UPSCALER_OPTION_REPROJECT_USE_LANCZOS_TYPE
+143209bc8	string	FFX_FSR3UPSCALER_OPTION_JITTERED_MOTION_VECTORS
+143209bf8	string	FFX_FSR3UPSCALER_OPTION_LOW_RESOLUTION_MOTION_VECTORS
+143209c30	string	AutoReactiveCS
+143209c40	string	Fsr3Upscaler-GenerateReactive
+143209c60	string	FFX_FSR3UPSCALER_OPTION_UPSAMPLE_USE_LANCZOS_TYPE
+143209ca0	unicode	Shaders/UpscaleFSR_Reactivity.hlsl
+143209ce8	unicode	Shaders/UpscaleFSR_Debug.hlsl
+143209d28	string	DebugViewCS
+143209d68	unicode	r_input_opaque_only
+143209dc0	string	rw_dst_texture
+143209dd0	string	src_texture
+143209e00	unicode	Shaders/CopyTexture.hlsl
+143209e38	string	CopyTexture
+143209e44	string	color
+143209e60	string	rw_target
+143209e70	string	ClearUAVPipeline
+143209e88	string	ClearUAV
+143209e98	string	OUTPUT_FLOAT
+143209ea8	string	mainCS
+143209eb0	unicode	Shaders/ClearUAV.hlsl
+143209ee0	unicode	 (XeFX: 
+143209ef8	string	xessGetIntelXeFXVersion(context, &xefx_version)
+143209f28	string	xessDestroyContext(context)
+143209f50	unicode	[STREAMLINE][XeSS]: Loaded version 
+143209f98	unicode	[STREAMLINE][XeSS] 
+143209fc0	string	[STREAMLINE][XeSS] 
+143209fd8	string	xessGetVersion(&version)
+143209ff8	string	xessSetLoggingCallback(context, XESS_LOGGING_LEVEL_ERROR, Log)
+14320a038	string	xessD3D12Execute
+14320a050	string	xessD3D12GetInitParams
+14320a068	unicode	[STREAMLINE][XeSS] Error 
+14320a0a0	string	xessD3D12Init(context, &params)
+14320a0c0	string	xessD3D12CreateContext
+14320a0d8	string	xessForceLegacyScaleFactors
+14320a0f8	string	xessD3D12Init
+14320a108	string	xessD3D12BuildPipelines
+14320a120	string	xessGetOptimalInputResolution(context, &out, XESS_QUALITY_SETTING_ULTRA_PERFORMANCE, &in_optimal, &in_min, &in_max)
+14320a1a0	string	xessGetOptimalInputResolution(context, &out, q, &in_optimal, &in_min, &in_max)
+14320a1f0	string	xessD3D12Execute(context, cmd, &params)
+14320a220	string	xessSetVelocityScale(context, constants.mvec_scale.x * float(input.tag->extend.right - input.tag->extend.left), constants.mvec_scale.y * float(input.tag->extend.bottom - input.tag->extend.top))
+14320a2e8	string	slGetFeatureFunction
+14320a300	string	slSetConstants
+14320a310	string	slUpgradeInterface
+14320a328	string	slGetNewFrameToken
+14320a340	string	slSetTag
+14320a350	string	slFreeResources
+14320a360	string	slGetFeatureVersion
+14320a378	string	slGetFeatureRequirements
+14320a398	string	slSetFeatureLoaded
+14320a3b0	string	slIsFeatureLoaded
+14320a3c8	string	slAllocateResources
+14320a3e0	string	slEvaluateFeature
+14320a400	unicode	[STREAMLINE] Failed to load function '
+14320a450	string	slInit
+14320a458	string	slIsFeatureSupported
+14320a470	string	slShutdown
+14320a480	string	slSetD3DDevice
+14320a490	string	slGetNativeInterface
+14320a4a8	unicode	[STREAMLINE] Error 
+14320a4d0	unicode	[Vulkan] Failed to load function '
+14320a518	string	kMinContrastRatio
+14320a530	string	kDetectThres
+14320a540	string	kContrastBoost
+14320a550	string	kRatioNorm
+14320a560	string	NIS_HALF
+14320a570	string	NIS_HDR_MODE
+14320a580	string	kDetectRatio
+14320a590	unicode	Shaders/UpscaleNIS.hlsl
+14320a5d8	string	NIS_SCALER
+14320a5f0	unicode	[STREAMLINE][NIS] Missing Input!
+14320a638	string	kInputViewportOriginX
+14320a650	string	kSrcNormY
+14320a660	string	kInputViewportWidth
+14320a678	string	kInputViewportOriginY
+14320a690	string	kDstNormX
+14320a6a0	string	kScaleY
+14320a6a8	string	kSrcNormX
+14320a6b8	string	kDstNormY
+14320a6c8	string	kSharpLimitMin
+14320a6d8	string	kSharpStrengthScale
+14320a6f0	string	kScaleX
+14320a6f8	string	kSharpLimitScale
+14320a710	string	kSharpStartY
+14320a728	string	kSharpStrengthMin
+14320a740	string	kSharpScaleY
+14320a750	unicode	[STREAMLINE] Failed to load: DLL not found.
+14320a7a8	unicode	Streamline/sl.interposer.dll
+14320a7f0	unicode	[STREAMLINE] Failed to load: Error 0x
+14320a840	unicode	[STREAMLINE] Failed to load: DLL not signed.
+14320a8a0	string	50CA63F4-9882-4C50-85AB-0EB46D96D752
+14320a8c8	string	coef_usm
+14320a8e0	unicode	[STREAMLINE] Failed to load: Requires Windows 10.
+14320a950	unicode	[STREAMLINE] Plugin: Failed to load function '
+14320a9b0	string	in_texture
+14320a9c0	string	kOutputViewportHeight
+14320a9d8	string	coef_scaler
+14320a9e8	string	out_texture
+14320a9f8	string	kOutputViewportOriginX
+14320aa10	string	kInputViewportHeight
+14320aa28	string	kOutputViewportWidth
+14320aa40	string	kOutputViewportOriginY
+14320aa58	unicode	 (NGX: 
+14320aa68	unicode	[STREAMLINE] 
+14320aa88	unicode	[STREAMLINE][
+14320aaa8	string	]: Loaded version 
+14320aac0	string	function_table.NIS.slNISSetOptions(main_viewport, GetOptions())
+14320ab00	unicode	[STREAMLINE][Reflex] Reflex Flash Indicator: 
+14320ab60	string	[STREAMLINE] 
+14320ab70	string	function_table.DLSS.slDLSSGetOptimalSettings(opt, settings)
+14320abb0	string	function_table.Reflex.slReflexGetState(state)
+14320abe0	string	function_table.PCL.slPCLGetState(state)
+14320ac10	unicode	[STREAMLINE][Reflex] Reflex Low Latency: 
+14320ac68	string	function_table.Reflex.slReflexSetOptions(options)
+14320aca0	unicode	Enabled
+14320acb0	string	function_table.slGetNewFrameToken(current_frame, nullptr)
+14320acf0	unicode	[STREAMLINE] Initialized (
+14320ad28	unicode	Not Available
+14320ad48	string	MetalFX
+14320ad58	unicode	Streamline
+14320ad70	unicode	[STREAMLINE] Init
+14320ad94	string	DLSS_G
+14320adb0	unicode	] Enabled: 
+14320adc8	string	]: Loaded proxy version
+14320ade0	string	Reflex
+14320adf0	string	function_table.PCL.slPCLSetMarker(sl::PCLMarker::eSimulationEnd, *current_frame)
+14320ae50	string	function_table.PCL.slPCLSetMarker(sl::PCLMarker::eSimulationStart, *current_frame)
+14320aeb0	string	function_table.PCL.slPCLSetMarker(sl::PCLMarker::eRenderSubmitEnd, *current_frame)
+14320af10	string	function_table.PCL.slPCLSetMarker(sl::PCLMarker::eRenderSubmitStart, *current_frame)
+14320af68	string	function_table.slUpgradeInterface(baseInterface)
+14320afa0	string	function_table.slEvaluateFeature(feature_id, *current_frame, inputs, uint32_t(num_inputs), native_cmd_buffer)
+14320b010	string	function_table.slSetD3DDevice(baseInterface)
+14320b040	string	function_table.slSetTag(main_viewport, tag, uint32_t(out_count), native_cmd_buffer)
+14320b098	string	function_table.slSetFeatureLoaded(sl::kFeatureDLSS_G, true)
+14320b0d8	string	function_table.NIS.slNISSetOptions(main_viewport, *opt)
+14320b110	string	function_table.DLSS.slDLSSSetOptions(main_viewport, *opt)
+14320b150	string	function_table.slShutdown()
+14320b170	unicode	[STREAMLINE] Shutdown
+14320b1a0	string	function_table.slSetFeatureLoaded(sl::kFeatureDLSS_G, false)
+14320b1e0	unicode	[STREAMLINE] Shutdown complete
+14320b220	string	function_table.slSetConstants(constants, *current_frame, main_viewport)
+14320b268	string	function_table.DLSS.slDLSSGetState(main_viewport, state)
+14320b2b0	string	function_table.PCL.slPCLSetMarker(sl::PCLMarker::eTriggerFlash, *current_frame)
+14320b300	string	function_table.NIS.slNISGetState(main_viewport, state)
+14320b340	string	function_table.DLSS_G.slDLSSGGetState(main_viewport, state, nullptr)
+14320b390	string	function_table.PCL.slPCLSetMarker(sl::PCLMarker::ePresentEnd, *current_frame)
+14320b3e0	string	function_table.PCL.slPCLSetMarker(sl::PCLMarker::ePresentStart, *current_frame)
+14320b430	string	function_table.PCL.slPCLSetMarker(sl::PCLMarker::ePCLatencyPing, *current_frame)
+14320b488	string	function_table.Reflex.slReflexSleep(*current_frame)
+14320bc18	string	XESS_RESULT_ERROR_WRONG_CALL_ORDER
+14320bf78	string	CryptDecodeObjectEx
+14320bf90	string	CryptQueryObject
+14320bfa8	unicode	wintrust.dll
+14320bfc8	string	1.3.6.1.4.1.311.2.4.1
+14320bfe0	string	CryptMsgGetParam
+14320bff8	string	CertFindCertificateInStore
+14320c018	string	CryptMsgOpenToDecode
+14320c030	string	CryptMsgUpdate
+14320c040	string	CertOpenStore
+14320c050	string	CryptMsgClose
+14320c060	string	CertFreeCertificateContext
+14320c080	string	CertCloseStore
+14320c090	unicode	crypt32.dll
+14320c0a8	string	slDLSSGetOptimalSettings
+14320c0c8	string	slDLSSSetOptions
+14320c0e0	string	slDLSSGetState
+14320c0f0	string	slReflexSleep
+14320c100	string	slReflexGetState
+14320c118	string	slReflexSetOptions
+14320c130	string	slPCLGetState
+14320c140	string	File '%S' is signed by NVIDIA and the signature was verified.\n
+14320c180	string	slPCLSetOptions
+14320c190	string	slPCLSetMarker
+14320c1a0	string	1.3.6.1.4.1.311.72.1.1
+14320c1b8	string	WinVerifyTrust
+14320c1d0	string	File '%S' does not have the secondary NVIDIA signature - Streamline will not load unsecured modules\n
+14320c240	string	File '%S' is NOT correctly signed - Streamline will not load unsecured modules\n
+14320c298	string	vkGetDeviceProcAddr
+14320c2b0	string	vkEnumerateInstanceExtensionProperties
+14320c2d8	string	vkEnumerateInstanceVersion
+14320c2f8	string	vkEnumerateInstanceLayerProperties
+14320c320	string	Unsupported (UnconvertPixelFormat)
+14320c348	string	Unsupported
+14320c360	unicode	[D3D12] 
+14320c388	string	r Target
+14320c398	string	IDXGISwapChain4 conversion failed (
+14320c3c0	string	CreateSwapChainForHwnd failed: (
+14320c3e8	unicode	[D3D12] ResizeBuffers(
+14320c418	unicode	[D3D12] Buffer Count = 
+14320c450	unicode	Unable to re-create swapchain, likely because a third-party program is keeping it alive. If you're running OBS in Game Capture mode, try switching to Window Capture.
+14320c7a0	string	tPresent
+14320c8c0	string	ailedEXT
+14320c940	string	ueCaptureAddress
+14320ca10	string	eShaderBinaryEXT
+14320cc00	string	invalid ( 
+14320cc68	unicode	[VULKAN] present: 
+14320cc90	unicode	[VULKAN] acquire: 
+14320ccb8	string	getSurfacePresentModesKHR
+14320cce0	unicode	[VULKAN] Supported present mode = 
+14320cd28	string	getSurfaceFormatsKHR
+14320cd40	string	could not find a preferred format
+14320cd68	string	Acquired Semaphore 
+14320cd80	string	Rendered Semaphore 
+14320cd98	unicode	[VULKAN] SwapChain = 
+14320cdd8	unicode	[VULKAN] Min Image Count = 
+14320ce10	unicode	[VULKAN] Present mode = 
+14320ce48	string	getSurfaceSupportKHR
+14320ce60	string	unsupported backbuffer image count
+14320ce88	unicode	[VULKAN] 
+14320cea0	string	vk::Device::acquireNextImageKHR
+14320cec0	string	vk::PhysicalDevice::getSurfacePresentModesKHR
+14320cef0	string	vk::Queue::presentKHR
+14320cf08	string	vk::Device::createSemaphoreUnique
+14320cf30	string	vk::PhysicalDevice::getSurfaceFormatsKHR
+14320cf60	string	vk::PhysicalDevice::getSurfaceCapabilitiesKHR
+14320cf90	string	vk::Device::createSwapchainKHRUnique
+14320cfb8	string	vk::Instance::createWin32SurfaceKHRUnique
+14320cfe8	string	vk::PhysicalDevice::getSurfaceSupportKHR
+14320d018	unicode	[D3D11] 
+14320d030	string	 (GetDeviceRemovedReason: 
+14320d050	string	CreateSwapChain: SetFullScreenState 
+14320d078	unicode	[D3D11] Buffer Count = 
+14320d0a8	string	CreateSwapChain
+14320d0b8	string	GetParent
+14320d0c8	string	CreateSwapChainForHwnd
+14320d0e0	string	QueryInterface
+14320d0f0	string	GetAdapter
+14320d1e0	string	Device resource ID overflow
+14320d258	string	[D3D11] Vendor = 
+14320d270	string	[D3D11] Feature Level = 
+14320d290	string	[D3D11] Runtime version = 
+14320d2b0	unicode	10.0
+14320d2c0	unicode	10.1
+14320d2d0	unicode	11.0
+14320d2e0	unicode	11.1
+14320d2f0	string	D3D11CreateDevice
+14320d308	string	GetAdapterInfo
+14320d318	string	GetEnumeration
+14320d328	string	Failed to create WIC Factory.
+14320d350	unicode	Failed to resize swap chain, possibly during windowed <-> fullscreen toggling
+14320d3f0	string	FinishCommandList
+14320d408	string	[D3D11] Driver Constant Buffer Offsetting = 
+14320d438	string	[D3D11] Driver Concurrent Creates = 
+14320d460	string	[D3D11] Driver Command Lists = 
+14320d498	string	NVidia
+14320dd40	string	D3D12_AUTO_BREADCRUMB_OP_SETMARKER
+14320ddf8	string	D3D_SHADER_MODEL_5_1
+14320e9d0	string	D3D12_DRED_ALLOCATION_TYPE_COMMAND_QUEUE
+14320ee88	string	Out-of-range adapter index
+14320eea8	unicode	dxgi.dll
+14320eec0	unicode	d3d12.dll
+14320eed8	string	CreateDXGIFactory2
+14320eef0	unicode	[D3D12] Could not load CreateDXGIFactory2 from dxgi.dll
+14320ef60	string	D3D12GetDebugInterface
+14320ef80	unicode	[D3D12] Could not load D3D12GetDebugInterface from d3d12.dll
+14320f000	string	D3D12CreateDevice
+14320f020	unicode	[D3D12] Could not load D3D12CreateDevice from d3d12.dll
+14320f090	string	D3D12SerializeVersionedRootSignature
+14320f0c0	unicode	[D3D12] Could not load D3D12SerializeVersionedRootSignature from d3d12.dll
+14320f158	string	D3D12GetInterface
+14320f170	string	DXGIDeclareAdapterRemovalSupport
+14320f198	unicode	 Sanitized to: 
+14320f1c0	unicode	Failed to resize swapchain. Tried to set: 
+14320f218	string	Queue":"
+0x140edc720	816	98			FFX_FSR3UPSCALER_ENABLE_DEPTH_INFINITE and FFX_FSR3UPSCALER_ENABLE_DEPTH_INVERTED present, yet cameraNear != FLT_MAX; FFX_FSR3UPSCALER_ENABLE_DEPTH_INFINITE present, yet cameraFar != FLT_MAX; FFX_FSR3UPSCALER_ENABLE_DEPTH_INVERTED flag is present yet cameraNear is less than cameraFar; FFX_FSR3UPSCALER_ENABLE_DEPTH_INVERTED present, cameraFar value is very low which may result in depth separation artefacting; cameraFovAngleVertical is 0.0f - this value should be > 0.0f; cameraFovAngleVertical is greater than 180 degrees/PI
+0x140f6dc80	1250	209			BMP JPEG/PNG; BMP RLE; bad BMP; not BMP; unknown BMP
+0x140f82950	1038	172			Shaders/; Shaders/CommonDeclarations.inc; Shaders/FidelityFX/; Shaders/Include/
+0x140f9a490	651	81			) for CS (max ; Too many SRV/UAV (
+0x140ff5c60	905	151			FMOD/Desktop/index.bin
+0x141005890	1104	202			 at ; /delete.me; [ENGINE] Wiping corrupted cache 
+0x141051030	1204	154			 has mismatched normal_section_materials and section segments counts (
+1432275c2	unicode	wamp_Water
+1432277b8	unicode	Invalid mesh id mapping
+1432277e8	unicode	Could not find mesh id in tgm
+143227830	unicode	Normal section material indices do not match the materials. Please re-export this tile.
+1432278e0	unicode	Normal section material indices do not match the mesh segments. Please re-export this tile.
+143227998	unicode	 != 
+143227a20	string	Mesh::TileMesh>(void)
+143227ab0	string	Terrain::TileMaterialOverrides>(void)
+143227ae0	unicode	Failed to get next screenshot name: 
+143227b30	unicode	\\screenshot-
+143227b68	unicode	Screenshots
+143227b80	unicode	screenshot-*.png
+143227ba8	unicode	Failed to save screenshot: 
+143227c00	unicode	Metadata/EngineGraphs/GpuParticles/dynamic_culling.fxgraph
+143227cf8	unicode	Particle GPU Culling
+143227d30	unicode	Metadata/EngineGraphs/GpuParticles/update_persistent.fxgraph
+143227dc0	string	e buffer
+143227dd0	string	Particle Types
+143227de0	unicode	[PARTICLE] Linearize: 
+143227e10	unicode	[PARTICLE] Immutable: 
+143227e58	unicode	[PARTICLE] Keep Persistent: 
+143227e98	unicode	[PARTICLE] Debug: 
+143228128	string	//engineonly
+143228138	string	Failed to find sampler 
+143228150	unicode	Invalid type for an loop connection in fragment
+1432281b0	unicode	Temp connections can't use semantics
+143228200	unicode	Invalid type for an epilogue inout in fragment
+143228260	unicode	Loop connections can't use semantics
+1432282b0	unicode	Invalid type for an inout in fragment
+143228300	unicode	Invalid type for an prologue inout in fragment
+143228360	unicode	. Max is 4.
+143228380	unicode	Invalid type for an output in fragment
+1432283d0	unicode	Invalid type for an dynamic in fragment
+143228420	string	TbnNormal
+143228430	unicode	Invalid lighting model
+143228460	unicode	Default Stage is not inside the declared shader usage range
+1432284e0	unicode	Invalid type for a custom timeline value in fragment
+143228550	unicode	Invalid type for a custom epk value in fragment
+1432285b0	unicode	Invalid type for an dynamic value in fragment
+143228610	unicode	Invalid type for a custom dynamic value in fragment
+143228678	string	FROM_SETTINGS
+143228688	string	 in global samplers list.;  has no normal_section_materials!
+143227438	string	If you have a center material you need a user mask
+143227472	unicode	cean
+143227480	unicode	Art/Textures/masks/mask.dds
+1432274ba	unicode	lowingWater
+1432274da	unicode	eep_Ocean
+1432274f8	unicode	Tile mesh 
+0x14105bff0	1479	246			My Games\\Path of Exile
+0x141080110	774	175			, expected ; /index.dat; [SHADER] Failed to load cache. Header version mismatch (found 
+0x141082710	1178	264			Art/2DArt/Lookup/environment_ggx.dds
+0x1410e4910	1169	232			Art/particles/distortion/muddle_double.dds
+0x1410f6380	971	172			TempAssets/
+0x14110c420	664	98			\n#endif; \n#if ; \nCBUFFER_BEGIN(c; \nCBUFFER_END\n
+0x14110cee0	954	136			\n#endif; \n#if (; \n\tshader_out_data.
+0x14110f910	653	110			\n#endif; \n#if 
+0x141114240	860	95			.surface_data[; \n#endif; \n#if defined(GROUND_MATERIALS_COUNT) && GROUND_MATERIALS_COUNT > ; \n// Switch Group Index 
+0x141115e10	1275	204			 BIND_SLOT_SRV(;  BIND_SLOT_UAV(; \n#endif; \n#if ; static uint 
+0x141116310	1114	168			\n#endif; \n#if ; struct ShaderOut\n{
+0x141138ef0	1242	228			TempAssets/
+0x14113cea0	764	117			'. Database will be cleared on next startup.; /delete.me; LMDB database corrupted: '
+0x141153990	1801	322			/PSO/; 0123456789ABCDEF
+0x1411793a0	1292	287			.mtp; Minimap/
+0x1411a7c80	663	91			Art/2DArt/Lookup/smaa_AreaTex.dds; Art/2DArt/Lookup/smaa_SearchTex.dds
+0x1411e8d00	790	118			Art/2DArt/Lookup/png/turbulence.png
+0x1411f3090	942	139			Metadata/Effects/Graphs/General/ForceAlphaTestShadowOnly.fxgraph; Metadata/EngineGraphs/base.fxgraph; Metadata/EngineGraphs/doodad.fxgraph; Metadata/EngineGraphs/fixed.fxgraph; Metadata/EngineGraphs/grass_burn.fxgraph; Metadata/EngineGraphs/grass_disturbance.fxgraph
+0x141246060	648	153			Metadata/Projectiles/MinerThrowSpawn; etadata/Projectiles/MinerThrowSpawnExpedition
+0x141246e30	757	180			Metadata/Particles/spectral_weapon_throw/weapon_effects/large_weapon.epk
+0x141247d60	752	181			tadata/Projectiles/Riptide
+0x1412e58b0	582	137			Metadata/Projectiles/ElementalHitArrowCombined; Metadata/Projectiles/ElementalHitArrowFire; Metadata/Projectiles/ElementalHitArrowLightning; Metadata/Projectiles/ElementalHitWandCold; Metadata/Projectiles/ElementalHitWandCombined; Metadata/Projectiles/ElementalHitWandFire
+0x1412e6620	1467	330			Metadata/Projectiles/EnchantedWeaponProjectile; Metadata/Projectiles/EnchantmentFireProjectile; Metadata/Projectiles/EnchantmentIceArrow; Metadata/Projectiles/EnchantmentIceWeapon
+0x1412e6d50	521	125			Metadata/Particles/spectral_weapon_throw/mid_mini_impact.pet; Metadata/Particles/spectral_weapon_throw/weapon_effects/large_weapon.epk
+0x1412e8410	602	105			Metadata/Particles/elemental_damages/revenant/revenant_fire_damage.pet; Metadata/Particles/elemental_damages/revenant/revenant_fire_damage2.pet; etadata/Particles/elemental_damages/revenant/revenant_fire_damage3.pet
+0x1412e8670	602	111			Metadata/Effects/Microtransactions/Spells/explosive_arrow/twilight/fx/celestial_fire_damage.pet; Metadata/Effects/Microtransactions/Spells/explosive_arrow/twilight/fx/celestial_fire_damage2.pet; etadata/Effects/Microtransactions/Spells/explosive_arrow/twilight/fx/celestial_fire_damage3.pet
+0x1412fa7a0	656	179			Metadata/Effects/Microtransactions/Spells/elemental_hit/rainbow/fire/melee/fire_enchant_L.epk; Metadata/Effects/Microtransactions/Spells/elemental_hit/rainbow/fire/melee/fire_enchant_L_unarmed.epk; Metadata/Effects/Microtransactions/Spells/elemental_hit/rainbow/fire/melee/fire_enchant_R.epk; Metadata/Effects/Microtransactions/Spells/elemental_hit/rainbow/fire/melee/fire_enchant_R_unarmed.epk; Metadata/Effects/Microtransactions/Spells/elemental_hit/rainbow/ice/melee/ice_enchant_L.epk; Metadata/Effects/Microtransactions/Spells/elemental_hit/rainbow/ice/melee/ice_enchant_L_unarmed.epk
+0x1412fd8e0	721	155			Metadata/Monsters/Totems/ancestor_totem/KaomAncestor/IronMaidenAncestorTotem.ao; Metadata/Monsters/Totems/ancestor_totem/KaomAncestor/VoidAncestorTotem.ao
+0x14131cec0	722	161			Metadata/Effects/Microtransactions/Spells/winter_orb/celestial/aura_channeling.epk
+0x14133ae90	640	148			Metadata/Projectiles/UnholyTrioBallLightning
+0x14133c780	588	133			Metadata/Projectiles/VilentaGasMortarFire; etadata/Projectiles/VilentaGasMortar
+0x14133daa0	1570	299			Metadata/Effects/Spells/totems/karui_totem/weapon/earthshatter.epk
+0x141340550	801	136			Metadata/Effects/Spells/monsters_effects/League_Bestiary/tora/rope_trap/electric.epk; Metadata/Effects/Spells/monsters_effects/League_Bestiary/tora/rope_trap/shocked_monster.epk; root|main_barrel
+0x14134aa90	541	99			Metadata/Monsters/Monkeys/BloodMonkey/BloodMonkeyGrabbed.ao
+0x141371bc0	532	74			Metadata/Particles/inner_flame/base.pet
+0x141377950	617	151			Metadata/Particles/spectral_weapon_throw/weapon_effects/large_weapon.epk
+0x141395760	630	91			Metadata/Effects/Spells/monsters_effects/League_Synthesis/cavas_soul/warp_in.epk; Metadata/Effects/Spells/monsters_effects/League_Synthesis/cavas_soul/warp_out.epk
+0x141395b80	705	117			Metadata/Effects/Spells/monsters_effects/League_Synthesis/cavas_soul/warp_in.epk; Metadata/Effects/Spells/monsters_effects/League_Synthesis/cavas_soul/warp_out.epk
+0x141397470	579	143			Metadata/Projectiles/CorruptedBallLightning; Metadata/Projectiles/MemoriesZanaInnocenceCorruptedBallLightning
+0x14139a400	1670	249			Audio/Sound Effects/Skills/Ninja_Shotgun/Impact_$(#).oggSG
+0x1413a7710	569	88			Metadata/Monsters/Labyrinth/LabyrinthBossOrnament.ao
+0x1413b2d40	1089	141			Metadata/Effects/Microtransactions/Spells/cyclone/impact_pet.pet
+0x1413c95a0	626	140			rt/Models/Items/Armours/Shields/ShieldStrInt/ShieldStrInt3.fmt
+0x1413e3990	589	87			Metadata/Particles/monster_effects/act5/Avarius_Casticus/S_projectile/player_hit/impact_midline.pet; etadata/Particles/monster_effects/act5/Avarius_Casticus/S_projectile_kitava/player_hit/impact_midline.pet
+0x1413e8c00	575	78			etadata/Particles/summon_phantasm_onkill/projectiles/impact/shadow_impact.pet
+0x1413fda80	1289	231			Metadata/Effects/Spells/steel_shard/shattered_weapons/shards/S; Metadata/Projectiles/LancingSteelNewProjectile; Metadata/Projectiles/LancingSteelNewProjectileTemple
+0x141400850	1342	193			Audio/Sound Effects/Skills/Ninja_Shotgun/Impact_$(#).oggSG
+0x1414151c0	661	152			Metadata/Monsters/AtlasExiles/OrionArenaObjects/OrionBeamBombClone
+0x141415aa0	641	96			Metadata/Monsters/AtlasExiles/OrionArenaObjects/OrionBeamBombClone
+0x141416320	1075	218			Metadata/Effects/SleepableBeamEffect
+0x141416790	1000	174			Metadata/Effects/SleepableBeamEffect
+0x141436f60	705	119			Audio/Sound Effects/Skills/rupturing_strike/Start_Impact_$(#).oggSG; Audio/Sound Effects/Skills/rupturing_strike/Stereo_Impact_$(#).oggSG
+0x14143ced0	734	103			Metadata/Effects/Microtransactions/Spells/reave/impact.pet
+0x141442330	1062	240			Metadata/Effects/Microtransactions/Spells/divine_ire/automaton/superexile.epk; Metadata/Effects/Spells/divine_tempest/superexile.epk
+0x141443440	1194	378			Metadata/Effects/Microtransactions/Spells/divine_ire/automaton/superexile.epk; Metadata/Effects/Spells/divine_tempest/superexile.epk
+0x1414517a0	593	138			Metadata/Effects/Microtransactions/Spells/Celestial_warcries/seismic_cry/Seismic_Weapon.epk; Metadata/Effects/Spells/warcries/seismic_cry/Seismic_Weapon.epk
+0x141451ff0	536	136			Metadata/Effects/Microtransactions/Spells/Celestial_warcries/seismic_cry/Seismic_Weapon.epk; Metadata/Effects/Spells/warcries/seismic_cry/Seismic_Weapon.epk
+0x1414715a0	994	214			Metadata/Effects/Microtransactions/Spells/firebeam_divine/FireBeamDivine; Metadata/Effects/Spells/firebeam/FireBeam; etadata/Effects/Microtransactions/Spells/fire_beam/black_flame/FireBeamStygian
+0x14147a880	633	95			Metadata/Particles/flame_whip/ice/impact.pet; Metadata/Particles/flame_whip/lightning/impact.pet
+0x14147b850	1457	249			tadata/Particles/monster_effects/act2/snake_spine/wall_shatter.pet
+0x14147bff0	519	119			Metadata/Projectiles/LegionKaruiHyrriSplitting; Metadata/Projectiles/LegionKaruiHyrriSplittingSmall
+0x14147eac0	727	120			Audio/Sound Effects/Skills/rupturing_strike/Start_Impact_$(#).oggSG; Audio/Sound Effects/Skills/rupturing_strike/Stereo_Impact_$(#).oggSG
+0x1414804d0	995	211			Metadata/Projectiles/ShatteringSteelProjectile; Metadata/Projectiles/ShatteringSteelProjectileTemple
+0x14148afc0	548	128			Metadata/Effects/Microtransactions/Spells/blade_vortex/impact_pet.pet
+0x14148b460	855	138			Metadata/Effects/Microtransactions/Spells/blade_vortex/impact_pet.pet
+0x141492cd0	584	158			Metadata/Projectiles/BallLightning; etadata/Projectiles/EyeBallLightning
+0x141493520	1544	373			Metadata/Effects/Spells/warcries/spiritual_cry/weapons/axe_1h.ao; Metadata/Effects/Spells/warcries/spiritual_cry/weapons/axe_2h.ao; Metadata/Effects/Spells/warcries/spiritual_cry/weapons/dagger.ao; Metadata/Effects/Spells/warcries/spiritual_cry/weapons/mace_1h.ao; Metadata/Effects/Spells/warcries/spiritual_cry/weapons/mace_2h.ao; Metadata/Effects/Spells/warcries/spiritual_cry/weapons/sword_1h.ao
+0x1414b4790	1173	163			Metadata/Effects/Microtransactions/Spells/cyclone/impact_pet.pet
+0x1414b62a0	528	141			Metadata/Effects/Spells/monsters_effects/act4/daresso/darresso/sword_chargeup_epk.epk
+0x1414b64b0	1128	192			Metadata/Effects/Spells/monsters_effects/act4/daresso/darresso/sword_chargeup_epk.epk
+0x1414d0e60	1278	250			Audio/Sound Effects/Skills/StormBlade/SwishSG
+0x1414d78f0	574	96			Metadata/Critters/Parasite/Parasite
+0x1414da9a0	528	141			Metadata/Effects/Spells/monsters_effects/act4/Malachai/shield/malachai_sheild_epk.epk
+0x1414e4de0	609	144			Metadata/Projectiles/CurseNovaColdPlayer; Metadata/Projectiles/CurseNovaFirePlayer; Metadata/Projectiles/CurseNovaLightningPlayer; etadata/Projectiles/CurseNovaCold; etadata/Projectiles/CurseNovaFire; etadata/Projectiles/CurseNovaLightning
+0x1414faef0	915	158			Metadata/Effects/Spells/spectral_shield_throw/spectral.epk
+0x1414fbca0	883	149			Metadata/Effects/Spells/spectral_shield_throw/ShieldThrow_gold.ao; Metadata/Effects/Spells/spectral_shield_throw/spectral.epk; etadata/Effects/Spells/spectral_shield_throw/ShieldThrow.ao
+0x141508480	759	161			Metadata/Effects/Spells/firebeam/FireBeam; Metadata/Effects/Spells/monsters_effects/act5/Avarius_Casticus/beam/DivineBeam; etadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Memories_Zana/innocence/DivineBeam
+0x141508810	1797	309			Metadata/Effects/Spells/firebeam/FireBeam; Metadata/Effects/Spells/monsters_effects/act5/Avarius_Casticus/beam/DivineBeam; etadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Memories_Zana/innocence/DivineBeam
+0x141518ca0	755	177			Metadata/Effects/Spells/monsters_effects/League_Betrayal/BossCatarinaNew/epk/warp_in.epk
+0x14152b060	1498	199			Art/2DArt/UIImages/InGame/Mobile/HUD/Download; Art/Videos/Loading.bk2; Metadata/UI/LoadingState/AreaLoadingScreen.ui
+0x14152dd00	789	108			Metadata/UI/LoadingState/WaitingState.ui
+0x141545d70	989	185			Metadata/MiscellaneousObjects/DoodadNoBlocking
+0x141571fc0	647	93			Art/2DArt/UIImages/Common/Border2BottomRight
+0x141574530	806	145			Art/2DArt/UIImages/InGame/Deepwater/; Icon
+0x1415795c0	900	109			Art/2DArt/UIEffects/ShaperItem/bg.dds; Art/2DArt/UIEffects/ShaperItem/bg_mask.dds; Art/2DArt/UIEffects/ShaperItem/muddle_double2.dds
+0x14157b4f0	588	76			Art/2DArt/Lookup/muddle.dds; Art/2DArt/Lookup/turbulence.dds
+0x14157b8d0	581	68			Art/2DArt/Lookup/fractal.dds; Art/2DArt/Lookup/fracture_map.dds; Art/2DArt/Lookup/turbulence.dds
+0x14157bd40	588	76			Art/2DArt/Lookup/fractal.dds; Art/2DArt/Lookup/turbulence.dds
+0x14157ca70	577	74			Art/2DArt/Lookup/muddle.dds; Art/2DArt/UIEffects/ConquerorItems/ItemInfluenceMask.dds
+0x14157d6d0	758	92			Art/2DArt/Lookup/muddle.dds; Art/2DArt/Lookup/noise_cell_painted_02.png; Art/2DArt/UIEffects/Primordials/Tangled.dds
+0x14157dc10	780	96			Art/2DArt/Lookup/muddle.dds; Art/2DArt/Lookup/noise_cell_painted_03.png; Art/2DArt/UIEffects/Primordials/CleansingFireBG.dds
+0x14157e2d0	592	70			Art/2DArt/Lookup/atlas_lookup.dds; Art/2DArt/Lookup/muddle.dds; Art/2DArt/UIEffects/ReliquarySeriesTwo_Sky.dds

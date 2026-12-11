@@ -1,0 +1,2001 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslots	reachable	literal	slot
+0x142ef5dc4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef5dd0	12	49	0	0		0x2c-byte record array cleanup: nested count +0xc, handles +0x14, release refs and free outer storage					
+0x142ef5ddc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef5de8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef5df8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef5e08	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef5e14	12	17	0	0							
+0x142ef5e20	12	15	0	0							
+0x142ef5e2c	12	15	0	0							
+0x142ef5e38	12	15	0	0							
+0x142ef5e50	12	28	0	0		cleanup helper					
+0x142ef5e5c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef5e68	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef5e78	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef5e88	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef5e98	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef5ea4	12	17	0	0							
+0x142ef5eb0	12	15	0	0							
+0x142ef5ebc	12	15	0	0							
+0x142ef5ec8	12	15	0	0							
+0x142ef5ed4	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef5ee0	12	28	0	0		Frees memory					
+0x142ef5eec	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef5ef8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef5f08	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef5f18	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef5f24	12	17	0	0							
+0x142ef5f30	12	15	0	0							
+0x142ef5f3c	12	15	0	0							
+0x142ef5f48	12	15	0	0							
+0x142ef5f60	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef5f6c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef5f78	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef5f84	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef5f90	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef5f9c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef5fa8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef5fb4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef5fc0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef5fcc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef5fd8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef5fe4	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef6020	12	28	0	0		Frees memory					
+0x142ef602c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6038	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6048	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef6058	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef6064	12	17	0	0							
+0x142ef6070	12	15	0	0							
+0x142ef607c	12	15	0	0							
+0x142ef6088	12	15	0	0							
+0x142ef60a0	12	28	0	0		Cleanup helper					
+0x142ef60ac	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef60b8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef60c8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef60d8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef60e8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef60f4	12	17	0	0							
+0x142ef6100	12	15	0	0							
+0x142ef610c	12	15	0	0							
+0x142ef6118	12	15	0	0							
+0x142ef6124	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6130	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef613c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6148	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6154	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6160	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef61a0	12	28	0	0		Frees memory					
+0x142ef61ac	12	39	0	0		0x20-stride vector teardown: release refcounted handles at +0x10, free storage and clear pointers					
+0x142ef61b8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef61c8	16	26	0	0		Destroy 0x4a-byte row vector helper					
+0x142ef61d8	16	41	0	0							
+0x142ef61e8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef61f4	12	17	0	0							
+0x142ef6200	12	15	0	0							
+0x142ef620c	12	15	0	0							
+0x142ef6218	12	15	0	0							
+0x142ef6224	12	39	0	0							
+0x142ef6230	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142ef623c	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142ef6250	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef625c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6268	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6274	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6280	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef628c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6298	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef62a4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef62b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef62bc	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef6300	12	32	0	0		0xd8-stride vector teardown: visits elements, frees accounted backing and clears pointer triple					
+0x142ef630c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6318	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6328	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef6338	16	41	0	0							
+0x142ef6348	16	41	0	0							
+0x142ef6358	19	41	0	0							
+0x142ef636b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef6377	12	17	0	0							
+0x142ef6383	12	15	0	0							
+0x142ef638f	12	15	0	0							
+0x142ef639b	12	15	0	0							
+0x142ef63a7	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef63b3	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef63bf	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef63cb	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef63d7	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef63e3	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef63f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef63fc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6408	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6414	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6420	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef642c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6438	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6444	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6450	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef645c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6468	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6474	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6480	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef648c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6498	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef64a4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef64b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef64bc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef64c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef64d4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef64e0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef64ec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef64f8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6504	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6510	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef651c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6528	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6534	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef6570	12	28	0	0		destructor helper helper					
+0x142ef657c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6588	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6598	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef65a8	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef65b4	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef65c4	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef65d4	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef65e0	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef65f0	19	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef6603	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef660f	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef661f	19	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef6632	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef663e	12	17	0	0							
+0x142ef664a	12	15	0	0							
+0x142ef6656	12	15	0	0							
+0x142ef6662	12	15	0	0							
+0x142ef666e	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef667a	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef6690	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef669c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef66a8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef66b4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef66c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef66cc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef66d8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef66e4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef66f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef66fc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6708	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef6750	12	32	0	0		0x31a-stride vector teardown: visits elements, frees accounted backing and clears pointer triple					
+0x142ef675c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6768	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6778	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef6788	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6798	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef67a4	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef67b4	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef67c4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef67d0	12	17	0	0							
+0x142ef67dc	12	15	0	0							
+0x142ef67e8	12	15	0	0							
+0x142ef67f4	12	15	0	0							
+0x142ef6800	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6810	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef681c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6828	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6834	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6840	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef684c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6858	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6864	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6870	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef687c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6888	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6894	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef68a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef68ac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef68b8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef68c4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef68d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef68dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef68e8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef68f4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6900	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef690c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6918	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6924	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6930	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef693c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6948	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6954	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6960	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef696c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6978	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef69c0	12	28	0	0		Frees memory					
+0x142ef69cc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef69d8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef69e8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef69f8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef6a04	12	17	0	0							
+0x142ef6a10	12	15	0	0							
+0x142ef6a1c	12	15	0	0							
+0x142ef6a28	12	15	0	0							
+0x142ef6a40	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6a4c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6a58	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6a64	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6a70	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6a7c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6a88	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6a94	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6aa0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6aac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6ab8	53	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef6af0	12	32	0	0		0x78-stride array cleanup: calls an entry routine per element, releases storage, and clears the pointer triple					
+0x142ef6afc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6b08	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6b18	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef6b28	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef6b34	12	17	0	0							
+0x142ef6b40	12	15	0	0							
+0x142ef6b4c	12	15	0	0							
+0x142ef6b58	12	15	0	0							
+0x142ef6b70	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6b7c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6b88	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6b94	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6ba0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6bac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6bb8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6bc4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6bd0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6bdc	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef6c20	12	28	0	0		Frees memory					
+0x142ef6c2c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef6c38	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6c48	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef6c58	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef6c64	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6c74	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef6c84	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef6c90	12	17	0	0							
+0x142ef6c9c	12	15	0	0							
+0x142ef6ca8	12	15	0	0							
+0x142ef6cb4	12	15	0	0							
+0x142ef6cc0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef6ccc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef6ce0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6cec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6cf8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6d04	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6d10	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6d1c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6d28	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6d34	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef6d70	12	49	0	0		0x45-byte record array cleanup: nested count +0x35, handles +0x3d, release refs and free outer storage					
+0x142ef6d7c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6d88	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6d98	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef6da8	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6db4	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6dc4	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef6dd4	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6de7	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6dfa	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6e0d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef6e19	12	17	0	0							
+0x142ef6e25	12	15	0	0							
+0x142ef6e31	12	15	0	0							
+0x142ef6e3d	12	15	0	0							
+0x142ef6e49	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6e55	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6e61	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6e70	12	28	0	0		Frees memory					
+0x142ef6e7c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef6e88	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6e98	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef6ea8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef6eb4	12	17	0	0							
+0x142ef6ec0	12	15	0	0							
+0x142ef6ecc	12	15	0	0							
+0x142ef6ed8	12	15	0	0							
+0x142ef6ee4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef6ef0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6efc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6f08	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6f14	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6f20	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6f2c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef6f38	53	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef6f70	12	28	0	0		Frees memory					
+0x142ef6f7c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6f88	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6f98	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef6fa8	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6fb4	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef6fc4	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef6fd4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef6fe0	12	17	0	0							
+0x142ef6fec	12	15	0	0							
+0x142ef6ff8	12	15	0	0							
+0x142ef7004	12	15	0	0							
+0x142ef7010	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef701c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7028	53	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef7060	12	39	0	0		0x21-stride vector teardown: decrements handles +0x8 at refcount +0x3c, accounts, frees and clears storage					
+0x142ef706c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef7078	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7088	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef7098	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef70a4	12	17	0	0							
+0x142ef70b0	12	15	0	0							
+0x142ef70bc	12	15	0	0							
+0x142ef70c8	12	15	0	0							
+0x142ef70d4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef70e0	12	39	0	0		0x60-stride vector teardown: decrements handles +0x10 at refcount +0x3c, accounts, frees and clears storage					
+0x142ef70ec	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef70f8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7108	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef7118	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef7124	12	17	0	0							
+0x142ef7130	12	15	0	0							
+0x142ef713c	12	15	0	0							
+0x142ef7148	12	15	0	0							
+0x142ef7160	12	46	0	0		0x2c-byte vector destructor: releases element handles at +0x20/+0x10, frees storage and clears the span					
+0x142ef716c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7178	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7188	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef7198	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef71a4	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef71b4	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef71c4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef71d0	12	17	0	0							
+0x142ef71dc	12	15	0	0							
+0x142ef71e8	12	15	0	0							
+0x142ef71f4	12	15	0	0							
+0x142ef7200	12	49	0	0		0x42-byte record array cleanup: nested count +0x2d, handles +0x35, release refs and free outer storage					
+0x142ef720c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7218	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7228	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef7238	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7244	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7254	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef7264	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef7270	12	17	0	0							
+0x142ef727c	12	15	0	0							
+0x142ef7288	12	15	0	0							
+0x142ef7294	12	15	0	0							
+0x142ef72a0	12	28	0	0		multi-array teardown helper					
+0x142ef72ac	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef72b8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef72c8	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef72d8	16	41	0	0							
+0x142ef72e8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef72f8	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef730b	19	41	0	0							
+0x142ef731e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef732a	12	17	0	0							
+0x142ef7336	12	15	0	0							
+0x142ef7342	12	15	0	0							
+0x142ef734e	12	15	0	0							
+0x142ef735a	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7366	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7372	12	39	0	0							
+0x142ef737e	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef738a	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef7396	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef73b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef73bc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef73c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef73d4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef73e0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef73ec	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef7430	12	39	0	0		0x1a-stride vector teardown: decrements +0x3c counters through element +0x8 and frees tracked storage					
+0x142ef743c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef7448	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7458	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef7468	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7474	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7484	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef7494	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef74a0	12	17	0	0							
+0x142ef74ac	12	15	0	0							
+0x142ef74b8	12	15	0	0							
+0x142ef74c4	12	15	0	0							
+0x142ef74d0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef74e0	12	28	0	0		Frees memory					
+0x142ef74ec	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef74f8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7508	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef7518	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef7524	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7534	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef7544	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef7550	12	17	0	0							
+0x142ef755c	12	15	0	0							
+0x142ef7568	12	15	0	0							
+0x142ef7574	12	15	0	0							
+0x142ef7580	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef758c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef75a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef75ac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef75b8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef75c4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef75d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef75dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef75e8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef75f4	53	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef7630	12	39	0	0		0x20-byte entry array teardown: releases referenced handles and frees the backing allocation					
+0x142ef763c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef7648	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7658	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef7668	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef7674	12	17	0	0							
+0x142ef7680	12	15	0	0							
+0x142ef768c	12	15	0	0							
+0x142ef7698	12	15	0	0							
+0x142ef76a4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef76b0	12	32	0	0		0xcd-stride vector teardown: visits elements, frees accounted backing and clears pointer triple					
+0x142ef76bc	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef76c8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef76d8	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef76e8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef76f4	12	17	0	0							
+0x142ef7700	12	15	0	0							
+0x142ef770c	12	15	0	0							
+0x142ef7718	12	15	0	0							
+0x142ef7724	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef7730	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef773c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7748	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7754	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7760	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef776c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7778	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef77c0	12	53	0	0		0x4a-stride vector cleanup: releases handles at +0x8/+0x2e/+0x42, frees storage and clears the span					
+0x142ef77cc	12	39	0	0		0x20-stride vector teardown: release refcounted handles at +0x10, free storage and clear pointers					
+0x142ef77d8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef77e8	16	26	0	0		Destroy 0x4a-byte row vector helper					
+0x142ef77f8	16	41	0	0							
+0x142ef7808	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef7814	12	17	0	0							
+0x142ef7820	12	15	0	0							
+0x142ef782c	12	15	0	0							
+0x142ef7838	12	15	0	0							
+0x142ef7844	12	39	0	0							
+0x142ef7850	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142ef785c	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142ef7870	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef787c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7888	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7894	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef78a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef78ac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef78b8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef78c4	53	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef7900	12	46	0	0		0x21-byte vector destructor: releases element handles at +0x18/+0x8, frees storage and clears the span					
+0x142ef790c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef7918	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7928	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef7938	16	41	0	0							
+0x142ef7948	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef7954	12	17	0	0							
+0x142ef7960	12	15	0	0							
+0x142ef796c	12	15	0	0							
+0x142ef7978	12	15	0	0							
+0x142ef7984	12	39	0	0							
+0x142ef7990	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef79a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef79ac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef79b8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef79c4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef79d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef79dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef79e8	53	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef7a20	12	28	0	0		composite teardown helper					
+0x142ef7a2c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7a38	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7a48	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef7a58	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7a64	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7a74	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef7a84	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef7a90	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7aa0	19	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef7ab3	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef7abf	12	17	0	0							
+0x142ef7acb	12	15	0	0							
+0x142ef7ad7	12	15	0	0							
+0x142ef7ae3	12	15	0	0							
+0x142ef7aef	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef7b00	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7b0c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7b18	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7b24	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7b30	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7b3c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7b48	53	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef7b80	12	28	0	0		Frees memory					
+0x142ef7b8c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef7b98	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7ba8	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef7bb8	16	41	0	0							
+0x142ef7bc8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef7bd4	12	17	0	0							
+0x142ef7be0	12	15	0	0							
+0x142ef7bec	12	15	0	0							
+0x142ef7bf8	12	15	0	0							
+0x142ef7c04	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef7c10	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef7c1c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef7c30	12	28	0	0		Frees memory					
+0x142ef7c3c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7c48	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7c58	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef7c68	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef7c74	12	17	0	0							
+0x142ef7c80	12	15	0	0							
+0x142ef7c8c	12	15	0	0							
+0x142ef7c98	12	15	0	0							
+0x142ef7cb0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7cbc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7cc8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7cd4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7ce0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7cec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7cf8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7d04	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7d10	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7d1c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7d28	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7d34	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7d40	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef7d80	12	49	0	0		0x24-byte record array cleanup: nested count +0x14, handles +0x1c, release refs and free outer storage					
+0x142ef7d8c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7d98	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7da8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef7db8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef7dc4	12	17	0	0							
+0x142ef7dd0	12	15	0	0							
+0x142ef7ddc	12	15	0	0							
+0x142ef7de8	12	15	0	0							
+0x142ef7e00	12	46	0	0		0x2c-stride array destructor: drops handles at +0x1c/+0x8, frees storage and clears the pointer triple					
+0x142ef7e0c	12	39	0	0		0x20-stride vector teardown: release refcounted handles at +0x10, free storage and clear pointers					
+0x142ef7e18	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7e28	16	26	0	0		Destroy 0x4a-byte row vector helper					
+0x142ef7e38	16	41	0	0							
+0x142ef7e48	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef7e54	12	17	0	0							
+0x142ef7e60	12	15	0	0							
+0x142ef7e6c	12	15	0	0							
+0x142ef7e78	12	15	0	0							
+0x142ef7e84	12	39	0	0							
+0x142ef7e90	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142ef7e9c	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142ef7eb0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7ebc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7ec8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7ed4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7ee0	53	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef7f20	12	28	0	0		Frees memory					
+0x142ef7f2c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7f38	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef7f48	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef7f58	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef7f64	12	17	0	0							
+0x142ef7f70	12	15	0	0							
+0x142ef7f7c	12	15	0	0							
+0x142ef7f88	12	15	0	0							
+0x142ef7fa0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7fac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7fb8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7fc4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7fd0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7fdc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7fe8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef7ff4	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef8030	12	28	0	0		Frees memory					
+0x142ef803c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8048	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8058	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8068	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef8074	12	17	0	0							
+0x142ef8080	12	15	0	0							
+0x142ef808c	12	15	0	0							
+0x142ef8098	12	15	0	0							
+0x142ef80b0	12	46	0	0		0x3c-stride array destructor: drops handles at +0x1c/+0xc, frees storage and clears the pointer triple					
+0x142ef80bc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef80c8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef80d8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef80e8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef80f4	12	17	0	0							
+0x142ef8100	12	15	0	0							
+0x142ef810c	12	15	0	0							
+0x142ef8118	12	15	0	0							
+0x142ef8130	12	28	0	0		Frees memory					
+0x142ef813c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8148	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8158	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8168	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef8174	12	17	0	0							
+0x142ef8180	12	15	0	0							
+0x142ef818c	12	15	0	0							
+0x142ef8198	12	15	0	0							
+0x142ef81b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef81bc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef81c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef81d4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef81e0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef81ec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef81f8	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef8240	12	28	0	0		Frees memory					
+0x142ef824c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8258	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8268	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8278	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef8284	12	17	0	0							
+0x142ef8290	12	15	0	0							
+0x142ef829c	12	15	0	0							
+0x142ef82a8	12	15	0	0							
+0x142ef82c0	12	53	0	0		0x5d-stride vector cleanup: releases handles at +0x10/+0x20/+0x55, frees storage and clears the span					
+0x142ef82cc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef82d8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef82e8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef82f8	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8304	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8314	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8324	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef8330	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8340	19	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef8353	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef835f	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef836f	19	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef8382	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8395	19	41	0	0							
+0x142ef83a8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef83b4	12	17	0	0							
+0x142ef83c0	12	15	0	0							
+0x142ef83cc	12	15	0	0							
+0x142ef83d8	12	15	0	0							
+0x142ef83e4	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef83f0	12	39	0	0							
+0x142ef83fc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef8408	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef8420	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef842c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8438	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8444	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8450	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef845c	53	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef84a0	12	39	0	0		0x52-stride vector teardown: decrements +0x3c counters through element +0x4a and frees tracked storage					
+0x142ef84ac	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef84b8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef84c8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef84d8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef84e4	12	17	0	0							
+0x142ef84f0	12	15	0	0							
+0x142ef84fc	12	15	0	0							
+0x142ef8508	12	15	0	0							
+0x142ef8520	12	19	0	0							
+0x142ef852c	50	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef8560	12	53	0	0		0x40-stride vector cleanup: releases handles at +0x18/+0x28/+0x38, frees storage and clears the span					
+0x142ef856c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8578	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8588	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8598	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef85a4	12	17	0	0							
+0x142ef85b0	12	15	0	0							
+0x142ef85bc	12	15	0	0							
+0x142ef85c8	12	15	0	0							
+0x142ef85e0	12	28	0	0		Frees memory					
+0x142ef85ec	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef85f8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8608	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8618	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef8624	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8634	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef8644	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef8650	12	17	0	0							
+0x142ef865c	12	15	0	0							
+0x142ef8668	12	15	0	0							
+0x142ef8674	12	15	0	0							
+0x142ef8680	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef8690	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef869c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef86a8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef86b4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef86c0	53	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef8700	12	32	0	0		0x28e-stride vector teardown: visits elements, frees accounted backing and clears pointer triple					
+0x142ef870c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8718	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8728	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8738	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8744	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8754	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8764	19	41	0	0							
+0x142ef8777	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef878a	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef879d	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef87a9	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef87b9	19	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef87cc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef87d8	12	17	0	0							
+0x142ef87e4	12	15	0	0							
+0x142ef87f0	12	15	0	0							
+0x142ef87fc	12	15	0	0							
+0x142ef8808	12	39	0	0							
+0x142ef8814	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8820	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8830	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef883c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8848	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8854	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8860	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef886c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8878	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8884	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8890	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef889c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef88a8	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef88f0	12	32	0	0		0x95-stride vector teardown: visits elements, frees accounted backing and clears pointer triple					
+0x142ef88fc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8908	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8918	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8928	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8934	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8944	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8954	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef8960	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8970	19	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef8983	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef898f	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef899f	19	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef89b2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef89be	12	17	0	0							
+0x142ef89ca	12	15	0	0							
+0x142ef89d6	12	15	0	0							
+0x142ef89e2	12	15	0	0							
+0x142ef89ee	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef89fa	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef8a10	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8a1c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8a28	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8a34	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8a40	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8a4c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8a58	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8a64	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8a70	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef8ab0	12	28	0	0		Frees memory					
+0x142ef8abc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8ac8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8ad8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8ae8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef8af4	12	17	0	0							
+0x142ef8b00	12	15	0	0							
+0x142ef8b0c	12	15	0	0							
+0x142ef8b18	12	15	0	0							
+0x142ef8b30	12	49	0	0		0xdf-stride container cleanup: clears counted 16-byte handles, frees storage and zeros pointer triple					
+0x142ef8b3c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8b48	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8b58	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8b68	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef8b74	12	17	0	0							
+0x142ef8b80	12	15	0	0							
+0x142ef8b8c	12	15	0	0							
+0x142ef8b98	12	15	0	0							
+0x142ef8bb0	12	49	0	0		Nested-handle cleanup: outer stride 0x1c, count +0xc, array +0x14; releases owners and frees storage					
+0x142ef8bbc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8bc8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8bd8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8be8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef8bf4	12	17	0	0							
+0x142ef8c00	12	15	0	0							
+0x142ef8c0c	12	15	0	0							
+0x142ef8c18	12	15	0	0							
+0x142ef8c30	12	39	0	0		release 0x18-stride entries and free/reset their pointer vector					
+0x142ef8c3c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8c48	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8c58	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8c68	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef8c74	12	17	0	0							
+0x142ef8c80	12	15	0	0							
+0x142ef8c8c	12	15	0	0							
+0x142ef8c98	12	15	0	0							
+0x142ef8cb0	12	46	0	0		0x28-byte vector destructor: releases element handles at +0x20/+0x10, frees storage and clears the span					
+0x142ef8cbc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8cc8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8cd8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8ce8	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef8cf4	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8d04	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef8d14	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef8d20	12	17	0	0							
+0x142ef8d2c	12	15	0	0							
+0x142ef8d38	12	15	0	0							
+0x142ef8d44	12	15	0	0							
+0x142ef8d50	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef8d60	12	46	0	0		0x48-stride array destructor: drops handles at +0x20/+0x10, frees storage and clears the pointer triple					
+0x142ef8d6c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8d78	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8d88	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8d98	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef8da4	12	17	0	0							
+0x142ef8db0	12	15	0	0							
+0x142ef8dbc	12	15	0	0							
+0x142ef8dc8	12	15	0	0							
+0x142ef8de0	12	28	0	0		Frees memory					
+0x142ef8dec	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8df8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8e08	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef8e18	16	41	0	0							
+0x142ef8e28	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef8e34	12	17	0	0							
+0x142ef8e40	12	15	0	0							
+0x142ef8e4c	12	15	0	0							
+0x142ef8e58	12	15	0	0							
+0x142ef8e64	12	39	0	0							
+0x142ef8e70	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8e7c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8e88	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8e94	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8ea0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8eac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8eb8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8ec4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8ed0	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef8f10	12	28	0	0		Frees memory					
+0x142ef8f1c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef8f28	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef8f38	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef8f48	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef8f54	12	17	0	0							
+0x142ef8f60	12	15	0	0							
+0x142ef8f6c	12	15	0	0							
+0x142ef8f78	12	15	0	0							
+0x142ef8f84	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef8f90	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8f9c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8fa8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8fb4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8fc0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8fcc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8fd8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8fe4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8ff0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef8ffc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9008	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9014	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9020	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef902c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9038	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef9080	12	39	0	0		0x64-stride vector teardown: decrements +0x3c counters through element +0x8 and frees tracked storage					
+0x142ef908c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef9098	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef90a8	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef90b8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef90c4	12	17	0	0							
+0x142ef90d0	12	15	0	0							
+0x142ef90dc	12	15	0	0							
+0x142ef90e8	12	15	0	0							
+0x142ef90f4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef9100	12	39	0	0		0x66-stride vector teardown: decrements +0x3c counters through element +0x59 and frees tracked storage					
+0x142ef910c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9118	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9128	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef9138	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef9144	12	17	0	0							
+0x142ef9150	12	15	0	0							
+0x142ef915c	12	15	0	0							
+0x142ef9168	12	15	0	0							
+0x142ef9180	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef918c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9198	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef91a8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef91b8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef91c8	19	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef91db	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef91e7	12	17	0	0							
+0x142ef91f3	12	15	0	0							
+0x142ef91ff	12	15	0	0							
+0x142ef920b	12	15	0	0							
+0x142ef9220	12	28	0	0		Frees memory					
+0x142ef922c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9238	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9248	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef9258	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef9264	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9274	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef9284	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef9290	12	17	0	0							
+0x142ef929c	12	15	0	0							
+0x142ef92a8	12	15	0	0							
+0x142ef92b4	12	15	0	0							
+0x142ef92c0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef92d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef92dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef92e8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef92f4	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef9330	12	28	0	0		Frees memory					
+0x142ef933c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9348	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9358	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef9368	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef9374	12	17	0	0							
+0x142ef9380	12	15	0	0							
+0x142ef938c	12	15	0	0							
+0x142ef9398	12	15	0	0							
+0x142ef93b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef93bc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef93c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef93d4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef93e0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef93ec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef93f8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9404	53	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef9440	12	32	0	0		0x141-stride array cleanup: visits each element, frees backing storage and clears three pointers					
+0x142ef944c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9458	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9468	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef9478	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef9484	12	17	0	0							
+0x142ef9490	12	15	0	0							
+0x142ef949c	12	15	0	0							
+0x142ef94a8	12	15	0	0							
+0x142ef94c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef94cc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef94d8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef94e4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef94f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef94fc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9508	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9514	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9520	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef952c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9538	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9544	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9550	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef955c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9568	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9574	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9580	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef958c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9598	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef95a4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef95b0	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef95f0	12	28	0	0		Frees memory					
+0x142ef95fc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9608	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9618	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef9628	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef9634	12	17	0	0							
+0x142ef9640	12	15	0	0							
+0x142ef964c	12	15	0	0							
+0x142ef9658	12	15	0	0							
+0x142ef9670	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef967c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9688	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9694	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef96a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef96ac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef96b8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef96c4	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef9700	12	49	0	0		Nested row-handle teardown: 0x18-byte entries, count +0x8, array +0x10, frees outer storage					
+0x142ef970c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9718	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9728	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef9738	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef9744	12	17	0	0							
+0x142ef9750	12	15	0	0							
+0x142ef975c	12	15	0	0							
+0x142ef9768	12	15	0	0							
+0x142ef9780	12	46	0	0		0x5c-stride array destructor: drops handles at +0x30/+0x8, frees storage and clears the pointer triple					
+0x142ef978c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef9798	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef97a8	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef97b8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef97c4	12	17	0	0							
+0x142ef97d0	12	15	0	0							
+0x142ef97dc	12	15	0	0							
+0x142ef97e8	12	15	0	0							
+0x142ef97f4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef9800	12	39	0	0		0x2c-stride vector teardown: drops +0x14 handles, frees backing allocation and clears three pointers					
+0x142ef980c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9818	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9828	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef9838	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef9844	12	17	0	0							
+0x142ef9850	12	15	0	0							
+0x142ef985c	12	15	0	0							
+0x142ef9868	12	15	0	0							
+0x142ef9880	12	28	0	0		composite teardown helper					
+0x142ef988c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9898	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef98a8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef98b8	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef98c4	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef98d4	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef98e4	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef98f0	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9900	19	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef9913	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef991f	12	17	0	0							
+0x142ef992b	12	15	0	0							
+0x142ef9937	12	15	0	0							
+0x142ef9943	12	15	0	0							
+0x142ef994f	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef9960	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef996c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9978	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9984	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9990	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef999c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef99a8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef99b4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef99c0	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef9a00	12	39	0	0		0x1c-stride vector teardown: decrements +0x3c counters through element +0xc and frees tracked storage					
+0x142ef9a0c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9a18	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9a28	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef9a38	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef9a44	12	17	0	0							
+0x142ef9a50	12	15	0	0							
+0x142ef9a5c	12	15	0	0							
+0x142ef9a68	12	15	0	0							
+0x142ef9a80	12	28	0	0		Frees memory					
+0x142ef9a8c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9a98	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9aa8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef9ab8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef9ac4	12	17	0	0							
+0x142ef9ad0	12	15	0	0							
+0x142ef9adc	12	15	0	0							
+0x142ef9ae8	12	15	0	0							
+0x142ef9b00	12	28	0	0		composite teardown helper					
+0x142ef9b0c	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef9b1c	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef9b2c	19	41	0	0							
+0x142ef9b3f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef9b4b	12	17	0	0							
+0x142ef9b57	12	15	0	0							
+0x142ef9b63	12	15	0	0							
+0x142ef9b6f	12	15	0	0							
+0x142ef9b7b	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef9b87	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef9b93	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef9b9f	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef9bb0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9bbc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9bc8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9bd4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9be0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9bec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9bf8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9c04	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef9c40	12	28	0	0		destructor helper helper					
+0x142ef9c4c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9c58	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9c68	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef9c78	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef9c84	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9c94	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef9ca4	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef9cb0	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9cc0	19	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef9cd3	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142ef9cdf	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9cef	19	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142ef9d02	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef9d0e	12	17	0	0							
+0x142ef9d1a	12	15	0	0							
+0x142ef9d26	12	15	0	0							
+0x142ef9d32	12	15	0	0							
+0x142ef9d3e	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef9d4a	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef9d56	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ef9d70	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9d7c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9d88	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9d94	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9da0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9dac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9db8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9dc4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9dd0	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef9e10	12	28	0	0		Frees memory					
+0x142ef9e1c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9e28	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9e38	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef9e48	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef9e54	12	17	0	0							
+0x142ef9e60	12	15	0	0							
+0x142ef9e6c	12	15	0	0							
+0x142ef9e78	12	15	0	0							
+0x142ef9e90	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9e9c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9ea8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9eb4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9ec0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9ecc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9ed8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ef9ee4	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ef9f20	12	46	0	0		0x24-stride array destructor: drops handles at +0x1c/+0xc, frees storage and clears the pointer triple					
+0x142ef9f2c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9f38	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9f48	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef9f58	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef9f64	12	17	0	0							
+0x142ef9f70	12	15	0	0							
+0x142ef9f7c	12	15	0	0							
+0x142ef9f88	12	15	0	0							
+0x142ef9fa0	12	39	0	0		0x14-stride vector teardown: decrements +0x3c counters through element +0xc and frees tracked storage					
+0x142ef9fac	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9fb8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ef9fc8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ef9fd8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ef9fe4	12	17	0	0							
+0x142ef9ff0	12	15	0	0							
+0x142ef9ffc	12	15	0	0							
+0x142efa008	12	15	0	0							
+0x142efa020	12	49	0	0		Nested row-handle teardown: 0x38-byte entries, count +0x28, array +0x30, frees outer storage					
+0x142efa02c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa038	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa048	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efa058	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efa064	12	17	0	0							
+0x142efa070	12	15	0	0							
+0x142efa07c	12	15	0	0							
+0x142efa088	12	15	0	0							
+0x142efa0a0	12	32	0	0		0xa8-stride array cleanup: visits each element, frees backing storage and clears three pointers					
+0x142efa0ac	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa0b8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa0c8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efa0d8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efa0e4	12	17	0	0							
+0x142efa0f0	12	15	0	0							
+0x142efa0fc	12	15	0	0							
+0x142efa108	12	15	0	0							
+0x142efa120	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa12c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa138	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa144	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa150	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa15c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa168	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa174	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efa1b0	12	39	0	0		0x3c-stride vector teardown: decrements +0x3c counters through element +0x10 and frees tracked storage					
+0x142efa1bc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa1c8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa1d8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efa1e8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efa1f4	12	17	0	0							
+0x142efa200	12	15	0	0							
+0x142efa20c	12	15	0	0							
+0x142efa218	12	15	0	0							
+0x142efa230	12	19	0	0							
+0x142efa23c	50	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efa270	12	49	0	0		Nested row-handle teardown: 0x38-byte entries, count +0x8, array +0x10, frees outer storage					
+0x142efa27c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa288	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa298	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efa2a8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efa2b4	12	17	0	0							
+0x142efa2c0	12	15	0	0							
+0x142efa2cc	12	15	0	0							
+0x142efa2d8	12	15	0	0							
+0x142efa2f0	12	28	0	0		Frees memory					
+0x142efa2fc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa308	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa318	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efa328	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efa334	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa344	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efa354	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efa360	12	17	0	0							
+0x142efa36c	12	15	0	0							
+0x142efa378	12	15	0	0							
+0x142efa384	12	15	0	0							
+0x142efa390	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efa3a0	12	39	0	0		0x30-stride vector teardown: decrements +0x3c counters through element +0x1c and frees tracked storage					
+0x142efa3ac	12	39	0	0		0x20-byte entry array teardown: releases referenced handles and frees the backing allocation					
+0x142efa3b8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa3c8	16	26	0	0		0x30-byte entry container teardown helper					
+0x142efa3d8	16	41	0	0							
+0x142efa3e8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efa3f4	12	17	0	0							
+0x142efa400	12	15	0	0							
+0x142efa40c	12	15	0	0							
+0x142efa418	12	15	0	0							
+0x142efa424	12	39	0	0							
+0x142efa430	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efa43c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efa450	12	46	0	0		0x38-stride array destructor: drops handles at +0x24/+0xc, frees storage and clears the pointer triple					
+0x142efa45c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa468	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa478	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efa488	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efa494	12	17	0	0							
+0x142efa4a0	12	15	0	0							
+0x142efa4ac	12	15	0	0							
+0x142efa4b8	12	15	0	0							
+0x142efa4d0	12	49	0	0		0x32-byte record array cleanup: nested count +0x12, handles +0x1a, release refs and free outer storage					
+0x142efa4dc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa4e8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa4f8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efa508	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa514	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa524	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efa534	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa540	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa550	19	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efa563	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efa56f	12	17	0	0							
+0x142efa57b	12	15	0	0							
+0x142efa587	12	15	0	0							
+0x142efa593	12	15	0	0							
+0x142efa5a0	12	46	0	0		0x41-stride array destructor: drops handles at +0x39/+0x10, frees storage and clears the pointer triple					
+0x142efa5ac	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa5b8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa5c8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efa5d8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efa5e4	12	17	0	0							
+0x142efa5f0	12	15	0	0							
+0x142efa5fc	12	15	0	0							
+0x142efa608	12	15	0	0							
+0x142efa620	12	39	0	0		0x5c-stride vector teardown: decrements +0x3c counters through element +0x54 and frees tracked storage					
+0x142efa62c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa638	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa648	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efa658	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa664	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa674	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efa684	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efa690	12	17	0	0							
+0x142efa69c	12	15	0	0							
+0x142efa6a8	12	15	0	0							
+0x142efa6b4	12	15	0	0							
+0x142efa6c0	12	28	0	0		Frees memory					
+0x142efa6cc	12	39	0	0		0x20-stride vector teardown: release refcounted handles at +0x10, free storage and clear pointers					
+0x142efa6d8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa6e8	16	26	0	0		Destroy 0x4a-byte row vector helper					
+0x142efa6f8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efa704	12	17	0	0							
+0x142efa710	12	15	0	0							
+0x142efa71c	12	15	0	0							
+0x142efa728	12	15	0	0							
+0x142efa734	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142efa740	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142efa750	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa75c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa768	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa774	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa780	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa78c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa798	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa7a4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa7b0	53	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efa7f0	12	46	0	0		0x2a-stride array destructor: drops handles at +0x1c/+0xc, frees storage and clears the pointer triple					
+0x142efa7fc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa808	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa818	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efa828	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efa834	12	17	0	0							
+0x142efa840	12	15	0	0							
+0x142efa84c	12	15	0	0							
+0x142efa858	12	15	0	0							
+0x142efa870	12	28	0	0		Frees memory					
+0x142efa87c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efa888	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa898	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efa8a8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efa8b4	12	17	0	0							
+0x142efa8c0	12	15	0	0							
+0x142efa8cc	12	15	0	0							
+0x142efa8d8	12	15	0	0							
+0x142efa8e4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efa8f0	12	28	0	0		Frees memory					
+0x142efa8fc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa908	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa918	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efa928	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efa934	12	17	0	0							
+0x142efa940	12	15	0	0							
+0x142efa94c	12	15	0	0							
+0x142efa958	12	15	0	0							
+0x142efa970	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa97c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa988	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa994	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efa9a0	50	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efa9e0	12	49	0	0		0x45-byte record array cleanup: nested count +0x2c, handles +0x34, release refs and free outer storage					
+0x142efa9ec	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efa9f8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efaa08	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efaa18	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efaa24	12	17	0	0							
+0x142efaa30	12	15	0	0							
+0x142efaa3c	12	15	0	0							
+0x142efaa48	12	15	0	0							
+0x142efaa60	12	53	0	0		0x31-stride vector cleanup: releases handles at +0x8/+0x18/+0x29, frees storage and clears the span					
+0x142efaa6c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efaa78	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efaa88	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efaa98	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efaaa4	12	17	0	0							
+0x142efaab0	12	15	0	0							
+0x142efaabc	12	15	0	0							
+0x142efaac8	12	15	0	0							
+0x142efaad4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efaae0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efaaec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efaaf8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efab04	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efab10	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efab50	12	28	0	0		Frees memory					
+0x142efab5c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efab68	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efab78	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efab88	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efab94	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efaba4	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efabb4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efabc0	12	17	0	0							
+0x142efabcc	12	15	0	0							
+0x142efabd8	12	15	0	0							
+0x142efabe4	12	15	0	0							
+0x142efabf0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efabfc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efac08	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efac14	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efac20	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efac2c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efac38	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efac44	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efac50	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efac5c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efac68	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efacb0	12	32	0	0		0x162-stride array cleanup: visits each element, frees backing storage and clears three pointers					
+0x142efacbc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efacc8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efacd8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142eface8	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efacf4	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efad04	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efad14	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efad20	12	17	0	0							
+0x142efad2c	12	15	0	0							
+0x142efad38	12	15	0	0							
+0x142efad44	12	15	0	0							
+0x142efad50	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efad5c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efad68	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efad74	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efad80	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efad8c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efad98	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efada4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efadb0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efadbc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efadc8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efadd4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efade0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efadec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efadf8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efae04	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efae10	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efae1c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efae28	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efae70	12	39	0	0		0x48-stride vector teardown: decrements +0x3c counters through element +0x8 and frees tracked storage					
+0x142efae7c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efae88	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efae98	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efaea8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efaeb4	12	17	0	0							
+0x142efaec0	12	15	0	0							
+0x142efaecc	12	15	0	0							
+0x142efaed8	12	15	0	0							
+0x142efaee4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efaef0	12	32	0	0		0x9a-stride array cleanup: visits each element, frees backing storage and clears three pointers					
+0x142efaefc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efaf08	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efaf18	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efaf28	16	41	0	0							
+0x142efaf38	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efaf44	12	17	0	0							
+0x142efaf50	12	15	0	0							
+0x142efaf5c	12	15	0	0							
+0x142efaf68	12	15	0	0							
+0x142efaf74	12	39	0	0							
+0x142efaf80	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efaf8c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efaf98	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efafa4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efafb0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efafbc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efafc8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efafd4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efafe0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efafec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efaff8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb004	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb010	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb01c	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efb060	12	11	0	0		Destroys the wide string					
+0x142efb070	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb07c	12	11	0	0		Destroys the wide string					
+0x142efb090	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb0b9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb0c5	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb0d1	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb0e0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb0ec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb0f8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efb104	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb110	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb11c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb130	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb13c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efb150	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb15c	12	15	0	0							
+0x142efb168	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb174	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb180	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb190	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb1b9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb1c5	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb1e0	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb209	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb215	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb230	12	15	0	0							
+0x142efb23c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb250	12	44	0	0							
+0x142efb25c	12	44	0	0							
+0x142efb268	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb274	12	19	0	0							
+0x142efb280	12	28	0	0		Frees memory					
+0x142efb28c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb298	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb2a8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efb2b8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb2c4	12	17	0	0							
+0x142efb2d0	12	15	0	0							
+0x142efb2dc	12	15	0	0							
+0x142efb2e8	12	15	0	0							
+0x142efb300	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb30c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb318	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb324	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb330	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efb370	12	46	0	0		vector teardown: drops +0x1c/+0x8 handles per 0x24-byte element, frees storage, clears pointer triple					
+0x142efb37c	12	39	0	0		0x20-stride vector teardown: release refcounted handles at +0x10, free storage and clear pointers					
+0x142efb388	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb398	16	26	0	0		Destroy 0x4a-byte row vector helper					
+0x142efb3a8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb3b4	12	17	0	0							
+0x142efb3c0	12	15	0	0							
+0x142efb3cc	12	15	0	0							
+0x142efb3d8	12	15	0	0							
+0x142efb3e4	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142efb3f0	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142efb400	12	32	0	0		0x119-stride array cleanup: visits each element, frees backing storage and clears three pointers					
+0x142efb40c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efb418	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb428	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efb438	16	41	0	0							
+0x142efb448	16	41	0	0							
+0x142efb458	19	41	0	0							
+0x142efb46b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb477	12	17	0	0							
+0x142efb483	12	15	0	0							
+0x142efb48f	12	15	0	0							
+0x142efb49b	12	15	0	0							
+0x142efb4a7	12	39	0	0							
+0x142efb4b3	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efb4bf	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efb4cb	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efb4d7	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efb4e3	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efb4f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb4fc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb508	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb514	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb520	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb52c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb538	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb544	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb550	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb55c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb568	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb574	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb580	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb58c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb598	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb5a4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb5b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb5bc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb5c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb5d4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb5e0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb5ec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb5f8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb604	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb610	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efb61c	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efb660	12	46	0	0		array cleanup: releases handles at +0x8/+0x2e in 0x62-byte elements, then frees storage					
+0x142efb66c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efb678	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb688	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efb698	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb6a4	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb6b4	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efb6c4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb6d0	12	17	0	0							
+0x142efb6dc	12	15	0	0							
+0x142efb6e8	12	15	0	0							
+0x142efb6f4	12	15	0	0							
+0x142efb700	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efb710	12	46	0	0		0x24-byte vector destructor: releases element handles at +0x18/+0x8, frees storage and clears the span					
+0x142efb71c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efb728	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb738	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efb748	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb754	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb764	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efb774	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb780	12	17	0	0							
+0x142efb78c	12	15	0	0							
+0x142efb798	12	15	0	0							
+0x142efb7a4	12	15	0	0							
+0x142efb7b0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efb7c0	12	39	0	0		0x35-stride vector teardown: decrement row +0x10 target count +0x3c, free accounted backing and clear triple					
+0x142efb7cc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb7d8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb7e8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efb7f8	16	41	0	0							
+0x142efb808	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb814	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb824	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efb834	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb840	12	17	0	0							
+0x142efb84c	12	15	0	0							
+0x142efb858	12	15	0	0							
+0x142efb864	12	15	0	0							
+0x142efb870	12	39	0	0							
+0x142efb880	12	39	0	0		0x31-stride vector teardown: decrement row +0x10 target count +0x3c, free accounted backing and clear triple					
+0x142efb88c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb898	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb8a8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efb8b8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb8c8	16	41	0	0							
+0x142efb8d8	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb8e4	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb8f4	19	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efb907	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb91a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efb926	12	17	0	0							
+0x142efb932	12	15	0	0							
+0x142efb93e	12	15	0	0							
+0x142efb94a	12	15	0	0							
+0x142efb956	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb962	12	39	0	0							
+0x142efb96e	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb980	12	39	0	0		0x2d-stride vector teardown: drops +0x10 handles, frees backing allocation and clears three pointers					
+0x142efb98c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb998	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb9a8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efb9b8	16	41	0	0							
+0x142efb9c8	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb9d4	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efb9e4	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efb9f4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efba00	12	17	0	0							
+0x142efba0c	12	15	0	0							
+0x142efba18	12	15	0	0							
+0x142efba24	12	15	0	0							
+0x142efba30	12	39	0	0							
+0x142efba40	12	39	0	0		0x30-stride vector teardown: drops +0x10 handles, frees backing allocation and clears three pointers					
+0x142efba4c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efba58	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efba68	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efba78	16	41	0	0							
+0x142efba88	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efba94	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbaa4	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efbab4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efbac0	12	17	0	0							
+0x142efbacc	12	15	0	0							
+0x142efbad8	12	15	0	0							
+0x142efbae4	12	15	0	0							
+0x142efbaf0	12	39	0	0							
+0x142efbb00	12	39	0	0		0x28-stride vector teardown: drops +0x8 handles, frees backing allocation and clears three pointers					
+0x142efbb0c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efbb18	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbb28	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efbb38	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efbb44	12	17	0	0							
+0x142efbb50	12	15	0	0							
+0x142efbb5c	12	15	0	0							
+0x142efbb68	12	15	0	0							
+0x142efbb74	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efbb80	12	32	0	0		0x96-stride array cleanup: visits each element, frees backing storage and clears three pointers					
+0x142efbb8c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbb98	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbba8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efbbb8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efbbc4	12	17	0	0							
+0x142efbbd0	12	15	0	0							
+0x142efbbdc	12	15	0	0							
+0x142efbbe8	12	15	0	0							
+0x142efbc00	12	39	0	0		0x11-stride vector teardown: drops +0x8 handles, frees backing allocation and clears three pointers					
+0x142efbc0c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efbc18	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbc28	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efbc38	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efbc44	12	17	0	0							
+0x142efbc50	12	15	0	0							
+0x142efbc5c	12	15	0	0							
+0x142efbc68	12	15	0	0							
+0x142efbc74	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efbc80	12	49	0	0		Nested row-handle teardown: 0x29-byte entries, count +0x18, array +0x20, frees outer storage					
+0x142efbc8c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbc98	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbca8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efbcb8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbcc8	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbcd4	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbce4	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efbcf4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efbd00	12	17	0	0							
+0x142efbd0c	12	15	0	0							
+0x142efbd18	12	15	0	0							
+0x142efbd24	12	15	0	0							
+0x142efbd30	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbd40	12	39	0	0		0x29-stride vector teardown: drops +0x8 handles, frees backing allocation and clears three pointers					
+0x142efbd4c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efbd58	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbd68	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efbd78	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efbd84	12	17	0	0							
+0x142efbd90	12	15	0	0							
+0x142efbd9c	12	15	0	0							
+0x142efbda8	12	15	0	0							
+0x142efbdb4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efbdc0	12	28	0	0		Frees memory					
+0x142efbdcc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbdd8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbde8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efbdf8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efbe04	12	17	0	0							
+0x142efbe10	12	15	0	0							
+0x142efbe1c	12	15	0	0							
+0x142efbe28	12	15	0	0							
+0x142efbe40	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efbe4c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efbe58	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efbe64	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efbe70	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efbe7c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efbe88	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efbed0	12	28	0	0		Frees memory					
+0x142efbedc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbee8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbef8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efbf08	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efbf14	12	17	0	0							
+0x142efbf20	12	15	0	0							
+0x142efbf2c	12	15	0	0							
+0x142efbf38	12	15	0	0							
+0x142efbf50	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efbf5c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efbf68	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efbf74	12	19	0	0							
+0x142efbf80	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efbfc0	12	46	0	0		array cleanup: releases handles at +0x10/+0x45 in 0x59-byte elements, then frees storage					
+0x142efbfcc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbfd8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efbfe8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efbff8	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efc004	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc014	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efc024	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc037	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc04a	19	41	0	0							
+0x142efc05d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efc069	12	17	0	0							
+0x142efc075	12	15	0	0							
+0x142efc081	12	15	0	0							
+0x142efc08d	12	15	0	0							
+0x142efc099	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc0a5	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc0b1	12	39	0	0							
+0x142efc0bd	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efc0d0	12	28	0	0		Frees memory					
+0x142efc0dc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc0e8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc0f8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efc108	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efc114	12	17	0	0							
+0x142efc120	12	15	0	0							
+0x142efc12c	12	15	0	0							
+0x142efc138	12	15	0	0							
+0x142efc150	12	53	0	0		0x6c-stride vector cleanup: releases handles at +0x18/+0x28/+0x64, frees storage and clears the span					
+0x142efc15c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc168	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc178	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efc188	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc198	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efc1a4	12	17	0	0							
+0x142efc1b0	12	15	0	0							
+0x142efc1bc	12	15	0	0							
+0x142efc1c8	12	15	0	0							
+0x142efc1d4	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc1e0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc1ec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc1f8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc204	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc210	53	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efc250	12	32	0	0		0xec-stride array cleanup: visits each element, frees backing storage and clears three pointers					
+0x142efc25c	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efc26c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efc278	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc288	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efc298	19	41	0	0							
+0x142efc2ab	19	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efc2be	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efc2ca	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc2da	19	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efc2ed	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efc2f9	12	17	0	0							
+0x142efc305	12	15	0	0							
+0x142efc311	12	15	0	0							
+0x142efc31d	12	15	0	0							
+0x142efc329	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efc335	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efc341	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efc34d	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efc359	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efc365	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efc380	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc38c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc398	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc3a4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc3b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc3bc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc3c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc3d4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc3e0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc3ec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc3f8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc404	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc410	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efc450	12	32	0	0		0x102-stride array cleanup: visits each element, frees backing storage and clears three pointers					
+0x142efc45c	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efc46c	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efc47c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efc488	12	17	0	0							
+0x142efc494	12	15	0	0							
+0x142efc4a0	12	15	0	0							
+0x142efc4ac	12	15	0	0							
+0x142efc4b8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efc4c4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efc4d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc4dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc4e8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc4f4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc500	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc50c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc518	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc524	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc530	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc53c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc548	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc554	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc560	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc56c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc578	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efc584	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efc5c0	12	39	0	0		0x20-byte entry array teardown: releases referenced handles and frees the backing allocation					
+0x142efc5cc	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efc5d8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc5e8	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efc5f8	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc604	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc614	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efc624	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efc630	12	17	0	0							
+0x142efc63c	12	15	0	0							
+0x142efc648	12	15	0	0							
+0x142efc654	12	15	0	0							
+0x142efc660	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efc670	12	46	0	0		array cleanup: releases handles at +0x8/+0x24 in 0x30-byte elements, then frees storage					
+0x142efc67c	12	39	0	0		0x20-stride vector teardown: release refcounted handles at +0x10, free storage and clear pointers					
+0x142efc688	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc698	16	26	0	0		Destroy 0x4a-byte row vector helper					
+0x142efc6a8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efc6b4	12	17	0	0							
+0x142efc6c0	12	15	0	0							
+0x142efc6cc	12	15	0	0							
+0x142efc6d8	12	15	0	0							
+0x142efc6e4	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142efc6f0	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142efc700	12	46	0	0		array cleanup: releases handles at +0x10/+0x24 in 0x2c-byte elements, then frees storage					
+0x142efc70c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc718	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc728	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efc738	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efc744	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc754	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efc764	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc770	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc780	19	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efc793	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efc79f	12	17	0	0							
+0x142efc7ab	12	15	0	0							
+0x142efc7b7	12	15	0	0							
+0x142efc7c3	12	15	0	0							
+0x142efc7cf	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efc7e0	12	39	0	0		0x30-stride vector teardown: drops +0x3c refcounts through element +8, frees storage, clears header					
+0x142efc7ec	12	39	0	0		0x20-stride vector teardown: release refcounted handles at +0x10, free storage and clear pointers					
+0x142efc7f8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc808	16	26	0	0		Destroy 0x4a-byte row vector helper					
+0x142efc818	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efc824	12	17	0	0							
+0x142efc830	12	15	0	0							
+0x142efc83c	12	15	0	0							
+0x142efc848	12	15	0	0							
+0x142efc854	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142efc860	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142efc870	12	28	0	0		Frees memory					
+0x142efc87c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc888	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc898	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efc8a8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efc8b4	12	17	0	0							
+0x142efc8c0	12	15	0	0							
+0x142efc8cc	12	15	0	0							
+0x142efc8d8	12	15	0	0							
+0x142efc8f0	12	39	0	0		0x20-stride vector teardown: drops +0x18 handles, frees backing allocation and clears three pointers					
+0x142efc8fc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc908	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc918	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efc928	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efc934	12	17	0	0							
+0x142efc940	12	15	0	0							
+0x142efc94c	12	15	0	0							
+0x142efc958	12	15	0	0							
+0x142efc970	12	32	0	0		0x4c-stride vector teardown: calls element helper, frees backing allocation and clears three pointers					
+0x142efc97c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc988	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efc998	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efc9a8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efc9b4	12	17	0	0							
+0x142efc9c0	12	15	0	0							
+0x142efc9cc	12	15	0	0							
+0x142efc9d8	12	15	0	0							
+0x142efc9f0	12	32	0	0		0x64-stride vector teardown: calls element helper, frees backing allocation and clears three pointers					
+0x142efc9fc	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efca08	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efca18	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efca28	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efca34	12	17	0	0							
+0x142efca40	12	15	0	0							
+0x142efca4c	12	15	0	0							
+0x142efca58	12	15	0	0							
+0x142efca64	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efca70	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efca7c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efca88	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efca94	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcaa0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcaac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcab8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcac4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcad0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcadc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcae8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcaf4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcb00	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efcb40	12	39	0	0		0x1a-stride vector teardown: drops +0x10 handles, frees backing allocation and clears three pointers					
+0x142efcb4c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efcb58	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efcb68	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efcb78	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efcb84	12	17	0	0							
+0x142efcb90	12	15	0	0							
+0x142efcb9c	12	15	0	0							
+0x142efcba8	12	15	0	0							
+0x142efcbc0	12	46	0	0		0x5c-stride array destructor: drops handles at +0x18/+0x8, frees storage and clears the pointer triple					
+0x142efcbcc	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efcbd8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efcbe8	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efcbf8	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efcc04	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efcc14	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efcc24	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efcc30	12	17	0	0							
+0x142efcc3c	12	15	0	0							
+0x142efcc48	12	15	0	0							
+0x142efcc54	12	15	0	0							
+0x142efcc60	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efcc6c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efcc80	12	46	0	0		0x20-byte vector cleanup: decrements references at +8 and +0x18, frees accounted storage, clears bounds					
+0x142efcc8c	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142efcc98	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efcca8	16	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142efccb8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efccc4	12	17	0	0							
+0x142efccd0	12	15	0	0							
+0x142efccdc	12	15	0	0							
+0x142efcce8	12	15	0	0							
+0x142efccf4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efcd00	12	32	0	0		0x296-stride array cleanup: visits each element, frees backing storage and clears three pointers					
+0x142efcd0c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efcd18	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efcd28	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efcd38	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efcd44	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efcd54	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efcd64	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efcd70	12	17	0	0							
+0x142efcd7c	12	15	0	0							
+0x142efcd88	12	15	0	0							
+0x142efcd94	12	15	0	0							
+0x142efcda0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcdac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcdb8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcdc4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcdd0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcddc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcde8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcdf4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efce00	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efce0c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efce18	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efce24	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efce30	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efce3c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efce48	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efce54	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efce60	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efce6c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efce78	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efce84	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efce90	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efce9c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcea8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efceb4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcec0	12	19	0	0							
+0x142efcecc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efced8	12	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142efcee4	56	18	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142efcf20	12	49	0	0		Nested row-handle teardown: 0x3c-byte entries, count +0x8, array +0x10, frees outer storage					
+0x142efcf2c	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efcf38	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efcf48	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efcf58	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efcf64	12	17	0	0							
+0x142efcf70	12	15	0	0							
+0x142efcf7c	12	15	0	0							
+0x142efcf88	12	15	0	0							
+0x142efcfa0	12	28	0	0		compound storage teardown helper					
+0x142efcfac	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efcfb8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efcfc8	16	36	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142efcfd8	16	41	0	0							
+0x142efcfe8	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efcff8	19	41	0	0							
+0x142efd00b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efd017	12	17	0	0							
+0x142efd023	12	15	0	0							
+0x142efd02f	12	15	0	0							
+0x142efd03b	12	15	0	0							
+0x142efd047	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efd053	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efd05f	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efd06b	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142efd080	12	32	0	0		0xb8-stride vector cleanup: visits each element, frees backing storage and resets three pointers					
+0x142efd08c	12	39	0	0		0x20-stride vector teardown: release refcounted handles at +0x10, free storage and clear pointers					
+0x142efd098	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142efd0a8	16	26	0	0		Destroy 0x4a-byte row vector helper					
+0x142efd0b8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142efd0c4	12	17	0	0							

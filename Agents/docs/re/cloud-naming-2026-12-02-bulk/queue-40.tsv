@@ -1,0 +1,2001 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslots	reachable	literal	slot
+0x142e5623f	19	24	0	0		Destructor helper					
+0x142e56252	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5625e	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5626a	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56276	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56282	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56290	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5629c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e562b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e562bc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e562dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e562e8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e562f4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56300	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5630c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56320	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5632c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56338	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56344	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56350	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5635c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56368	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56374	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56380	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5638c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56398	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e563a4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e563b0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e563bc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e563c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e563d4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e563e0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e563ec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e563f8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56410	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e56430	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5643c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5645c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56468	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56474	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56480	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5648c	12	36	0	0		WorldItem property handler helper					
+0x142e56498	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e564a4	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e564b0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e564d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e564dc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e564e8	42	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142e56512	41	13	0	1							
+0x142e5653b	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56547	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56553	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5655f	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5656b	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56577	42	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142e565b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e565bc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e565dc	12	42	0	0							
+0x142e565e8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e565f4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56600	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5660c	12	36	0	0		WorldItem property handler helper					
+0x142e56618	12	36	0	0		WorldItem property handler helper					
+0x142e56624	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e56630	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5663c	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e56650	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5665c	12	36	0	0		WorldItem property handler helper					
+0x142e56668	12	36	0	0		WorldItem property handler helper					
+0x142e56674	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e56680	45	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142e566ad	12	28	0	0		inline-capacity record array cleanup: invoke element cleanup in reverse and free owned overflow storage					
+0x142e566b9	12	28	0	0							
+0x142e566c5	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e566d1	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e566e0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e566ec	12	36	0	0		WorldItem property handler helper					
+0x142e566f8	12	36	0	0		WorldItem property handler helper					
+0x142e56704	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e56710	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5671c	12	36	0	0		WorldItem property handler helper					
+0x142e56728	12	36	0	0		WorldItem property handler helper					
+0x142e56734	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e56740	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5674c	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e56760	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5676c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e56780	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5678c	12	36	0	0		WorldItem property handler helper					
+0x142e56798	12	36	0	0		WorldItem property handler helper					
+0x142e567a4	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e567b0	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e567bc	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e567d0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e567dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e567e8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e567f4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56800	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5680c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56818	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56824	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56830	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5683c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56848	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56854	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56860	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5686c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56878	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56890	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5689c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e568bc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e568c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e568e0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e568ec	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e568f8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56904	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56910	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5691c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56930	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5693c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56948	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56954	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56960	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5696c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56980	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5698c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56998	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e569a4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e569b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e569bc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e569d0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e569f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56a00	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56a0c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56a20	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56a2c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56a38	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142e56a44	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56a50	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56a5c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56a68	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142e56a80	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56a8c	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e56a98	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e56ab0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56abc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e56ac8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e56ad4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e56ae0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e56aec	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e56af8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e56b04	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e56b10	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56b20	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56b2c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56b40	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e56b4c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e56b58	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e56b64	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e56b70	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e56b7c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e56b88	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e56ba0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56bac	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56bb8	12	36	0	0		WorldItem property handler helper					
+0x142e56bd0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56bdc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56be8	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e56c08	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56c14	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56c20	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e56c2c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56c38	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56c50	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56c5c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56c68	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56c74	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56c80	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56c8c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56ca0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56cac	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56cb8	12	36	0	0		WorldItem property handler helper					
+0x142e56cd0	12	14	0	0							
+0x142e56cdc	19	10	0	0							
+0x142e56cf0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56cfc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56d08	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56d14	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56d20	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56d2c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56d38	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56d44	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56d50	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56d5c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56d68	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56d74	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56d80	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56d8c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56d98	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56da4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56db0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56dbc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56dc8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56dd4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56de0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56dec	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56df8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56e04	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56e10	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56e1c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e56e3c	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142e56e48	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56e54	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56e60	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56e6c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56e78	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56e90	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56e9c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56ea8	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e56ec5	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56ee0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56eec	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e56f0c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56f18	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56f24	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56f30	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56f40	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e56f5d	12	14	0	0							
+0x142e56f70	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56f7c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56f88	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56f94	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56fa0	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e56fac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56fb8	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e56fe0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56fec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e56ff8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57004	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57010	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5701c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57028	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57034	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57040	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5704c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57058	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57064	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57070	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5707c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57088	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57094	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e570a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e570ac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e570b8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e570c4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e570d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e570dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e570e8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e570f4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57100	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5710c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57118	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57124	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57130	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5713c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57148	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57154	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57160	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5716c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57178	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57184	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57190	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5719c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e571a8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e571b4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e571c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e571cc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e571d8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e571e4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e571f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e571fc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57208	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57214	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57220	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5722c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57238	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57244	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57250	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5725c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57268	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57274	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57280	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5728c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57298	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e572b0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e572cd	12	18	0	0		NapalmArrows action constructor helper					
+0x142e572d9	19	38	0	0							
+0x142e572ec	12	11	0	0							
+0x142e57300	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5730c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57318	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57324	12	36	0	0		WorldItem property handler helper					
+0x142e57330	12	11	0	0							
+0x142e5733c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e57348	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57354	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57360	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e57370	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5737c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57388	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e573a8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e573c0	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e573cc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e573d8	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e573f8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57410	12	68	0	0		object teardown: unlinks the +0x438 listener, releases +0x430 ownership and cleans trailing vectors and callbacks					
+0x142e57420	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5742c	44	13	0	1		drop an intrusive reference and clear the leading pointer field					
+0x142e57458	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e57464	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57470	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e57480	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5748c	12	36	0	0		WorldItem property handler helper					
+0x142e57498	12	36	0	0		WorldItem property handler helper					
+0x142e574a4	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e574b0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e574bc	12	36	0	0		WorldItem property handler helper					
+0x142e574c8	12	36	0	0		WorldItem property handler helper					
+0x142e574d4	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e574e0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e574ec	12	36	0	0		WorldItem property handler helper					
+0x142e574f8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57504	12	72	0	0		Reads the current time					
+0x142e57510	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5751c	12	36	0	0		WorldItem property handler helper					
+0x142e57528	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57534	12	72	0	0		Reads the current time					
+0x142e57540	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5754c	12	36	0	0		WorldItem property handler helper					
+0x142e57558	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57564	12	72	0	0		Reads the current time					
+0x142e57570	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5757c	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e57588	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57594	12	36	0	0		WorldItem property handler helper					
+0x142e575a0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e575ac	12	72	0	0		Reads the current time					
+0x142e575b8	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e575d0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e575dc	12	36	0	0		WorldItem property handler helper					
+0x142e575e8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e575f4	12	72	0	0		Reads the current time					
+0x142e57600	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5760c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57618	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e57624	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e57630	52	13	0	1		drop an intrusive reference and clear the leading pointer field					
+0x142e57664	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e57670	12	36	0	0		WorldItem property handler helper					
+0x142e5767c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57688	12	72	0	0		Reads the current time					
+0x142e57694	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e576a0	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e576ac	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e576b8	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e576c4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e576d0	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e576dc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e576e8	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e57700	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5770c	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e57718	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57724	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e57730	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e57740	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5774c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57758	12	36	0	0		WorldItem property handler helper					
+0x142e57764	12	36	0	0		WorldItem property handler helper					
+0x142e57770	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e5777c	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e57788	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e577a0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e577c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e577cc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e577d8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e577e4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e577f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e577fc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57808	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57814	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57820	42	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142e5784a	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57856	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57870	12	18	0	0		Action dispatcher helper					
+0x142e57880	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5788c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e578ac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e578b8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e578c4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e578d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e578e0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e578ec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e578f8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57904	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57910	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5791c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57928	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57934	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57940	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5795d	12	21	0	0		ShockwaveSlam action constructor helper					
+0x142e57970	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5797c	47	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e579ab	47	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e579da	12	36	0	0		WorldItem property handler helper					
+0x142e579e6	12	36	0	0		WorldItem property handler helper					
+0x142e579f2	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e57a00	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57a0c	47	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e57a3b	47	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e57a6a	12	36	0	0		WorldItem property handler helper					
+0x142e57a76	12	36	0	0		WorldItem property handler helper					
+0x142e57a82	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e57a90	12	26	0	0							
+0x142e57a9c	12	10	0	0		Oodle decompress-with-retry helper					
+0x142e57ab0	12	29	0	0							
+0x142e57abc	12	29	0	0							
+0x142e57ad0	12	28	0	0							
+0x142e57adc	44	13	0	1							
+0x142e57b10	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57b1c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e57b3c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57b48	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57b54	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57b60	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57b6c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e57b8c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57b98	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57ba4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57bb0	12	26	0	0							
+0x142e57bbc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57bc8	12	36	0	0		WorldItem property handler helper					
+0x142e57bd4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e57be0	12	26	0	0							
+0x142e57bec	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e57bf8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e57c04	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e57c10	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57c1c	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e57c28	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57c34	12	36	0	0		WorldItem property handler helper					
+0x142e57c40	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e57c4c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57c58	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e57c64	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e57c70	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57c7c	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e57c88	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57c94	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e57ca0	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e57cb0	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e57cbc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57cc8	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e57ce0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e57d00	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e57d1d	12	18	0	0							
+0x142e57d29	19	38	0	0							
+0x142e57d3c	12	11	0	0							
+0x142e57d50	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57d5c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57d68	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57d74	12	36	0	0		WorldItem property handler helper					
+0x142e57d80	12	11	0	0							
+0x142e57d8c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e57d98	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57da4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57db0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e57dc0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57dcc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57dd8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57de4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57df0	38	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e57e16	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57e30	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57e3c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57e48	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57e54	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57e60	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57e6c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57e78	38	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e57e9e	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57eb0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57ebc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57ec8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57ed4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57ee0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57eec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57ef8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57f04	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57f10	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57f1c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57f28	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57f34	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57f40	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57f4c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57f58	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57f64	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57f70	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e57f7c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57f88	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e57fa8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57fc0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57fcc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e57fec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e57ff8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58010	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5801c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58028	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58040	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5804c	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e58078	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58084	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58090	12	36	0	0		WorldItem property handler helper					
+0x142e580a0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e580bd	12	21	0	0		ShockwaveSlam action constructor helper					
+0x142e580c9	19	28	0	0							
+0x142e580e0	12	26	0	0							
+0x142e580ec	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e580f8	12	36	0	0		WorldItem property handler helper					
+0x142e58104	12	36	0	0		WorldItem property handler helper					
+0x142e58110	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e58120	12	26	0	0							
+0x142e5812c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58138	12	36	0	0		WorldItem property handler helper					
+0x142e58144	12	36	0	0		WorldItem property handler helper					
+0x142e58150	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e5815c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58168	12	36	0	0		WorldItem property handler helper					
+0x142e58174	12	36	0	0		WorldItem property handler helper					
+0x142e58180	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e5818c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58198	12	36	0	0		WorldItem property handler helper					
+0x142e581a4	12	36	0	0		WorldItem property handler helper					
+0x142e581b0	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e581bc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e581c8	12	36	0	0		WorldItem property handler helper					
+0x142e581d4	12	36	0	0		WorldItem property handler helper					
+0x142e581e0	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e581f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e581fc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58208	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58214	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58220	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5822c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58238	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58250	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5825c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58268	12	36	0	0		WorldItem property handler helper					
+0x142e58274	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58280	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5828c	12	36	0	0		WorldItem property handler helper					
+0x142e582a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e582ac	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e582b8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e582d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e582dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e582e8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e582f4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58300	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5830c	12	36	0	0		WorldItem property handler helper					
+0x142e58318	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58324	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58330	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5833c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58348	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58354	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58360	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5836c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58378	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58384	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58390	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5839c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e583a8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e583b4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e583c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e583cc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e583e0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e583ec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e583f8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58404	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e58424	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58430	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5843c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e58460	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5846c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58478	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58484	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e584a4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e584b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e584bc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e584e0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e584fd	12	14	0	0							
+0x142e58510	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5851c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58528	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58534	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58540	12	42	0	0							
+0x142e5854c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58558	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58570	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5857c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e585a0	12	39	0	0							
+0x142e585ac	12	42	0	0							
+0x142e585b8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e585c4	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142e585d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e585dc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e585e8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e585f4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58600	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5860c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58618	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58624	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58630	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5863c	42	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142e58666	41	13	0	1							
+0x142e58690	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5869c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e586a8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e586b4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e586c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e586cc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e586d8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e586e4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e586f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e586fc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58708	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58714	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58720	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5872c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58738	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58744	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58750	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5875c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58768	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58774	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58780	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5878c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58798	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e587a4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e587b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e587bc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e587c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e587d4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e587e0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e587ec	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e587f8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58804	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58810	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5881c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58828	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58834	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58840	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5884c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58858	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58864	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58870	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5887c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58888	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58894	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e588a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e588ac	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e588b8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e588c4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e588d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e588dc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e588fc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58908	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58914	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58920	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5892c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58938	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58944	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58950	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5895c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58970	12	39	0	0							
+0x142e5897c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58988	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58994	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e589a0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e589ac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e589b8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e589c4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e589d0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e589dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e589e8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e589f4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58a00	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58a0c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58a18	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58a24	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58a30	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58a3c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58a48	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58a54	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58a60	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e58a80	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58a90	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e58a9c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58ab0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58abc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58ac8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58ad4	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e58af4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58b00	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58b0c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58b18	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e58b38	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58b50	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58b5c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58b68	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e58b88	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58b94	12	10	0	0		Destroys the narrow string					
+0x142e58ba0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58bac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58bb8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58bc4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58bd0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58bdc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58be8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58bf4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58c00	12	167	0	0							
+0x142e58c0c	19	14	0	0							
+0x142e58c1f	19	28	0	0		object cleanup helper					
+0x142e58c32	19	35	0	0		Destroy vector of 0x18-byte records: clean each element, free storage and clear pointers					
+0x142e58c45	19	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142e58c58	19	28	0	0							
+0x142e58c70	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e58c90	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e58c9c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58ca8	12	36	0	0		WorldItem property handler helper					
+0x142e58cb4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e58cc0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e58ccc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58ce0	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e58cec	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58cf8	12	36	0	0		WorldItem property handler helper					
+0x142e58d04	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58d10	12	36	0	0		WorldItem property handler helper					
+0x142e58d1c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58d28	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58d34	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58d40	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e58d4c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e58d60	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58d6c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58d78	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e58d84	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58d90	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e58d9c	12	16	0	0							
+0x142e58da8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e58db4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58dc0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e58dcc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e58de0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58dec	12	36	0	0		WorldItem property handler helper					
+0x142e58df8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58e04	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e58e10	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58e20	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e58e2c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58e38	12	36	0	0		WorldItem property handler helper					
+0x142e58e44	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58e50	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e58e5c	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e58e70	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e58e7c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58e88	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e58e94	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e58ea0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58eb0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58ebc	12	36	0	0		WorldItem property handler helper					
+0x142e58ec8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58ed4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e58ee0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58ef0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58efc	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e58f19	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58f25	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58f31	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58f3d	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58f50	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58f5c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e58f68	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58f74	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e58f91	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58fa0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e58fac	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e58fb8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e58fd0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e58fdc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e58ffc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59008	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59014	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e59040	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5904c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59060	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5906c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59078	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59084	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59090	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e590b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e590bc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e590c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e590d4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e590e0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59100	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5910c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5912c	12	9	0	0		empty `ret` (no-op slot)					
+0x142e59140	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5915d	12	14	0	0							
+0x142e59170	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5917c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5919c	12	27	0	0		Destroys the narrow string					
+0x142e591a8	12	27	0	0		Destroys the narrow string					
+0x142e591b4	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e591d4	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59200	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5920c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5922c	12	27	0	0		Destroys the narrow string					
+0x142e59238	12	27	0	0		Destroys the narrow string					
+0x142e59244	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59264	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59284	12	27	0	0		Destroys the narrow string					
+0x142e59290	12	27	0	0		Destroys the narrow string					
+0x142e5929c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e592bc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e592e0	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e59310	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5931c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59328	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59334	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59354	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59360	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5936c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59378	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59384	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e593a4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e593b0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e593bc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e593d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e593dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e593e8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e593f4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59400	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5940c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59418	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59424	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59430	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5943c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59448	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59454	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59460	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5946c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59478	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59484	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59490	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5949c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e594a8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e594b4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e594c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e594d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e594dc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e594e8	12	36	0	0		WorldItem property handler helper					
+0x142e594f4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59500	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5950c	12	36	0	0		WorldItem property handler helper					
+0x142e59518	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59530	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5953c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5955c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59568	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59574	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59580	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59590	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5959c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e595bc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e595c8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e595d4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e595e0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e595ec	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59609	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59615	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59630	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5963c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59648	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59654	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59680	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5968c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59698	12	36	0	0		WorldItem property handler helper					
+0x142e596b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e596bc	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e596d9	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e596e5	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e596f1	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59700	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5970c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59718	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59724	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59730	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59740	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5974c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59758	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59775	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59790	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e597bc	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e597d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e597dc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e597e8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e597f4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59800	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5980c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59818	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59824	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59830	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5983c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59848	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59854	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59860	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5986c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59878	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59884	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59890	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5989c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e598a8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e598b4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e598c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e598cc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e598d8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e598e4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e598f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e598fc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59910	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5991c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59928	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59948	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59960	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5996c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59980	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5998c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59998	12	36	0	0		WorldItem property handler helper					
+0x142e599a4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e599b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e599bc	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e599d9	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e599e5	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e599f1	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e599fd	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59a09	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59a15	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59a21	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59a2d	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59a39	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59a50	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59a5c	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59a79	12	27	0	0		Destroys the narrow string					
+0x142e59a85	12	27	0	0		Destroys the narrow string					
+0x142e59a91	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59aae	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59ad0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59adc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59afc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59b08	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59b20	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59b2c	12	36	0	0		WorldItem property handler helper					
+0x142e59b38	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e59b44	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e59b50	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59b5c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59b7c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59b88	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59ba0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59bac	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59bcc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59bd8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59bf0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59bfc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59c08	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59c14	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59c20	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59c2c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59c38	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59c44	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59c50	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59c5c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59c70	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59c7c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59c9c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59ca8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59cb4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59cc0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59cd0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59cdc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59cfc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59d08	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59d14	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59d20	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59d30	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59d3c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59d5c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59d68	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59d74	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59d80	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59d8c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59dac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59db8	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e59de4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59df0	44	19	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e59e20	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59e2c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59e38	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59e58	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59e70	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e59e7c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59e88	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e59e94	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e59ea0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59eac	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e59ec0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e59ecc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59ed8	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e59ee4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59ef0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e59efc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59f08	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e59f14	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59f20	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e59f2c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59f38	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59f44	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59f50	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59f70	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59f80	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e59f8c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59f98	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59fb8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59fd0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e59fdc	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e59ff9	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a005	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a020	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a02c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a04c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a058	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a084	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a090	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a09c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a0b0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a0bc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a0c8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a0d4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a0e0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a0ec	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a0f8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a104	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a110	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a11c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a128	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a134	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a140	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a14c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a158	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a164	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a170	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a17c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a188	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a194	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a1a0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a1ac	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a1b8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a1c4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a1d0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a1dc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a1e8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a1f4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a200	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a20c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a22c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a238	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a250	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a26d	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a290	12	59	0	0		compound destructor: delete tracked world objects, detach observers and destroy vectors at +0x368/+0x380/+0x398					
+0x142e5a29c	19	14	0	0							
+0x142e5a2af	19	14	0	0							
+0x142e5a2d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a2dc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a2fc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a308	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a314	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a320	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a340	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a34c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a358	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a370	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a37c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a390	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a39c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a3bc	12	27	0	0		Destroys the narrow string					
+0x142e5a3c8	12	27	0	0		Destroys the narrow string					
+0x142e5a3d4	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a3f4	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a420	12	27	0	0		Destroys the narrow string					
+0x142e5a42c	12	27	0	0		Destroys the narrow string					
+0x142e5a440	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a44c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a458	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a464	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a470	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a47c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a488	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a494	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a4a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a4ac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a4b8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a4c4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a4d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a4dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a4f0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5a4fc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a508	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a525	12	27	0	0		Destroys the narrow string					
+0x142e5a531	12	27	0	0		Destroys the narrow string					
+0x142e5a53d	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a549	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a575	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a581	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a5ad	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a5c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a5cc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a5ec	12	27	0	0		Destroys the narrow string					
+0x142e5a5f8	12	27	0	0		Destroys the narrow string					
+0x142e5a604	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a610	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a61c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a628	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a634	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a640	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a64c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5a658	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a664	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5a670	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a680	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a68c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a6ac	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5a6b8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a6d0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a6f0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a710	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a71c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a73c	12	27	0	0		Destroys the narrow string					
+0x142e5a748	12	27	0	0		Destroys the narrow string					
+0x142e5a754	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a760	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a780	12	27	0	0		Destroys the narrow string					
+0x142e5a78c	12	27	0	0		Destroys the narrow string					
+0x142e5a7a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a7ac	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a7b8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a7c4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a7d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a7dc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a7e8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a7f4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a800	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a80c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5a82c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a838	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a864	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a870	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a8a0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a8ac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a8c0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a8cc	12	36	0	0		WorldItem property handler helper					
+0x142e5a8d8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a8e4	12	72	0	0		Reads the current time					
+0x142e5a8f0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a8fc	12	36	0	0		WorldItem property handler helper					
+0x142e5a908	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a914	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5a920	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5a930	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5a93c	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5a948	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5a954	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5a960	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5a96c	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5a980	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a98c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a998	12	36	0	0		WorldItem property handler helper					
+0x142e5a9a4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a9b0	12	72	0	0		Reads the current time					
+0x142e5a9c0	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a9cc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5a9e0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5a9ec	12	36	0	0		WorldItem property handler helper					
+0x142e5a9f8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5aa10	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5aa1c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5aa28	12	36	0	0		WorldItem property handler helper					
+0x142e5aa34	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e5aa40	12	36	0	0		WorldItem property handler helper					
+0x142e5aa4c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5aa58	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5aa64	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5aa70	12	36	0	0		WorldItem property handler helper					
+0x142e5aa7c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5aa90	12	26	0	0							
+0x142e5aa9c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5aaa8	12	36	0	0		WorldItem property handler helper					
+0x142e5aab4	12	36	0	0		WorldItem property handler helper					
+0x142e5aac0	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e5aacc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5aad8	12	26	0	0							
+0x142e5aae4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5aaf0	12	36	0	0		WorldItem property handler helper					
+0x142e5aafc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5ab08	12	72	0	0		Reads the current time					
+0x142e5ab14	12	26	0	0							
+0x142e5ab20	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5ab2c	12	36	0	0		WorldItem property handler helper					
+0x142e5ab38	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5ab44	12	72	0	0		Reads the current time					
+0x142e5ab50	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5ab60	12	26	0	0							
+0x142e5ab6c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5ab78	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5ab84	12	26	0	0							
+0x142e5ab90	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5ab9c	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5aba8	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5abb4	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5abc0	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5abd0	12	20	0	0							
+0x142e5abdc	12	20	0	0							
+0x142e5abf0	12	26	0	0							
+0x142e5abfc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5ac10	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5ac2d	12	18	0	0		D3D12 render device ctor helper					
+0x142e5ac39	12	18	0	0		D3D12 render device ctor helper					
+0x142e5ac50	12	10	0	0							
+0x142e5ac60	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ac6c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ac78	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ac84	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ac90	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ac9c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5aca8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5acb4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5acc0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5accc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5acd8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ace4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5acf0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5acfc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ad08	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ad14	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ad20	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ad2c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ad38	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ad44	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ad50	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ad5c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ad68	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ad74	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ad80	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ad8c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ad98	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5ada4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5adb0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5adbc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5adc8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5add4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5ade0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5adec	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5adf8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5ae04	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5ae10	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5ae1c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5ae30	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5ae3c	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5ae59	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5ae65	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5ae80	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5ae8c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5ae98	12	36	0	0		WorldItem property handler helper					
+0x142e5aea4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5aeb0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5aebc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5aec8	12	36	0	0		WorldItem property handler helper					
+0x142e5aed4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5aee0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5aeec	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5aef8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5af04	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5af10	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5af1c	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5af4b	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5af77	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5af90	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5afad	12	167	0	0							
+0x142e5afc0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5afcc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5afd8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5afe4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5aff0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5affc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b008	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b014	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b020	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b02c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b038	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b044	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b050	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b05c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b068	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142e5b09b	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e5b0a7	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b0c0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5b0e0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b0ec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b0f8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b104	12	36	0	0		WorldItem property handler helper					
+0x142e5b110	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b120	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b12c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b138	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b144	12	36	0	0		WorldItem property handler helper					
+0x142e5b150	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b15c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b168	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b174	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b180	12	36	0	0		WorldItem property handler helper					
+0x142e5b18c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b1a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b1ac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b1b8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b1c4	12	36	0	0		WorldItem property handler helper					
+0x142e5b1d0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b1dc	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5b1e8	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5b200	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e5b20c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b218	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e5b224	12	28	0	0							
+0x142e5b230	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5b23c	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5b248	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b254	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b260	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b26c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5b28c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b2a0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b2ac	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5b2c0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b2cc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b2e0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b2ec	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b2f8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b304	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b310	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b31c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b330	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b33c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b348	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142e5b354	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b360	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5b380	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b38c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b398	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b3b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b3bc	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b3e8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b3f4	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b420	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b42c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b438	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5b455	12	20	0	0							
+0x142e5b470	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b47c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b488	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5b4b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b4bc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b4c8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b4d4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b4e0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b4ec	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b4f8	12	36	0	0		WorldItem property handler helper					
+0x142e5b504	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b510	12	36	0	0		WorldItem property handler helper					
+0x142e5b51c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b528	12	36	0	0		WorldItem property handler helper					
+0x142e5b540	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b54c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b558	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5b578	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b590	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b59c	12	22	0	0							
+0x142e5b5b0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e5b5bc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b5d0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e5b5dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b5f0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e5b600	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b60c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b618	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b624	12	36	0	0		WorldItem property handler helper					
+0x142e5b630	12	11	0	0							
+0x142e5b63c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e5b648	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b654	12	11	0	0							
+0x142e5b660	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e5b66c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b678	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b690	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b69c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b6a8	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5b6c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b6e0	38	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b710	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b71c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5b73c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b748	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b754	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b760	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b76c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b780	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b78c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b798	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b7a4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b7b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b7bc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b7c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b7d4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b7e0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b7ec	43	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b817	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b823	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b82f	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b840	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b850	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5b85c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b868	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5b888	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b8a0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b8ac	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b8b8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b8c4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b8d0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b8dc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b8e8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b8f4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b900	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b90c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b918	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b924	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b930	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b93c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b948	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b954	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b960	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b96c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b978	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b984	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b990	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b99c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b9a8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b9b4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b9c0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b9cc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b9d8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b9e4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5b9f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5b9fc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5ba1c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5ba28	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5ba34	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5ba40	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5ba4c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5ba58	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5ba64	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e5ba70	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5ba7c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5ba9c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5baa8	12	27	0	0		Destroys the narrow string					
+0x142e5bab4	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5bad4	12	27	0	0		Destroys the narrow string					
+0x142e5bae0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5bb00	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bb0c	12	36	0	0		WorldItem property handler helper					
+0x142e5bb20	12	26	0	0							
+0x142e5bb2c	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e5bb38	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5bb44	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5bb50	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bb5c	12	26	0	0							
+0x142e5bb68	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e5bb74	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5bb80	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5bb8c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bb98	12	26	0	0							
+0x142e5bba4	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e5bbb0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5bbbc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5bbc8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bbd4	12	26	0	0							
+0x142e5bbe0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e5bbec	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5bbf8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5bc04	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bc10	12	26	0	0							
+0x142e5bc1c	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142e5bc28	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5bc34	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5bc40	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bc50	12	36	0	0		WorldItem property handler helper					
+0x142e5bc60	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bc6c	12	36	0	0		WorldItem property handler helper					
+0x142e5bc78	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bc84	12	27	0	0		Destroys the narrow string					
+0x142e5bc90	12	27	0	0		Destroys the narrow string					
+0x142e5bca0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bcac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bcb8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bcc4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bcd0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bcdc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bce8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bcf4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bd00	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bd10	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bd1c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5bd3c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bd48	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bd54	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bd60	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bd6c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bd78	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bd84	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5bda4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bdb0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bdbc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bdc8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bde0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bdec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bdf8	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5be18	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5be30	12	27	0	0		Destroys the narrow string					
+0x142e5be3c	12	27	0	0		Destroys the narrow string					
+0x142e5be48	12	21	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5be54	12	36	0	0		WorldItem property handler helper					
+0x142e5be60	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5be6c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5be8c	12	20	0	0							
+0x142e5be98	12	36	0	0		WorldItem property handler helper					
+0x142e5beb0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5bebc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5bedc	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5bf08	12	27	0	0		Destroys the narrow string					
+0x142e5bf14	12	27	0	0		Destroys the narrow string					
+0x142e5bf20	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5bf40	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5bf60	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5bf6c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bf80	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bf8c	12	36	0	0		WorldItem property handler helper					
+0x142e5bf98	12	36	0	0		WorldItem property handler helper					
+0x142e5bfa4	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e5bfb0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5bfbc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bfd0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5bfdc	12	36	0	0		WorldItem property handler helper					
+0x142e5bff0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5c00d	12	38	0	0							
+0x142e5c019	19	14	0	0							
+0x142e5c030	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c03c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c048	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5c068	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c074	12	26	0	0							
+0x142e5c080	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c08c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c098	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c0a4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c0b0	12	10	0	0		Destroys the narrow string					
+0x142e5c0c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c0cc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c0d8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c0e4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c0f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c100	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c10c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c118	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c124	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c130	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c13c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c148	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c154	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c160	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c16c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c178	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c184	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c190	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c19c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c1a8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c1b4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c1c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c1d0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c1dc	12	36	0	0		WorldItem property handler helper					
+0x142e5c1e8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c1f4	12	72	0	0		Reads the current time					
+0x142e5c200	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e5c20c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c218	12	36	0	0		WorldItem property handler helper					
+0x142e5c224	12	36	0	0		WorldItem property handler helper					
+0x142e5c230	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e5c240	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c24c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5c26c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c278	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c284	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c290	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5c2ad	12	38	0	0							
+0x142e5c2c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c2cc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c2d8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c2e4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c2f0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c2fc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c308	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c314	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c320	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c32c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c338	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c344	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c350	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c35c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c368	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c374	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c380	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c38c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c3a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c3ac	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c3b8	12	36	0	0		WorldItem property handler helper					
+0x142e5c3c4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c3d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c3dc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5c3fc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c408	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c414	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c420	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c42c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c438	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c444	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c450	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c45c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c468	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c474	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c480	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c48c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c498	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c4a4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c4b0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c4bc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c4c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c4d4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c4e0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c4ec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c4f8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c504	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c510	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c520	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c52c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c538	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c544	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c550	12	36	0	0		WorldItem property handler helper					
+0x142e5c560	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5c57d	12	16	0	0							
+0x142e5c590	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c59c	12	36	0	0		WorldItem property handler helper					
+0x142e5c5a8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c5b4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c5c0	12	36	0	0		WorldItem property handler helper					
+0x142e5c5cc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c5e0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c5ec	12	36	0	0		WorldItem property handler helper					
+0x142e5c600	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c60c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5c62c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c638	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c650	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c65c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c668	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c674	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c680	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c68c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c698	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c6a4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c6b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c6bc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c6d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c6dc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5c6fc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c708	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c714	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c720	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c730	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c73c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5c75c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c768	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c774	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c780	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c790	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c79c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c7a8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c7b4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c7c0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c7cc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c7d8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c7f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c7fc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5c81c	12	27	0	0		Destroys the narrow string					
+0x142e5c828	12	27	0	0		Destroys the narrow string					
+0x142e5c834	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5c854	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5c880	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c88c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c898	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c8a4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5c8b0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c8c0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c8cc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c8d8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c8e4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c8f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c8fc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c908	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c914	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c920	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5c940	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c94c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c958	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c964	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c970	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c97c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c988	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c994	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c9a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c9ac	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c9b8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5c9c4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5c9d0	12	27	0	0		Destroys the narrow string					
+0x142e5c9dc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5ca00	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5ca0c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5ca2c	12	11	0	0							
+0x142e5ca40	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5ca4c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5ca58	12	36	0	0		WorldItem property handler helper					
+0x142e5ca64	12	36	0	0		WorldItem property handler helper					
+0x142e5ca70	12	70	0	0		Effect builder teardown: log an unfinished effect, release the asset reference and request world-object deletion					
+0x142e5ca7c	12	29	0	0		Description-row listener helper					
+0x142e5ca88	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5ca94	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5caa0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5caac	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cacc	12	27	0	0		Destroys the narrow string					
+0x142e5cad8	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5caf8	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5cb04	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5cb10	12	11	0	0							
+0x142e5cb20	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5cb2c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cb4c	12	27	0	0		Destroys the narrow string					
+0x142e5cb58	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5cb64	12	27	0	0		Destroys the narrow string					
+0x142e5cb70	12	11	0	0							
+0x142e5cb80	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5cb8c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5cb98	12	36	0	0		WorldItem property handler helper					
+0x142e5cbb0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5cbbc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5cbc8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5cbd4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5cbe0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5cbec	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5cbf8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5cc04	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5cc10	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5cc1c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5cc30	12	27	0	0		Destroys the narrow string					
+0x142e5cc3c	12	27	0	0		Destroys the narrow string					
+0x142e5cc48	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cc68	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cc88	12	27	0	0		Destroys the narrow string					
+0x142e5cc94	12	27	0	0		Destroys the narrow string					
+0x142e5cca0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5ccc0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cce0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5ccec	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5ccf8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5cd04	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cd24	12	27	0	0		Destroys the narrow string					
+0x142e5cd30	12	27	0	0		Destroys the narrow string					
+0x142e5cd3c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cd5c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cd7c	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5cd88	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5cd94	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5cda0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cdc0	12	27	0	0		Destroys the narrow string					
+0x142e5cdcc	12	27	0	0		Destroys the narrow string					
+0x142e5cdd8	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cdf8	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5ce18	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5ce24	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5ce30	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5ce3c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5ce48	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5ce54	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5ce74	12	27	0	0		Destroys the narrow string					
+0x142e5ce80	12	27	0	0		Destroys the narrow string					
+0x142e5ce8c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5ceac	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cecc	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5ced8	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5cee4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5cef0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cf10	12	27	0	0		Destroys the narrow string					
+0x142e5cf1c	12	27	0	0		Destroys the narrow string					
+0x142e5cf28	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cf48	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cf68	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5cf74	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5cf80	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5cf8c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5cf98	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cfb8	12	27	0	0		Destroys the narrow string					
+0x142e5cfc4	12	27	0	0		Destroys the narrow string					
+0x142e5cfd0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5cff0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5d010	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d01c	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d030	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d03c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5d05c	12	27	0	0		Destroys the narrow string					
+0x142e5d068	12	27	0	0		Destroys the narrow string					
+0x142e5d074	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5d094	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5d0b4	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d0c0	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d0d0	12	26	0	0							
+0x142e5d0dc	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d0e8	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d100	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d10c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d118	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d124	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d130	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d13c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d148	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d154	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d160	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d16c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d178	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d184	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d190	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d19c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d1a8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d1b4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d1c0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d1cc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d1d8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d1e4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d1f0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d1fc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d208	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d214	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d220	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d22c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d238	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d244	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d250	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d25c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d268	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d274	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d280	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d28c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d2a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d2ac	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d2b8	12	36	0	0		WorldItem property handler helper					
+0x142e5d2d0	12	26	0	0							
+0x142e5d2dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d2e8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d2f4	12	36	0	0		WorldItem property handler helper					
+0x142e5d300	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d30c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d320	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d32c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d338	12	36	0	0		WorldItem property handler helper					
+0x142e5d344	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d350	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d35c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142e5d368	12	36	0	0		WorldItem property handler helper					
+0x142e5d374	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d380	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d390	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d39c	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d3a8	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d3c0	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d3cc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d3d8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d3e4	12	36	0	0		WorldItem property handler helper					
+0x142e5d3f0	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d3fc	12	20	0	0		two positions with art-variation fades and wormhole attachment effects helper					
+0x142e5d410	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d41c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d428	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d434	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d440	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d44c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d460	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d46c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5d48c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d498	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d4a4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d4b0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5d4bc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d4d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d4dc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5d4fc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d508	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d514	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d520	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5d52c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d540	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5d55d	12	38	0	0							
+0x142e5d570	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d57c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d588	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5d5a8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d5b4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5d5c0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d5cc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142e5d5d8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d5f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d5fc	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5d619	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d625	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d640	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d64c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5d66c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d678	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d690	12	15	0	0							
+0x142e5d6a0	12	15	0	0							
+0x142e5d6b0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d6bc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d6c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d6d4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d6e0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142e5d700	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d70c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d718	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d724	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d730	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d73c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d748	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d754	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d760	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d76c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d778	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d784	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d790	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d79c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d7a8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d7b4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d7c0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d7cc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d7d8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d7e4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d7f0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d7fc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d808	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d814	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d820	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d82c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d838	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d844	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142e5d850	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d85c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142e5d868	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142e5d874	12	20	0	0		drop an intrusive reference and clear the leading pointer field					

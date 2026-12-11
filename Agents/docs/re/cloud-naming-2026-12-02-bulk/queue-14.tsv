@@ -1,0 +1,2001 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslots	reachable	literal	slot
+0x142911350	71	19	0	3		Raises the length error; Returns the lazy singleton; Shader: raises the length error					
+0x1429113a0	32	16	0	0							
+0x1429121a8	9	10	0	1		0xf60-byte scalar deleting destructor: cleans subobjects, releases +0x3a8 resource and conditionally frees this					
+0x1429121c0	74	18	0	1		four-byte-element vector copy constructor: allocates source size and memcpy-copies the used span					
+0x142912210	6	9	0	0							
+0x142912220	109	25	0	4		0x40-byte record vector destructor: destroys wide strings +0x20/+0 and releases aligned storage; 0x48-byte record vector teardown helper; inline-buffer vector teardown for 0x180-byte elements: reverse cleanup and tracked overflow-storage release; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142912290	78	22	0	2		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x1429133c0	26	47	0	0		Registry helper: erases key ClientAnimationController from the owner's +0x10 map					
+0x1429133e0	26	40	0	0		SkinMesh unregister wrapper: installs vtable and erases its key from the owner's +0x10 registry					
+0x142913470	26	40	0	0		FixedMesh keyed destructor: unregisters the narrow-string key from the owner map at +0x10					
+0x142913620	8	9	0	0							
+0x142913aa0	8	9	0	0							
+0x142913f30	8	9	0	0							
+0x1429142a0	8	9	0	0							
+0x142914470	8	9	0	0							
+0x1429146a0	8	9	0	0							
+0x1429146b0	115	25	0	2		Looks the key up in the hash map; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x1429147d0	8	9	0	0							
+0x142914a00	8	9	0	0							
+0x142914d70	8	9	0	0							
+0x142914f50	8	9	0	0							
+0x142915880	8	9	0	0							
+0x142915890	118	29	0	2		Looks the key up in the hash map; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142915f00	124	30	0	2		'Tried to set skeleton without an AnimationController' reaches the table cache; Locked wide-key tree lookup: returns node payload +0x28 with retained cache ownership, or an empty handle					
+0x142916540	6	9	0	0							
+0x142916550	86	27	0	2		MSVC wide string assignment: copy counted text, grow geometrically when needed, and append a terminator; two refcounted handles, a narrow string, and nested containers helper					
+0x1429165b0	123	25	0	3		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; polymorphic clone helper; wstring copy constructor: keeps up to 7 characters inline, otherwise allocates twice the length plus a terminator					
+0x142916630	6	9	0	0							
+0x142916640	115	39	0	2		32-byte-element vector assignment: replaces destination entries and grows storage when source count exceeds capacity; two refcounted handles, a narrow string, and nested containers helper					
+0x142916780	6	9	0	0							
+0x142916790	13	16	0	0		two refcounted handles, a narrow string, and nested containers helper					
+0x1429167a0	90	21	0	2		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; polymorphic clone helper					
+0x142916800	6	9	0	0							
+0x142916810	106	29	0	2		MSVC std::string assign from counted bytes: reuses storage or grows geometrically and appends a NUL; two refcounted handles, a narrow string, and nested containers helper					
+0x142916920	6	9	0	0							
+0x142916a70	115	39	0	2		32-byte-element vector assignment: replaces destination entries and grows storage when source count exceeds capacity; two refcounted handles, a narrow string, and nested containers helper					
+0x142916bb0	6	9	0	0							
+0x142916d00	6	9	0	0							
+0x142916d10	78	26	0	2		MSVC std::string assign from counted bytes: reuses storage or grows geometrically and appends a NUL; two refcounted handles, a narrow string, and nested containers helper					
+0x142916d60	115	24	0	3		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; polymorphic clone helper; string copy constructor: copies inline up to 15 bytes or allocates rounded heap storage for longer strings					
+0x142916de0	6	9	0	0							
+0x142916eb0	6	9	0	0							
+0x142916f50	93	28	0	2		MSVC std::string assign from counted bytes: reuses storage or grows geometrically and appends a NUL; two refcounted handles, a narrow string, and nested containers helper					
+0x142917390	46	17	0	2		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142917430	121	35	0	2		0x48-byte factory helper; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x1429174b0	97	22	0	3		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table					
+0x142917520	65	21	0	1		Allocates memory					
+0x142917600	126	36	0	2		0x48-byte factory helper; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x142917710	81	24	0	2		0x48-byte factory helper; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x142917890	115	31	0	2		0x48-byte factory helper; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x142917910	60	21	0	2		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x142917950	126	39	0	2		0x48-byte factory helper; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x1429179d0	126	39	0	2		0x48-byte factory helper; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x142917a50	60	21	0	2		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x1429186a0	56	18	0	2		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142918800	9	26	0	0		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142918810	56	18	0	2		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x1429188a0	121	25	0	2		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142918f50	6	9	0	0							
+0x142918f60	8	9	0	0							
+0x142918f80	8	9	0	0							
+0x142918f90	9	10	0	0							
+0x142919220	31	11	0	2		0x20-byte narrow-string vector destructor: destroy each string, free storage and clear the pointer triplet; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142919240	57	13	0	2		Allocates aligned memory					
+0x14291a43a	91	29	0	6		MSVC wide string default constructor: initialize empty inline text and short-string capacity; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address					
+0x14291a495	90	28	0	6		MSVC wide string default constructor: initialize empty inline text and short-string capacity; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address					
+0x14291a5b9	91	29	0	6		MSVC wide string default constructor: initialize empty inline text and short-string capacity; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address					
+0x14291a614	91	29	0	6		MSVC wide string default constructor: initialize empty inline text and short-string capacity; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address					
+0x14291a8d1	90	28	0	6		MSVC wide string default constructor: initialize empty inline text and short-string capacity; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address					
+0x14291c210	38	11	0	1		animation update: resolves aux_animation_control_ratio and stores its nonnegative value in the +0xfc field					
+0x14291f650	33	15	0	1		bounded float steps while temporarily clearing SoundEvents byte +0x184 helper					
+0x14291f790	56	18	0	2		animation crossfade step helper; bounded float steps while temporarily clearing SoundEvents byte +0x184 helper					
+0x14291f870	112	24	0	0							
+0x14291f8e0	55	18	0	0							
+0x14291f920	121	23	0	4		bounded float steps while temporarily clearing SoundEvents byte +0x184 helper					
+0x14291f9a0	45	15	0	1		bounded float steps while temporarily clearing SoundEvents byte +0x184 helper					
+0x14291fc30	17	10	0	0							
+0x14291fce0	89	24	0	3		Refreshes the table-cache stamp; bounded float steps while temporarily clearing SoundEvents byte +0x184 helper					
+0x142921f21	21	11	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x142921f47	21	11	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x142921f67	21	11	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x142921f87	21	11	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x14292aa50	50	16	0	1		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x14292ade0	79	22	0	2		free: finds the heap that owns the block and hands it back to that heap's free path; frees aligned buffers at +0x20 and +8 and clears their pointer triples					
+0x14292afc8	9	10	0	1		Frees memory					
+0x14292e780	79	22	0	2		free: finds the heap that owns the block and hands it back to that heap's free path					
+0x14292f0b0	79	22	0	2		Frees memory; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x14292fbc0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142943020	6	9	0	0							
+0x142943030	75	15	0	3		Destroy vector of 0x38-byte records: destroy leading narrow strings and clean +0x20 subobjects; Frees and resets two allocation-header-backed pointer triples at +0 and +0x18; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142943080	62	15	0	1		Allocates aligned memory					
+0x142943a40	31	11	0	2		MSVC scalar vector storage cleanup: free the allocation and clear the pointer triplet; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x1429456b0	82	18	0	1		four-byte-element vector copy constructor: allocates source size and memcpy-copies the used span					
+0x142945710	8	9	0	0							
+0x142945950	76	23	0	2		0x58-stride vector cleanup: destroys the record range, frees capacity storage and zeros all three pointers; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142948740	54	13	0	2		Returns the lazy singleton					
+0x142948780	13	10	0	1		Returns the lazy singleton					
+0x142948790	18	13	0	1		Returns the lazy singleton					
+0x142948a70	15	12	0	0							
+0x14294a280	11	39	0	0		thread-safe lazy singleton accessor helper					
+0x14294a800	84	24	0	1		Grows the byte buffer					
+0x14294ae90	35	20	0	0							
+0x14294aec0	18	14	0	0							
+0x14294d640	50	16	0	1		thread-safe lazy singleton accessor helper					
+0x14294d800	86	22	0	1		four-byte-element vector copy constructor: allocates source size and memcpy-copies the used span					
+0x14294d860	8	9	0	0							
+0x14294d880	8	9	0	0							
+0x14294d890	35	16	0	0							
+0x14294d8c0	8	9	0	0							
+0x14294daa0	66	14	0	2		qword owner-handle vector cleanup: decrement refcounts at +0x3c, free storage and reset pointer triple; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142953470	15	10	0	1							
+0x142953480	15	10	0	1							
+0x1429553d0	35	20	0	0							
+0x142955400	18	14	0	0							
+0x1429560d0	31	11	0	2		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; qword owner-handle vector cleanup: decrement refcounts at +0x3c, free storage and reset pointer triple					
+0x142959210	22	11	0	0							
+0x142959370	30	18	0	0							
+0x1429593a0	16	10	0	1		Copies a string					
+0x1429593b0	30	18	0	0							
+0x1429593e0	16	10	0	1		MSVC STL: aligned allocation					
+0x1429593f0	32	16	0	0							
+0x142959420	16	10	0	1							
+0x142959430	38	21	0	0							
+0x1429595a0	94	24	0	2							
+0x142959600	61	24	0	1							
+0x142959650	66	14	0	2		0xb8-stride vector teardown: range cleanup, checked aligned free and pointer-triple reset; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x14295d270	35	20	0	0							
+0x14295d330	103	17	0	5		Destructor: frees the 0x58-byte +0xe0 block and the 0x28-byte +0x60 block before resetting its table; Frees memory; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x14295d3a0	76	25	0	3		Grows the byte buffer; Looks the component up by interned key; resolves the ClientAnimationController component through its cached name index					
+0x14295e730	27	11	0	2		'atlas_skill_book' refreshes the table-cache stamp; AnimatedRender flag synchronizer: updates bit 1 at +0x3cc from each 0xb0-byte entry's +0x54 value					
+0x14295e750	27	11	0	2		AnimatedRender flag synchronizer: updates bit 1 at +0x3cc from each 0xb0-byte entry's +0x54 value; Looks the component up by interned key					
+0x14295ff50	81	35	0	0							
+0x1429613a0	61	24	0	1							
+0x142962ab0	81	35	0	0							
+0x142963e30	9	10	0	1		Looks the component up by interned key					
+0x142963e40	30	18	0	0							
+0x1429640b0	6	9	0	0							
+0x1429640c0	8	9	0	0							
+0x142964420	52	13	0	2		object cleanup: frees the +0x150 buffer and destroys strings, vectors and references; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142965590	35	20	0	0							
+0x1429655c0	18	14	0	0							
+0x142966b60	66	14	0	2		thunk to free: finds the heap that owns the block and hands it back to that heap's free path; wide-string vector teardown: destroys each 0x20-byte string, frees storage, and zeroes begin/end/capacity					
+0x142966bb0	57	13	0	2		Shader: allocates aligned memory; wide-text descriptor adapter: copies settings to +0x88/+0x98 and selects the +0x38 fallback handle					
+0x142968080	52	13	0	2		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142968520	13	10	0	1		Keyed record cleanup: conditionally erases matching 0x20-byte entries and compacts matching 0x10-byte entries					
+0x142968530	89	31	0	0							
+0x14296b7f0	13	147	0	0		memberwise assignment of four wide strings, two refcounted handles, a narrow string, and nested containers					
+0x14296b800	84	20	0	2		Allocates aligned memory; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x14296e5e0	13	35	0	0		0x30-stride vector teardown: invokes a helper on +0x18, frees storage and clears +0/+0x8/+0x10					
+0x14296e5f0	13	38	0	0		Destroy vector of 0x28-byte records: destroy leading narrow strings, free storage and clear pointers					
+0x14296e600	51	16	0	1		wide-string vector teardown: destroys each 0x20-byte string, frees storage, and zeroes begin/end/capacity					
+0x14296e7b0	22	11	0	0							
+0x14296f220	6	9	0	0							
+0x14296f230	124	31	0	3		0x48-byte record vector teardown helper; Frees memory; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x14296f2b0	57	13	0	2		Shader: allocates aligned memory					
+0x14296f919	79	22	0	4		Rebinds the UI entity context and rebuilds event subscriptions helper; error wrapper constructor: copy terminated wide text and caller context into the derived error object; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x14296f970	56	15	0	3		Opens the thread-safe static init; mesh read helper; table cache manager helper					
+0x142971690	14	10	0	0							
+0x142971810	97	20	0	3		Opens the thread-safe static init; mesh read helper; table cache manager helper					
+0x142971a20	57	13	0	2		Shader: allocates aligned memory					
+0x142972e80	52	13	0	2		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142977e10	34	12	0	0							
+0x142977e40	32	16	0	0							
+0x142977e70	75	28	0	1		byte-buffer move assignment: steals heap storage or copies inline bytes, then empties the source					
+0x142977ec0	32	16	0	0							
+0x142977f90	32	16	0	0							
+0x142978ad0	53	16	0	1		object cleanup: frees noninline +0x138, releases packed handle +0x130, tears down +0x168/+0x18					
+0x142978b10	8	9	0	0							
+0x142978b20	91	18	0	3		Destroy and free a heap-owned vector of 0x38-byte records with narrow strings and +8 counted owners; Destroy vector of 0x18-byte records: release +8 counted handle, free buffer and zero range; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x1429797b0	45	19	0	1		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x14297b210	38	18	0	0							
+0x14297b240	39	18	0	0							
+0x14297b270	44	19	0	0							
+0x14297b2a0	79	18	0	1							
+0x14297c390	35	20	0	0							
+0x14297c3c0	18	14	0	0							
+0x14297c9d0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x14297e110	8	9	0	0							
+0x14297e120	66	14	0	2		0x38-byte element vector destructor: cleans each element, frees capacity storage and zeros pointer triple; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x14297fcf0	45	11	0	1		locked 64-slot pool deallocation: returns a block to its slab free list and releases empty slabs					
+0x142982310	91	18	0	3		attaches the object to the table cache helper; component lookup by interned key: resolve registry index and return the component or null					
+0x142982b20	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142982b50	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x1429836e0	74	18	0	1		four-byte-element vector copy constructor: allocates source size and memcpy-copies the used span					
+0x142983730	6	9	0	0							
+0x142983920	75	15	0	3		0x120-byte vector destructor: cleans element +0x20 and narrow string +0, then releases accounted storage; 0x60-byte element vector destructor: cleans four subobjects, frees aligned storage and zeros pointer triple; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142983aa0	45	11	0	1		locked pool release: returns a slot via +0x3810, decrements +0x381c and frees the empty 64-slot page					
+0x142984f52	84	26	0	5		derived object constructor: pass moved byte text to the base and install the derived dispatch table; error string builder: invalid VisualItemSlotId while parsing 'hide_parent_visual_equipment'; saturating-add signed delta to uint32 range, and replace the text helper; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x1429858d0	106	24	0	1		Shader: 'SkinMesh' refreshes the table-cache stamp					
+0x142988020	31	11	0	2		0x120-byte vector destructor helper; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142988040	9	34	0	0		wide-string vector teardown: destroys each 0x20-byte string, frees storage, and zeroes begin/end/capacity					
+0x142988b84	9	10	0	1		Cyclone action constructor					
+0x142988b90	6	9	0	0							
+0x142988ba0	8	9	0	0							
+0x142988bb0	124	25	0	4		thread-safe polymorphic singleton accessor with accounted payload allocation and exit cleanup; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142988c30	92	21	0	1		Shader: allocates aligned memory					
+0x14298bc20	6	9	0	0							
+0x14298bc30	8	9	0	0							
+0x14298bdc0	100	29	0	2		16-byte vector reallocation insertion: stores a QWORD and DWORD, copies both sides, and replaces storage					
+0x14298c010	66	14	0	2		owned pointer vector teardown: invokes each nonnull object slot 0 with flag one, frees storage and zeroes the vector; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x14298c150	45	11	0	1		locked 64-slot pool deallocation: returns a block to its slab free list and releases empty slabs					
+0x14298c300	32	11	0	1		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x14298d070	38	20	0	0							
+0x14298d0a0	35	14	0	0							
+0x14298dea0	52	13	0	2		Shader: raises the invalid-parameter failure; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x14298e0e0	117	30	0	1							
+0x14298e390	100	29	0	2		16-byte vector reallocation insertion: stores a QWORD and DWORD, copies both sides, and replaces storage					
+0x14298f6a0	12	10	0	1		Hashes the path bytes					
+0x14298f6b0	77	19	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x14298f820	45	11	0	1		locked 64-slot pool deallocation: returns a block to its slab free list and releases empty slabs					
+0x142990730	122	27	0	2		MSVC STL vectorized find over pointer-sized elements with a scalar tail; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x1429915c0	8	9	0	0							
+0x1429915d0	91	18	0	3		0x18-byte entry array teardown: releases referenced handles and clears its descriptor; 0x38-stride vector deleting cleanup: destroys +0x18 narrow strings, drops +0x8 handles and frees both blocks; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x1429927b0	52	13	0	2		destructor: releases five tracked aligned buffers and restores the base vtable; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142994980	45	16	0	0							
+0x1429949b0	13	10	0	1							
+0x1429965e0	54	21	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142996620	115	40	0	2		Hashes the byte range; table cache manager: returns the shared cache, running its one-time initialization behind a thread guard first					
+0x1429966a0	25	20	0	0							
+0x1429966c0	91	22	0	1		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x142996720	82	18	0	1		four-byte-element vector copy constructor: allocates source size and memcpy-copies the used span					
+0x1429968c0	45	11	0	1		locked pool release: returns a slot via +0x1010, decrements +0x101c and frees the empty 64-slot page					
+0x142997840	74	18	0	1		four-byte-element vector copy constructor: allocates source size and memcpy-copies the used span					
+0x142997890	8	9	0	0							
+0x142997bc0	45	11	0	1		locked 64-slot pool deallocation: returns a block to its slab free list and releases empty slabs					
+0x142998690	26	13	0	1		16-byte entry registration: removes object or +0x38-key matches, then appends object, dword, and cleared flag					
+0x1429986b0	50	19	0	1							
+0x1429986f0	9	10	0	1							
+0x142999160	53	14	0	1		Picks the smaller float					
+0x142999620	118	21	0	2		Allocates aligned memory; Grows the byte buffer					
+0x1429996a0	45	11	0	1		locked pool release: returns a slot via +0x310, decrements +0x31c and frees the empty 16-slot page					
+0x142999aa0	32	16	0	1		thread-safe Renderer singleton accessor: allocate its payload and register static cleanup					
+0x142999ac0	117	18	0	2		Allocates aligned memory					
+0x14299a1c0	9	10	0	1		Frees memory					
+0x14299a1d0	118	21	0	2		Allocates aligned memory; Grows the byte buffer					
+0x14299a250	45	11	0	1		locked pool release: returns a slot via +0x310, decrements +0x31c and frees the empty 16-slot page					
+0x14299ad31	91	25	0	6		MSVC wide string default constructor: initialize empty inline text and short-string capacity; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address					
+0x14299ba40	32	11	0	2		std::vector storage destructor for 0xc-byte trivial elements: frees aligned storage and clears all three pointers; thread-safe singleton accessor helper					
+0x14299ba60	125	19	0	7		0x30-byte element vector destructor: destroys wide strings at +0x10, frees storage and zeros pointer triple; 0x78-byte record vector destructor: cleans three 0x20-byte members at +0x18 and frees storage; Destroys +0x20/+8 members in every 0x38-byte vector element, frees storage and zeros the vector triple; Frees memory					
+0x14299be60	88	15	0	2		Allocates aligned memory; Constructor creates one byte per 0x80-byte owner record, zeroes all bytes and sets the first to 1					
+0x14299bfe0	52	13	0	2		Frees memory; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x14299c6d0	11	10	0	0							
+0x14299c6e0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x14299c710	16	15	0	0							
+0x14299c770	8	9	0	0							
+0x14299cb10	73	25	0	0							
+0x14299cb60	10	10	0	0							
+0x14299cc20	6	9	0	0							
+0x14299cc30	6	9	0	0							
+0x14299cc40	85	13	0	2		Win32 login message handler: paints Login Error, Email, Password and Remember Me with DrawTextW					
+0x14299dda0	58	13	0	1		MSVC byte string append: copy counted text at the old end and grow storage geometrically when needed					
+0x1429a0370	16	10	0	1		Windows status UI updater: displays localized Checking resources..., Allocating Space... and Done					
+0x1429a0720	40	12	0	1							
+0x1429a0750	97	19	0	1							
+0x1429a07c0	26	12	0	0							
+0x1429a0de0	83	13	0	1		Windows status UI updater: displays localized Checking resources..., Allocating Space... and Done					
+0x1429a0f20	27	10	0	1		Windows status UI updater: displays localized Checking resources..., Allocating Space... and Done					
+0x1429a0f40	111	22	0	5		Windows status UI updater: displays localized Checking resources..., Allocating Space... and Done					
+0x1429a0fb0	67	18	0	1		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x1429a15c4	78	15	0	2							
+0x1429a2030	7	9	0	0							
+0x1429a2160	108	23	0	4							
+0x1429a21d0	44	12	0	1							
+0x1429a2200	16	12	0	0							
+0x1429a2bf0	103	21	0	2							
+0x1429a2c60	85	21	0	0							
+0x1429a3468	9	10	0	1		Frees memory					
+0x1429a35d0	99	22	0	3		free: finds the heap that owns the block and hands it back to that heap's free path					
+0x1429a418f	11	10	0	1		WMI system info reader helper					
+0x1429a419a	11	10	0	1		WMI system info reader helper					
+0x1429a446c	11	10	0	1		WMI system info reader helper					
+0x1429a4477	11	10	0	1		WMI system info reader helper					
+0x1429a4482	11	10	0	1		WMI system info reader helper					
+0x1429a4530	20	15	0	0							
+0x1429a4550	14	15	0	0							
+0x1429a4fe3	40	14	0	2		blob reader out-of-range (throws `0x143a5c5c0`); throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x1429a559b	14	14	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x1429a5800	63	23	0	1		throws the vector length error after building the standard length-error object					
+0x1429a5840	32	11	0	2		0x20-byte narrow-string vector destructor: destroy each string, free storage and clear the pointer triplet; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x1429a5cf0	46	17	0	2		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x1429a5d20	53	15	0	4		Queue completion dispatcher: drains to a matching entry, reports a status callback and atomically sets state 2; current-thread registry drain: marks completion flags and releases matching locks in 0x28-byte entries; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x1429a6a3e	4	9	0	0							
+0x1429a6eb0	8	9	0	0							
+0x1429a73b0	60	14	0	1		__std_exception_copy					
+0x1429af040	52	13	0	2		Client patch coordinator helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x1429af080	91	24	0	2		0x50-stride vector teardown: destroy leading wide strings, free accounted storage and clear pointers; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x1429af104	118	27	0	3		0x50-stride vector teardown: destroy leading wide strings, free accounted storage and clear pointers; free: finds the heap that owns the block and hands it back to that heap's free path; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x1429aff78	11	10	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x1429b01cc	11	10	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x1429b0200	125	32	0	3		CRT free wrapper helper; CRT invalid parameter no-information failure followed by Watson termination; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x1429b0f3f	11	10	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x1429b0f56	21	11	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x1429b2040	57	16	0	2		thunk to free: finds the heap that owns the block and hands it back to that heap's free path; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x1429b2a70	45	15	0	3		current-thread registry drain: marks completion flags and releases matching locks in 0x28-byte entries; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x1429b2e60	8	10	0	1		thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure					
+0x1429c4cdd	106	32	0	7		error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x1429c5050	41	12	0	1		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x1429c6a00	108	27	0	1		aligned allocation: takes the per-thread heap and the size and hands them to the aligned allocator					
+0x1429c77a0	9	28	0	0		Destroys the wide string					
+0x1429cc4f8	54	20	0	3		constructs the 'File not found: <path>' exception: builds the message into a RuntimeError and keeps the path; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x1429ccb80	64	13	0	2		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH; floating-point absolute value by clearing the sign bit					
+0x1429ccbc0	64	13	0	2		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH; floating-point absolute value by clearing the sign bit					
+0x1429ccc00	64	13	0	2		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH; floating-point absolute value by clearing the sign bit					
+0x1429ccc40	60	12	0	1		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH					
+0x1429ccc80	98	18	0	1		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH					
+0x1429cccf0	73	12	0	1		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH					
+0x1429ccdd0	67	12	0	1		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH					
+0x1429cce20	60	12	0	1		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH					
+0x1429cce60	67	12	0	1		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH					
+0x1429cceb0	84	15	0	1		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH					
+0x1429cd270	40	15	0	1							
+0x1429cd2a0	40	15	0	1							
+0x1429cd380	16	9	0	0							
+0x1429cd390	23	9	0	0							
+0x1429d718b	88	30	0	6		error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x1429d753d	84	28	0	6		MSVC wide string default constructor: initialize empty inline text and short-string capacity; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address					
+0x1429d76ab	87	29	0	6		error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x1429d7760	87	29	0	6		error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x1429d81b3	88	30	0	6		error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x1429d82c9	88	30	0	6		error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x1429dba70	67	28	0	0							
+0x1429dbac0	9	10	0	0							
+0x1429dbad0	41	20	0	0							
+0x1429e5472	87	29	0	5		Error constructor: widens UTF-8 context and copies a wide message before installing the derived table; Shader: 'No error.' handler; construct byte string view from a null-terminated string: store pointer and measured length; throws a C++ exception helper					
+0x1429e7b80	41	12	0	1		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x1429eded0	53	16	0	1		buffer cleanup: frees counted storage +0x320 and external buffers +0xc0/+0x28, preserving inline buffers					
+0x1429f1460	9	26	0	0		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x1429fe670	62	22	0	0							
+0x1429fe6b0	85	12	0	2		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142a00c10	8	10	0	0							
+0x142a0172c	101	31	0	6		appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address					
+0x142a0188e	101	31	0	6		appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address					
+0x142a01a28	101	31	0	6		appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address					
+0x142a01db0	49	11	0	2		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142a01df0	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142a04b33	85	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a04b88	85	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a04bdd	85	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a04c32	85	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a04c87	85	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a04cdc	85	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a04d31	85	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a04d98	88	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a04df0	88	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a04e48	88	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a04ea0	88	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a04ef8	85	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a04f4d	85	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a04fa2	85	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a04ff7	85	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a0504c	85	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a050a1	85	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a050f6	85	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a0514b	85	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a051a0	82	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a05287	82	23	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a05df0	89	16	0	1		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142a09cd0	75	15	0	3		Vulkan result-name map helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142a09d20	42	12	0	2		Vulkan result-name map helper; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142a09d50	89	15	0	2		__std_exception_copy; wstring copy constructor: keeps up to 7 characters inline, otherwise allocates twice the length plus a terminator					
+0x142a0b1c2	25	16	0	1		diagnostic helper: selects '; found end of ' when +0x230 equals +0x238, otherwise '; found: '					
+0x142a0b2cf	25	18	0	1		diagnostic helper: selects '; found end of ' when +0x230 equals +0x238, otherwise '; found: '					
+0x142a0c551	24	17	0	1		diagnostic helper: selects '; found end of ' when +0x230 equals +0x238, otherwise '; found: '					
+0x142a0c584	31	16	0	1		Effect metadata parser helper					
+0x142a0c5a3	27	17	0	1		diagnostic helper: selects '; found end of ' when +0x230 equals +0x238, otherwise '; found: '					
+0x142a0c645	44	21	0	2		Effect metadata parser helper; Item popup helper helper					
+0x142a0c68c	27	17	0	1		diagnostic helper: selects '; found end of ' when +0x230 equals +0x238, otherwise '; found: '					
+0x142a0cc7e	25	13	0	1		diagnostic helper: selects '; found end of ' when +0x230 equals +0x238, otherwise '; found: '					
+0x142a0ccc9	27	13	0	1		Effect metadata parser helper					
+0x142a0cd18	27	13	0	1		Effect metadata parser helper					
+0x142a0e18e	30	14	0	1		diagnostic helper: selects '; found end of ' when +0x230 equals +0x238, otherwise '; found: '					
+0x142a137a4	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a13801	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a138b4	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a13967	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a13a20	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a13a7d	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a13ada	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a13b37	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a13b94	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a13bf1	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a13c4e	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a13cab	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a13d08	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a13fc6	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a14023	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a14080	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a140dd	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a1413a	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a14197	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a141f4	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a14251	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a142ae	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a1430b	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a14368	93	25	0	4		'Error: could not read data for "' handler; TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a14da0	77	15	0	3		0x30-byte element vector destructor: destroys each leading wide string, frees storage and zeros pointer triple; thread-safe singleton accessor helper; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142a16b60	65	14	0	1		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142a16bb0	32	11	0	2		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state; wide-string vector teardown: destroys each 0x20-byte string, frees storage, and zeroes begin/end/capacity					
+0x142a16bd0	114	26	0	2		free: finds the heap that owns the block and hands it back to that heap's free path; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142a16c50	93	24	0	2		free: finds the heap that owns the block and hands it back to that heap's free path; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142a1735d	95	31	0	5		error object constructor: installs the error vtable and moves the message string into the object; reports the missing file named by the formatted path and returns the builder; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length	wide-stream parser loop: asserts 'version' then reads u16 length-prefixed tokens and stores each through a vtable call				
+0x142a1741b	98	32	0	5		error object constructor: installs the error vtable and moves the message string into the object; reports the failed room read with the formatted value and returns the builder; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142a1811b	89	32	0	6		error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address; narrow builder: adds the 'Bad tile data (k method: edges)' diagnostic and returns this					
+0x142a1cb80	32	11	0	1		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142a1cba0	40	12	0	1		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142a1cd40	99	26	0	2		Parses versioned room data and dispatches parsed records to callbacks helper; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142a26ad0	11	10	0	0							
+0x142a26b10	11	10	0	0							
+0x142a28a7f	1	12	0	0							
+0x142a28ac0	11	10	0	0							
+0x142a29b60	69	12	0	2		six 0x40-byte owned blocks at +0x10,+0x20,+0x30,+0x40,+0x50 and +0x60 helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142a29bb0	42	11	0	2		six 0x40-byte owned blocks at +0x10,+0x20,+0x30,+0x40,+0x50 and +0x60 helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142a2a3a0	74	17	0	3		clears +0x20 and +0x18, frees 16-byte entries from +0x8, then releases the array; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142a2add0	43	12	0	2		0x430-byte UI scalar deleting destructor helper; Destroy vector of 0x60-byte records containing narrow strings at +0x38 and +0x8					
+0x142a2d320	16	9	0	0							
+0x142a2d330	18	12	0	0							
+0x142a2d350	55	18	0	1		skill gem helper					
+0x142a2d570	11	10	0	0							
+0x142a31280	11	10	0	0							
+0x142a339c0	52	13	0	2		0x30-byte element vector destructor: destroys narrow strings at +8, frees capacity storage and zeros triple; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142a33a00	9	26	0	0		ExprTk parameter-sequence loader helper					
+0x142a33a20	41	12	0	2		0x20-byte narrow-string vector destructor: destroy each string, free storage and clear the pointer triplet; Destroy vector of 0x28-byte records: destroy leading narrow strings, free storage and clear pointers					
+0x142a33a60	32	11	0	2		0x70-byte element vector destructor: destroys each leading narrow string, frees storage and zeros pointer triple; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142a33a90	49	13	0	1		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142a33ad0	69	12	0	2		0x68-byte tree-node teardown: recursively destroys right branches, walks left, releases two narrow strings; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142a33b20	34	11	0	1		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142a33bd0	31	11	0	2		0x30-byte element vector destructor: destroys narrow strings at +8, frees capacity storage and zeros triple; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142a33cd0	22	12	0	0							
+0x142a3db90	39	15	0	2		pointer-map ring cleanup: destroys four strings per live record, frees 0xa8-byte blocks and the map; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142a3de30	14	9	0	0							
+0x142a3de40	22	9	0	0							
+0x142a3de60	41	12	0	1							
+0x142a3de90	9	10	0	1							
+0x142a3dea0	9	10	0	1							
+0x142a3deb0	35	18	0	0							
+0x142a3dee0	19	15	0	0							
+0x142a3df00	13	9	0	0							
+0x142a3df10	13	9	0	0							
+0x142a3df20	13	9	0	0							
+0x142a3df30	13	9	0	0							
+0x142a3df40	33	12	0	1		thunk to CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant					
+0x142a3df70	33	12	0	1		thunk to Compute cosine with range reduction and polynomial approximations					
+0x142a3dfa0	33	12	0	1							
+0x142a3dfd0	9	10	0	1							
+0x142a3dfe0	9	10	0	1							
+0x142a3dff0	9	10	0	1		scalar float square-root intrinsic: returns the hardware sqrtss result					
+0x142a3e000	9	10	0	1		'Csinhf' handler					
+0x142a3e010	70	19	0	2		floating-point absolute value by clearing the sign bit; thunk to CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant					
+0x142a3e060	9	10	0	1		thunk to CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant					
+0x142a3e070	38	14	0	2		CRT invalid parameter helper; floating-point floor with truncation, negative-fraction correction, and unchanged exceptional inputs					
+0x142a3e0a0	12	9	0	0							
+0x142a3e0b0	85	20	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity					
+0x142a3e110	26	12	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity					
+0x142a3e130	9	10	0	1		Compute the single-precision base-10 logarithm with SSE2 and AVX/FMA paths and domain handling					
+0x142a3e140	9	10	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity					
+0x142a3e150	9	10	0	1		floating-point floor with truncation, negative-fraction correction, and unchanged exceptional inputs					
+0x142a3e160	73	17	0	1							
+0x142a3e1b0	9	10	0	1							
+0x142a3e1c0	9	10	0	1		'Ccoshf' handler					
+0x142a3e1d0	9	10	0	1		thunk to Compute cosine with range reduction and polynomial approximations					
+0x142a3e1e0	9	10	0	1		CRT invalid parameter helper					
+0x142a3e1f0	99	14	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity					
+0x142a3e260	41	11	0	2		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity; scalar float square-root intrinsic: returns the hardware sqrtss result					
+0x142a3e290	9	10	0	1		'asinf' handler					
+0x142a3e2a0	41	11	0	2		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity; scalar float square-root intrinsic: returns the hardware sqrtss result					
+0x142a3e2d0	9	10	0	1							
+0x142a3e2e0	12	9	0	0							
+0x142a3e2f0	51	17	0	0							
+0x142a3e330	42	15	0	0							
+0x142a3e360	26	15	0	0							
+0x142a3e380	26	15	0	0							
+0x142a3e3a0	26	15	0	0							
+0x142a3e3c0	26	15	0	0							
+0x142a3e3e0	24	12	0	0							
+0x142a3e400	24	12	0	0							
+0x142a3e420	22	12	0	0							
+0x142a3e440	22	12	0	0							
+0x142a3e460	22	12	0	0							
+0x142a3e480	22	12	0	0							
+0x142a3e4a0	13	10	0	1		thunk to Scalar float power function (powf) with negative-base parity checks and SSE/FMA evaluation paths					
+0x142a3e4b0	13	10	0	1		thunk to fmodf					
+0x142a3e4c0	9	9	0	0							
+0x142a3e4d0	9	9	0	0							
+0x142a3e4e0	9	9	0	0							
+0x142a3e4f0	9	9	0	0							
+0x142a3e550	14	9	0	0							
+0x142a3e560	14	9	0	0							
+0x142a3e570	14	9	0	0							
+0x142a3e580	14	9	0	0							
+0x142a3e590	18	9	0	0							
+0x142a3e5b0	18	9	0	0							
+0x142a3e5d0	18	9	0	0							
+0x142a3e5f0	18	9	0	0							
+0x142a3e610	14	9	0	0							
+0x142a3e620	14	9	0	0							
+0x142a3e630	14	9	0	0							
+0x142a3e640	14	9	0	0							
+0x142a3e650	18	9	0	0							
+0x142a3e670	18	9	0	0							
+0x142a3e690	18	9	0	0							
+0x142a3e6b0	18	9	0	0							
+0x142a3e6d0	14	9	0	0							
+0x142a3e6e0	14	9	0	0							
+0x142a3e6f0	14	9	0	0							
+0x142a3e700	14	9	0	0							
+0x142a3e710	14	9	0	0							
+0x142a3e720	14	9	0	0							
+0x142a3e730	14	9	0	0							
+0x142a3e740	14	9	0	0							
+0x142a3e750	14	9	0	0							
+0x142a3e760	14	9	0	0							
+0x142a3e770	14	9	0	0							
+0x142a3e780	14	9	0	0							
+0x142a3e790	14	9	0	0							
+0x142a3e7a0	14	9	0	0							
+0x142a3e7b0	14	9	0	0							
+0x142a3e810	19	9	0	0							
+0x142a3e880	23	9	0	0							
+0x142a3e8f0	23	9	0	0							
+0x142a3e960	23	9	0	0							
+0x142a3e9d0	23	9	0	0							
+0x142a3ea40	23	9	0	0							
+0x142a3eab0	23	9	0	0							
+0x142a3eb20	23	9	0	0							
+0x142a3eb90	19	9	0	0							
+0x142a3ec00	19	9	0	0							
+0x142a3ec70	19	9	0	0							
+0x142a3ece0	19	9	0	0							
+0x142a3ed50	19	9	0	0							
+0x142a3edc0	19	9	0	0							
+0x142a3ee30	27	9	0	0							
+0x142a3eea0	23	9	0	0							
+0x142a3ef10	23	9	0	0							
+0x142a3ef80	19	9	0	0							
+0x142a3eff0	23	9	0	0							
+0x142a3f060	23	9	0	0							
+0x142a3f0d0	23	9	0	0							
+0x142a3f140	23	9	0	0							
+0x142a3f1b0	23	9	0	0							
+0x142a3f220	23	9	0	0							
+0x142a3f290	23	9	0	0							
+0x142a3f300	23	9	0	0							
+0x142a3f370	23	9	0	0							
+0x142a3f3e0	23	9	0	0							
+0x142a3f450	23	9	0	0							
+0x142a3f4c0	23	9	0	0							
+0x142a3f530	23	9	0	0							
+0x142a3f5a0	23	9	0	0							
+0x142a3f610	23	9	0	0							
+0x142a3f680	23	9	0	0							
+0x142a3f6f0	23	9	0	0							
+0x142a3f760	23	9	0	0							
+0x142a3f7d0	23	9	0	0							
+0x142a3f840	23	9	0	0							
+0x142a3f8b0	23	9	0	0							
+0x142a3f920	23	9	0	0							
+0x142a3f990	23	9	0	0							
+0x142a3fa00	23	9	0	0							
+0x142a3fa70	23	9	0	0							
+0x142a3fae0	23	9	0	0							
+0x142a3fb50	23	9	0	0							
+0x142a3fbc0	23	9	0	0							
+0x142a3fc30	23	9	0	0							
+0x142a3fca0	23	9	0	0							
+0x142a3fd10	23	9	0	0							
+0x142a3fd80	23	9	0	0							
+0x142a3fdf0	23	9	0	0							
+0x142a3fe60	23	9	0	0							
+0x142a3fed0	23	9	0	0							
+0x142a3ff40	23	9	0	0							
+0x142a3ffb0	23	9	0	0							
+0x142a40020	23	9	0	0							
+0x142a40090	23	9	0	0							
+0x142a40100	23	9	0	0							
+0x142a40170	23	9	0	0							
+0x142a401e0	23	9	0	0							
+0x142a40250	23	9	0	0							
+0x142a402c0	23	9	0	0							
+0x142a40330	19	9	0	0							
+0x142a403a0	27	9	0	0							
+0x142a40410	23	9	0	0							
+0x142a40480	23	9	0	0							
+0x142a404f0	23	9	0	0							
+0x142a40560	23	9	0	0							
+0x142a40580	23	9	0	0							
+0x142a405a0	23	9	0	0							
+0x142a405c0	23	9	0	0							
+0x142a405e0	23	9	0	0							
+0x142a40600	19	9	0	0							
+0x142a40620	19	9	0	0							
+0x142a40640	19	9	0	0							
+0x142a40660	19	9	0	0							
+0x142a40680	19	9	0	0							
+0x142a406a0	19	9	0	0							
+0x142a406c0	19	9	0	0							
+0x142a406e0	19	9	0	0							
+0x142a40700	23	9	0	0							
+0x142a40720	23	9	0	0							
+0x142a40740	23	9	0	0							
+0x142a40760	23	9	0	0							
+0x142a40780	23	9	0	0							
+0x142a407a0	23	9	0	0							
+0x142a407c0	23	9	0	0							
+0x142a407e0	23	9	0	0							
+0x142a40800	19	9	0	0							
+0x142a40820	19	9	0	0							
+0x142a40840	19	9	0	0							
+0x142a40860	19	9	0	0							
+0x142a40880	19	9	0	0							
+0x142a408a0	19	9	0	0							
+0x142a408c0	19	9	0	0							
+0x142a408e0	19	9	0	0							
+0x142a40900	19	9	0	0							
+0x142a51ae0	13	9	0	0							
+0x142a51b50	11	10	0	0							
+0x142a51b60	11	10	0	0							
+0x142a51b80	11	10	0	0							
+0x142a53a00	11	10	0	0							
+0x142a601d0	42	11	0	2		CRT invalid parameter helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142a65920	11	10	0	0							
+0x142a814f0	109	22	0	2		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142a816f0	22	17	0	0							
+0x142a81710	7	10	0	0							
+0x142a817c0	68	23	0	1		collected handle cleanup: delete pointees virtually, clear their pointers, and free the temporary vector					
+0x142a83060	12	10	0	0							
+0x142a83360	120	25	0	0							
+0x142a84120	5	9	0	0							
+0x142a95500	69	20	0	0							
+0x142a959b0	69	20	0	0							
+0x142a95ae0	69	20	0	0							
+0x142a95e80	11	10	0	0							
+0x142ab0c70	32	11	0	2		Destroy vector of 0x28-byte records: destroy narrow string +8, free buffer and zero range; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ab23e1	19	11	0	0							
+0x142ab23f4	64	34	0	0							
+0x142ab2494	17	11	0	0							
+0x142ab24a5	7	17	0	0							
+0x142ab25f4	19	11	0	0							
+0x142ab2607	110	34	0	0							
+0x142ab26b2	17	11	0	0							
+0x142ab26c3	42	17	0	0							
+0x142ab289d	19	11	0	0							
+0x142ab28b0	37	36	0	0							
+0x142ab2916	124	32	0	0							
+0x142ab29c0	17	11	0	0							
+0x142ab29d1	37	19	0	0							
+0x142ab2a19	27	17	0	0							
+0x142ab3410	44	17	0	0							
+0x142abeca0	5	9	0	0							
+0x142b18ef0	111	31	0	1		collected handle cleanup: delete pointees virtually, clear their pointers, and free the temporary vector					
+0x142b18f60	111	31	0	1		collected handle cleanup: delete pointees virtually, clear their pointers, and free the temporary vector					
+0x142b18fd0	111	31	0	1		collected handle cleanup: delete pointees virtually, clear their pointers, and free the temporary vector					
+0x142b19040	111	31	0	1		collected handle cleanup: delete pointees virtually, clear their pointers, and free the temporary vector					
+0x142b190b0	111	31	0	1		collected handle cleanup: delete pointees virtually, clear their pointers, and free the temporary vector					
+0x142b19120	111	31	0	1		collected handle cleanup: delete pointees virtually, clear their pointers, and free the temporary vector					
+0x142b19190	111	31	0	1		collected handle cleanup: delete pointees virtually, clear their pointers, and free the temporary vector					
+0x142b19200	111	31	0	1		collected handle cleanup: delete pointees virtually, clear their pointers, and free the temporary vector					
+0x142b19270	111	31	0	1		collected handle cleanup: delete pointees virtually, clear their pointers, and free the temporary vector					
+0x142b192e0	111	31	0	1		collected handle cleanup: delete pointees virtually, clear their pointers, and free the temporary vector					
+0x142b19350	111	31	0	1		collected handle cleanup: delete pointees virtually, clear their pointers, and free the temporary vector					
+0x142b193c0	111	31	0	1		collected handle cleanup: delete pointees virtually, clear their pointers, and free the temporary vector					
+0x142b27270	120	28	0	0							
+0x142b27720	6	9	0	0							
+0x142b2c0f0	57	17	0	2		six 0x40-byte owned blocks at +0x10,+0x20,+0x30,+0x40,+0x50 and +0x60 helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142b60964	1	13	0	0							
+0x142b610b0	8	9	0	0							
+0x142b61310	8	9	0	0							
+0x142b61560	8	9	0	0							
+0x142b619c0	8	9	0	0							
+0x142b61be0	8	9	0	0							
+0x142b61df0	8	9	0	0							
+0x142b61fe0	8	9	0	0							
+0x142b621c0	8	9	0	0							
+0x142b62390	8	9	0	0							
+0x142b62550	8	9	0	0							
+0x142b62620	8	9	0	0							
+0x142b62740	8	9	0	0							
+0x142b62940	8	9	0	0							
+0x142b62c30	8	9	0	0							
+0x142b62cf0	5	9	0	0							
+0x142b62e20	5	9	0	0							
+0x142b62ee0	5	9	0	0							
+0x142bb1c20	57	16	0	2		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142bbc60d	85	30	0	5		error object constructor: installs the error vtable and moves the message string into the object; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length; wstring copy constructor: keeps up to 7 characters inline, otherwise allocates twice the length plus a terminator					
+0x142bbe88a	33	13	0	2		std::runtime_error constructor: copies an owning message with __std_exception_copy; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142bc2ae0	120	23	0	2		Shader: returns the thread-safe singleton; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142bc4840	39	14	0	0							
+0x142bc4870	39	14	0	0							
+0x142bc48a0	16	11	0	0							
+0x142bc48b0	7	10	0	0							
+0x142bc48c0	25	12	0	0							
+0x142bc48e0	12	10	0	1		DXGI: 'Failed to Map' reports through the event bus					
+0x142bc48f0	12	10	0	1							
+0x142bc497c	12	10	0	1		Frees memory					
+0x142bc4990	77	15	0	3		Destroys the array elements; destructor: decrements a global count and releases the +0x120 buffer unless it is inline at +0x138; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142bc49e0	17	35	0	0							
+0x142bc4a00	12	10	0	1							
+0x142bc4a10	77	15	0	3		destructor: decrements a global count and releases the +0x120 buffer unless it is inline at +0x138; releases a contiguous array's storage and clears its pointer header, checking large-allocation alignment; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142bc4a60	11	10	0	0							
+0x142bc5510	11	10	0	0							
+0x142bc5520	22	10	0	1		EPK pass parser: reads passes and is_main, rejecting more than one main pass material					
+0x142bc6bf0	11	10	0	0							
+0x142bc6c00	11	10	0	0							
+0x142bc6c10	21	14	0	0							
+0x142bc6f60	16	10	0	1		parameter reader: reads the UTF-16 name and type, matches one of 29 type names, appends a 0x78-byte record					
+0x142bc6f70	25	11	0	0							
+0x142bc6f90	99	22	0	1		MSVC std::string assign from counted bytes: reuses storage or grows geometrically and appends a NUL					
+0x142bc7000	99	22	0	1		MSVC std::string assign from counted bytes: reuses storage or grows geometrically and appends a NUL					
+0x142bc7070	79	22	0	1		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142bc7340	11	29	0	0		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142bc8ea0	16	10	0	1							
+0x142bc8eb0	22	15	0	0							
+0x142bc91e0	70	20	0	1		wide text hash constructor: store a seeded hash and pass the view to an auxiliary helper					
+0x142bc9230	16	11	0	0							
+0x142bc9240	8	10	0	0							
+0x142bc97a0	31	11	0	2		releases vector backing storage and clears its begin, end, and capacity pointers; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142bc97c0	49	12	0	2		releases vector backing storage and clears its begin, end, and capacity pointers; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142bcb390	94	35	0	1		Grid region updater helper					
+0x142bcce80	91	24	0	2		0x40-stride vector teardown: clean resource handles and inline-or-heap buffers, then free storage; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142bcfb90	9	10	0	1		Destroy buffer owner: clear nested storage, free three buffer triples and release the shared handle					
+0x142bcfcc0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142bd0c10	40	17	0	1		Attaches the object to the table cache					
+0x142bd0d60	73	22	0	1		Generate masked random placements as transform records of stride 0x44					
+0x142bd0db0	104	31	0	1		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x142bd0e20	93	24	0	2		attaches the object to the table cache helper; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142bd3bc0	31	11	0	2		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142bd4ce0	16	43	0	0		free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142bd57f0	12	24	0	0		Mesh preparation helper					
+0x142bd6f50	42	14	0	0							
+0x142bd8030	125	26	0	3		0xa0-stride array cleanup: visits each element, frees backing storage and clears three pointers; Tracked pointer-buffer destructor: frees each pointee and its backing vector, then destroys the allocator tracker; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142bd89b0	52	13	0	2		Tracked pointer-buffer destructor: frees each pointee and its backing vector, then destroys the allocator tracker; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142bda090	67	16	0	1		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142bdbb90	47	23	0	0							
+0x142bdbbc0	89	12	0	1		UI asset bundle builder helper					
+0x142be0290	5	9	0	0							
+0x142be02a0	4	9	0	0							
+0x142be02b0	4	9	0	0							
+0x142be02c0	12	10	0	0							
+0x142be0ca0	81	18	0	1							
+0x142be1140	47	16	0	1							
+0x142be1170	113	28	0	1							
+0x142be2ad0	5	9	0	0							
+0x142be2ae0	5	9	0	0							
+0x142be2af0	4	9	0	0							
+0x142be2b00	4	9	0	0							
+0x142be2b10	5	9	0	0							
+0x142be2b20	108	29	0	1		aligned allocation: takes the per-thread heap and the size and hands them to the aligned allocator					
+0x142be353f	51	12	0	0							
+0x142be3880	105	14	0	2							
+0x142be7710	85	13	0	1		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x142be85f0	53	16	0	1		Shader: returns the polymorphic singleton					
+0x142bf0c50	57	22	0	2		0x30-stride vector teardown: drops +0x3c refcounts through element +8, frees storage, clears header; Null-safe 0x90-byte object teardown: clears +0x68/+0x78 pairs, frees buffer +0x50, then frees the object					
+0x142bf46f8	95	32	0	6		error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address; narrow builder: adds the 'Unable to read child attached object' diagnostic and returns this					
+0x142bf4b10	51	13	0	2		inline-capacity wide string array cleanup: destroy elements in reverse and free owned overflow storage; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142bf5510	9	10	0	1		Shader: 'minimum_placement_distance' raises the invalid-parameter failure					
+0x142bf7320	32	11	0	1		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142bf7340	8	10	0	1		frees aligned buffers at +0x20 and +8 and clears their pointer triples					
+0x142bf93c0	9	26	0	0		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142bf93d0	9	26	0	0		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142bff8fb	103	28	0	6		MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable					
+0x142c01530	67	28	0	0							
+0x142c01990	41	20	0	0							
+0x142c03728	15	17	0	0							
+0x142c09d60	59	15	0	1		free helper					
+0x142c0a9d0	27	20	0	0							
+0x142c0a9f0	27	20	0	0							
+0x142c0aa10	12	9	0	0							
+0x142c0aa20	12	9	0	0							
+0x142c0c9b0	22	19	0	0							
+0x142c10db0	27	15	0	0							
+0x142c12040	100	19	0	1		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x142c120b0	5	9	0	0							
+0x142c120c0	100	42	0	0							
+0x142c12310	82	16	0	0							
+0x142c125b0	11	9	0	0							
+0x142c12dc0	78	16	0	1		curl: Content-Type					
+0x142c138e0	55	15	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142c13920	127	26	0	2		Bulk byte reader helper					
+0x142c13a40	33	11	0	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142c13b00	52	19	0	0							
+0x142c156e0	40	18	0	1		curl: SSL backend selection from the CURL_SSL_BACKEND environment variable					
+0x142c15710	73	19	0	1		curl helper; curl: SSL backend selection from the CURL_SSL_BACKEND environment variable					
+0x142c15760	94	17	0	2		curl helper; curl: SSL backend selection from the CURL_SSL_BACKEND environment variable					
+0x142c157c0	74	15	0	2		curl: SSL backend selection from the CURL_SSL_BACKEND environment variable					
+0x142c15810	68	17	0	2		curl: SSL backend selection from the CURL_SSL_BACKEND environment variable					
+0x142c15860	61	15	0	2		curl: SSL backend selection from the CURL_SSL_BACKEND environment variable					
+0x142c158a0	110	20	0	2		curl: SSL backend selection from the CURL_SSL_BACKEND environment variable; curl: schannel: renegotiation failed					
+0x142c15910	110	20	0	2		curl: SSL backend selection from the CURL_SSL_BACKEND environment variable; curl: select/poll on SSL socket, errno: %d					
+0x142c15980	85	22	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; Frees the CRT block					
+0x142c159e0	84	20	0	1		Frees the CRT block					
+0x142c15c40	96	22	0	1							
+0x142c15ca0	78	17	0	1		curl: select/poll on SSL socket, errno: %d					
+0x142c15d90	65	17	0	1							
+0x142c15e70	69	28	0	0							
+0x142c19fa0	64	16	0	1		'Connection %lld seems to be dead' handler					
+0x142c1d9c0	48	15	0	0							
+0x142c1d9f0	22	19	0	0							
+0x142c1da10	48	15	0	0							
+0x142c1da40	68	19	0	0							
+0x142c1da90	25	17	0	0							
+0x142c1dab0	25	17	0	0							
+0x142c1dad0	25	17	0	0							
+0x142c1f060	30	13	0	1		'Failed writing header' reports a diagnostic					
+0x142c1f5b0	43	22	0	0							
+0x142c1fe30	115	22	0	3		'connect, init' handler helper; Frees the CRT block; helper: prefixes a formatted message with '[%s] ' and appends a newline					
+0x142c204e0	103	21	0	2		'connect, init' handler helper; helper: prefixes a formatted message with '[%s] ' and appends a newline					
+0x142c20dc0	22	13	0	0							
+0x142c24110	123	46	0	3		zlib helper; zlib: Error while processing content unencoding: %s					
+0x142c25000	12	12	0	0							
+0x142c25010	10	12	0	0		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142c264c0	115	35	0	0							
+0x142c27130	32	15	0	0							
+0x142c27150	62	18	0	1							
+0x142c28e10	44	17	0	0							
+0x142c28e40	45	15	0	1		memcmp: unsigned bytewise ordering of bounded memory ranges					
+0x142c28e70	58	17	0	0		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142c2a040	21	15	0	1							
+0x142c2a340	44	20	0	1		CRT free wrapper helper; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142c2a370	43	20	0	0							
+0x142c2b790	30	13	0	1							
+0x142c2b7b0	113	22	0	3		CRT free wrapper helper; free helper					
+0x142c31160	8	10	0	1		incremental directory-listing parser helper					
+0x142c351e0	23	12	0	1		curl: SSPI provider loader for security.dll or secur32.dll					
+0x142c35380	60	17	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	CRT free wrapper helper				
+0x142c35640	90	27	0	1		X.509 certificate formatter: prints decoded fields and PEM armor					
+0x142c356a0	32	14	0	0							
+0x142c385e0	12	10	0	1							
+0x142c385f0	85	18	0	2							
+0x142c38650	80	17	0	1							
+0x142c38700	60	15	0	2		returns the qword stored at +0x8					
+0x142c38740	23	10	0	1							
+0x142c3ad10	31	15	0	1							
+0x142c3ad30	80	17	0	1							
+0x142c3c130	85	18	0	2							
+0x142c3c190	63	17	0	1							
+0x142c3d790	125	32	0	3		'Wildcard - START of "%s"' frees the CRT block; 'ftp_perform ends with SECONDARY: %d' handler; 'path contains control characters' frees the CRT block					
+0x142c3e1d0	58	14	0	1		'select/poll error' reports a diagnostic					
+0x142c3ec20	96	22	0	2		magic-validated queue pop helper					
+0x142c42620	40	15	0	1		CRT free wrapper helper; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142c42cf0	65	21	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142c42ec0	53	18	0	1							
+0x142c43a60	76	19	0	1		Transfer state-machine driver helper					
+0x142c43ab0	23	10	0	1		context destructor helper					
+0x142c43ad0	16	10	0	0							
+0x142c43ca0	90	17	0	2		formatted diagnostic reporter helper					
+0x142c43d00	42	20	0	1		'Connection %lld seems to be dead' handler helper					
+0x142c448d0	25	18	0	0							
+0x142c45196	60	14	0	1		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	SMB upload handler: builds transfer requests, validates packet lengths and advances protocol states				
+0x142c451fc	10	13	0	0							
+0x142c45210	89	15	0	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142c45270	16	10	0	0							
+0x142c45870	46	15	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; context destructor helper					
+0x142c45c70	16	10	0	0							
+0x142c45c80	87	17	0	2		formatted diagnostic reporter helper					
+0x142c472e0	49	16	0	1		download worker helper					
+0x142c48cb0	83	19	0	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142c48f20	76	23	0	2		'Callback aborted' reports a diagnostic; formatted diagnostic reporter helper					
+0x142c49150	100	29	0	4		'Callback aborted' reports a diagnostic; Reads the current time; low-speed check: emits 'Operation too slow' and returns 28 after the configured below-limit interval					
+0x142c4b6f0	75	18	0	2		free helper					
+0x142c502d0	19	13	0	0							
+0x142c50880	46	13	0	0							
+0x142c50930	75	20	0	2		'recv from buffer' handler helper; Runs the stack cookie check					
+0x142c521e0	66	19	0	0							
+0x142c52940	117	27	0	2		curl helper; five-entry 64-bit key table update: count +0x28, flag bytes +0x2c, erases entries with zero flags					
+0x142c53a80	90	21	0	2		HTTP request builder helper; helper: prefixes a formatted message with '[%s] ' and appends a newline					
+0x142c53ae0	76	15	0	2		curl helper; five-entry 64-bit key table update: count +0x28, flag bytes +0x2c, erases entries with zero flags					
+0x142c54090	106	37	0	1		Runs the stack cookie check					
+0x142c54100	94	19	0	3		'connect, init' handler helper; helper: prefixes a formatted message with '[%s] ' and appends a newline					
+0x142c549a0	70	20	0	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142c549f0	38	13	0	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142c54a20	66	19	0	0							
+0x142c58690	44	17	0	1							
+0x142c5b0f0	48	25	0	1		or validate ThisObject metadata and assign the matching typed value helper					
+0x142c628e0	119	21	0	3							
+0x142c62960	14	12	0	0							
+0x142c64790	119	21	0	3							
+0x142c6c50b	12	11	0	1							
+0x142c6c517	12	11	0	1							
+0x142c6c523	12	11	0	1							
+0x142c6c52f	12	11	0	1							
+0x142c6c53b	12	11	0	1							
+0x142c6c547	12	11	0	1							
+0x142c6c553	12	11	0	1							
+0x142c6c55f	12	11	0	1							
+0x142c6c56b	12	11	0	1							
+0x142c6c577	12	11	0	1							
+0x142c6c583	12	11	0	1							
+0x142c6c58f	12	11	0	1							
+0x142c6c59b	12	11	0	1							
+0x142c6c5a7	12	11	0	1							
+0x142c6c5b3	12	11	0	1							
+0x142c6c5bf	12	11	0	1							
+0x142c6c5cb	12	11	0	1							
+0x142c6c5d7	12	11	0	1							
+0x142c6c5e3	12	11	0	1							
+0x142c6c5ef	12	11	0	1							
+0x142c6c5fb	12	11	0	1							
+0x142c6c607	12	11	0	1							
+0x142c6c613	12	11	0	1							
+0x142c6c61f	12	11	0	1							
+0x142c6c62b	12	11	0	1							
+0x142c6c637	12	11	0	1							
+0x142c6c643	12	11	0	1							
+0x142c6c64f	12	11	0	1							
+0x142c6c65b	12	11	0	1							
+0x142c6c667	12	11	0	1							
+0x142c6c673	12	11	0	1							
+0x142c6c67f	12	11	0	1							
+0x142c6c68b	12	11	0	1							
+0x142c6c697	12	11	0	1							
+0x142c6c71c	12	11	0	1							
+0x142c6c728	12	11	0	1							
+0x142c6c734	12	11	0	1							
+0x142c6c740	12	11	0	1							
+0x142c6c74c	12	11	0	1							
+0x142c6c758	12	11	0	1							
+0x142c6c764	12	11	0	1							
+0x142c6c770	12	11	0	1							
+0x142c6c77c	12	11	0	1							
+0x142c6c788	12	11	0	1							
+0x142c6c794	12	11	0	1							
+0x142c6c7a0	12	11	0	1							
+0x142c6ce28	65	14	0	1		__std_exception_copy					
+0x142c6ce9c	46	11	0	1		Vulkan result-name map helper					
+0x142c6cecc	46	11	0	1		Vulkan result-name map helper					
+0x142c6cf4c	34	11	0	1		Vulkan result-name map helper					
+0x142c6d09c	83	14	0	2		Vulkan result-name map helper; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142c6d0f0	83	14	0	2		Vulkan result-name map helper; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142c6d404	2	9	0	0							
+0x142c6d406	2	9	0	0							
+0x142c6d408	2	9	0	0							
+0x142c6d40a	2	9	0	0							
+0x142c70408	60	14	0	1		__std_exception_copy					
+0x142c7045c	75	15	0	1		__std_exception_copy					
+0x142c70bec	51	15	0	3		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ					
+0x142c71ecc	21	10	0	0							
+0x142c732d0	27	12	0	1		Exception pointer initializer helper					
+0x142c75376	57	26	0	0							
+0x142c793b0	56	28	0	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142c793e8	47	17	0	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142c79418	47	17	0	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142c8aca0	57	15	0	2							
+0x142c8b025	7	9	0	0							
+0x142c8b454	16	10	0	1							
+0x142c8b464	25	14	0	3		ClientItemDisplayCase reader					
+0x142c8b5a8	36	21	0	2							
+0x142c8b5cc	36	15	0	3		CRT fail-fast bridge: invokes int 0x29 or builds a fatal-app-exit exception for the Windows unhandled filter					
+0x142c8b5f4	18	11	0	2							
+0x142c8b8e4	29	16	0	1							
+0x142c8bc90	127	23	0	2							
+0x142c8bf14	90	24	0	3		CRT free wrapper helper					
+0x142c8c098	60	18	0	1		Exception pointer initializer helper					
+0x142c8c2b0	58	79	0	0		'unable to allocate memory (%zu bytes)\n' fills memory					
+0x142c8c390	49	77	0	0		'unable to allocate memory (%zu bytes)\n' fills memory					
+0x142c8cca0	102	25	0	2		Frees memory; aligned allocation helper					
+0x142c8ee20	52	13	0	2		Atomically reserves a slice of a 0x4000-byte global buffer and copies a bounded input prefix into it					
+0x142c98910	10	53	0	0		'malloc is redirected.\n' handler					
+0x142c98920	22	17	0	2		thread-local allocator teardown: resets TLS and caches or releases per-thread metadata					
+0x142c98da0	46	18	0	1			'mimalloc_' handler helper				
+0x142c9c2f0	19	10	0	0							
+0x142c9e900	114	38	0	0							
+0x142cb8380	105	13	0	0							
+0x142cb83f0	105	13	0	0							
+0x142cb8460	105	13	0	0							
+0x142cb84d0	105	13	0	0							
+0x142cb8540	105	13	0	0							
+0x142cb8710	105	13	0	0							
+0x142cb89f0	105	13	0	0							
+0x142cb8cf0	70	12	0	0							
+0x142cb8e60	70	12	0	0							
+0x142cb8fd0	87	17	0	0							
+0x142cb9030	70	12	0	0							
+0x142cb9080	49	16	0	0							
+0x142cbaca0	24	9	0	0							
+0x142cbacc0	17	9	0	0							
+0x142cbace0	126	23	0	0							
+0x142cbad60	37	15	0	0							
+0x142cbad90	17	9	0	0							
+0x142cbadb0	60	19	0	0							
+0x142cbd56a	1	13	0	0							
+0x142cce4b1	1	13	0	0							
+0x142ccec51	125	50	0	0			packed-bit accumulator reader: applies 1/2/3-bit fields to byte lanes and advances the input bit cursor				
+0x142ccecce	49	20	0	0							
+0x142ccecff	34	11	0	1		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	packed-bit accumulator reader: applies 1/2/3-bit fields to byte lanes and advances the input bit cursor				
+0x142cd04d7	12	11	0	1							
+0x142cd055c	12	11	0	1							
+0x142cd0568	12	11	0	1							
+0x142cd0574	12	11	0	1							
+0x142cd0580	12	11	0	1							
+0x142cd058c	12	11	0	1							
+0x142cd0598	12	11	0	1							
+0x142cd05a4	12	11	0	1							
+0x142cd05b0	12	11	0	1							
+0x142cd05bc	12	11	0	1							
+0x142cd05c8	12	11	0	1							
+0x142cd05d4	12	11	0	1							
+0x142cd05e0	12	11	0	1							
+0x142cd05ec	12	11	0	1							
+0x142cd05f8	12	11	0	1							
+0x142cd0604	12	11	0	1							
+0x142cd0610	12	11	0	1							
+0x142cd061c	12	11	0	1							
+0x142cd0628	12	11	0	1							
+0x142cd0634	12	11	0	1							
+0x142cd30a0	29	14	0	0		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142cd30c0	20	44	0	0		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142cd30e0	20	44	0	0		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142cd3100	20	44	0	0		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142cd31a0	85	24	0	2		CRT invalid parameter no-information failure followed by Watson termination; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142cd3200	100	24	0	4		CRT free wrapper helper; destroys strings at +0/+0x20/+0x40 in each 0x170-byte record and resets the count; member metadata vector reserve helper; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142cd33c0	92	18	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; Vulkan: frees the CRT block					
+0x142cd9070	11	10	0	0							
+0x142cd9080	27	12	0	0							
+0x142cd9a40	20	44	0	0		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142ce0540	57	16	0	2		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path; u32-key metadata hash map clear helper					
+0x142ce0580	9	17	0	0		u32-key metadata hash map clear helper					
+0x142ce37c6	1	13	0	0							
+0x142ce3869	1	13	0	0							
+0x142ce4906	12	11	0	1							
+0x142ce4912	12	11	0	1							
+0x142ce491e	12	11	0	1							
+0x142ce492a	12	11	0	1							
+0x142ce4936	12	11	0	1							
+0x142ce4942	12	11	0	1							
+0x142ce494e	12	11	0	1							
+0x142ce495a	12	11	0	1							
+0x142ce4966	12	11	0	1							
+0x142ce4972	12	11	0	1							
+0x142ce497e	12	11	0	1							
+0x142ce498a	12	11	0	1							
+0x142ce4996	12	11	0	1							
+0x142ce49a2	12	11	0	1							
+0x142ce49ae	12	11	0	1							
+0x142ce4a33	12	11	0	1							
+0x142ce4a3f	12	11	0	1							
+0x142ce4a4b	12	11	0	1							
+0x142ce4a57	12	11	0	1							
+0x142ce4a63	12	11	0	1							
+0x142ce4a6f	12	11	0	1							
+0x142ce4a7b	12	11	0	1							
+0x142ce4a87	12	11	0	1							
+0x142ce4a93	12	11	0	1							
+0x142ce4a9f	12	11	0	1							
+0x142ce4aab	12	11	0	1							
+0x142ce4ab7	12	11	0	1							
+0x142ce4ac3	12	11	0	1							
+0x142ce4acf	12	11	0	1							
+0x142ce4adb	12	11	0	1							
+0x142ce4ae7	12	11	0	1							
+0x142ce4af3	12	11	0	1							
+0x142ce4aff	12	11	0	1							
+0x142ce4b0b	12	11	0	1							
+0x142ce4b17	12	11	0	1							
+0x142ce4b23	12	11	0	1							
+0x142ce4b2f	12	11	0	1							
+0x142ce4b3b	12	11	0	1							
+0x142ce4b47	12	11	0	1							
+0x142ce4b53	12	11	0	1							
+0x142ce4b5f	12	11	0	1							
+0x142ce4b6b	12	11	0	1							
+0x142ce4b77	12	11	0	1							
+0x142ce4b83	12	11	0	1							
+0x142ce4b8f	12	11	0	1							
+0x142ce4b9b	12	11	0	1							
+0x142ce4ba7	12	11	0	1							
+0x142ce4bb3	12	11	0	1							
+0x142ce4bbf	12	11	0	1							
+0x142ce4bcb	12	11	0	1							
+0x142ce4bd7	12	11	0	1							
+0x142ce4be3	12	11	0	1							
+0x142ce4bef	12	11	0	1							
+0x142ce4bfb	12	11	0	1							
+0x142ce4c07	12	11	0	1							
+0x142ce4c13	12	11	0	1							
+0x142ce4c1f	12	11	0	1							
+0x142ce4c2b	12	11	0	1							
+0x142ce4c37	12	11	0	1							
+0x142ce4c43	12	11	0	1							
+0x142ce4cc8	12	11	0	1							
+0x142ce4cd4	12	11	0	1							
+0x142ce4ce0	12	11	0	1							
+0x142ce4cec	12	11	0	1							
+0x142ce4cf8	12	11	0	1							
+0x142ce4d04	12	11	0	1							
+0x142ce4d10	12	11	0	1							
+0x142ce4d1c	12	11	0	1							
+0x142ce4d28	12	11	0	1							
+0x142ce4d34	12	11	0	1							
+0x142ce4d40	12	11	0	1							
+0x142ce4d4c	12	11	0	1							
+0x142ce4d58	12	11	0	1							
+0x142ce4d64	12	10	0	1							
+0x142ce4d70	12	10	0	1							
+0x142ce4d7c	12	11	0	1							
+0x142ce4d88	12	10	0	1							
+0x142ce4d94	12	11	0	1							
+0x142ce4da0	12	11	0	1							
+0x142ce4dac	12	11	0	1							
+0x142ce4f18	10	10	0	1		WMI system info reader helper	Runs the stack cookie check				
+0x142ce4f23	25	16	0	2		WMI system info reader helper	Runs the stack cookie check				
+0x142ce4f70	68	25	0	1		Exception pointer initializer helper					
+0x142ce4fc0	39	13	0	2		throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ce4fe8	127	24	0	2							
+0x142ce62d2	30	16	0	1		Exception pointer initializer helper	throws a C++ exception helper				
+0x142ce62f0	5	9	0	0			throws a C++ exception helper				
+0x142ce63dc	9	10	0	1		CRT free wrapper helper					
+0x142ce6ae8	30	22	0	1							
+0x142ce6b08	27	22	0	1							
+0x142ce6b68	31	12	0	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x142ce9640	103	57	0	3		throws a C++ exception helper; with thread-safe static cleanup registration and fatal failure paths helper					
+0x142ce9953	94	97	0	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; throws a C++ exception helper					
+0x142cea490	7	10	0	0							
+0x142cfa774	91	27	0	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; Frees memory; free helper					
+0x142d0c284	83	28	0	2							
+0x142d0c2d8	104	32	0	8		Frees memory; MSVC CRT: RoInitialize wrapper					
+0x142d0c342	6	9	0	0							
+0x142d0e2c8	18	12	0	1		Frees memory					
+0x142d0f4d4	72	29	0	2		MSVC CRT: InitializeCriticalSectionEx wrapper with a spin count					
+0x142d10da4	17	10	0	0							
+0x142d10db8	35	13	0	1							
+0x142d10ddc	16	10	0	1							
+0x142d10dec	61	17	0	5							
+0x142d10e2c	7	10	0	1							
+0x142d10e34	64	21	0	1		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails					
+0x142d10e74	91	17	0	1		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails					
+0x142d11570	46	25	0	1							
+0x142d15308	32	13	0	2		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; Frees memory					
+0x142d15788	57	30	0	3		Frees memory					
+0x142d159e0	59	23	0	5		CRT signal helper; Reads the CRT errno					
+0x142d15a1c	64	24	0	1		Frees memory					
+0x142d17804	50	17	0	0							
+0x142d1849c	35	19	0	0							
+0x142d184c0	65	32	0	1							
+0x142d191a1	25	14	0	1							
+0x142d191ba	26	12	0	1			MSVC CRT __doserrno helper				
+0x142d19e0c	79	14	0	0							
+0x142d1cb78	18	12	0	0							
+0x142d1dd57	1	19	0	0							
+0x142d1e11c	37	13	0	2							
+0x142d1e388	28	10	0	1							
+0x142d1e3a4	11	10	0	0							
+0x142d1e588	25	12	0	0							
+0x142d22abe	31	12	0	0							
+0x142d239c4	23	12	0	1		free helper					
+0x142d23bc8	28	12	0	1							
+0x142d24b77	40	58	0	1							
+0x142d24c70	112	26	0	0							
+0x142d24ef0	29	17	0	1							
+0x142d24f30	121	28	0	2		Path-name insertion: allocate a string and splice supplied text before the basename after the final slash					
+0x142d251f0	121	28	0	2		Path-name insertion: allocate a string and splice supplied text before the basename after the final slash					
+0x142d2cae0	27	12	0	0							
+0x142d2d030	8	9	0	0							
+0x142d2d040	46	13	0	0							
+0x142d2d1c0	46	27	0	0							
+0x142d2d1f0	36	21	0	0							
+0x142d2d560	45	15	0	0							
+0x142d2de20	28	15	0	0							
+0x142d2e050	12	10	0	1							
+0x142d2e060	73	19	0	0							
+0x142d2e0b0	114	21	0	5		Font alignment-zone initializer using script-selected glyph extrema and separate flat/round median heights; Runs the stack cookie check					
+0x142d2e210	70	14	0	1							
+0x142d2e260	114	21	0	5		Delimited UTF-8 range builder: parses segments, reduces values to bounds, and emits records; Runs the stack cookie check					
+0x142d2e2e0	66	19	0	1							
+0x142d2e670	116	23	0	4		Runs the stack cookie check					
+0x142d2e710	28	15	0	0							
+0x142d2e730	43	15	0	0							
+0x142d35ec0	31	12	0	0							
+0x142d35ee0	27	11	0	1							
+0x142d35f00	10	10	0	0							
+0x142d35f10	15	10	0	1		initializes paired zeroed 8-byte-entry arrays from +8 count; stores bases at +0x40/+0x48					
+0x142d36a40	43	18	0	0							
+0x142d36bc0	82	23	0	2							
+0x142d36d00	121	37	0	1							
+0x142d36d80	109	25	0	2		FreeType pshinter module destroy helper					
+0x142d37020	8	9	0	0							
+0x142d37230	13	13	0	0							
+0x142d37240	14	13	0	0							
+0x142d37250	21	16	0	0							
+0x142d37270	22	16	0	0							
+0x142d3a3d0	14	13	0	0							
+0x142d3a3e0	53	17	0	2							
+0x142d3a4d0	3	9	0	0							
+0x142d3a4e0	4	9	0	0							
+0x142d3a4f0	13	9	0	0							
+0x142d3a530	39	23	0	0							
+0x142d3a560	28	21	0	0							
+0x142d3a580	86	29	0	0							
+0x142d3a5e0	100	28	0	0							
+0x142d3a650	45	23	0	0							
+0x142d3a680	45	23	0	0							
+0x142d3a6b0	45	23	0	0							
+0x142d3a6e0	45	23	0	0							
+0x142d3a8a0	94	25	0	2		Font face opener helper					
+0x142d3a990	9	10	0	1		'Slant' handler helper					
+0x142d3dd40	14	10	0	0							
+0x142d41a00	16	10	0	0							
+0x142d42940	38	13	0	0							
+0x142d42970	8	10	0	0							
+0x142d43910	38	11	0	1							
+0x142d439d0	8	9	0	0							
+0x142d439e0	48	21	0	0							
+0x142d43a10	13	10	0	0							
+0x142d43a20	112	32	0	0							
+0x142d43a90	6	9	0	0							
+0x142d44c00	12	10	0	1							
+0x142d464a0	78	20	0	1		Runs the stack cookie check					
+0x142d46960	29	17	0	0							
+0x142d47a60	51	26	0	1		font glyph loader: bitmap fast path or outline metrics, with glyph-index remapping					
+0x142d48350	94	22	0	2		MSVC __security_check_cookie helper; table resource cleanup: releases nested entries and buffers, clears owners, and runs the user finalizer					
+0x142d483b0	64	18	0	0							
+0x142d485a0	24	10	0	0							
+0x142d485c0	9	10	0	0							
+0x142d485d0	22	12	0	0							
+0x142d485f0	62	25	0	0							
+0x142d487b0	85	21	0	0							
+0x142d48810	43	12	0	1		MSVC __security_check_cookie helper					
+0x142d48840	16	9	0	0							
+0x142d48ab0	21	12	0	0							
+0x142d48ad0	21	12	0	0							
+0x142d48cc0	42	21	0	0							
+0x142d48cf0	62	21	0	0							
+0x142d48f40	100	25	0	2		FreeType pshinter module destroy helper					
+0x142d49e20	28	14	0	1							
+0x142d51410	82	28	0	0							
+0x142d52ca0	21	15	0	0							
+0x142d52e20	48	21	0	0							
+0x142d52e50	13	10	0	0							
+0x142d52f40	47	19	0	0							
+0x142d52f70	11	12	0	0							
+0x142d52f80	78	20	0	0							
+0x142d52fd0	11	12	0	0							
+0x142d52fe0	12	10	0	1							
+0x142d54750	86	27	0	0							
+0x142d547b0	10	11	0	0							
+0x142d547c0	66	31	0	0							
+0x142d54cc0	95	19	0	2		MSVC __security_check_cookie helper					
+0x142d54f80	86	21	0	1							
+0x142d54fe0	124	21	0	1		MSVC __security_check_cookie helper					
+0x142d552e0	93	22	0	2							
+0x142d55340	57	14	0	0							
+0x142d55420	12	33	0	0							
+0x142d576c0	12	10	0	1							
+0x142d57be0	62	15	0	2							
+0x142d57c20	109	24	0	2							
+0x142d57c90	107	24	0	2		MSVC __security_check_cookie helper					
+0x142d57d00	63	16	0	2		TrueType glyph loader helper					
+0x142d57d40	81	20	0	1		allocate and zero an owner-linked entry, initialize it, and return its status					
+0x142d57f00	12	10	0	1							
+0x142d59580	35	16	0	0							
+0x142d595b0	15	15	0	0							
+0x142d595c0	48	23	0	0							
+0x142d595f0	62	18	0	2		FreeType Type1 style name helper; MSVC __security_check_cookie helper					
+0x142d599c0	79	17	0	1							
+0x142d59d60	115	42	0	0							
+0x142d59de0	12	33	0	0							
+0x142d5a680	26	11	0	0							
+0x142d5a6a0	75	31	0	0							
+0x142d5aac0	76	16	0	1							
+0x142d5aeb0	78	22	0	1							
+0x142d5af00	23	11	0	0							
+0x142d5af20	12	33	0	0							
+0x142d5c5b0	61	15	0	0							
+0x142d5c5f0	14	12	0	0							
+0x142d5c600	14	12	0	0							
+0x142d5db30	48	24	0	0							
+0x142d5db60	98	21	0	1		MSVC __security_check_cookie helper					
+0x142d5e220	118	24	0	1		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure					
+0x142d5e7b0	35	11	0	1		MSVC __security_check_cookie helper					
+0x142d5ec90	31	11	0	2							
+0x142d5ed50	45	11	0	2							
+0x142d5ed80	61	11	0	2							
+0x142d5edc0	79	11	0	2							
+0x142d5ee10	105	27	0	0							
+0x142d5ef60	39	19	0	1							
+0x142d5f1c0	94	30	0	0							
+0x142d5f220	18	13	0	0							
+0x142d5f3a0	49	18	0	0							
+0x142d5f3e0	49	18	0	0							
+0x142d5f420	39	17	0	0							
+0x142d5f450	11	11	0	0							
+0x142d5f460	32	13	0	0							
+0x142d5f480	91	30	0	0							
+0x142d60c70	14	9	0	0							
+0x142d616b0	108	44	0	0							
+0x142d61860	12	33	0	0							
+0x142d61870	42	30	0	0							
+0x142d619d0	25	12	0	1							
+0x142d61b00	8	9	0	0							
+0x142d61b10	8	9	0	0							
+0x142d61b20	8	9	0	0							
+0x142d62340	113	25	0	1							
+0x142d63560	52	19	0	1		MSVC __security_check_cookie helper					
+0x142d656a0	31	17	0	0							
+0x142d656c0	90	18	0	2		MSVC __security_check_cookie helper					
+0x142d65720	31	17	0	0							
+0x142d658c0	83	19	0	1		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure					
+0x142d65920	11	10	0	1		MSVC __security_check_cookie helper					
+0x142d65ad0	45	12	0	0							
+0x142d65b00	16	13	0	0							
+0x142d65b10	96	18	0	2		FreeType FT_Load_Glyph helper					
+0x142d65b70	33	17	0	1							
+0x142d67da0	90	24	0	0							
+0x142d68070	66	19	0	0							
+0x142d681c0	14	10	0	0							
+0x142d68770	51	15	0	0							
+0x142d68c20	53	21	0	0							
+0x142d69120	49	12	0	1		Charstring interpreter helper					
+0x142d69160	11	10	0	1							
+0x142d69170	71	26	0	1		Font face opener helper					
+0x142d69840	70	15	0	1							
+0x142d699d0	97	18	0	1		'StartData' handler helper					
+0x142d69ed0	70	15	0	1							
+0x142d69f20	70	15	0	1							
+0x142d6a4e0	70	15	0	1							
+0x142d6a5e0	101	26	0	0							
+0x142d6a650	71	16	0	2							
+0x142d6a6a0	26	13	0	1							
+0x142d6a850	90	21	0	2							
+0x142d6a8b0	51	15	0	0							
+0x142d6ab50	116	31	0	1							
+0x142d6abd0	127	33	0	1		CRT free wrapper helper					
+0x142d6b030	12	10	0	1							
+0x142d6b940	35	14	0	0							
+0x142d6ba60	80	19	0	0							
+0x142d6bab0	26	13	0	1							
+0x142d6bad0	90	21	0	2							
+0x142d6bb30	51	15	0	0							
+0x142d6bc40	8	12	0	0							
+0x142d6bc50	7	10	0	0							
+0x142d6bc60	53	14	0	1		MSVC __security_check_cookie helper					
+0x142d6bd60	35	14	0	0							
+0x142d6bd90	23	12	0	0							
+0x142d6bdb0	56	22	0	0							
+0x142d6c120	70	29	0	0							
+0x142d6c590	35	14	0	0							
+0x142d6ca90	9	10	0	0							
+0x142d6cba0	16	11	0	0							
+0x142d6dd30	51	15	0	0							
+0x142d6de80	35	14	0	0							
+0x142d6df80	122	28	0	0							
+0x142d6e000	47	18	0	0							
+0x142d6e2c0	25	12	0	0							
+0x142d6e9e0	39	13	0	1		MSVC __security_check_cookie helper					
+0x142d71ac0	28	13	0	1							
+0x142d71ae0	39	15	0	1							
+0x142d71b10	39	15	0	1							
+0x142d71c10	35	10	0	1							
+0x142d71c40	28	10	0	1							
+0x142d71c60	31	10	0	1							
+0x142d73a60	71	16	0	1							
+0x142d73de0	23	11	0	0							
+0x142d73e00	12	33	0	0							
+0x142d73e10	30	11	0	0							
+0x142d73e30	90	31	0	0							
+0x142d770e0	25	12	0	0							
+0x142d771d0	36	13	0	1							
+0x142d77200	100	20	0	2		Bulk byte reader helper					
+0x142d77e80	99	23	0	2		MSVC __security_check_cookie helper					
+0x142d77ef0	9	10	0	1		Copies memory					
+0x142d7a660	94	22	0	2		MSVC __security_check_cookie helper; reset 0xd8-byte context: delegate external +0x70 and +0x58 buffers to callbacks, then zero the whole object					
+0x142d7a6c0	9	10	0	1		Buffered byte reader with absolute positioning and 0x1000-byte refills					
+0x142d7b2e0	13	9	0	0							
+0x142d7b31b	12	11	0	1							
+0x142d7b327	12	11	0	1							
+0x142d7b333	12	11	0	1							
+0x142d7b36c	74	22	0	3		CRT free wrapper helper; throws a C++ exception helper					
+0x142d7ba5f	6	9	0	0							
+0x142d7e340	60	14	0	1		__std_exception_copy					
+0x142d7e37c	60	14	0	1		__std_exception_copy					
+0x142d7e9f3	34	13	0	2		throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142d83f90	21	9	0	0							
+0x142d86af0	16	14	0	0			memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks				
+0x142d87190	16	13	0	0			memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table				
+0x142d876c0	12	10	0	0							
+0x142d876d0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d876dc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d876f0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d87700	12	19	0	0		??1_Lockit@std@@QEAA@XZ					
+0x142d8770c	16	18	0	0							
+0x142d8771c	16	18	0	0							
+0x142d8772c	16	18	0	0							
+0x142d8773c	16	18	0	0							
+0x142d8774c	16	18	0	0							
+0x142d8775c	16	18	0	0							
+0x142d87770	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d87790	12	19	0	0		??1_Lockit@std@@QEAA@XZ					
+0x142d8779c	16	16	0	0							
+0x142d877ac	16	16	0	0							
+0x142d877bc	16	16	0	0							
+0x142d877cc	16	16	0	0							
+0x142d877dc	16	16	0	0							
+0x142d877ec	16	16	0	0							
+0x142d87800	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d87820	12	19	0	0		??1_Lockit@std@@QEAA@XZ					
+0x142d8782c	16	16	0	0							
+0x142d8783c	16	16	0	0							
+0x142d8784c	16	16	0	0							
+0x142d8785c	16	16	0	0							
+0x142d8786c	16	16	0	0							
+0x142d8787c	16	16	0	0							
+0x142d87890	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d878b0	12	19	0	0		??1_Lockit@std@@QEAA@XZ					
+0x142d878bc	16	16	0	0							
+0x142d878cc	16	16	0	0							
+0x142d878dc	16	16	0	0							
+0x142d878ec	16	16	0	0							
+0x142d878fc	16	16	0	0							
+0x142d8790c	16	16	0	0							
+0x142d87920	12	17	0	0							
+0x142d87930	12	19	0	0							
+0x142d87940	12	18	0	0		D3D12 render device ctor helper					
+0x142d87950	12	22	0	0							
+0x142d87960	29	9	0	0							
+0x142d8797e	29	9	0	0							
+0x142d8799c	91	25	0	6		exception callback dispatch: copy exception and +0x140 context into shared storage, invoke virtual +8, return status; return the leading pointer-sized field of the supplied object					
+0x142d87a00	12	10	0	0		Oodle decompress-with-retry helper					
+0x142d87a0c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d87a2c	16	10	0	0							
+0x142d87a3c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d87a50	12	18	0	0		D3D12 render device ctor helper					
+0x142d87a5c	29	9	0	0							
+0x142d87a7a	29	9	0	0							
+0x142d87a98	92	20	0	4		0x118-byte object factory helper; exception callback dispatch: copy exception and +0x140 context into shared storage, invoke virtual +8, return status; object teardown helper					
+0x142d87af5	12	10	0	0							
+0x142d87b10	12	16	0	0		Action dispatcher helper					
+0x142d87b1c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d87b3c	12	18	0	0		Action dispatcher helper					
+0x142d87b48	12	22	0	0							
+0x142d87b54	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d87b60	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d87b6c	47	13	0	1							
+0x142d87b9b	12	34	0	0							
+0x142d87ba7	12	18	0	0		Action dispatcher helper					
+0x142d87bb3	12	18	0	0		Action dispatcher helper					
+0x142d87bbf	85	18	0	4		0x118-byte object factory helper; exception callback dispatch: copy exception and +0x140 context into shared storage, invoke virtual +8, return status; object teardown helper					
+0x142d87c15	12	10	0	0							
+0x142d87c30	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d87c40	12	18	0	0		Action dispatcher helper					
+0x142d87c4c	12	16	0	0		Action dispatcher helper					
+0x142d87c58	12	18	0	0		Action dispatcher helper					
+0x142d87c64	12	44	0	0							
+0x142d87c70	12	18	0	0		Action dispatcher helper					
+0x142d87c80	12	15	0	0							
+0x142d87c8c	12	15	0	0							
+0x142d87ca0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d87cb0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d87cc0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d87cd0	38	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d87cf6	38	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d87d1c	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d87d50	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d87d5c	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142d87d8f	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d87d9b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d87db0	12	16	0	0							
+0x142d87dc0	12	15	0	0							
+0x142d87dd0	12	28	0	0							
+0x142d87ddc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d87de8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d87df4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d87e00	42	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142d87e2a	16	37	0	0							
+0x142d87e3a	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d87e4a	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d87e5a	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d87e66	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d87e72	42	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142d87e9c	16	37	0	0							
+0x142d87eac	19	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d87ebf	42	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142d87ee9	19	37	0	0							
+0x142d87f00	12	26	0	0							
+0x142d87f10	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d87f2d	16	31	0	0		client startup driver helper					
+0x142d87f3d	16	31	0	0		client startup driver helper					
+0x142d87f4d	46	11	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142d87f80	12	21	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142d87fa0	12	21	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142d87fc0	12	19	0	0							
+0x142d87fcc	12	16	0	0		Action dispatcher helper					
+0x142d87fd8	38	13	0	1		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142d87ffe	38	13	0	1		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142d88030	12	16	0	0		Action dispatcher helper					
+0x142d8803c	38	13	0	1		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142d88062	38	13	0	1		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142d88090	38	13	0	1		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142d880b6	38	13	0	1		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142d880e0	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d88100	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d88120	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d88140	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d88160	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d88180	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d881a0	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d881c0	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d881e0	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d88200	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d88220	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d88240	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d88260	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d88280	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d882a0	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d882c0	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d882e0	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d88300	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142d88320	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8832c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d88340	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8834c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d88360	12	14	0	0							
+0x142d88370	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8837c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88388	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88394	12	15	0	0							
+0x142d883a0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d883b0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d883bc	12	10	0	0		Filter result reader helper					
+0x142d883c8	12	10	0	0		Filter result reader helper					
+0x142d883e0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d883f0	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d88420	12	66	0	0		Remove a u32 from the locked value list by replacing it with the last entry, then recompute the unsigned maximum					
+0x142d88430	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d8843c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88448	12	16	0	0		Action dispatcher helper					
+0x142d88454	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88460	12	16	0	0		Action dispatcher helper					
+0x142d8846c	12	16	0	0		Action dispatcher helper					
+0x142d88480	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d8848c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d884a0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d884ac	12	15	0	0							
+0x142d884c0	12	15	0	0							
+0x142d884cc	12	25	0	0							
+0x142d884d8	12	66	0	0		Remove a u32 from the locked value list by replacing it with the last entry, then recompute the unsigned maximum					
+0x142d884e4	12	15	0	0							
+0x142d884f0	12	25	0	0							
+0x142d884fc	12	15	0	0							
+0x142d88508	12	25	0	0							
+0x142d88520	41	13	0	1							
+0x142d88549	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d88569	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d8858f	12	18	0	0		D3D12 render device ctor helper					
+0x142d8859b	12	18	0	0		D3D12 render device ctor helper					
+0x142d885a7	29	9	0	0							
+0x142d885d0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d885dc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d885e8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d885f4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88600	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d8860c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88618	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88624	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88630	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d8863c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88648	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88654	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88660	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d8866c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88678	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d88684	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88690	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d8869c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d886a8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d886c0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d886cc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d886d8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d886e4	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d88713	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142d88749	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d88755	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88770	12	15	0	0							
+0x142d8877c	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d88788	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88794	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d887a0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d887ac	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d887b8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d887c4	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d887d0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d887dc	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d887e8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d887f4	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d88800	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8880c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d88818	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88824	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88830	49	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d88861	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d8886d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88879	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d88885	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88891	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d8889d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d888a9	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d888b5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d888d0	12	15	0	0							
+0x142d888dc	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d888e8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d888f4	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d88900	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8890c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88918	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d88924	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88930	12	15	0	0							
+0x142d8893c	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d88948	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88960	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8896c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88978	16	10	0	0							
+0x142d88988	41	13	0	1		Frees memory					
+0x142d889b1	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d889bd	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d889c9	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d889d5	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d889e1	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d889ed	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d889f9	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88a05	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88a11	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88a1d	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88a29	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88a35	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88a41	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88a4d	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88a59	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88a65	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88a71	12	15	0	0							
+0x142d88a7d	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88a89	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88a95	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88aa1	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88aad	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d88ac0	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d88ae9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88af5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88b01	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d88b30	41	13	0	1		Frees memory					
+0x142d88b59	12	38	0	0							
+0x142d88b65	12	16	0	0							
+0x142d88b71	12	35	0	0							
+0x142d88b7d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88b89	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88b95	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88ba1	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88bad	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88bb9	12	21	0	0							
+0x142d88bc5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88bd1	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d88bee	12	34	0	0		0x40-stride vector teardown: cleans inline-capacity wide-string arrays, frees storage, and clears header					
+0x142d88bfa	16	36	0	0		wide-string vector teardown: destroys each 0x20-byte string, frees storage, and zeroes begin/end/capacity					
+0x142d88cf7	12	28	0	0							
+0x142d88d03	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88d0f	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d88d1b	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d88d27	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d88d40	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88d4c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88d58	12	12	0	0							
+0x142d88d64	12	35	0	0		teardown: destroys three pointer-owning slots and clears seven wide or narrow strings					
+0x142d88d70	12	16	0	0		Action dispatcher helper					
+0x142d88d7c	12	18	0	0		Action dispatcher helper					
+0x142d88d88	12	16	0	0		Action dispatcher helper					
+0x142d88d94	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88da0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88dac	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88db8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88dc4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88dd0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88ddc	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d88e02	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88e0e	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d88e20	38	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88e50	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88e5c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88e68	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88e78	19	15	0	0							
+0x142d88e8b	19	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d88e9e	19	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d88eb1	19	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d88ec4	19	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d88ed7	12	18	0	0		Action dispatcher helper					
+0x142d88ee3	19	18	0	0		Action dispatcher helper					
+0x142d88ef6	12	18	0	0		Action dispatcher helper					
+0x142d88f02	19	18	0	0		Action dispatcher helper					
+0x142d88f15	12	18	0	0		Action dispatcher helper					
+0x142d88f21	19	18	0	0		Action dispatcher helper					
+0x142d88f40	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88f50	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142d88f83	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d88f8f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88f9b	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142d88fce	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d88fda	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d88ff0	41	13	0	1		Frees memory					
+0x142d89019	12	15	0	0							
+0x142d89025	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d89045	38	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d892ae	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d892ba	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d892c6	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d892d2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89310	12	15	0	0							
+0x142d8931c	12	35	0	0							
+0x142d89328	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d89334	12	15	0	0							
+0x142d89340	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d8936c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d89378	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d89384	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89390	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8939c	49	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d893cd	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d893d9	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d8940d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89419	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d8944d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89459	12	18	0	0		Action dispatcher helper					
+0x142d89465	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89471	12	47	0	0		thread-owning object destructor: signals workers, joins thread handles and destroys strings and callback					
+0x142d8947d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89489	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d89495	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d894b5	12	29	0	0							
+0x142d894c1	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d894cd	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d894d9	47	13	0	1		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142d89508	47	13	0	1		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142d89537	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89543	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8954f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89560	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8956c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89578	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d89584	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d89590	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d8959c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d895a8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d895c0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d895d0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d895dc	12	78	0	0		logs the timed scope's name and QPC elapsed seconds between the ' in ' and ' seconds' literals					
+0x142d895e8	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d89608	12	38	0	0		resource cleanup: destroys seven wide strings, two wide-string vectors, and the UI asset at +0x258					
+0x142d89614	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89620	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89630	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8963c	12	81	0	0							
+0x142d89648	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89660	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8966c	12	78	0	0		logs the timed scope's name and QPC elapsed seconds between the ' in ' and ' seconds' literals					
+0x142d89678	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d89698	12	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d896a4	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d896c4	16	17	0	0							
+0x142d896d4	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d896f4	12	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d89700	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d89720	16	17	0	0							
+0x142d89730	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d89750	12	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8975c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d8977c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d8979c	12	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d897a8	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d897c8	16	45	0	0							
+0x142d897e0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d897ec	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d897f8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89804	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89810	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d8983c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d89848	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d89868	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d89874	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d89880	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8988c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89898	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d898a4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d898b0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d898c0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d898cc	12	78	0	0		logs the timed scope's name and QPC elapsed seconds between the ' in ' and ' seconds' literals					
+0x142d898d8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d898f0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d898fc	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142d8992f	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d8993b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89947	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89953	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8995f	12	16	0	0							
+0x142d89970	12	15	0	0							
+0x142d8997c	12	25	0	0							
+0x142d89988	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d899b4	12	15	0	0							
+0x142d899c0	12	12	0	0		Shader-fragment parser helper					
+0x142d899cc	12	15	0	0		Shader-fragment parser helper					
+0x142d899d8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d899e4	44	13	0	1		releases vector backing storage and clears its begin, end, and capacity pointers					
+0x142d89a10	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d89a1c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d89a28	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d89a40	12	15	0	0							
+0x142d89a4c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89a58	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89a64	12	35	0	0							
+0x142d89a70	12	15	0	0							
+0x142d89a7c	12	25	0	0							
+0x142d89a90	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89a9c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89aa8	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89ad1	12	35	0	0							
+0x142d89add	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89b06	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89b2f	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89b58	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89b81	38	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89ba7	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89bb3	12	21	0	0							
+0x142d89bbf	12	22	0	0							
+0x142d89bd0	12	15	0	0							
+0x142d89bdc	12	18	0	0		Action dispatcher helper					
+0x142d89be8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89bf4	12	16	0	0							
+0x142d89c00	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89c0c	12	16	0	0							
+0x142d89c18	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d89c44	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89c50	12	35	0	0		teardown: destroys three pointer-owning slots and clears seven wide or narrow strings					
+0x142d89c5c	12	16	0	0		Action dispatcher helper					
+0x142d89c68	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142d89c74	12	27	0	0							
+0x142d89c80	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89c8c	12	16	0	0		Action dispatcher helper					
+0x142d89c98	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142d89ca4	12	27	0	0							
+0x142d89cb0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d89cd0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89cdc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d89ce8	55	11	0	1		Vulkan result-name map: fills the vk::Result entries used to render exception messages					
+0x142d89d20	55	11	0	1		Reports through the event bus					
+0x142d89d60	49	11	0	1		Reports through the event bus					
+0x142d89da0	29	9	0	0							
+0x142d89dc0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89dcc	12	15	0	0							
+0x142d89de0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89df0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142d89dfc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89e10	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89e20	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89e30	12	39	0	0		Composite owner teardown: releases owned pointers, embedded vectors and the wide string at +0x30					
+0x142d89e40	74	21	0	2		Shader helper					
+0x142d89e90	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89e9c	31	11	0	2		throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142d89ec0	12	15	0	0							
+0x142d89ee0	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d89ef0	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d89f00	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d89f10	12	80	0	0		registration and shared-handle cleanup: detaches +0x48 registration and releases owners at +0x40/+0x30/+0x20					
+0x142d89f1c	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d89f2c	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d89f3c	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d89f4c	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d89f5f	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d89f72	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d89f85	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d89f98	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d89fab	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d89fbe	19	19	0	0							
+0x142d89fd1	19	27	0	0							
+0x142d89ff0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d89ffc	12	15	0	0							
+0x142d8a008	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d8a014	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d8a020	12	16	0	0		Action dispatcher helper					
+0x142d8a02c	12	16	0	0		Action dispatcher helper					
+0x142d8a040	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d8a04c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d8a06c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d8a08c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d8a0ac	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d8a0cc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d8a0ec	12	17	0	0							
+0x142d8a0f8	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d8a118	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142d8a140	12	15	0	0							
+0x142d8a150	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a15c	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d8a185	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d8a191	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a19d	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d8a1c6	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d8a1d2	12	16	0	0		Action dispatcher helper					
+0x142d8a1e0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142d8a1ec	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a200	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d8a20c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8a220	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8a22c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a238	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a250	12	15	0	0							
+0x142d8a25c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a268	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a274	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a280	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a28c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a298	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a2a4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a2b0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a2bc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a2d0	12	10	0	0							
+0x142d8a2dc	16	18	0	0							
+0x142d8a2ec	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d8a2fc	16	24	0	0							
+0x142d8a30c	16	28	0	0							
+0x142d8a31c	19	28	0	0							
+0x142d8a32f	19	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a342	19	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a355	19	42	0	0		destroys three wide strings per 0x78-byte entry, then frees and clears the array					
+0x142d8a368	19	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a37b	19	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a38e	19	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a3a1	19	37	0	0							
+0x142d8a3b4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8a3c0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a3cc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a3e0	12	16	0	0							
+0x142d8a3ec	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142d8a3f8	12	16	0	0							
+0x142d8a404	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a410	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a41c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a428	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a440	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142d8a44c	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142d8a460	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a46c	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a480	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a48c	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142d8a498	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142d8a4b0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a4bc	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142d8a4c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8a4d4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a4e0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a4ec	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a4f8	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142d8a504	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142d8a510	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142d8a520	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a52c	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a538	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8a544	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8a550	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a55c	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a568	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8a574	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a580	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a58c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8a598	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a5a4	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a5b0	12	18	0	0		directly dispatch optional wide-string payloads from +0x20 and +0x28 helper					
+0x142d8a5bc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a5d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8a5dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8a5e8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a5f4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8a600	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a610	12	16	0	0							
+0x142d8a620	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a62c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8a638	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a644	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a650	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a65c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a670	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a67c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a688	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a694	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a6a0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a6ac	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a6c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142d8a6cc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142d8a6e0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142d8a6ec	12	22	0	0							
+0x142d8a6f8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a704	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a710	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a71c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a728	12	12	0	0							
+0x142d8a734	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a740	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a74c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a758	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a764	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a770	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a77c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a788	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a794	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a7a0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142d8a7ac	12	12	0	0							
+0x142d8a7b8	12	16	0	0							
+0x142d8a7c4	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142d8a7d0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					

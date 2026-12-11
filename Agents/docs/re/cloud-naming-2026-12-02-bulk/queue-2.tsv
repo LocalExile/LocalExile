@@ -1,0 +1,2001 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslots	reachable	literal	slot
+0x140084b70	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140084bb0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140084bf0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140084c20	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140084c50	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140084da0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x140084e10	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140084e50	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140084e90	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140084ed0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140084f10	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140084f40	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140084f70	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140084fa0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140084fe0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085020	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085060	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x1400850a0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x1400850d0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140085100	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140085250	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x1400852c0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085300	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085340	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085380	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x1400853c0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x1400853f0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140085420	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x1400859b0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x1400859f0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085a30	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085a70	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085ab0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140085ae0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140085b10	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140085b40	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085b80	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085bc0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085c00	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085c40	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140085c70	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140085ca0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140085cd0	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x140085ce0	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x140085cf0	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x140085d00	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x140085d40	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x140085d50	37	11	0	1		Frees the CRT block					
+0x140085d80	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085dc0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085e00	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085e40	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085e80	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140085eb0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140085ee0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140085f10	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085f50	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085f90	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140085fd0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140086010	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140086040	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140086070	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140086600	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140086640	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140086680	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x1400866c0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140086700	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140086730	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140086760	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140086cf0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140086d30	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140086d70	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140086db0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140086df0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140086e20	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140086e50	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140086e80	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140086ec0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140086f00	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140086f40	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140086f80	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140086fb0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140086fe0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140087690	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x1400876d0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140087710	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140087750	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140087790	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x1400877c0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x1400877f0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140087820	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x140087830	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x140087840	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x140087ed0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x140087f40	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140087f80	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140087fc0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140088000	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140088040	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140088070	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x1400880a0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140088630	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140088670	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x1400886b0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x1400886f0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140088730	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140088760	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140088790	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140088d20	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140088d60	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140088da0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140088de0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140088e20	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140088e50	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140088e80	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140088eb0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140088ef0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140088f30	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140088f70	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140088fb0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140088fe0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089010	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089040	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089080	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x1400890c0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089100	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089140	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089170	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x1400891a0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089730	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089770	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x1400897b0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x1400897f0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089830	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089860	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089890	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x1400898c0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089900	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089940	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089980	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x1400899c0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x1400899f0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089a20	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089a50	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089a90	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089ad0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089b10	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089b50	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089b80	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089bb0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089c40	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089c80	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089cc0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089d00	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089d40	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089d70	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089da0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089e30	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089e70	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089eb0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089ef0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x140089f30	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089f60	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x140089f90	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008a0b0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a0f0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a130	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a170	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a1b0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008a1e0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008a210	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008a240	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a280	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a2c0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a300	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a340	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008a370	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008a3a0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008a3d0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a410	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a450	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a490	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a4d0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008a500	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008a530	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008a5c0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a600	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a640	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a680	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008a6c0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008a6f0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008a720	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008add0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008ae10	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008ae50	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008ae90	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008aed0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008af00	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008af30	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008af60	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008afa0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008afe0	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008b020	60	17	0	1		scalar triplet construction: copy pointed values into contiguous output fields					
+0x14008b060	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008b090	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008b0c0	47	15	0	1		scalar pair construction: copy pointed values into contiguous output fields					
+0x14008b0f0	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x14008b220	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008b3b0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008b660	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008b850	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008b9e0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008bae0	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x14008baf0	33	11	0	2		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x14008bb20	33	11	0	2		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x14008bb50	42	11	0	2		atexit registration: registers the handler and returns 0 on success or -1 on failure; wstring assign from a wide literal: keeps up to 7 characters inline, otherwise allocates and copies					
+0x14008bd00	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008bef0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008c0e0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008c150	25	11	0	2		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x14008c170	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x14008c180	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x14008c190	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x14008c1a0	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x14008c1b0	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x14008c1c0	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x14008c2f0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008c480	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008c6c0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008c8b0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008ca40	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008cbd0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008cdc0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008cfb0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008d200	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008d3f0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008d640	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008d8f0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008db40	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008dd30	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008df20	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008e110	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008e2a0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008e490	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008e680	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008e870	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008ea60	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008ebf0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008ed80	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008ef70	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008f100	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008f2f0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008f480	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008f610	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008fc70	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x14008fe00	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x140090310	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x1400904a0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x140090630	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x140090820	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x140090a10	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x140090a80	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x140090bb0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x140090d40	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x140090f90	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x140091180	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x140091500	45	17	0	1		Frees the CRT block					
+0x1400916b0	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x140091840	105	24	0	3		aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x140091a60	12	10	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure					
+0x140091a70	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140091ad0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140091b20	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140091b70	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140091bc0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140091c10	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140091c60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140091cb0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140091d00	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140091d60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140091ee0	95	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140091f40	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140091f90	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140091fe0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092030	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092080	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400920d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092120	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092240	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092290	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400922f0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092360	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400923d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092430	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092490	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400924f0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092550	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400925b0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092610	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092670	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400926e0	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092750	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400927d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092830	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092890	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400928f0	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092960	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400929c0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092a20	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092a80	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092af0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092b40	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092b90	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092be0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092c30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092c80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092cd0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092d20	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092d70	79	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092dc0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092e10	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092e60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092eb0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092f00	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092f50	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092fa0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140092ff0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093040	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093090	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400930e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093130	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400931a0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093200	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093580	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400935d0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093630	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093690	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093700	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093770	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400937f0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093850	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400938b0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093910	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093960	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400939b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093a00	103	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093a70	103	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093d30	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093d90	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093de0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093f60	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140093fc0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400940f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094140	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094220	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094270	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400942c0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094320	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094370	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400943c0	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094440	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094540	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400945a0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094600	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094660	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400946c0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094720	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094790	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094800	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094880	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400948e0	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094950	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400949b0	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094a20	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094a80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094ad0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094b20	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094b70	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094bc0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094cd0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094d20	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094d70	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094dc0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094e10	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094e60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094eb0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094f00	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094f50	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094fa0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140094ff0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095040	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095090	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400950e0	79	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095130	79	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400952f0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095350	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400953c0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095420	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095490	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095510	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095570	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400955d0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095630	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095690	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400956f0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095760	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095970	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400959e0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095a40	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095ab0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095b10	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095b70	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095bd0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095c30	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095c90	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095ce0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095d30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095d80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095f60	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140095fc0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096020	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096090	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096100	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096170	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400961d0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096230	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096290	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400962f0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096350	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400963b0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096410	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096470	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400964d0	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096550	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096cd0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096d30	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096d90	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096df0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096e50	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096eb0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096f10	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096f70	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140096fd0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140097030	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140097090	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400971a0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400972b0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140097320	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140097400	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140097470	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140097550	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140097650	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140097750	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140097860	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140097970	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400979e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140097ad0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140097be0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140097c60	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400982a0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140098300	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099660	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400996b0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099720	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099770	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400997c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099810	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099860	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400998e0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099940	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400999a0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099a00	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099a60	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099ac0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099b20	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099b70	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099bc0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099c30	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099cb0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099d10	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099d70	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099dd0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099e30	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099e90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099ef0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099f40	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x140099f90	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009a000	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009a130	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009a1b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009a2e0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009a350	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009a3b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009a4b0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009a520	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009a580	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009a680	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009a780	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009a880	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009a990	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009aa00	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ab10	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ac20	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ad30	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ae80	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009afd0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009b040	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009b090	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009b1a0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009b210	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009b260	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009b370	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009b470	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009b570	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009b680	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009b6f0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009b800	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009b910	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ba20	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ba80	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009baf0	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009bb70	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009bbd0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009bc50	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009bca0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009bd10	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009bd70	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009bdd0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009be30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009be80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009bed0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009bf20	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009bf80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009bfd0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c020	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c070	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c0d0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c130	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c180	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c1d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c220	89	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c280	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c2d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c320	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c490	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c4e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c530	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c580	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c5d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c620	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c670	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c6c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c710	89	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c770	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c7c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c810	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c860	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c8b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c900	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c950	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c9a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009c9f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ca40	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ca90	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009caf0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009cb40	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009cb90	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009cbe0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009cc30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009cc80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ccd0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009cd20	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009cd70	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009cdc0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ce10	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ce60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ceb0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009cf00	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009cf50	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009cfa0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009cff0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d040	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d090	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d0e0	79	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d130	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d190	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d1e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d230	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d280	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d2d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d320	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d370	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d3d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d420	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d470	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d4c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d510	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d560	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d7c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d810	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009d870	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009da20	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009da80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009dad0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009db20	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009db70	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009dbc0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009dc10	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009dc60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009dcb0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009dd00	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009dd50	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009dda0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ddf0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009de40	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009de90	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009dee0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009df30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009df80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009dfd0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e020	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e2a0	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e320	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e470	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e4c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e510	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e560	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e5b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e600	79	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e650	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e6b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e830	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e880	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e8d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e920	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009e970	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ea60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009eab0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009eb10	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009eb70	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ebc0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ec10	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ec70	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ecc0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ed10	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ed60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009edb0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ee00	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ee50	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009eea0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ef00	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ef60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009efb0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f010	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f060	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f0b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f220	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f270	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f2c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f310	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f360	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f3c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f410	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f460	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f580	89	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f5e0	89	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f640	89	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f6a0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f700	89	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f760	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f7b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f8d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009f9f0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009fa40	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009fa90	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009faf0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009fb40	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009fb90	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009fbe0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009fc30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009fc80	79	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009fd70	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009fdc0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009fee0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ff30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x14009ff80	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0000	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0050	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a00a0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0100	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0160	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0460	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0550	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a05a0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0610	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0670	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a06d0	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0750	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a07a0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0810	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0890	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a08e0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0930	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0980	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a09d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0a20	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0aa0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0b20	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0b80	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0bf0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0c50	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0cc0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0d20	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0d90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0df0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0e50	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0ec0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0f10	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0f60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a0fb0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a10c0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1120	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1190	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a11e0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1230	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1320	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1370	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a13d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1420	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1470	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a14c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1510	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1590	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1680	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1780	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a17e0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1840	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a18a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a18f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1940	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a19a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a19f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1a40	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1ba0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1c80	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1cd0	60	11	0	0							
+0x1400a1d10	60	11	0	0							
+0x1400a1d50	60	11	0	0							
+0x1400a1d90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1df0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1e50	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1ea0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1f20	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1f80	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a1ff0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2050	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a20b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2100	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2150	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2240	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a22a0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a22f0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2340	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a23b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2410	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2490	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2510	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2570	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a25e0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2640	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a26a0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2700	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2750	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a27a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a27f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2840	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2890	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a29b0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2a20	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2a70	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2af0	60	11	0	0							
+0x1400a2b30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2ca0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2cf0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2d40	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2da0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2e00	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2e50	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2ea0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2ef0	125	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2f70	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a2fd0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3020	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3070	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a30d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3130	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3190	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a31f0	60	11	0	0							
+0x1400a3230	60	11	0	0							
+0x1400a3270	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a32d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3330	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3390	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a33e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3430	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3480	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3500	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3550	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a35c0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3620	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3680	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a36d0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3720	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a37a0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3800	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3870	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a38f0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3960	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a39e0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3a50	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3b30	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3ba0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3bf0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3cd0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3d40	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3d90	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3de0	125	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3e60	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3ed0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3f20	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3f70	125	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a3ff0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4060	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a40b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4100	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4150	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a41a0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4200	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4260	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a42e0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4350	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a43a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a43f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4440	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4520	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4590	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4600	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4670	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a46e0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4760	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a47c0	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4840	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a48c0	125	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a49d0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4c00	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4c70	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a4cd0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5470	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a54f0	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5570	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a55f0	125	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5670	125	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a56f0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5770	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a57d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5830	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5890	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a58f0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5950	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a59b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5a10	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5a70	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5ad0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5b30	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5b90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5bf0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5c50	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5cb0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5d10	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5d70	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5dd0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5e30	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5e90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5ef0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5f50	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a5fb0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a6010	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a6070	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a6370	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a63d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a6430	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a6490	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a64f0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a6550	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a65b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a6610	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a7930	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a7980	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a8e10	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a8e80	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a8ef0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a8f60	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a8fd0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a9040	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a90b0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a9120	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a9190	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a9200	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a9270	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a92e0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a9350	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a93c0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a9430	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400a94a0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ab870	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ab8e0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ab950	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ab9c0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aba30	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400abaa0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400abb10	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400abb80	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400abbf0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400abc60	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400abcd0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400abd40	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400abdb0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400abe20	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400abe90	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400abf00	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400abf70	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400abfd0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac030	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac090	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac0f0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac150	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac1b0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac210	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac270	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac2d0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac330	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac390	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac3f0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac450	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac4b0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac510	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac570	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac5d0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac650	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac740	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac7b0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac800	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac870	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac8d0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac940	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac9a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ac9f0	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aca70	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400acad0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400acb30	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400acb90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400acbf0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400acc40	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400acca0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400acd00	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400acd60	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400acdb0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ace10	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ace70	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400acec0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400acf20	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400acf80	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400acfd0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad020	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad070	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad0c0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad120	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad180	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad1e0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad240	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad2a0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad300	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad360	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad3e0	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad460	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad4c0	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad530	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad5a0	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad620	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad6a0	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad720	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad7a0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad800	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad880	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad900	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ad980	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ada00	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ada70	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400adaf0	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400adb60	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400adbd0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400adc30	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400adc90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400adcf0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400add50	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400addb0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ade10	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ade70	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aded0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400adf30	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400adf90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400adff0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae050	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae0b0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae110	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae170	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae1d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae230	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae290	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae2f0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae350	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae3b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae410	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae470	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae4d0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae530	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae590	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae5f0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae650	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae6b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae710	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae770	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae7d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae830	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae890	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae8f0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae950	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ae9b0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aea10	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aea70	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aead0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aeb30	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aeb90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aebf0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aec50	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aecb0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aed10	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aed70	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aedd0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aee40	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aeeb0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aef20	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aef90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aeff0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af050	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af0b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af110	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af170	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af1d0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af230	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af290	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af2f0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af350	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af3a0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af3f0	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af470	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af4c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af510	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af560	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af5d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af620	79	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af670	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af6f0	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af760	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af7e0	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af860	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af8d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af930	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af990	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400af9f0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400afa50	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400afab0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400afb10	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400afb70	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400afbd0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400afc30	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400afc90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400afcf0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400afd50	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400afdb0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400afe10	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400afe70	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400afed0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aff30	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400aff90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400afff0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0050	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b00b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0110	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0170	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b01d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0230	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0290	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b02f0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0350	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b03b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0410	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0470	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b04d0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0530	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0590	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b05f0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0660	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b06c0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0720	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0780	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b07e0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0840	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b08b0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0920	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0980	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b09e0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0a40	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0aa0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0b00	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0b70	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0be0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0c40	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0ca0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0d00	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0d60	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0dc0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0e20	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0e90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0ef0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0f50	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b0fb0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1010	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1070	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b10d0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1130	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b11a0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1200	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1260	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b12c0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1320	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1380	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b13e0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1440	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b14a0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1500	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1560	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b15c0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1610	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1670	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b16c0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1710	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1760	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b17b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1810	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1870	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b18c0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1910	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1960	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b19b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1a10	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1a70	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1ac0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1b10	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1b60	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1bb0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1c10	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1c70	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1cd0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1d30	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1da0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1df0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1e50	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1eb0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1f10	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1f60	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b1fe0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2030	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2090	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2110	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2190	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b21f0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2260	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b22d0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2330	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2390	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b23e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2430	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2490	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b24e0	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2550	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b25a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b25f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2640	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2690	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b26e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2730	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2820	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2870	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b28d0	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2950	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b29d0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2a30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2a80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2c00	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2d20	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2d70	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2dc0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2e20	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2e70	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2ec0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b2fc0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3010	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3060	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b30b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3100	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3150	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b31a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b31f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3240	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3290	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b32e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3330	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3380	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b33d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3420	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3470	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b34c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3510	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3560	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b35b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3750	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b37a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b37f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3840	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3890	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b38e0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3940	79	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3990	79	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3b90	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3bf0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3d10	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3d70	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3dd0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3e20	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3e90	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3f00	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3f60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b3fb0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4000	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4050	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b40a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b40f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4140	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4190	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b41e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4230	89	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4290	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b42e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4330	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4380	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b43d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4420	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4470	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b45e0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b46e0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4740	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4790	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b47e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4830	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4880	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b48d0	89	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4930	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4980	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b49d0	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4a50	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4aa0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4af0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4b40	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4b90	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4be0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4c30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4c80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4cd0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4d20	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4d70	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4dc0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4e10	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4e60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b4fa0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5000	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5060	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b50c0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5120	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5180	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b51e0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5240	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b52a0	79	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b52f0	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5370	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b53e0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5440	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b54a0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5500	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5560	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b55b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5600	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5680	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5700	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5780	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5800	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5880	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5900	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5960	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b59c0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5a30	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5a90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5af0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5b50	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5bb0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5c10	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5c60	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5cd0	125	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5d50	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5db0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5e10	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5e60	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5ed0	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5f40	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b5fb0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6030	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6090	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6100	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6160	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b61d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6220	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6290	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b62f0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6370	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b63e0	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6450	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b64b0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6530	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6590	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b65f0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6670	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b66e0	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6750	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b67c0	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6840	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b68b0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6910	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6a20	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6a80	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6ae0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6b40	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6ba0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6bf0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6c40	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6ca0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6d10	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6d60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6e70	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6ed0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6f30	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6f90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b6ff0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7050	79	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7170	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b71c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7210	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7260	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b72b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7300	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7350	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b74a0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7500	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7560	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b75c0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7620	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7680	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7700	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b77f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7840	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b78a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b79d0	89	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7a30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7a80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7ad0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7b20	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7b70	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7bc0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7c10	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7c60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7d90	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7de0	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7e60	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7ec0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7f30	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7f90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b7ff0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8050	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b80b0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8110	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8170	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b81d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8230	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8290	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b82f0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8350	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b85e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8700	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8760	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b87c0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8820	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8880	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b88e0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8940	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b89b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8a10	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8a70	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8ad0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8b30	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8b90	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8bf0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8c50	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8cb0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8d10	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8d70	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8dd0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8e30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8e80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8ed0	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8f50	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b8fb0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9000	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9070	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b90c0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9130	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b91a0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9200	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9260	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b92b0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9310	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9360	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b93b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9400	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9450	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b94a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b94f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9540	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9590	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b95e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9630	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9680	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b97a0	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9810	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9870	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b98d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b99c0	125	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9b60	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9bd0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9c40	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9ca0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9d00	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9d60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9db0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9e00	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9e60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9eb0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9f00	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9f50	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400b9fa0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba000	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba050	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba0a0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba100	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba150	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba1a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba1f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba310	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba360	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba3b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba400	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba450	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba4a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba4f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba540	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba590	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba5e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba630	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba680	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba6d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba720	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba770	89	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba7d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba820	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba990	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400ba9e0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400baa40	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400baaa0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400baaf0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bab40	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bac70	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bacd0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bad90	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400badf0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bae50	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400baec0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400baf20	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400baf80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bafd0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb020	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb070	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb0c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb110	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb160	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb1b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb200	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb250	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb2a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb420	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb480	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb4d0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb540	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb590	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb5e0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb650	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb6b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb710	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb770	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb7c0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb820	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb880	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb8e0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb940	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb990	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bb9f0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bba50	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bbaa0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bbb00	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bbb50	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bbbb0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bbc00	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bbc60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bbcb0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bbd00	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bbd50	89	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bbdb0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bbe00	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bbe60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bbeb0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bbf00	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bbf50	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc0a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc0f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc140	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc190	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc1e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc230	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc280	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc2d0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc330	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc380	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc3d0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc420	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc470	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc4c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc610	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc660	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc6b0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc790	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc7e0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc840	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc8a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc8f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc940	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bc9a0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bca00	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bca60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bcab0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bcc20	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bce70	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bcf80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bcfd0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd030	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd0a0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd110	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd180	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd1f0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd260	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd4d0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd620	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd680	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd6e0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd740	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd7a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd7f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd840	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd890	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd8e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bd930	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bda30	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bda90	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bdb10	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bdb60	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bdbd0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bdc20	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bdc90	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bdce0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bdd30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bdd80	89	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bdde0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bde30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bde80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bded0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be000	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be050	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be0a0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be100	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be150	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be1a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be1f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be240	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be290	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be2e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be330	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be380	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be4c0	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be540	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be590	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be5e0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be640	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be6a0	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be840	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be8a0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be900	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be960	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400be9c0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bea20	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bea80	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400beae0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400beb30	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400beb80	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bebd0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bec20	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bec80	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400becf0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bed50	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bedc0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bee20	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bee90	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400beef0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bef60	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400befc0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf030	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf090	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf100	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf160	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf1d0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf230	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf2a0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf300	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf370	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf3d0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf440	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf490	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf510	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf590	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf5e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf630	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf6a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf6f0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf760	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf7b0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf820	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf880	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf8e0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf940	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bf9a0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bfa00	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bfa60	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bfab0	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bfb30	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bfb90	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bfbe0	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bfc50	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bfcc0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bfd20	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bfd80	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bfdd0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bfe30	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bfe90	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400bffa0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0000	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0060	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c00c0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0120	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0190	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c01f0	125	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0270	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0380	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c03e0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0450	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c04b0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0530	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c05b0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0610	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0660	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c06d0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0730	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0830	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c08a0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0900	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0a10	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0a70	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0ac0	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0b30	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0b90	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0c00	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0c60	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0cc0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0d20	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0d70	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0dd0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0e30	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0e90	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0ef0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0f50	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0fa0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c0ff0	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1070	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c10d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1130	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1190	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c11e0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1240	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c12a0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1300	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1360	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c13c0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1420	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1480	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c14d0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1530	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1590	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c15f0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1650	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c16b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1710	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1760	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c17b0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1800	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1850	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c18a0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c18f0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1950	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c19b0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1a10	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1a70	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1ad0	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1b40	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1ba0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1c10	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1c70	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1cd0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1d40	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1dc0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1e30	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1ea0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1f00	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1f60	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c1fd0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2030	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2090	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2100	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2160	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c21d0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2240	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c22c0	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2340	113	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c23c0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2420	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2490	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c24f0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2550	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c25d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2630	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2690	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c26f0	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2760	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c27d0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2820	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2890	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c28f0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2940	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c29a0	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2a10	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2a80	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2af0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2b60	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2bd0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2c40	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2cc0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2d30	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2da0	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2e10	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2e70	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2ee0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2f50	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c2fc0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3020	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3090	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3100	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3170	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c31e0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3250	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c32c0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3330	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c33a0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3410	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3480	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c34f0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3560	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c35d0	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3640	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c36b0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3720	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3770	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c37e0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3850	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c38c0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3930	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3990	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c39f0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3a70	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3b80	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3be0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3c30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3d20	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3d80	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3df0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3e40	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3ea0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c3f00	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4010	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4060	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c40b0	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4120	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4190	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4200	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4260	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4350	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c43b0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4400	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4520	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4570	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c45e0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4640	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c46b0	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4720	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4780	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c47d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4830	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4890	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c48e0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4940	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4990	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c49e0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4a30	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4a90	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4af0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4b50	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4e40	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4e90	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4f10	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4f80	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c4fe0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5040	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c50a0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5100	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5160	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c51c0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5210	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5270	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c52f0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5370	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c53d0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5430	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5490	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c54f0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5550	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c55b0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5610	125	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5690	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c56f0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5750	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c57b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5810	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5870	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c58d0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5930	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5990	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c59f0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5a50	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5ab0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5b10	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5b70	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5bc0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5c20	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5c80	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5cf0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5d40	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5da0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5df0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5e50	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5ea0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5f00	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5f60	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c5fc0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6020	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6070	127	32	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c60f0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6150	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c61d0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6240	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c62a0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c62f0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6340	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c63c0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6420	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6470	97	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c64e0	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6540	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6590	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c65e0	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6650	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c66b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6710	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6760	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c67c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6810	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6880	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c68e0	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6940	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c69b0	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6a30	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6aa0	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6b10	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6b80	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6bf0	99	24	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6c60	107	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6cd0	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6d30	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6d90	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6df0	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6e70	91	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6ed0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6f20	81	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c6f80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7070	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c70c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7110	119	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7190	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c71e0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c72c0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c73b0	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7420	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7480	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c74d0	121	30	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7550	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c75b0	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7610	111	28	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7680	85	20	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c76e0	60	11	0	0							
+0x1400c7720	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7770	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c77c0	77	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7810	60	11	0	0							
+0x1400c7850	60	11	0	0							
+0x1400c7890	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7900	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7960	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c79c0	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7a20	105	26	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7a90	83	19	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7af0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7b40	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7b90	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7be0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7d30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7d80	93	22	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7de0	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7e30	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					
+0x1400c7e80	73	18	0	1		registers a stat calculator: key, evaluator, dependency keys					

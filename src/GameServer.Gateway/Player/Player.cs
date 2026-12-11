@@ -210,6 +210,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>When and from where a projectile skill releases its shot; null: half the attack time, 1.5 cells ahead at
     /// the default height (no rig data for the variety).</summary>
     public MonsterRelease? Release { get; init; }
+    /// <summary>Explicit impact/aim cell for scripted actions such as a boss beam endpoint or slam. Null aims at the target actor.</summary>
+    public (int X, int Y)? AimCell { get; init; }
     /// <summary>The granted effect whose rig contact is selected for each ordered action. Null for a scripted release.</summary>
     public int? ReleaseEffect { get; init; }
     /// <summary>The kit skill's granted effect (BossKits): a weapon-stanced monster times its contact by the clip its stance

@@ -1,0 +1,41 @@
+va	size	lines	callers	callees	strings
+0x140064e50	763	77	0	0	BaseEventsStatic
+0x1400912b0	590	116	0	0	return
+0x140d09b60	1061	246	0	0	Aotearoa; ustralia
+0x140d5bb60	1446	270	0	0	league; steam_display
+0x140dca680	1391	210	0	0	PlayerTrade; SellingItem
+0x140f43bf0	588	139	0	0	CaptureTexture; Decompress
+0x140f43ef0	545	94	0	0	CaptureTexture; SaveToDDSFile
+0x140f64320	1313	182	0	0	outofmem; unsupported
+0x140ff4b60	1498	249	0	0	ReverbSend; SoundEffect
+0x141108340	935	127	0	0	ground_materials; transform_shader
+0x14110e840	1562	235	0	0	transform_shader_in_cur; transform_shader_in_prev
+0x141116ae0	969	134	0	0	SV_DispatchThreadID; SV_GroupID
+0x141156830	744	140	0	0	Disabled; Vulkan
+0x141189f30	526	89	0	0	input1_4.dll; xinput9_1_0.dll
+0x1411988e0	1112	180	0	0	egacy_Water; onsplashyFlowingWater
+0x141209300	669	137	0	0	EncodingLookupArray; PaddingByte
+0x141227aa0	677	104	0	0	PublicExponent; odulus
+0x1412f5d50	1187	192	0	0	rostnova; waternova
+0x1412f9b30	1331	203	0	0	beam_loop; beam_start
+0x141305690	863	110	0	0	arrow_end; lightning_end
+0x14135cf40	1216	148	0	0	castEnd; shield
+0x141375b70	1326	183	0	0	oting_up; rojectile_attach
+0x1413760a0	1243	210	0	0	falling_down; rojectile_attach
+0x141397040	681	93	0	0	lady_end; vanish
+0x1413a7a40	907	157	0	0	X_Shield; skelekingsheild_start
+0x1413ac840	773	126	0	0	hase3_uberbreath_right; phase3_uberbreath_left
+0x1413accc0	1120	165	0	0	hase3_uberbreath_right; phase3_uberbreath_left
+0x1413c82c0	1759	250	0	0	oting_up; rojectile_attach
+0x1413f4970	1550	287	0	0	d_B_jntBnd; heart_main_jntBnd
+0x141435c10	1260	212	0	0	falling_down; rojectile_attach
+0x141454b30	963	158	0	0	jnt_R_hand; spine_3
+0x14145a510	1065	259	0	0	curse_temporal_chains_talisman; temporal_chains_slow_bubble
+0x141475a40	1057	189	0	0	pinner_spinsheildexplode; spinnerVaal_spinsheildexplode
+0x1414c5b00	1140	170	0	0	burninghammer_explode; icehammer_explode
+0x1414d4da0	659	82	0	0	storm_idle; stormcloudaoe_loop
+0x1414e86d0	1229	200	0	0	Jnt_spine02; jnt_neck
+0x141510c00	592	124	0	0	DeathTime; epkFX_FadeTIME
+0x14151d120	813	123	0	0	Activate; Casting
+0x14157af10	1503	334	0	0	effect_params; muddle_tex
+0x1418a2330	804	150	0	0	effect_params; muddle_tex

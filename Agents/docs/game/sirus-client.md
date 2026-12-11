@@ -60,9 +60,10 @@ vtable (and `0x14323e408` again). Second tables: maze `+0x318` `0x14337c858`, `+
 has no base ctor: its class ctor calls `0x1419e9b10` with `0x3489` itself and swaps `0x1435885c8` for `0x1433801b8`.
 
 Every class ctor (and the first pass's `0x141985ce0`) begins the same way: when its flag is 0 it asks the actor for
-properties `0x36c`, `0x14c` and `0x35a` in turn and, on the first non-zero answer, builds a shared class instead
-(`0x1419e5860`, `0x1419e5900`, `0x1419e59b0`; vtables `0x1434c2db8`, `0x1434b9af0`, `0x1434c2350`). Only when all three
-are 0, or the flag is set, does it allocate its own size and build the `Orion*` class. The `0x1ab` path passes flag 0.
+stats `0x36c` (`is_remote_mine`, row 875), `0x14c` (`is_trap`, row 331) and `0x35a` (`is_totem`, row 857) in turn and,
+on the first non-zero answer, builds a shared class instead (`0x1419e5860`, `0x1419e5900`, `0x1419e59b0`; vtables
+`0x1434c2db8`, `0x1434b9af0`, `0x1434c2350`). Monster/Sirus actors return 0 for all three, so they allocate their own
+size and build the `Orion*` class. The `0x1ab` path passes flag 0.
 
 ### The collectors' art rows
 
@@ -80,8 +81,10 @@ The collectors fill a resource list: `MiscAnimated` by `HASH32` (`0x141e52b30`, 
 
 `GroundEffectTypes` 17 `OrionMeteor` names `BuffDefinitions` 1449 `atlas_orion_meteor_ground` and 232; `GroundEffects`
 159 (type 17) is `destruction_assets/meteors/meteor_ground.ao`, `loop`, ending `fadeout`. The BeamSweep and BeamBomb
-collectors also push two row indices each (`0xe3`/`0xe4` and `0xef`/`0xf0`) into a table of 0x30-byte rows
-(`0x14230aa10`, pushed with `0x141e52fb0`).
+collectors also push two row indices each (`0xe3`/`0xe4` = `MiscBeams` 227/228 `AtlasExileOrionFusionBeam` /
+`AtlasExileOrionNukeBeam`, and `0xef`/`0xf0` = `MiscBeams` 239/240 `AtlasExileOrionBeamBombChargeBeam` /
+`AtlasExileOrionBeamBombBeam`) into the `MiscBeams` table of `0x30`-byte rows (`0x14230aa10`, pushed with
+`0x141e52fb0`).
 
 ## The geometry art chain
 
@@ -138,8 +141,8 @@ live client draws only `spam_beam.ao`'s ring at the hand (`beam_flash`), no beam
 ## The barrage (8098 / 8099)
 
 **Class `EmptyActionSpell`** (`ActionTypes` 732, `HASH16` 18594 `0x48a2`; `ActiveSkills` 1130). Factory
-`0x1419bf0b0`, size 0x348, base ctor `0x1419cf930`, vtable `0x1434bbfc8`. `EmptyActionSpell2/3/5` (`0x1419c6500`,
-`0x1419c66a0`, `0x1419c6840`) build the name `"EmptyActionSpell"` + a number at run time, hash it, and use the same
+`0x1419bf0b0`, size 0x348, base ctor `0x1419cf930`, vtable `0x1434bbfc8`. `EmptyActionSpell2/3/4/5` (`0x1419c69e0`,
+`0x1419c6840`, `0x1419c66a0`, `0x1419c6500`) build the name `"EmptyActionSpell"` + a number at run time, hash it, and use the same
 base ctor and vtable: one class, several type numbers.
 
 - Start (`0x1419cfab0`) appends `"_start"` to the name at `+0x330` and plays it by name (`0x1419cfcf0` on `+0x318`).
@@ -194,6 +197,48 @@ four trails are attached to the clip's `curve_01..04` bone groups; this is a for
 A server hit simulation for 8098/8099 must snapshot the action's facing vector at cast start and use that same endpoint
 for both the beam art and damage. Updating the endpoint from the player's later positions turns the volley into a
 tracking beam the client animation does not describe.
+
+## The apparition's whole kit (8379, 18 granted effects)
+
+`MonsterVarieties` 8379 `AtlasExile5ApparitionDetached` grants 18 effects, and only three of them are the skills the
+controller casts at the players. The rest are the machinery behind those three, plus two mechanics the server had not
+used. Every row below is `_row` in `GrantedEffects`, read 2026-12-06.
+
+| effect | id | `ActiveSkill` | cast | what it is |
+|---|---|---|---|---|
+| 10967 / 10968 / 10969 | `AtlasOrionBeamSweepNoFinalExplosionShort/Medium/Long` | 1569 `orion_beam_sweep` | 4200 ms | the sweep, three arm lengths (23/46/69 cells) |
+| 10970 / 10971 / 10972 | the same three, `...Uber` | 1569 | 4200 ms | the level-85 twins, animation `51` instead of `15` |
+| 10954 | `AtlasExilesOrionCreateGeysersSmall` | 1449 | 3500 ms | the fire geysers (`Geyser_small_01`) |
+| 10956 | `AtlasExilesOrionCreateMeteorsSmall` | 1449 | 2170 ms | the lightning meteor shower (`meteor_shower_small_01`) |
+| 9849 | `AtlasExileOrionSpawnGeysers` | 1377 `spawn_object` | 1000 ms | spawns the geyser objects the geysers erupt from |
+| 7032 / 7033 | `AtlasExileOrionGeyserImpact` / `...Initial` | 1242 `geometry_spell` | 1000 ms | the geyser's own damage rows (30% phys→fire, 30%→lightning, `is_area_damage`) |
+| 9685 / 9687 | `AtlasExilesOrionGeyserWaveSmall` / `...DoodadsSmall` | 1357 `execute_geal` | 1000 ms | the geyser's ground wave and its doodad variant, no stats of their own |
+| 10945 | `AtlasOrionMeteorGroundEffect` | 1570 `orion_meteor` | 1000 ms | **permanent** ground fire (`atlas_orion_meteor_ground`) |
+| 10946 | `AtlasOrionMeteorGroundEffectTemp` | 1570 | 1000 ms | the same ground fire with `base_skill_effect_duration` 6000, i.e. **6 s** and then it is gone |
+| 5905 | `AtlasOrionFaceLastTarget` | 852 `face_last_target` | 10 ms | turns him to face the target; no art |
+| 6832 | `AtlasOrionApparitionShield` | 1115 `add_buff_to_target` | 2000 ms | **`BuffDefinitions` 1464 `atlas_orion_immunity` — "You cannot be Damaged", 10 s** |
+| 3629 | `SSMOrionApparitionSummonDeathZone` | 499 `summon_specific_monsters_on_self` | 1000 ms | summons the death zone (the `AtlasExile5Wild` storm rows) on himself |
+
+Three of those are mechanics rather than helpers, and the server had used none of them:
+
+- **10946 is not a duplicate of 10945.** Both place `atlas_orion_meteor_ground`, but 10946 carries
+  `base_skill_effect_duration` 6000 in its stat set, so its ground lasts six seconds. The server had been placing 10945
+  everywhere, which is the permanent row, so the apparition's meteors left fire that never went out. The patch that
+  tracks the ground carries the effect that placed it, so the damage is read from that row rather than a fixed 10945.
+- **6832 makes the apparition immune for ten seconds.** It is `add_buff_to_target` with `BuffDefinitions` 1464, whose
+  description is "You cannot be Damaged" and whose category is `Protective Shield`. Nothing in the client casts it: the
+  apparition's `.ot` has eleven states shared with the body and no phase machine, so the controller owns the timing. The
+  stat is applied through `EncounterStats`, which is the layer `Combat` already tests for `base_cannot_be_damaged` (the
+  Divine shrine's aura uses the same one) and which can change after the monster spawned — the monster's own
+  `Mods.Effects` is fixed at spawn and cannot carry a timed shield.
+- **3629 brings a storm of his own.** `SummonSpecificMonsters` with stat set 3638: `number_of_monsters_to_summon` 1 of
+  `MonsterVarieties` 3284 `AtlasExile5DeathZoneApparition` at radius `-99%`, i.e. on the caster. That row's kit is the
+  mobile storm's (3282) minus `10981`/`10982` plus `6835`, so it needs its own variety entry — the arena's two storm
+  rows do not cover it.
+
+`5905 AtlasOrionFaceLastTarget` (`face_last_target`, 10 ms, no art) is the turn before a skill: the action carries no
+direction, so without it he fires at the player while still facing wherever he arrived from. The angle is
+`atan2(dx, -dy)`, the expression the corridor's facing uses.
 
 ## The apparition's sweep (10941, 10967-10972)
 

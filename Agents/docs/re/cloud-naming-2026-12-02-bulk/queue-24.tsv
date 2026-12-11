@@ -1,0 +1,2001 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslots	reachable	literal	slot
+0x142dcffb0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dcffbc	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dcffc8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dcffd4	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dcffe0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dcffec	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dcfff8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0004	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0010	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd001c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0028	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0040	12	27	0	0		object cleanup releasing UI assets at +0x238 and +0x2c8 and the wide string at +0x2a0					
+0x142dd004c	19	34	0	0							
+0x142dd005f	19	30	0	0							
+0x142dd0072	19	30	0	0							
+0x142dd0085	19	24	0	0		Destructor helper					
+0x142dd0098	19	24	0	0		Destructor helper					
+0x142dd00ab	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd00c0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd00cc	12	19	0	0		Ship Information panel constructor helper					
+0x142dd00d8	12	19	0	0		Ship Information panel constructor helper					
+0x142dd00e4	12	19	0	0		Ship Information panel constructor helper					
+0x142dd00f0	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0100	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd010c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd0118	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd0138	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd0150	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd015c	12	34	0	0							
+0x142dd0168	12	34	0	0							
+0x142dd0174	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd0180	12	23	0	0							
+0x142dd0190	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd019c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd01a8	12	19	0	0		Ship Information panel constructor helper					
+0x142dd01b4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd01c0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd01cc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd01ec	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd01f8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd0204	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd0210	12	29	0	0							
+0x142dd021c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0228	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0234	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0240	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd024c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0258	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0264	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0270	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd027c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0288	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0294	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd02a0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd02ac	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd02b8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd02c4	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd02d0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd02dc	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd02e8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd02f4	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0300	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd030c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0318	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0330	47	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd035f	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142dd038b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0397	12	19	0	0		Ship Information panel constructor helper					
+0x142dd03a3	12	19	0	0		Ship Information panel constructor helper					
+0x142dd03af	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd03bb	44	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd03e7	47	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0416	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0422	44	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd044e	47	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd047d	52	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd04b1	49	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd04e2	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd04ee	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd04fa	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0506	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd0520	12	29	0	0							
+0x142dd052c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0538	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0544	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0550	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd055c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0568	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0580	12	18	0	0							
+0x142dd058c	19	43	0	0							
+0x142dd059f	19	19	0	0		village helper					
+0x142dd05b2	16	23	0	0		UI element destructor helper					
+0x142dd05c2	16	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142dd05d2	19	14	0	0		Frees memory					
+0x142dd05e5	16	23	0	0		UI element destructor helper					
+0x142dd05f5	16	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142dd0605	19	14	0	0		Frees memory					
+0x142dd0618	19	24	0	0		Destructor helper					
+0x142dd062b	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0637	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0650	16	14	0	0							
+0x142dd0660	16	26	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142dd0670	12	15	0	0							
+0x142dd067c	12	26	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142dd0688	16	21	0	0		UI element destructor helper					
+0x142dd0698	16	26	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142dd06a8	12	11	0	0		Frees memory					
+0x142dd06b4	16	21	0	0		UI element destructor helper					
+0x142dd06c4	16	26	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142dd06d4	12	11	0	0		Frees memory					
+0x142dd06e0	12	16	0	0		Action dispatcher helper					
+0x142dd06f0	12	67	0	0		UI destructor: detaches the +0x330 child, unlinks the +0x3e8 token and releases owned UI state					
+0x142dd06fc	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0708	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0720	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd0730	12	28	0	0		aggregate destructor releasing trailing state and a wide-string block helper					
+0x142dd0740	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd074c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0758	12	28	0	0							
+0x142dd0770	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd077c	12	14	0	0		Kalguur village helper					
+0x142dd0788	12	25	0	0							
+0x142dd0794	16	14	0	0		Kalguur village helper					
+0x142dd07b0	12	14	0	0		Kalguur village helper					
+0x142dd07c0	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd07cc	12	23	0	0							
+0x142dd07e0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd07ec	12	34	0	0							
+0x142dd0800	12	28	0	0							
+0x142dd080c	12	28	0	0							
+0x142dd0820	12	18	0	0							
+0x142dd082c	19	17	0	0							
+0x142dd0840	12	18	0	0							
+0x142dd084c	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0860	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd086c	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd0878	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd0884	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd0890	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd089c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd08a8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd08b4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd08c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd08d0	12	19	0	0		village helper					
+0x142dd08dc	12	19	0	0		village helper					
+0x142dd08f0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd0910	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd0920	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd092c	12	100	0	0		Releases the UI asset					
+0x142dd0940	12	44	0	0							
+0x142dd094c	12	38	0	0							
+0x142dd0960	12	32	0	0		cleanup: frees the allocation at +8->+0x18, zeros its triple, then frees the +8 allocation					
+0x142dd0970	12	24	0	0							
+0x142dd0980	12	24	0	0							
+0x142dd0990	12	44	0	0							
+0x142dd099c	12	16	0	0							
+0x142dd09b0	12	44	0	0							
+0x142dd09bc	12	16	0	0							
+0x142dd09d0	12	19	0	0							
+0x142dd09e0	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd09ec	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd0a00	12	44	0	0							
+0x142dd0a0c	16	24	0	0		Area-detail UI deleting destructor helper					
+0x142dd0a1c	16	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142dd0a30	51	15	0	3		Bestiary creature page ctor helper; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd0a70	12	38	0	0							
+0x142dd0a7c	12	16	0	0							
+0x142dd0a90	68	22	0	4		construct byte string view from a null-terminated string: store pointer and measured length; with thread-safe static cleanup registration and fatal failure paths helper					
+0x142dd0ae0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd0aec	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd0b00	53	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd0b40	12	39	0	0							
+0x142dd0b4c	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd0b60	12	20	0	0							
+0x142dd0b6c	12	19	0	0		??1_Lockit@std@@QEAA@XZ					
+0x142dd0b78	16	16	0	0							
+0x142dd0b88	16	16	0	0							
+0x142dd0b98	16	16	0	0							
+0x142dd0ba8	16	16	0	0							
+0x142dd0bb8	16	16	0	0							
+0x142dd0bc8	16	16	0	0							
+0x142dd0bd8	12	35	0	0		Frees the CRT block					
+0x142dd0bf0	12	18	0	0							
+0x142dd0bfc	19	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0c0f	19	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0c22	19	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0c35	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd0c41	12	19	0	0		Ship Information panel constructor helper					
+0x142dd0c4d	12	19	0	0		Ship Information panel constructor helper					
+0x142dd0c59	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd0c65	12	19	0	0		Ship Information panel constructor helper					
+0x142dd0c71	12	19	0	0		Ship Information panel constructor helper					
+0x142dd0c80	12	18	0	0							
+0x142dd0c8c	19	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0c9f	19	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0cb2	19	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0cd0	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0cdc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0ce8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0cf4	12	19	0	0							
+0x142dd0d00	12	16	0	0		Action dispatcher helper					
+0x142dd0d0c	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0d18	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0d30	12	19	0	0		Ship Information panel constructor helper					
+0x142dd0d3c	12	19	0	0		Ship Information panel constructor helper					
+0x142dd0d48	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd0d60	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd0d6c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0d80	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd0d8c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd0d98	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0da4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0db0	12	19	0	0							
+0x142dd0dbc	12	16	0	0		Action dispatcher helper					
+0x142dd0dc8	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0de0	12	39	0	0		UI teardown: releases six asset handles and cleans embedded states at +0x298/+0x240 before base destruction					
+0x142dd0dec	19	22	0	0							
+0x142dd0dff	19	14	0	0		Kalguur village helper					
+0x142dd0e12	19	31	0	0							
+0x142dd0e25	19	31	0	0							
+0x142dd0e38	19	38	0	0							
+0x142dd0e4b	19	14	0	0							
+0x142dd0e5e	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0e6a	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0e76	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0e82	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0e8e	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0e9a	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0ea6	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0eb2	12	41	0	0		Release eight UI asset handles at +0x08 through +0x78 in 0x10-byte strides					
+0x142dd0ebe	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0eca	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd0ed6	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd0ee2	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd0eee	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd0efa	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd0f06	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0f12	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0f1e	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0f2a	12	19	0	0		Ship Information panel constructor helper					
+0x142dd0f36	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd0f42	12	19	0	0		Ship Information panel constructor helper					
+0x142dd0f4e	12	19	0	0		Ship Information panel constructor helper					
+0x142dd0f5a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0f66	12	19	0	0		Ship Information panel constructor helper					
+0x142dd0f72	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd0f7e	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0f8a	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0f96	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd0fa2	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0fae	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd0fba	12	19	0	0		village helper					
+0x142dd0fc6	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0fd2	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd0fde	12	19	0	0		Ship Information panel constructor helper					
+0x142dd0fea	12	19	0	0		Ship Information panel constructor helper					
+0x142dd1000	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd100c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd1018	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd1024	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd1030	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142dd1040	12	30	0	0							
+0x142dd104c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd1058	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1064	12	30	0	0							
+0x142dd1070	12	16	0	0							
+0x142dd107c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd1088	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1094	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd10a0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd10ac	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd10b8	12	34	0	0							
+0x142dd10c4	12	15	0	0							
+0x142dd10d0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd10dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd10e8	12	34	0	0							
+0x142dd10f4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1100	12	34	0	0							
+0x142dd110c	12	18	0	0		Action dispatcher helper					
+0x142dd1120	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd112c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1138	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd1144	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1150	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd115c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd1168	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd1174	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd1180	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd118c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd11a0	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142dd11ac	16	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142dd11bc	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd11cc	19	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd11e0	12	34	0	0							
+0x142dd11ec	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd11f8	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd1204	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd1210	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd121c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd1228	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1234	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd1240	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd1250	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1280	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd128c	12	44	0	0							
+0x142dd1298	12	44	0	0							
+0x142dd12b0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd12bc	44	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd12e8	44	20	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1314	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd1320	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd1330	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd133c	47	13	0	1		Destroys the wide string					
+0x142dd136b	44	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1397	47	13	0	1		Destroys the wide string					
+0x142dd13c6	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd13d2	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd13de	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd13ea	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd13f6	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd1402	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd140e	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd141a	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd1430	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd143c	12	16	0	0		Action dispatcher helper					
+0x142dd1448	12	16	0	0		Action dispatcher helper					
+0x142dd1454	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1460	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd146c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1478	47	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd14a7	47	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd14d6	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd14e2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd14ee	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd14fa	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1506	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1512	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd151e	12	19	0	0		village helper					
+0x142dd152a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1536	12	16	0	0		Action dispatcher helper					
+0x142dd1542	12	16	0	0		Action dispatcher helper					
+0x142dd154e	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142dd155a	12	16	0	0		Action dispatcher helper					
+0x142dd1566	12	44	0	0							
+0x142dd1572	12	16	0	0		Action dispatcher helper					
+0x142dd157e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd158a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1596	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd15a2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd15ae	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd15ba	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd15c6	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd15d2	12	16	0	0		Action dispatcher helper					
+0x142dd15de	12	16	0	0		Action dispatcher helper					
+0x142dd15ea	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142dd15f6	12	16	0	0		Action dispatcher helper					
+0x142dd1602	12	44	0	0							
+0x142dd160e	12	16	0	0		Action dispatcher helper					
+0x142dd161a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1626	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1632	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd163e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd164a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1656	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1670	12	29	0	0							
+0x142dd167c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1688	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1694	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd16a0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd16ac	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd16b8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd16c4	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd16d0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd16dc	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd16e8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd16f4	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1700	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd170c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd1720	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142dd1740	12	24	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142dd1760	12	14	0	0							
+0x142dd1770	12	43	0	0		UI teardown: destroy wide strings, release the +0x5c8 asset group, and dispose children +0x448/+0x450					
+0x142dd177c	19	50	0	0		Looks the key up in the global hash table					
+0x142dd178f	19	50	0	0		Looks the key up in the global hash table					
+0x142dd17a2	19	31	0	0		Destroys the wide string					
+0x142dd17b5	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd17d0	12	43	0	0		UI teardown: destroy wide strings, release the +0x5c8 asset group, and dispose children +0x448/+0x450					
+0x142dd17dc	19	50	0	0		Looks the key up in the global hash table					
+0x142dd17ef	19	50	0	0		Looks the key up in the global hash table					
+0x142dd1802	12	31	0	0		Destroys the wide string					
+0x142dd180e	19	31	0	0		Destroys the wide string					
+0x142dd1821	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd1840	12	30	0	0							
+0x142dd184c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1858	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd1870	12	29	0	0							
+0x142dd187c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1888	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd18a0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd18ac	12	47	0	0		cleanup of wide strings at +0, +0x58, +0x218 and +0x2b8, and shared handles at +0x40 and +0x50					
+0x142dd18c0	12	30	0	0							
+0x142dd18cc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd18d8	12	30	0	0							
+0x142dd18f0	52	14	0	1		duration text formatter helper					
+0x142dd1930	12	15	0	0							
+0x142dd193c	38	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1970	12	34	0	0		two-buffer teardown: frees accounted allocations at +0x18 and +0x8					
+0x142dd1980	12	45	0	0							
+0x142dd1990	41	13	0	1							
+0x142dd19b9	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd19c5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd19d1	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd19dd	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd19e9	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd19f5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1a01	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1a0d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1a20	12	11	0	0		Kalguur village helper					
+0x142dd1a2c	12	11	0	0		Kalguur village helper					
+0x142dd1a38	12	12	0	0							
+0x142dd1a50	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd1a5c	12	28	0	0							
+0x142dd1a68	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd1a80	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd1a8c	12	18	0	0							
+0x142dd1a98	19	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd1aab	19	14	0	0		Kalguur village helper					
+0x142dd1abe	19	18	0	0		UI reading the active passive slot helper					
+0x142dd1ad1	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1add	12	19	0	0		Ship Information panel constructor helper					
+0x142dd1ae9	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1b00	12	19	0	0							
+0x142dd1b0c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1b20	12	18	0	0							
+0x142dd1b2c	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd1b3f	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd1b52	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1b5e	12	19	0	0		Ship Information panel constructor helper					
+0x142dd1b6a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1b76	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1b82	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1b8e	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1b9a	12	19	0	0		Ship Information panel constructor helper					
+0x142dd1ba6	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1bb2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1bbe	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1bca	12	19	0	0		Ship Information panel constructor helper					
+0x142dd1bd6	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1be2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1bee	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1bfa	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1c06	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1c12	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1c1e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1c2a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1c36	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1c42	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1c4e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1c5a	12	29	0	0							
+0x142dd1c66	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1c72	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1c7e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1c8a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1ca0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1cac	12	39	0	0		UI teardown: releases six asset handles and cleans embedded states at +0x298/+0x240 before base destruction					
+0x142dd1cb8	19	50	0	0		Looks the key up in the global hash table					
+0x142dd1ccb	19	14	0	0		Kalguur village helper					
+0x142dd1cde	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd1cf1	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd1d04	19	14	0	0		Kalguur village helper					
+0x142dd1d17	19	14	0	0		Kalguur village helper					
+0x142dd1d2a	19	25	0	0		callback detachment helper					
+0x142dd1d3d	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1d49	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1d55	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1d61	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1d6d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1d79	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1d90	12	19	0	0		Ship Information panel constructor helper					
+0x142dd1d9c	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1db0	44	13	0	1		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1ddc	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1df0	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142dd1dfc	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142dd1e08	12	29	0	0							
+0x142dd1e20	12	11	0	0		Kalguur village helper					
+0x142dd1e2c	12	16	0	0		Action dispatcher helper					
+0x142dd1e38	12	22	0	0							
+0x142dd1e44	12	11	0	0		Kalguur village helper					
+0x142dd1e50	12	16	0	0		Action dispatcher helper					
+0x142dd1e5c	45	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142dd1e89	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd1e95	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd1ea1	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142dd1eb0	12	19	0	0		Ship Information panel constructor helper					
+0x142dd1ebc	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1ec8	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1ed4	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1ee0	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1eec	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1ef8	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1f04	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1f10	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd1f1c	12	11	0	0		Kalguur village helper					
+0x142dd1f30	59	11	0	0							
+0x142dd1f70	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd1f7c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1f88	12	26	0	0							
+0x142dd1f94	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd1fa0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd1fac	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd1fc0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd1fe0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd1ffd	12	28	0	0							
+0x142dd2010	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd202d	12	10	0	0							
+0x142dd2039	12	18	0	0		Action dispatcher helper					
+0x142dd2050	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd206d	12	10	0	0							
+0x142dd2079	12	18	0	0		Action dispatcher helper					
+0x142dd2085	12	19	0	0							
+0x142dd20a0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd20bd	12	10	0	0							
+0x142dd20c9	12	18	0	0		Action dispatcher helper					
+0x142dd20d5	12	19	0	0							
+0x142dd20e1	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd20f1	16	36	0	0							
+0x142dd2110	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd212d	12	10	0	0							
+0x142dd2139	12	18	0	0		Action dispatcher helper					
+0x142dd2145	12	19	0	0							
+0x142dd2160	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd217d	12	10	0	0							
+0x142dd2189	12	18	0	0		Action dispatcher helper					
+0x142dd21a0	12	18	0	0		Action dispatcher helper					
+0x142dd21ac	12	18	0	0		Action dispatcher helper					
+0x142dd21b8	12	17	0	0							
+0x142dd21c4	12	18	0	0		Action dispatcher helper					
+0x142dd21d0	12	18	0	0		Action dispatcher helper					
+0x142dd21dc	12	17	0	0							
+0x142dd21e8	12	18	0	0		Action dispatcher helper					
+0x142dd21f4	12	18	0	0		Action dispatcher helper					
+0x142dd2200	12	17	0	0							
+0x142dd2210	12	12	0	0							
+0x142dd221c	12	13	0	0		Destroys the narrow string					
+0x142dd2230	12	12	0	0							
+0x142dd223c	12	13	0	0							
+0x142dd2250	12	12	0	0							
+0x142dd225c	12	13	0	0							
+0x142dd2268	12	35	0	0		free helper					
+0x142dd2274	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd2294	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd22a0	12	18	0	0		UI reading the active passive slot helper					
+0x142dd22ac	12	26	0	0							
+0x142dd22b8	12	26	0	0							
+0x142dd22d0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd22dc	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd22f0	12	30	0	0							
+0x142dd22fc	12	30	0	0							
+0x142dd2310	12	18	0	0							
+0x142dd231c	19	50	0	0		Looks the key up in the global hash table					
+0x142dd232f	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd2342	19	34	0	0		0x60-stride vector teardown: visit each element, free accounted backing and reset pointer triple					
+0x142dd2355	19	36	0	0		destroy 0x70-byte rows, free accounted backing and reset pointer triple					
+0x142dd2368	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd237b	19	37	0	0							
+0x142dd238e	19	39	0	0		Destroy vector of 0x78-byte records: narrow strings at +0/+0x20 and wide string at +0x40					
+0x142dd23a1	19	37	0	0							
+0x142dd23b4	19	14	0	0		Kalguur village helper					
+0x142dd23c7	19	14	0	0		Kalguur village helper					
+0x142dd23da	19	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd23ed	19	37	0	0							
+0x142dd2400	19	14	0	0		Kalguur village helper					
+0x142dd2413	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd241f	12	19	0	0		Ship Information panel constructor helper					
+0x142dd242b	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd2437	12	19	0	0		Ship Information panel constructor helper					
+0x142dd2443	12	30	0	0							
+0x142dd244f	12	19	0	0		Ship Information panel constructor helper					
+0x142dd245b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2467	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2473	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd247f	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd248b	12	19	0	0		Ship Information panel constructor helper					
+0x142dd2497	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd24a3	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd24af	12	19	0	0		Ship Information panel constructor helper					
+0x142dd24bb	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd24c7	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd24d3	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd24df	12	19	0	0		Ship Information panel constructor helper					
+0x142dd24eb	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd24f7	12	19	0	0		Ship Information panel constructor helper					
+0x142dd2503	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd250f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd251b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2527	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2533	12	19	0	0		Ship Information panel constructor helper					
+0x142dd253f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd254b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2557	12	19	0	0		Ship Information panel constructor helper					
+0x142dd2563	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd256f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd257b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2587	12	19	0	0		Ship Information panel constructor helper					
+0x142dd2593	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd259f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd25ab	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd25b7	12	29	0	0							
+0x142dd25d0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd25dc	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd25ec	16	34	0	0		0x40-byte row vector teardown: visit +8 members, free accounted storage and reset pointer triple					
+0x142dd25fc	16	37	0	0		0x40-record vector teardown: destroys each +0 string and +0x20 nested vector, frees storage, and zeros pointers					
+0x142dd260c	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd261c	19	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd262f	19	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2642	19	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2660	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd266c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2678	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2684	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd2690	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd269c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd26a8	12	21	0	0							
+0x142dd26b4	12	18	0	0		Trade-market resource handler helper					
+0x142dd26c0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd26cc	47	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd26fb	47	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd272a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2736	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2742	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd274e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd275a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2766	12	30	0	0							
+0x142dd2772	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd2792	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd279e	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd27be	12	30	0	0							
+0x142dd27ca	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd27e7	12	30	0	0							
+0x142dd27f3	12	15	0	0							
+0x142dd27ff	12	19	0	0		Ship Information panel constructor helper					
+0x142dd280b	12	30	0	0							
+0x142dd2817	12	11	0	0		Kalguur village helper					
+0x142dd2823	12	11	0	0		Kalguur village helper					
+0x142dd2830	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd283c	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd2848	12	19	0	0		Ship Information panel constructor helper					
+0x142dd2854	12	19	0	0		Ship Information panel constructor helper					
+0x142dd2860	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd286c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2878	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd2890	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd289c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd28a8	12	30	0	0							
+0x142dd28b4	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd28c0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd28cc	12	30	0	0							
+0x142dd28e0	12	36	0	0		0x60-stride vector teardown helper					
+0x142dd28ec	44	20	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2918	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2924	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2930	12	19	0	0		Ship Information panel constructor helper					
+0x142dd293c	12	19	0	0		Ship Information panel constructor helper					
+0x142dd2950	41	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2979	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd2985	12	19	0	0		Ship Information panel constructor helper					
+0x142dd2991	12	19	0	0		Ship Information panel constructor helper					
+0x142dd299d	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd29a9	12	16	0	0		Action dispatcher helper					
+0x142dd29b5	12	19	0	0		Ship Information panel constructor helper					
+0x142dd29c1	12	30	0	0							
+0x142dd29cd	12	30	0	0							
+0x142dd29d9	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2a02	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2a0e	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2a1a	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd2a30	12	30	0	0							
+0x142dd2a3c	12	30	0	0							
+0x142dd2a48	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2a80	12	51	0	0		Destructor: frees +0x58 buffer, releases +0x30 shared control block and destroys the leading narrow string					
+0x142dd2a8c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2a98	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2ab0	12	18	0	0		Trade-market resource handler helper					
+0x142dd2abc	12	15	0	0							
+0x142dd2ac8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2ae0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd2afd	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2b10	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd2b30	12	30	0	0							
+0x142dd2b40	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2b4c	12	11	0	0		Kalguur village helper					
+0x142dd2b58	12	11	0	0		Kalguur village helper					
+0x142dd2b64	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd2b70	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd2b7c	12	11	0	0		Kalguur village helper					
+0x142dd2b88	12	13	0	0							
+0x142dd2b94	12	14	0	0		Kalguur village helper					
+0x142dd2ba0	12	13	0	0							
+0x142dd2bac	12	19	0	0		Ship Information panel constructor helper					
+0x142dd2bb8	12	19	0	0		Ship Information panel constructor helper					
+0x142dd2bc4	12	30	0	0							
+0x142dd2bd0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2bdc	12	30	0	0							
+0x142dd2be8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2bf4	12	30	0	0							
+0x142dd2c00	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2c0c	12	30	0	0							
+0x142dd2c18	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2c24	12	30	0	0							
+0x142dd2c30	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2c3c	12	30	0	0							
+0x142dd2c48	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2c54	12	30	0	0							
+0x142dd2c60	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2c6c	12	30	0	0							
+0x142dd2c78	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2c84	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2c90	41	13	0	1							
+0x142dd2cb9	41	13	0	1							
+0x142dd2ce2	12	30	0	0							
+0x142dd2cee	12	16	0	0		Action dispatcher helper					
+0x142dd2cfa	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2d06	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2d12	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2d20	12	30	0	0							
+0x142dd2d2c	12	30	0	0							
+0x142dd2d38	47	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2d67	47	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2da0	41	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2dc9	12	13	0	0							
+0x142dd2dd5	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2de1	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2ded	12	53	0	0							
+0x142dd2e00	41	13	0	1		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd2e29	12	13	0	0							
+0x142dd2e35	12	48	0	0		UI object teardown: destroys strings, releases handles and callbacks, then invokes base-element teardown					
+0x142dd2e41	12	19	0	0		Ship Information panel constructor helper					
+0x142dd2e50	12	18	0	0		Trade-market resource handler helper					
+0x142dd2e5c	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142dd2e70	12	26	0	0		0x90-byte vector teardown helper					
+0x142dd2e7c	12	72	0	0							
+0x142dd2e88	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2ea0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2eac	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd2ec0	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd2ef0	12	16	0	0		Action dispatcher helper					
+0x142dd2efc	12	16	0	0		Action dispatcher helper					
+0x142dd2f08	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2f14	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2f20	12	16	0	0		Action dispatcher helper					
+0x142dd2f2c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2f38	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2f44	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2f50	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2f5c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2f68	12	16	0	0		Action dispatcher helper					
+0x142dd2f74	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142dd2faa	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd2fb6	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2fc2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2fce	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd2fe0	12	29	0	0							
+0x142dd2fec	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd2ff8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3004	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3010	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd301c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3028	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3034	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3040	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd304c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3058	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3064	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3070	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd307c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3088	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3094	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd30a0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd30ac	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd30b8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd30c4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd30d0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd30dc	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd30e8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd30f4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3100	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd310c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3118	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3124	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3130	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd313c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3148	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3154	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3160	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3170	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd317c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3188	12	31	0	0							
+0x142dd3194	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd31a0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd31ac	12	25	0	0		16-bit buffer append helper					
+0x142dd32be	12	15	0	0							
+0x142dd32ca	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd32e0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd32ec	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd32f8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3310	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd331c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd3328	44	13	0	1		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3354	44	13	0	1		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3380	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3390	12	15	0	0							
+0x142dd339c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd33a8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd33b4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd33c0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd33cc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd33d8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd33e4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd33f0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd33fc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3408	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3414	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3420	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd342c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3438	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3444	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3450	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd345c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3468	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3474	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3480	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd348c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3498	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd34a4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd34b0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd34bc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd34c8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd34d4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd34e0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd34ec	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd34f8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3504	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3510	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd351c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3528	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3534	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3540	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd354c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3558	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3564	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3570	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd357c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3588	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3594	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd35a0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd35ac	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd35b8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd35c4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd35d0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd35dc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd35e8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd35f4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3600	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd360c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3618	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3624	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3630	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd363c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3648	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3654	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3660	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd366c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3678	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3684	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3690	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd369c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd36a8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd36b4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd36c0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd36cc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd36d8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd36e4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd36f0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd36fc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3708	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3714	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3720	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd372c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3738	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3744	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3750	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd375c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3768	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3774	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3780	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd378c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3798	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd37a4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd37b0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd37bc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd37c8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd37d4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd37e0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd37ec	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd37f8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3804	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3810	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd381c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3828	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3834	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3840	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd384c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3858	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3864	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3870	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd387c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3888	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3894	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd38a0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd38ac	42	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x142dd38e0	12	18	0	0							
+0x142dd38ec	19	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd38ff	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd390b	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3920	12	21	0	0		Ship Information panel constructor helper					
+0x142dd392c	12	18	0	0							
+0x142dd3938	19	21	0	0		Ship Information panel constructor helper					
+0x142dd3950	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd395c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3970	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd397c	12	26	0	0							
+0x142dd3988	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd3994	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd39a0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd39ac	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd39b8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd39c4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd39d0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd39dc	12	28	0	0							
+0x142dd39e8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd39f4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3a00	12	14	0	0							
+0x142dd3a0c	19	14	0	0		Kalguur village helper					
+0x142dd3a1f	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3a30	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3a3c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3a48	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3a54	44	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3a80	44	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3aac	44	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3ad8	44	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3b04	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3b10	12	29	0	0		Releases the UI asset					
+0x142dd3b1c	19	43	0	0							
+0x142dd3b2f	19	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3b42	19	36	0	0							
+0x142dd3b55	19	34	0	0		0x448-byte row vector destructor: runs element cleanup, frees accounted storage and clears the pointer triple					
+0x142dd3b68	19	37	0	0							
+0x142dd3b7b	12	19	0	0		Ship Information panel constructor helper					
+0x142dd3b87	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3b93	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3b9f	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3bab	12	19	0	0		Ship Information panel constructor helper					
+0x142dd3bb7	12	19	0	0		Ship Information panel constructor helper					
+0x142dd3bd0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3bdc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3be8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3c00	12	11	0	0							
+0x142dd3c0c	12	15	0	0							
+0x142dd3c20	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3c2c	12	11	0	0		Kalguur village helper					
+0x142dd3c38	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3c44	47	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3c73	47	13	0	1		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd3ca2	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd3cae	47	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3cdd	47	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3d0c	47	13	0	1		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd3d3b	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd3d47	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3d53	12	12	0	0							
+0x142dd3d60	12	28	0	0		destructor: destroys +0x440 object and +0x38 narrow string, cleans nested members, clears +0x10 through +0x28					
+0x142dd3d6c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3d78	12	13	0	0							
+0x142dd3d84	12	13	0	0							
+0x142dd3d90	12	19	0	0		Ship Information panel constructor helper					
+0x142dd3d9c	12	19	0	0		Ship Information panel constructor helper					
+0x142dd3da8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3db4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3dc0	12	11	0	0		Kalguur village helper					
+0x142dd3dcc	12	19	0	0		Ship Information panel constructor helper					
+0x142dd3dd8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3de4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd3df0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3dfc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd3e08	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3e14	12	19	0	0		Ship Information panel constructor helper					
+0x142dd3e20	12	11	0	0		Kalguur village helper					
+0x142dd3e2c	12	19	0	0		Ship Information panel constructor helper					
+0x142dd3e38	12	19	0	0		Ship Information panel constructor helper					
+0x142dd3e44	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3e50	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3e5c	12	19	0	0		Ship Information panel constructor helper					
+0x142dd3e68	38	13	0	1		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3e8e	38	13	0	1		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd3eb4	12	11	0	0		Kalguur village helper					
+0x142dd3ec0	12	19	0	0		Ship Information panel constructor helper					
+0x142dd3ecc	12	11	0	0		Kalguur village helper					
+0x142dd3ed8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3ee4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3ef0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3efc	12	11	0	0		Kalguur village helper					
+0x142dd3f08	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd3f14	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3f20	12	26	0	0							
+0x142dd3f2c	12	11	0	0		Kalguur village helper					
+0x142dd3f38	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3f44	12	11	0	0		Kalguur village helper					
+0x142dd3f50	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd3f5c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3f70	12	14	0	0		Kalguur village helper					
+0x142dd3f80	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142dd3f8c	12	11	0	0		Kalguur village helper					
+0x142dd3f98	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3fa4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3fb0	12	13	0	0							
+0x142dd3fc0	12	11	0	0		Kalguur village helper					
+0x142dd3fcc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd3fd8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3fe4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd3ff0	12	13	0	0							
+0x142dd4000	12	11	0	0							
+0x142dd400c	12	19	0	0		Ship Information panel constructor helper					
+0x142dd4018	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4024	12	12	0	0							
+0x142dd4030	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd403c	12	19	0	0		Ship Information panel constructor helper					
+0x142dd4048	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4054	12	19	0	0		Ship Information panel constructor helper					
+0x142dd4060	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd406c	12	19	0	0		Ship Information panel constructor helper					
+0x142dd4078	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4084	12	19	0	0		Ship Information panel constructor helper					
+0x142dd4090	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd409c	12	19	0	0		Ship Information panel constructor helper					
+0x142dd40a8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd40b4	12	19	0	0		Ship Information panel constructor helper					
+0x142dd40c0	12	19	0	0		Ship Information panel constructor helper					
+0x142dd40cc	12	19	0	0		Ship Information panel constructor helper					
+0x142dd40d8	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd40e4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd40f0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd40fc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4108	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4114	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd4120	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd412c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4138	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4144	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4150	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd415c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4168	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4174	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4180	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd418c	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd4198	12	43	0	0							
+0x142dd41a4	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd41d3	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4202	12	43	0	0							
+0x142dd420e	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd423d	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd426c	12	43	0	0							
+0x142dd4278	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd42a7	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd42d6	12	35	0	0							
+0x142dd42e2	12	35	0	0							
+0x142dd42ee	12	43	0	0							
+0x142dd42fa	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4329	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd435d	12	35	0	0							
+0x142dd4369	12	35	0	0							
+0x142dd4375	12	43	0	0							
+0x142dd4381	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd43b5	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd43e9	12	43	0	0							
+0x142dd43f5	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4429	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd445d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4469	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4475	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4481	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd448d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4499	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd44a5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd44b1	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd44bd	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd44c9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd44d5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd44e1	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd44ed	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd44f9	52	13	0	1		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd452d	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd4539	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4545	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4551	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd455d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4569	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4575	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4581	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd458d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4599	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd45a5	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd45b1	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd45bd	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd45c9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd45d5	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd45e1	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd45ed	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd45f9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4605	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4611	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd461d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4629	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4635	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4641	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd464d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4659	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd4665	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd4671	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd467d	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd4689	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd4695	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd46a1	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd46ad	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd46b9	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd46c5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd46d1	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd46dd	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd46e9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd46f5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4701	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd470d	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd4719	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4725	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd4731	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd473d	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd4749	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4755	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd4761	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd476d	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd4779	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4785	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd4791	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd47a0	38	13	0	1							
+0x142dd47c6	38	13	0	1							
+0x142dd47f0	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4820	12	11	0	0		Kalguur village helper					
+0x142dd482c	12	11	0	0		Kalguur village helper					
+0x142dd4838	12	11	0	0		Kalguur village helper					
+0x142dd4844	12	11	0	0		Kalguur village helper					
+0x142dd4850	12	11	0	0		Kalguur village helper					
+0x142dd485c	12	11	0	0		Kalguur village helper					
+0x142dd4870	12	15	0	0							
+0x142dd487c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4888	12	21	0	0							
+0x142dd4894	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd48a0	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd48ac	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd48b8	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd48c4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd48d0	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd48dc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd48e8	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd48f4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4900	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd490c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4918	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd4930	12	31	0	0		Destroys the narrow string					
+0x142dd4940	12	34	0	0							
+0x142dd494c	12	43	0	0							
+0x142dd4958	12	26	0	0							
+0x142dd4970	12	12	0	0		Shader-fragment parser helper					
+0x142dd497c	12	29	0	0		Destroys the narrow string					
+0x142dd4988	12	29	0	0		Destroys the narrow string					
+0x142dd4994	12	29	0	0		Destroys the narrow string					
+0x142dd49a0	41	13	0	1		Frees memory					
+0x142dd49c9	12	29	0	0		Destroys the narrow string					
+0x142dd49d5	12	29	0	0		Destroys the narrow string					
+0x142dd49e1	12	12	0	0		Shader-fragment parser helper					
+0x142dd49ed	12	29	0	0		Destroys the narrow string					
+0x142dd49f9	12	29	0	0		Destroys the narrow string					
+0x142dd4a05	12	29	0	0		Destroys the narrow string					
+0x142dd4a11	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4a1d	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4a30	12	12	0	0		Frees memory					
+0x142dd4a40	41	13	0	1		empty `ret` (no-op slot)					
+0x142dd4a69	12	9	0	0		empty `ret` (no-op slot)					
+0x142dd4a80	12	29	0	0		Destroys the narrow string					
+0x142dd4a8c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4aa0	41	13	0	1		empty `ret` (no-op slot)					
+0x142dd4ac9	12	9	0	0		empty `ret` (no-op slot)					
+0x142dd4ad5	12	9	0	0		empty `ret` (no-op slot)					
+0x142dd4af0	12	29	0	0		Destroys the narrow string					
+0x142dd4afc	12	34	0	0							
+0x142dd4b10	41	13	0	1		empty `ret` (no-op slot)					
+0x142dd4b40	12	26	0	0		0x90-byte vector teardown helper					
+0x142dd4b4c	12	29	0	0		Destroys the narrow string					
+0x142dd4b58	12	29	0	0		Destroys the narrow string					
+0x142dd4b70	41	13	0	1		empty `ret` (no-op slot)					
+0x142dd4b99	12	9	0	0		empty `ret` (no-op slot)					
+0x142dd4bb0	12	11	0	0							
+0x142dd4bbc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4bd0	38	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4c00	12	42	0	0							
+0x142dd4c0c	19	43	0	0							
+0x142dd4c1f	19	43	0	0							
+0x142dd4c32	19	43	0	0							
+0x142dd4c45	19	43	0	0							
+0x142dd4c58	19	43	0	0							
+0x142dd4c6b	19	43	0	0							
+0x142dd4c7e	19	43	0	0							
+0x142dd4c91	19	40	0	0							
+0x142dd4ca4	19	21	0	0		Trade-market resource handler helper					
+0x142dd4cb7	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd4cca	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd4ce7	12	33	0	0		0x70-record vector teardown: destroys +0x58/+0x20 members, frees backing storage, and resets pointer triple					
+0x142dd4d00	12	15	0	0							
+0x142dd4d10	12	18	0	0		Action dispatcher helper					
+0x142dd4d1c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4d28	12	18	0	0		Action dispatcher helper					
+0x142dd4d34	12	18	0	0		Action dispatcher helper					
+0x142dd4d40	12	17	0	0							
+0x142dd4d4c	12	18	0	0							
+0x142dd4d60	12	34	0	0							
+0x142dd4d6c	12	11	0	0							
+0x142dd4d78	12	18	0	0		Action dispatcher helper					
+0x142dd4d84	12	44	0	0							
+0x142dd4d90	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4d9c	12	18	0	0		Action dispatcher helper					
+0x142dd4da8	12	18	0	0		Action dispatcher helper					
+0x142dd4db4	12	17	0	0							
+0x142dd4dc0	16	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4dd0	16	34	0	0							
+0x142dd4de0	12	20	0	0		Frees memory					
+0x142dd4df0	12	24	0	0		Trade search result entry parser helper					
+0x142dd4dfc	12	9	0	0		empty `ret` (no-op slot)					
+0x142dd4e08	12	9	0	0		empty `ret` (no-op slot)					
+0x142dd4e14	12	9	0	0		empty `ret` (no-op slot)					
+0x142dd4e20	12	9	0	0		empty `ret` (no-op slot)					
+0x142dd4e2c	12	21	0	0							
+0x142dd4e38	12	21	0	0							
+0x142dd4e50	12	29	0	0		Destroys the narrow string					
+0x142dd4e5c	12	29	0	0		Destroys the narrow string					
+0x142dd4e68	12	29	0	0		Destroys the narrow string					
+0x142dd4e74	12	29	0	0		Destroys the narrow string					
+0x142dd4e80	12	29	0	0		Destroys the narrow string					
+0x142dd4e8c	12	29	0	0		Destroys the narrow string					
+0x142dd4e98	12	29	0	0		Destroys the narrow string					
+0x142dd4ea4	12	29	0	0		Destroys the narrow string					
+0x142dd4eb0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4ec0	12	18	0	0		Action dispatcher helper					
+0x142dd4ecc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4ed8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4ee4	12	28	0	0							
+0x142dd4ef0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4efc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4f08	12	24	0	0		Trade search result entry parser helper					
+0x142dd4f14	12	18	0	0		Trade-market resource handler helper					
+0x142dd4f20	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4f2c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4f38	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd4f44	12	22	0	0							
+0x142dd4f50	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4f5c	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4f6c	12	13	0	0							
+0x142dd4f78	12	18	0	0		Action dispatcher helper					
+0x142dd4f84	12	18	0	0		Action dispatcher helper					
+0x142dd4f90	12	18	0	0		Action dispatcher helper					
+0x142dd4f9c	12	17	0	0							
+0x142dd4fa8	12	18	0	0							
+0x142dd4fc0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4fcc	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd4fdc	12	13	0	0							
+0x142dd4fe8	12	18	0	0		Action dispatcher helper					
+0x142dd4ff4	12	18	0	0		Action dispatcher helper					
+0x142dd5000	12	18	0	0		Action dispatcher helper					
+0x142dd500c	12	17	0	0							
+0x142dd5018	12	18	0	0							
+0x142dd5030	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd503c	12	18	0	0		Action dispatcher helper					
+0x142dd5048	12	44	0	0							
+0x142dd5054	12	18	0	0		Action dispatcher helper					
+0x142dd5060	12	18	0	0		Action dispatcher helper					
+0x142dd506c	12	17	0	0							
+0x142dd5078	12	18	0	0							
+0x142dd5090	12	18	0	0		Action dispatcher helper					
+0x142dd509c	12	18	0	0		Action dispatcher helper					
+0x142dd50a8	12	17	0	0							
+0x142dd50c0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd50cc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd50d8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd50e4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd50f0	44	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd5120	12	24	0	0		Trade search result entry parser helper					
+0x142dd512c	12	11	0	0							
+0x142dd5138	12	12	0	0							
+0x142dd5150	12	24	0	0		Trade search result entry parser helper					
+0x142dd515c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5168	12	11	0	0							
+0x142dd5174	12	12	0	0							
+0x142dd5180	12	24	0	0		Trade search result entry parser helper					
+0x142dd518c	12	12	0	0							
+0x142dd51a0	12	24	0	0		Trade search result entry parser helper					
+0x142dd51ac	12	34	0	0							
+0x142dd51b8	12	12	0	0							
+0x142dd51d0	12	24	0	0		Trade search result entry parser helper					
+0x142dd51dc	12	12	0	0							
+0x142dd51f0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd51fc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd5208	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd5214	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd5220	12	29	0	0		Destroys the narrow string					
+0x142dd5230	12	20	0	0		0x410-byte row vector destructor helper					
+0x142dd523c	12	29	0	0		Destroys the narrow string					
+0x142dd5248	12	29	0	0		Destroys the narrow string					
+0x142dd5254	12	29	0	0		Destroys the narrow string					
+0x142dd5260	12	29	0	0		Destroys the narrow string					
+0x142dd526c	12	29	0	0		Destroys the narrow string					
+0x142dd5278	12	24	0	0		Trade search result entry parser helper					
+0x142dd5284	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5290	12	24	0	0		Trade search result entry parser helper					
+0x142dd529c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd52a8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd52b4	12	36	0	0							
+0x142dd52c0	12	34	0	0							
+0x142dd52cc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd52e0	12	29	0	0		Destroys the narrow string					
+0x142dd52ec	12	29	0	0		Destroys the narrow string					
+0x142dd52f8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5304	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5310	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142dd5346	16	20	0	0							
+0x142dd5356	16	41	0	0		destructor restoring external buffer pointers from +0x88/+0x90 and releasing the owned +0x60 wrapper					
+0x142dd5370	12	46	0	0							
+0x142dd537c	12	25	0	0							
+0x142dd5388	12	52	0	0							
+0x142dd53a0	12	26	0	0							
+0x142dd53b0	12	26	0	0							
+0x142dd53bc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd53d0	12	24	0	0		Trade search result entry parser helper					
+0x142dd53dc	12	9	0	0		empty `ret` (no-op slot)					
+0x142dd53e8	12	21	0	0							
+0x142dd53f4	12	21	0	0							
+0x142dd5400	12	11	0	0							
+0x142dd5410	12	11	0	0							
+0x142dd541c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5430	12	12	0	0							
+0x142dd5440	12	12	0	0							
+0x142dd544c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5460	12	37	0	0							
+0x142dd546c	12	16	0	0							
+0x142dd5480	12	37	0	0							
+0x142dd548c	12	16	0	0							
+0x142dd54a0	12	12	0	0							
+0x142dd54b0	12	19	0	0		village helper					
+0x142dd54bc	12	12	0	0							
+0x142dd54d0	45	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142dd54fd	16	14	0	0							
+0x142dd5510	12	17	0	0							
+0x142dd551c	12	21	0	0							
+0x142dd5528	74	25	0	1		throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5572	17	9	0	0							
+0x142dd5590	12	20	0	0							
+0x142dd559c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd55b0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd55bc	44	13	0	1		village helper					
+0x142dd55e8	12	12	0	0							
+0x142dd5600	12	20	0	0							
+0x142dd560c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5618	12	20	0	0							
+0x142dd5624	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5630	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd5640	12	19	0	0		village helper					
+0x142dd564c	12	18	0	0		Action dispatcher helper					
+0x142dd5658	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd5664	12	18	0	0							
+0x142dd5670	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd567c	12	64	0	0		aggregate destructor: releases wide strings, inline callables, +0x250 storage and the UI child at +0x48					
+0x142dd5688	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd5694	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd56a0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd56ac	12	14	0	0		Kalguur village helper					
+0x142dd56b8	12	16	0	0							
+0x142dd56c4	12	14	0	0		Kalguur village helper					
+0x142dd56d0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd56ed	12	18	0	0							
+0x142dd5700	12	21	0	0		Ship Information panel constructor helper					
+0x142dd570c	12	30	0	0		UI destructor: releases the +0x2f0 reference, destroys the +0x2b0 wide string and +0x240 state					
+0x142dd5720	12	38	0	0							
+0x142dd572c	12	16	0	0							
+0x142dd5740	12	17	0	0							
+0x142dd574c	12	17	0	0							
+0x142dd5758	12	20	0	0							
+0x142dd5764	12	19	0	0		??1_Lockit@std@@QEAA@XZ					
+0x142dd5770	12	18	0	0		D3D12 render device ctor helper					
+0x142dd577c	74	25	0	1		throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd57c6	17	9	0	0							
+0x142dd57e0	12	24	0	0							
+0x142dd57f0	12	50	0	0							
+0x142dd57fc	12	25	0	0							
+0x142dd5810	12	17	0	0							
+0x142dd581c	12	17	0	0							
+0x142dd5830	12	16	0	0							
+0x142dd583c	12	16	0	0							
+0x142dd5850	12	16	0	0							
+0x142dd585c	12	16	0	0							
+0x142dd5870	12	20	0	0							
+0x142dd587c	12	20	0	0							
+0x142dd5888	12	20	0	0							
+0x142dd5894	12	20	0	0							
+0x142dd58a0	12	20	0	0							
+0x142dd58ac	12	20	0	0							
+0x142dd58b8	12	20	0	0							
+0x142dd58d0	12	20	0	0							
+0x142dd58e0	50	15	0	3		Destroys the narrow string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5920	50	15	0	3		Destroys the narrow string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5960	50	15	0	3		Destroys the narrow string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd59a0	50	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd59e0	50	15	0	3		Destroys the narrow string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5a20	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd5a2c	47	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5a60	50	15	0	3		Destroys the narrow string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5aa0	50	15	0	3		Destroys the narrow string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5ae0	50	15	0	3		Detaches the callback; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5b20	50	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5b60	47	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5b90	53	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5bd0	47	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5c00	47	15	0	3		Destroys the narrow string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5c30	50	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5c70	50	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5cb0	50	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5cf0	47	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5d20	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5d2c	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5d3c	50	15	0	3		Destroys the narrow string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd5d70	12	26	0	0							
+0x142dd5d80	12	17	0	0							
+0x142dd5d8c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd5da0	12	24	0	0							
+0x142dd5db0	12	16	0	0							
+0x142dd5dbc	12	16	0	0							
+0x142dd5dd0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5ddc	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5dec	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5e00	12	44	0	0							
+0x142dd5e10	12	44	0	0							
+0x142dd5e1c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5e28	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5e40	12	44	0	0							
+0x142dd5e4c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5e58	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5e70	12	44	0	0							
+0x142dd5e7c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5e90	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd5e9c	12	24	0	0		Trade search result entry parser helper					
+0x142dd5eb0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd5ed0	12	19	0	0		??1_Lockit@std@@QEAA@XZ					
+0x142dd5edc	16	16	0	0							
+0x142dd5eec	16	16	0	0							
+0x142dd5efc	16	16	0	0							
+0x142dd5f0c	16	16	0	0							
+0x142dd5f1c	16	16	0	0							
+0x142dd5f2c	16	16	0	0							
+0x142dd5f3c	44	13	0	1		Frees the CRT block					
+0x142dd5f68	12	10	0	0							
+0x142dd5f74	12	18	0	0							
+0x142dd5f80	12	24	0	0		UI teardown: clean embedded state at +0x240, release asset +0x238, then destroy the UI element					
+0x142dd5f8c	19	43	0	0							
+0x142dd5f9f	19	43	0	0							
+0x142dd5fb2	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd5fc5	19	30	0	0		UI teardown helper					
+0x142dd5fd8	19	17	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd5feb	19	17	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd5ffe	12	18	0	0		Action dispatcher helper					
+0x142dd600a	19	18	0	0		Action dispatcher helper					
+0x142dd601d	19	41	0	0		clears a pointer vector through a per-element helper, frees the buffer, and zeroes begin/end/capacity					
+0x142dd6030	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd603c	44	13	0	1		village helper					
+0x142dd6070	12	20	0	0							
+0x142dd607c	74	25	0	1		throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd60c6	17	9	0	0							
+0x142dd60e0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd60ec	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd60fc	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd610c	12	35	0	0							
+0x142dd6118	12	16	0	0							
+0x142dd6130	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd6150	12	37	0	0							
+0x142dd615c	12	16	0	0							
+0x142dd6170	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd617c	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd618c	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd61a0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd61ac	12	37	0	0							
+0x142dd61b8	12	16	0	0							
+0x142dd61d0	12	21	0	0							
+0x142dd61dc	12	62	0	0							
+0x142dd61e8	12	11	0	0							
+0x142dd6200	12	16	0	0							
+0x142dd6210	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd621c	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd622c	16	34	0	0							
+0x142dd6240	12	11	0	0							
+0x142dd6250	12	18	0	0		Trade-market resource handler helper					
+0x142dd625c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6270	12	35	0	0							
+0x142dd627c	12	16	0	0							
+0x142dd6288	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd62a0	12	24	0	0		UI teardown: clean embedded state at +0x240, release asset +0x238, then destroy the UI element					
+0x142dd62ac	19	43	0	0							
+0x142dd62bf	19	43	0	0							
+0x142dd62d2	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd62e5	19	30	0	0		UI teardown helper					
+0x142dd62f8	19	17	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd630b	19	17	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd631e	19	18	0	0		Action dispatcher helper					
+0x142dd6331	19	41	0	0		clears a pointer vector through a per-element helper, frees the buffer, and zeroes begin/end/capacity					
+0x142dd6344	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd6370	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd637c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6388	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd63a0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd63ac	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd63c0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd63cc	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd63dc	12	40	0	0							
+0x142dd63e8	12	19	0	0							
+0x142dd6400	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd640c	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd641c	12	40	0	0							
+0x142dd6428	12	19	0	0							
+0x142dd6440	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd644c	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd645c	12	40	0	0							
+0x142dd6468	12	19	0	0							
+0x142dd6480	12	24	0	0		UI teardown: clean embedded state at +0x240, release asset +0x238, then destroy the UI element					
+0x142dd648c	19	43	0	0							
+0x142dd649f	19	43	0	0							
+0x142dd64b2	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd64c5	19	30	0	0		UI teardown helper					
+0x142dd64d8	19	17	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd64eb	19	17	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd64fe	19	18	0	0		Action dispatcher helper					
+0x142dd6511	19	41	0	0		clears a pointer vector through a per-element helper, frees the buffer, and zeroes begin/end/capacity					
+0x142dd6524	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd6550	12	24	0	0		UI teardown: clean embedded state at +0x240, release asset +0x238, then destroy the UI element					
+0x142dd655c	19	43	0	0							
+0x142dd656f	19	43	0	0							
+0x142dd6582	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd6595	19	30	0	0		UI teardown helper					
+0x142dd65a8	19	17	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd65bb	19	17	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd65ce	19	18	0	0		Action dispatcher helper					
+0x142dd65e1	19	41	0	0		clears a pointer vector through a per-element helper, frees the buffer, and zeroes begin/end/capacity					
+0x142dd65f4	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd6620	12	15	0	0							
+0x142dd662c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd6638	12	12	0	0							
+0x142dd6644	12	25	0	0		audio submission (BaseItemTypes use sound when override is empty) helper					
+0x142dd6650	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd6670	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd668d	12	28	0	0							
+0x142dd66a0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142dd66c0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd66cc	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd66d8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd66e4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd66f0	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd671c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd6728	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd6734	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd6740	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd674c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6760	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142dd6796	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142dd67a2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd67ae	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd67c0	12	11	0	0							
+0x142dd67cc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd67d8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd67e4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd67f0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd67fc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd6808	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142dd6814	59	11	0	0							
+0x142dd6850	12	26	0	0							
+0x142dd6860	12	18	0	0							
+0x142dd686c	19	43	0	0							
+0x142dd687f	19	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6892	19	14	0	0							
+0x142dd68b0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd68bc	12	19	0	0		Ship Information panel constructor helper					
+0x142dd68c8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd68e0	12	11	0	0							
+0x142dd68ec	12	38	0	0							
+0x142dd68f8	12	12	0	0							
+0x142dd6910	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd691c	12	19	0	0		Ship Information panel constructor helper					
+0x142dd6928	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6934	12	19	0	0		Ship Information panel constructor helper					
+0x142dd6940	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd694c	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6958	12	19	0	0		Ship Information panel constructor helper					
+0x142dd6964	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6970	12	19	0	0		Ship Information panel constructor helper					
+0x142dd6980	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd698c	12	39	0	0		UI teardown: releases six asset handles and cleans embedded states at +0x298/+0x240 before base destruction					
+0x142dd6998	12	19	0	0		Ship Information panel constructor helper					
+0x142dd69a4	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd69b0	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd69bc	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd69c8	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd69d4	12	19	0	0		Ship Information panel constructor helper					
+0x142dd69e0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd69ec	12	19	0	0		Ship Information panel constructor helper					
+0x142dd69f8	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6a04	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6a10	12	19	0	0		village helper					
+0x142dd6a1c	12	19	0	0		village helper					
+0x142dd6a28	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6a34	12	19	0	0		village helper					
+0x142dd6a40	12	19	0	0		village helper					
+0x142dd6a50	12	27	0	0		object cleanup releasing UI assets at +0x238 and +0x2c8 and the wide string at +0x2a0					
+0x142dd6a5c	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6a68	12	19	0	0		Ship Information panel constructor helper					
+0x142dd6a74	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6a80	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6a8c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6a98	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6aa4	12	19	0	0		village helper					
+0x142dd6ab0	12	19	0	0		village helper					
+0x142dd6abc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6ac8	12	19	0	0		village helper					
+0x142dd6ad4	12	19	0	0		village helper					
+0x142dd6ae0	12	18	0	0							
+0x142dd6aec	19	31	0	0							
+0x142dd6aff	19	31	0	0							
+0x142dd6b12	19	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142dd6b25	19	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6b38	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6b44	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6b50	12	19	0	0		Ship Information panel constructor helper					
+0x142dd6b60	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd6b6c	12	16	0	0		Action dispatcher helper					
+0x142dd6b78	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x8					
+0x142dd6b84	12	16	0	0		Action dispatcher helper					
+0x142dd6b90	12	44	0	0							
+0x142dd6b9c	12	16	0	0		Action dispatcher helper					
+0x142dd6bb0	12	18	0	0							
+0x142dd6bbc	19	43	0	0							
+0x142dd6bcf	19	42	0	0							
+0x142dd6be2	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6bee	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6bfa	12	19	0	0		Ship Information panel constructor helper					
+0x142dd6c06	12	19	0	0		Ship Information panel constructor helper					
+0x142dd6c20	12	18	0	0							
+0x142dd6c2c	19	43	0	0							
+0x142dd6c3f	12	40	0	0							
+0x142dd6c4b	12	17	0	0		builds passive tree graphics helper					
+0x142dd6c57	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6c63	12	18	0	0		Action dispatcher helper					
+0x142dd6c6f	19	42	0	0							
+0x142dd6c90	12	17	0	0							
+0x142dd6ca0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6cac	12	17	0	0		builds passive tree graphics helper					
+0x142dd6cc0	12	18	0	0		Action dispatcher helper					
+0x142dd6ccc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6ce0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6cec	12	12	0	0							
+0x142dd6d00	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6d0c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6d18	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd6d24	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6d30	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd6d3c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6d48	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd6d54	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6d60	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd6d6c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6d78	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd6d84	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd6d90	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd6d9c	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6da8	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6db4	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6dc0	12	18	0	0							
+0x142dd6dcc	19	31	0	0							
+0x142dd6ddf	19	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6df2	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6dfe	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6e0a	12	19	0	0		Ship Information panel constructor helper					
+0x142dd6e20	12	34	0	0							
+0x142dd6e30	12	19	0	0							
+0x142dd6e3c	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6e48	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6e54	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6e60	44	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6e8c	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142dd6eb8	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142dd6ef0	16	22	0	0							
+0x142dd6f10	38	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6f36	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd6f50	12	18	0	0							
+0x142dd6f5c	19	43	0	0							
+0x142dd6f6f	19	16	0	0							
+0x142dd6f82	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd6f8e	12	19	0	0		Ship Information panel constructor helper					
+0x142dd6fa0	12	18	0	0							
+0x142dd6fac	19	43	0	0							
+0x142dd6fbf	19	16	0	0							
+0x142dd6fe0	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142dd6fec	16	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142dd6ffc	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7010	41	13	0	1		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd7039	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd7045	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd706e	41	13	0	1		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd7097	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd70a3	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd70af	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd70bb	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd70c7	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd70d3	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd70df	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd70eb	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd70f7	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7103	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd710f	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd711b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7127	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd7133	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd713f	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd714b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7157	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142dd7163	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd718c	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd71b5	12	15	0	0							
+0x142dd71c1	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd71cd	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd71d9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd71e5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd71f1	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd71fd	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7209	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7215	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7221	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd722d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7239	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7245	38	13	0	1		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd726b	43	13	0	1		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd72a0	12	19	0	0							
+0x142dd72ac	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd72b8	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd72c4	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd72d0	12	27	0	0		object cleanup releasing UI assets at +0x238 and +0x2c8 and the wide string at +0x2a0					
+0x142dd72dc	19	17	0	0		Frees memory					
+0x142dd72ef	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd72fb	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7307	12	19	0	0		Ship Information panel constructor helper					
+0x142dd7313	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd731f	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd732b	12	19	0	0		Ship Information panel constructor helper					
+0x142dd7337	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7343	12	19	0	0		Ship Information panel constructor helper					
+0x142dd734f	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7360	12	29	0	0							
+0x142dd736c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7378	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7384	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7390	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd739c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd73a8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd73b4	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd73c0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd73cc	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd73d8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd73f0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd73fc	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7408	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7414	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7420	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd742c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7438	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7444	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd7450	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd745c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7468	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7474	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7480	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd748c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7498	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd74a4	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd74b0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd74bc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd74c8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd74e0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd74ec	12	39	0	0		UI teardown: releases six asset handles and cleans embedded states at +0x298/+0x240 before base destruction					
+0x142dd74f8	19	17	0	0		Frees memory					
+0x142dd7510	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd751c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7528	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7534	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7540	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd754c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7558	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7564	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7570	12	19	0	0		Ship Information panel constructor helper					
+0x142dd757c	12	19	0	0		Ship Information panel constructor helper					
+0x142dd7588	12	19	0	0		Ship Information panel constructor helper					
+0x142dd7594	12	19	0	0		Ship Information panel constructor helper					
+0x142dd75a0	12	19	0	0		Ship Information panel constructor helper					
+0x142dd75b0	12	25	0	0		getters of MapDeviceRecipes + MapFragmentMods (+2 more) (109 calls) helper					
+0x142dd75bc	41	13	0	1		0x190-byte vector teardown: destroys entries, frees backing storage and resets the pointer triple					
+0x142dd75e5	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd75f1	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd75fd	12	21	0	0		shows or hides the element helper					
+0x142dd7609	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7615	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7621	12	21	0	0		shows or hides the element helper					
+0x142dd7630	12	18	0	0							
+0x142dd763c	19	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd764f	19	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd7662	19	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd7675	19	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd7688	19	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd769b	12	39	0	0		0x18-byte entry array teardown: releases referenced handles and clears its descriptor					
+0x142dd76a7	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd76b7	19	26	0	0		releases header-backed array storage at +0x18 and zeros its pointer triple					
+0x142dd76ca	19	34	0	0		0x190-byte vector teardown: destroys entries, frees backing storage and resets the pointer triple					
+0x142dd76dd	19	34	0	0		0x190-byte vector teardown: destroys entries, frees backing storage and resets the pointer triple					
+0x142dd76f0	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd7703	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd7716	19	25	0	0							
+0x142dd7729	12	30	0	0							
+0x142dd7735	12	19	0	0		Ship Information panel constructor helper					
+0x142dd7741	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd774d	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7759	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7765	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7771	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd777d	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7789	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7795	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd77a1	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd77ad	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd77b9	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd77c5	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd77d1	12	41	0	0		Release eight UI asset handles at +0x08 through +0x78 in 0x10-byte strides					
+0x142dd77dd	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd77e9	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd77f5	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7801	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd780d	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7819	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7825	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7831	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd783d	12	41	0	0		Release eight UI asset handles at +0x08 through +0x78 in 0x10-byte strides					
+0x142dd7849	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7855	12	19	0	0		Ship Information panel constructor helper					
+0x142dd7861	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd786d	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7879	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7885	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7891	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd789d	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd78a9	16	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd78b9	12	21	0	0		UI teardown helper					
+0x142dd78c5	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd78d1	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd78dd	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd78e9	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd78f5	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7901	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd790d	16	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd791d	12	21	0	0		UI teardown helper					
+0x142dd7929	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7935	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7941	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd794d	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7959	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7965	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7971	16	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7981	12	21	0	0		UI teardown helper					
+0x142dd798d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7999	12	19	0	0		Ship Information panel constructor helper					
+0x142dd79a5	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd79b1	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd79bd	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd79c9	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd79d5	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd79e1	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd79ed	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd79f9	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7a05	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7a11	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7a1d	12	13	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7a29	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7a35	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7a41	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7a4d	12	19	0	0		Ship Information panel constructor helper					
+0x142dd7a59	12	30	0	0							
+0x142dd7a65	12	30	0	0							
+0x142dd7a71	12	30	0	0							
+0x142dd7a7d	12	30	0	0							
+0x142dd7a90	44	13	0	1		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142dd7abc	12	16	0	0		Action dispatcher helper					
+0x142dd7ad0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7adc	12	16	0	0		Action dispatcher helper					
+0x142dd7af0	12	25	0	0		getters of MapDeviceRecipes + MapFragmentMods (+2 more) (109 calls) helper					
+0x142dd7afc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7b08	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7b14	12	21	0	0		shows or hides the element helper					
+0x142dd7b20	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7b2c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7b38	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7b50	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7b5c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd7b68	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd7b74	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7b80	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7b8c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142dd7ba0	12	24	0	0		shows or hides the element helper					
+0x142dd7bac	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7bb8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7bc4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7bd0	47	13	0	1		drop an intrusive reference and clear the leading pointer field					
+0x142dd7bff	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7c10	12	19	0	0		Ship Information panel constructor helper					
+0x142dd7c1c	12	19	0	0		Ship Information panel constructor helper					
+0x142dd7c28	12	19	0	0		Ship Information panel constructor helper					
+0x142dd7c34	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7c40	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7c50	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7c5c	12	26	0	0							
+0x142dd7c70	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7c7c	12	44	0	0							
+0x142dd7c88	12	21	0	0		shows or hides the element helper					
+0x142dd7ca0	12	24	0	0		shows or hides the element helper					
+0x142dd7cac	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142dd7cc0	12	24	0	0		shows or hides the element helper					
+0x142dd7cd0	12	29	0	0							
+0x142dd7cdc	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7ce8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7cf4	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7d00	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7d0c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7d18	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7d24	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7d30	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7d3c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7d48	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7d54	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7d60	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7d6c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7d78	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7d84	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7d90	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7d9c	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7da8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7db4	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7dc0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7dcc	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7dd8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7de4	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7df0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7dfc	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7e08	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7e14	12	18	0	0		UI asset handle destructor: restores its vtable and releases the optional asset entry at +8					
+0x142dd7e20	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7e30	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142dd7e3c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7e50	12	44	0	0							
+0x142dd7e60	12	29	0	0		inline-capacity wide string array cleanup: destroy elements in reverse and free owned overflow storage					
+0x142dd7e70	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7e80	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142dd7e90	12	44	0	0							
+0x142dd7e9c	16	44	0	0							
+0x142dd7eac	12	20	0	0							
+0x142dd7ec0	12	24	0	0		shows or hides the element helper					
+0x142dd7ed0	47	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd7f00	12	17	0	0							
+0x142dd7f0c	53	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142dd7f50	12	23	0	0							
+0x142dd7f60	12	41	0	0							
+0x142dd7f70	12	19	0	0		Frees memory					
+0x142dd7f80	12	16	0	0							
+0x142dd7f90	12	16	0	0							
+0x142dd7fa0	12	24	0	0		UI teardown: clean embedded state at +0x240, release asset +0x238, then destroy the UI element					

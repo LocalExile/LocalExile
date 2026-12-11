@@ -1,0 +1,2728 @@
+{
+ "Metadata/Monsters/BossLifeBar": {
+  "hit": {
+   "Metadata/Monsters/Brute/BossBrute": {
+    "row": 150,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/brute/brute",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Brute/BossBruteGAUNTLET": {
+    "row": 153,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/brute/gauntlet/brutegaunlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/IncaShadowBoss/BossIncaShadow": {
+    "row": 158,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/incashadowboss/incashadowboss",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/IncaShadowBoss/BossIncaShadowStandalone": {
+    "row": 159,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/incashadowboss/incashadowbossstandalone",
+     "metadata/monsters/actboss",
+     "metadata/monsters/standalonemonster",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/IncaShadowBoss/BossIncaShadowGauntlet__": {
+    "row": 160,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/incashadowboss/incashadowboss_gauntlet",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/seawitchillusion/BossMerveil": {
+    "row": 162,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/seawitchillusion/merveil",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/seawitchillusion/BossMerveilGauntlet": {
+    "row": 163,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/seawitchillusion/merveilgauntlet",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Seawitch/BossMerveil2": {
+    "row": 164,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/seawitch/seawitchboss",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Seawitch/BossMerveil2Gauntlet": {
+    "row": 165,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/seawitch/seawitchbossgauntlet",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/ShieldCrabs/ShieldCrabBossSlowAura": {
+    "row": 541,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/shieldcrabs/dweller/crabcoconutboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Skeletons/SkeletonBossFairgraves": {
+    "row": 550,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/skeletons/skeletonbossemerge",
+     "metadata/monsters/skeletons/skeleton",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monsterignoremeleepatternrange",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/Skeletons/SkeletonBossFairgravesDeepwater": {
+    "row": 551,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/skeletons/skeletonbossemergedeepwater",
+     "metadata/monsters/skeletons/skeleton",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monsterignoremeleepatternrange",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/Spiders/SpiderBossWeaver": {
+    "row": 979,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/spiders/spiderboss/spiderboss",
+     "metadata/monsters/spiders/spider",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/Spiders/SpiderBossWeaverGauntlet": {
+    "row": 984,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/spiders/spiderboss/spiderboss",
+     "metadata/monsters/spiders/spider",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/ZombieBoss/ZombieBossHillock": {
+    "row": 1160,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/zombieboss/zombieboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/ZombieBoss/ZombieBossHillockGauntlet": {
+    "row": 1161,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/zombieboss/zombiebossgauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/ZombieBoss/ZombieBossHillockSpecialEvent_": {
+    "row": 1162,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/zombieboss/zombiebossspecialevent",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/ZombieBoss/ZombieBossHillockSpecialEventGauntlet": {
+    "row": 1163,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/zombieboss/zombiebossspecialeventgauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/ZombieBoss/ZombieBossHillockNormal": {
+    "row": 1166,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/zombieboss/zombieboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Axis/PietyBoss": {
+    "row": 1421,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/axis/piety/pietyboss",
+     "metadata/monsters/axis/axiscaster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/Axis/PietyBossGauntlet": {
+    "row": 1423,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/axis/piety/gauntlet/pietybossgauntlet",
+     "metadata/monsters/axis/axiscaster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/Axis/PietyEscape": {
+    "row": 1424,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/axis/piety/pietyescape",
+     "metadata/monsters/axis/axiscaster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/Axis/PietyBeastBoss": {
+    "row": 1425,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/axis/piety/pietybeastboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Axis/PietyBeastBossGauntlet": {
+    "row": 1428,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/axis/piety/gauntlet/pietybeastbossgauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Brute/BossBrute2Gauntlet": {
+    "row": 1459,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/brute/gauntlet/kolegauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/InsectSpawner/InsectSpawnerParasiteBoss": {
+    "row": 1610,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/insectspawner/puppetmistress",
+     "metadata/monsters/insectspawner/insectspawner",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/Pope/Pope": {
+    "row": 1678,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/pope/pope",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Pope/PopeGauntlet": {
+    "row": 1679,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/pope/gauntlet/popegauntlet",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Dominusdemon/Dominusdemon": {
+    "row": 1688,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/dominusdemon/dominusdemon",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Dominusdemon/DominusdemonGAUNTLET_": {
+    "row": 1690,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/dominusdemon/gauntlet/dominusdemongauntlet",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/DemonBosses/DemonBoss1/DemonBoss1": {
+    "row": 3415,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/demonbosses/demonboss1/demonboss1",
+     "metadata/monsters/demonbosses/demonboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/DemonBosses/DemonBoss2/DemonBoss2": {
+    "row": 3416,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/demonbosses/demonboss2/demonboss2",
+     "metadata/monsters/demonbosses/demonboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/DemonBosses/DemonBoss3/DemonBoss3": {
+    "row": 3417,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/demonbosses/demonboss3/demonboss3",
+     "metadata/monsters/demonbosses/demonboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/DemonBosses/DemonBoss1/DemonBoss1Map": {
+    "row": 3418,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/demonbosses/demonboss1/demonboss1map",
+     "metadata/monsters/demonbosses/demonboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/DemonBosses/DemonBoss2/DemonBoss2Map": {
+    "row": 3421,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/demonbosses/demonboss2/demonboss2map",
+     "metadata/monsters/demonbosses/demonboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/DemonBosses/DemonBoss3/DemonBoss3Map": {
+    "row": 3424,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/demonbosses/demonboss3/demonboss3map",
+     "metadata/monsters/demonbosses/demonboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/IncaShadowBoss/BossIncaShadowAtziri": {
+    "row": 3438,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/incashadowboss/incashadowbossatziri",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Atziri/Atziri": {
+    "row": 3448,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atziri/atziri",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Atziri/Atziri2": {
+    "row": 3600,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atziri/atziri",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Atziri/Atziri2Gauntlet": {
+    "row": 3602,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atziri/atzirigauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Kaom/KaomBoss": {
+    "row": 4270,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/kaom/kaom",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Kaom/KaomBossGauntlet": {
+    "row": 4271,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/kaom/kaomgauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Kaom/KaomBossMerciless": {
+    "row": 4273,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/kaom/kaom",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Daresso/DaressoBoss": {
+    "row": 4334,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/daresso/daresso",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Daresso/DaressoBossMerciless": {
+    "row": 4336,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/daresso/daresso",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Daresso/DaressoBossGauntlet": {
+    "row": 4344,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/daresso/daressogauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Malachai/MalachaiBoss": {
+    "row": 4407,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/malachai/malachai",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Malachai/MalachaiBossGauntlet": {
+    "row": 4408,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/malachai/malachaigauntlet",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Malachai/MalachaiBoss2": {
+    "row": 4409,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/malachai/malachai2",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Malachai/MalachaiBoss2Gauntlet": {
+    "row": 4410,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/malachai/malachai2gauntlet",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Labyrinth/LabyrinthBossMaul": {
+    "row": 4803,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/labyrinth/labyrinthboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Labyrinth/LabyrinthBossOneHandAndShield": {
+    "row": 4804,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/labyrinth/labyrinthboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Labyrinth/LabyrinthBossDualWield": {
+    "row": 4805,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/labyrinth/labyrinthboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/WickerMan/WickerManAvarius": {
+    "row": 5168,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/avariuscasticus/avariuscasticus",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/PhoenixBoss": {
+    "row": 5169,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbossphoenix",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/PhoenixBossStandalone": {
+    "row": 5170,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbossphoenixstandalone",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/PhoenixBossStandaloneScarab": {
+    "row": 5171,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbossphoenixstandalone",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/PhoenixBossStandaloneGauntlet": {
+    "row": 5172,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbossphoenixstandalone",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster",
+     "metadata/monsters/atlasbosses/atlasbossgauntletstandalone"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/HydraBoss": {
+    "row": 5176,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbosshydra",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/HydraBossStandalone": {
+    "row": 5177,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbosshydrastandalone",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/HydraBossStandaloneScarab": {
+    "row": 5178,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbosshydrastandalone",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/HydraBossStandaloneGauntlet": {
+    "row": 5179,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbosshydrastandalone",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster",
+     "metadata/monsters/atlasbosses/atlasbossgauntletstandalone"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/MinotaurBoss": {
+    "row": 5182,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbossminotaur",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/MinotaurBossStandalone": {
+    "row": 5183,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbossminotaurstandalone",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/MinotaurBossStandaloneScarab": {
+    "row": 5184,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbossminotaurstandalone",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/MinotaurBossStandaloneGauntlet": {
+    "row": 5185,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbossminotaurstandalone",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster",
+     "metadata/monsters/atlasbosses/atlasbossgauntletstandalone"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/ChimeraBoss": {
+    "row": 5187,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbosschimera",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/ChimeraBossStandalone": {
+    "row": 5188,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbosschimerastandalone",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/ChimeraBossStandaloneScarab": {
+    "row": 5189,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbosschimerastandalone",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/ChimeraBossStandaloneGauntlet": {
+    "row": 5190,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/atlasbosschimerastandalone",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster",
+     "metadata/monsters/atlasbosses/atlasbossgauntletstandalone"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/TheShaperBoss": {
+    "row": 5276,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasbosses/theshaper/theshaper",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/TheShaperBossGauntlet": {
+    "row": 5279,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasbosses/theshaper/gauntlet/theshaper",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/TheShaperBossUberElder": {
+    "row": 5281,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasbosses/theshaper/theshaperuber",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/TheShaperBossElderEncounter": {
+    "row": 5282,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/theshaper/theshaperelderencounter",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/TheShaperBossBeamOnly": {
+    "row": 5283,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/theshaper/theshaperfragment",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/TheShaperBossProjectilesOnly": {
+    "row": 5284,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/theshaper/theshaperfragment",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/TheShaperBossMeleeOnly": {
+    "row": 5287,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/theshaper/theshaperfragment",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/BreachBosses/BreachBossFireMap": {
+    "row": 5431,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/breachbosses/breachbossfire",
+     "metadata/monsters/breachbosses/breachboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/BreachBosses/BreachBossColdMap": {
+    "row": 5434,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/breachbosses/breachbosscold",
+     "metadata/monsters/breachbosses/breachboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/BreachBosses/BreachBossLightningMap": {
+    "row": 5437,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/breachbosses/breachbosslightning",
+     "metadata/monsters/breachbosses/breachboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/BreachBosses/BreachBossPhysicalMap": {
+    "row": 5440,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/breachbosses/breachbossphysical",
+     "metadata/monsters/breachbosses/breachboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/BreachBosses/BreachBossChaosMap": {
+    "row": 5443,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/breachbosses/breachbosschaos",
+     "metadata/monsters/breachbosses/breachboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AvariusCasticus/AvariusCasticus": {
+    "row": 5466,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/avariuscasticus/avariuscasticus",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AvariusCasticus/AvariusCasticusWickerman": {
+    "row": 5469,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/avariuscasticus/avariuscasticuswickerman",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AvariusCasticus/AvariusCasticusWickermanGauntlet": {
+    "row": 5471,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/avariuscasticus/avariuscasticuswickermangauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AvariusCasticus/AvariusCasticusDivine": {
+    "row": 5475,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/avariuscasticus/avariuscasticusdivine",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Brute/BruteTower": {
+    "row": 5482,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/brute/brutetower",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Shavronne/ShavronneTower": {
+    "row": 5488,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/shavronne/shavronnetower",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/BrineKing/BrineKing": {
+    "row": 5493,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/brineking/brineking",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/BrineKing/BrineKingGauntlet": {
+    "row": 5494,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/brineking/brinekinggauntlet",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Doedre/DoedreSewers": {
+    "row": 5536,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/doedre/doedresewers",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LunarisSolaris/Lunaris": {
+    "row": 5642,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/lunarissolaris/lunaris",
+     "metadata/monsters/lunarissolaris/lunarissolarisbase",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LunarisSolaris/Solaris": {
+    "row": 5666,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/lunarissolaris/solaris",
+     "metadata/monsters/lunarissolaris/lunarissolarisbase",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Maligaro/Maligaro2": {
+    "row": 5692,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/maligaro/maligaro2",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Maligaro/Maligaro2Gauntlet": {
+    "row": 5697,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/maligaro/maligaro2",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Ralakesh/Greust/Greust": {
+    "row": 5724,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/ralakesh/banditlordbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Ralakesh/Oak/Oak": {
+    "row": 5731,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/ralakesh/banditlordbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Ralakesh/Alira/Alira": {
+    "row": 5734,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/ralakesh/banditlordbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Ralakesh/Kraityn/Kraityn": {
+    "row": 5737,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/ralakesh/kraityn/banditlordkraityn",
+     "metadata/monsters/ralakesh/banditlordbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/VaalSpiderGod/Arakaali": {
+    "row": 5740,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/arakaali/arakaaliboss",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/VaalSpiderGod/ArakaaliGauntlet_": {
+    "row": 5742,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/arakaali/gauntlet/arakaalibossgauntlet",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/KitavaBoss/Kitava1": {
+    "row": 5747,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/kitavaboss/kitava1",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/KitavaBoss/Kitava1Gauntlet": {
+    "row": 5748,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/kitavaboss/kitava1gauntlet",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/KitavaBoss/Kitava2": {
+    "row": 5751,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/kitavaboss/kitava1",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/KitavaBoss/Kitava2Gauntlet": {
+    "row": 5752,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/kitavaboss/kitava1",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/KitavaBoss/Kitava3": {
+    "row": 5755,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/kitavaboss/kitava1",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/KitavaBoss/KitavaFinal": {
+    "row": 5756,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/kitavaboss/kitava1",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/KitavaBoss/KitavaFinalGauntlet___": {
+    "row": 5757,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/kitavaboss/kitavafinalgauntlet",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Tukohama/Tukohama": {
+    "row": 5783,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/tukohama/tukohama",
+     "metadata/monsters/kaomwarrior/kaomwarrior",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/Abberath/Abberath": {
+    "row": 6008,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/abberath/abberath",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Abberath/AbberathGauntlet": {
+    "row": 6009,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/abberath/abberathgauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Abberath/Abberath2": {
+    "row": 6012,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/abberath/abberath2",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Abberath/Abberath2Gauntlet": {
+    "row": 6013,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/abberath/abberath2",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/abberath/abberath2gauntlet"
+    ]
+   },
+   "Metadata/Monsters/DespairBear/DespairBear": {
+    "row": 6047,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/despairbear/despairbear",
+     "metadata/monsters/beasts/beast",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/DespairBear/DespairBearGauntlet_": {
+    "row": 6048,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/despairbear/despairbeargauntlet",
+     "metadata/monsters/beasts/beast",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/Frog/FrogGod/SilverFrog": {
+    "row": 6061,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/frog/froggod/silverfrog",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Garukhan/Garukhan": {
+    "row": 6103,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/garukhan/garukhan",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Doedre/DoedreSoul": {
+    "row": 6159,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/unholytrio/doedresoul",
+     "metadata/monsters/unholytrio/unholytriosubboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Doedre/DoedreSoul2": {
+    "row": 6164,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/unholytrio/doedresoul2",
+     "metadata/monsters/unholytrio/unholytriosubboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Shavronne/ShavronneSoul": {
+    "row": 6169,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/unholytrio/shavronnesoul",
+     "metadata/monsters/unholytrio/unholytriosubboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Maligaro/MaligaroSoul": {
+    "row": 6175,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/unholytrio/maligarosoul",
+     "metadata/monsters/unholytrio/unholytriosubboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/UnholyTrio/UnholyTrio": {
+    "row": 6192,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/unholytrio/unholytrio",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/UnholyTrio/UnholyTrioGauntlet": {
+    "row": 6194,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/unholytrio/unholytriogauntlet",
+     "metadata/monsters/actboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/GeneralAdus/GeneralAdus": {
+    "row": 6211,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/generaladus/generaladus",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Shakari/Shakari": {
+    "row": 6275,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/shakari/shakari",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Shakari/Shakari2": {
+    "row": 6278,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/shakari/shakari2",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/ReligiousTemplar/AbyssLichBoss1": {
+    "row": 6359,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/religioustemplar/abysslichboss/abysslichboss1",
+     "metadata/monsters/religioustemplar/abysslichboss/abysslichbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/ReligiousTemplar/AbyssLichBoss2": {
+    "row": 6361,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/religioustemplar/abysslichboss/abysslichboss2",
+     "metadata/monsters/religioustemplar/abysslichboss/abysslichbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/ReligiousTemplar/AbyssLichBoss3": {
+    "row": 6363,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/religioustemplar/abysslichboss/abysslichboss3",
+     "metadata/monsters/leaguedelve/citybosses/delvecitybosses",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/TheElder/ElderGuardian1": {
+    "row": 6365,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/theelder/elderguardian1",
+     "metadata/monsters/atlasbosses/theelder/elderguardians",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/TheElder/ElderGuardian2": {
+    "row": 6368,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/theelder/elderguardian2",
+     "metadata/monsters/atlasbosses/theelder/elderguardians",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/TheElder/ElderGuardian3": {
+    "row": 6371,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/theelder/elderguardian3",
+     "metadata/monsters/atlasbosses/theelder/elderguardians",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/TheElder/ElderGuardian4_": {
+    "row": 6375,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/theelder/elderguardian4",
+     "metadata/monsters/atlasbosses/theelder/elderguardians",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/TheElder/TheElder": {
+    "row": 6378,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasbosses/theelder/theelder",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/TheElder/TheElderGauntlet": {
+    "row": 6381,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasbosses/theelder/gauntlet/theeldergauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/TheElder/TheElderUber": {
+    "row": 6384,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasbosses/theelder/theelderuber",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasBosses/TheElder/TheElderUberGauntlet": {
+    "row": 6385,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasbosses/theelder/theelderuber",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/atlasbosses/theelder/gauntlet/uberelderinheritgauntlet"
+    ]
+   },
+   "Metadata/Monsters/LeagueBestiary/MarakethBirdSpiritBoss": {
+    "row": 6510,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguebestiary/avians/marakethbirdbestiaryspiritboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueBestiary/TigerBestiarySpiritBoss": {
+    "row": 6557,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguebestiary/cats/tigerbestiaryspiritboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueBestiary/NessaCrabBestiarySpiritBoss": {
+    "row": 6565,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguebestiary/crustaceans/nessacrabspiritboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueBestiary/SpiderPlatedBestiarySpiritBoss": {
+    "row": 6591,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguebestiary/arachnids/spiderplatedbestiaryspiritboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueBestiary/SpiderPlatedBestiarySpiritBossMine": {
+    "row": 6592,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguebestiary/arachnids/spiderplatedbestiaryspiritbossmine",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Vilenta/Vilenta": {
+    "row": 6686,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/vilenta/vilenta",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueIncursion/VaalSaucerBoss": {
+    "row": 6714,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueincursion/vaalsaucerboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueDelve/VaalCityBoss": {
+    "row": 7072,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguedelve/citybosses/delvevaalcityboss",
+     "metadata/monsters/leaguedelve/citybosses/delvecitybosses",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueDelve/ProtoVaalCityBoss": {
+    "row": 7073,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguedelve/citybosses/delveprotovaalcityboss",
+     "metadata/monsters/leaguedelve/citybosses/delvecitybosses",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueBetrayal/BetrayalCatarina1": {
+    "row": 7354,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguebetrayal/betrayalcatarina",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueBetrayal/BetrayalCatarina2": {
+    "row": 7355,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguebetrayal/betrayalcatarinafinal",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueSynthesis/SynthesisGolemBoss": {
+    "row": 7576,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesynthesis/synthesisgolemboss",
+     "metadata/monsters/leaguesynthesis/synthesisgolembossbase",
+     "metadata/monsters/leaguesynthesis/synthesisfinalbossbase",
+     "metadata/monsters/leaguesynthesis/synthesismonsterbase",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSynthesis/SynthesisGolemBossGauntlet_": {
+    "row": 7577,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesynthesis/synthesisgolembossgauntlet",
+     "metadata/monsters/leaguesynthesis/synthesisgolembossbase",
+     "metadata/monsters/leaguesynthesis/synthesisfinalbossbase",
+     "metadata/monsters/leaguesynthesis/synthesismonsterbase",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSynthesis/SynthesisGolemBoss2": {
+    "row": 7578,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesynthesis/synthesisgolemboss2",
+     "metadata/monsters/leaguesynthesis/synthesisgolembossbase",
+     "metadata/monsters/leaguesynthesis/synthesisfinalbossbase",
+     "metadata/monsters/leaguesynthesis/synthesismonsterbase",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSynthesis/SynthesisGolemBoss2Gauntlet": {
+    "row": 7579,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesynthesis/synthesisgolemboss2gauntlet",
+     "metadata/monsters/leaguesynthesis/synthesisgolembossbase",
+     "metadata/monsters/leaguesynthesis/synthesisfinalbossbase",
+     "metadata/monsters/leaguesynthesis/synthesismonsterbase",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian1Cortex": {
+    "row": 7585,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerguardian1cortex",
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerguardian1standalone",
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerguardiancortexbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian2Cortex": {
+    "row": 7589,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerguardian2cortex",
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerguardian2standalone",
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerguardiancortexbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian3Cortex": {
+    "row": 7593,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerguardian3cortex",
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerguardian3standalone",
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerguardiancortexbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian4Cortex_": {
+    "row": 7597,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerguardian4cortex",
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerguardian4standalone",
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerguardiancortexbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemonster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBoss": {
+    "row": 7598,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerboss",
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerbossbase",
+     "metadata/monsters/leaguesynthesis/synthesisfinalbossbase",
+     "metadata/monsters/leaguesynthesis/synthesismonsterbase",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBossGauntlet": {
+    "row": 7599,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerbossgauntlet",
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerbossbase",
+     "metadata/monsters/leaguesynthesis/synthesisfinalbossbase",
+     "metadata/monsters/leaguesynthesis/synthesismonsterbase",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBoss2": {
+    "row": 7600,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerboss2",
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerbossbase",
+     "metadata/monsters/leaguesynthesis/synthesisfinalbossbase",
+     "metadata/monsters/leaguesynthesis/synthesismonsterbase",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBoss2Gauntlet": {
+    "row": 7601,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerboss2gauntlet",
+     "metadata/monsters/leaguesynthesis/synthesissoulstealerbossbase",
+     "metadata/monsters/leaguesynthesis/synthesisfinalbossbase",
+     "metadata/monsters/leaguesynthesis/synthesismonsterbase",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/AtlasExiles/AtlasExile1Apparition": {
+    "row": 8232,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasexiles/atlasexile1apparition",
+     "metadata/monsters/atlasexiles/atlasexileapparitionbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasExiles/AtlasExile1ApparitionUber": {
+    "row": 8233,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasexiles/atlasexile1apparition",
+     "metadata/monsters/atlasexiles/atlasexileapparitionbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasExiles/AtlasExile2Apparition": {
+    "row": 8258,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasexiles/atlasexile2apparition",
+     "metadata/monsters/atlasexiles/atlasexileapparitionbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasExiles/AtlasExile2ApparitionUber": {
+    "row": 8259,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasexiles/atlasexile2apparition",
+     "metadata/monsters/atlasexiles/atlasexileapparitionbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasExiles/AtlasExile3Apparition": {
+    "row": 8284,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasexiles/atlasexile3apparition",
+     "metadata/monsters/atlasexiles/atlasexileapparitionbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasExiles/AtlasExile3ApparitionUber": {
+    "row": 8285,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasexiles/atlasexile3apparition",
+     "metadata/monsters/atlasexiles/atlasexileapparitionbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasExiles/AtlasExile4Apparition": {
+    "row": 8314,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasexiles/atlasexile4apparition",
+     "metadata/monsters/atlasexiles/atlasexileapparitionbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasExiles/AtlasExile4ApparitionUber": {
+    "row": 8315,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasexiles/atlasexile4apparition",
+     "metadata/monsters/atlasexiles/atlasexileapparitionbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasExiles/AtlasExile5": {
+    "row": 8376,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasexiles/atlasexile5",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasExiles/AtlasExile5Throne": {
+    "row": 8377,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasexiles/atlasexile5",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasExiles/AtlasExile5Gauntlet": {
+    "row": 8384,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasexiles/atlasexile5gauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueAffliction/AfflictionDemonBossPhysicalWild": {
+    "row": 8442,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/leagueaffliction/demons/afflictiondemonphysicalbosswild",
+     "metadata/monsters/leagueaffliction/demons/afflictiondemonphysicalboss",
+     "metadata/monsters/leagueaffliction/demons/afflictiondemonbosswildbase",
+     "metadata/monsters/leagueaffliction/demons/afflictiondemonbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueAffliction/AfflictionDemonBossPhysicalWildOakGauntlet": {
+    "row": 8443,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/leagueaffliction/demons/afflictiondemonphysicalbosswildoakgauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueAffliction/AfflictionDemonBossPhysical": {
+    "row": 8444,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueaffliction/demons/afflictiondemonphysicalboss",
+     "metadata/monsters/leagueaffliction/demons/afflictiondemonbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueAffliction/AfflictionDemonBossFinalWild": {
+    "row": 8445,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/leagueaffliction/demons/afflictiondemonfinalbosswild",
+     "metadata/monsters/leagueaffliction/demons/afflictiondemonfinalboss",
+     "metadata/monsters/leagueaffliction/demons/afflictiondemonbosswildbase",
+     "metadata/monsters/leagueaffliction/demons/afflictiondemonbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueAffliction/AfflictionDemonBossFinal": {
+    "row": 8446,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueaffliction/demons/afflictiondemonfinalboss",
+     "metadata/monsters/leagueaffliction/demons/afflictiondemonbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueHarvest/Red/HarvestBearBoss": {
+    "row": 8637,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/leagueharvest/red/bearboss",
+     "metadata/monsters/leagueharvest/harvestbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueHarvest/Green/HarvestCatBoss": {
+    "row": 8654,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/leagueharvest/green/catboss",
+     "metadata/monsters/leagueharvest/harvestbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueHarvest/Blue/HarvestBirdBoss": {
+    "row": 8656,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/leagueharvest/blue/ravenboss",
+     "metadata/monsters/leagueharvest/harvestbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss": {
+    "row": 8658,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueharvest/oshabi/oshabiboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueHeist/Boss/UnbreakableMk1": {
+    "row": 8779,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueheist/boss/unbreakablemk1",
+     "metadata/monsters/leagueheist/heistbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueHeist/Boss/Danai": {
+    "row": 8784,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueheist/boss/danai",
+     "metadata/monsters/leagueheist/heistbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueHeist/Boss/Freidrich": {
+    "row": 8786,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueheist/boss/friedrichtarollo",
+     "metadata/monsters/leagueheist/heistbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueHeist/Boss/Jamanra_": {
+    "row": 8790,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueheist/boss/jamanra",
+     "metadata/monsters/leagueheist/heistbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueHeist/Boss/AdmiralDarnaw": {
+    "row": 8791,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueheist/boss/admiraldarnaw",
+     "metadata/monsters/leagueheist/heistbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueHeist/Boss/VicVox": {
+    "row": 8796,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueheist/boss/vicvox",
+     "metadata/monsters/leagueheist/boss/heisttwinsbase",
+     "metadata/monsters/leagueheist/heistbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueHeist/Boss/VinnyVox": {
+    "row": 8797,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueheist/boss/vinnyvox",
+     "metadata/monsters/leagueheist/boss/heisttwinsbase",
+     "metadata/monsters/leagueheist/heistbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/MavenBoss/TheMaven": {
+    "row": 9018,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/thecollector/thecollector",
+     "metadata/monsters/thecollector/thecollectorbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/MavenBoss/TheMavenEnraged_": {
+    "row": 9019,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/thecollector/thecollectorenraged",
+     "metadata/monsters/thecollector/thecollectorbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/MavenBoss/TheMavenEnragedGauntlet": {
+    "row": 9020,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/thecollector/thecollectorenragedgauntlet",
+     "metadata/monsters/thecollector/thecollectorbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBoss": {
+    "row": 9055,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueultimatum/trialmaster/trialmasterboss",
+     "metadata/monsters/leagueultimatum/ultimatummonsterbase",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBossStandalone": {
+    "row": 9057,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueultimatum/trialmaster/trialmasterbossstandalone",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueExpedition/ApparitionBoss/ApparitionExpedition": {
+    "row": 9240,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueexpedition/apparitionboss/apparitionboss",
+     "metadata/monsters/leagueexpedition/expeditionmonsterbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster",
+     "metadata/monsters/leagueexpedition/expeditionmonsterbasenomonster",
+     "metadata/monsters/leagueexpedition/expeditionmonsteremergenomonster"
+    ]
+   },
+   "Metadata/Monsters/LeagueExpedition/ReaperBoss/ReaperBoss_": {
+    "row": 9243,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueexpedition/reaperboss/reaperboss",
+     "metadata/monsters/leagueexpedition/expeditionmonsterbase",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster",
+     "metadata/monsters/leagueexpedition/expeditionmonsterbasenomonster",
+     "metadata/monsters/leagueexpedition/expeditionmonsteremergenomonster"
+    ]
+   },
+   "Metadata/Monsters/LeagueExpedition/Medved/MedvedBoss": {
+    "row": 9308,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueexpedition/medved/medvedboss",
+     "metadata/monsters/leagueexpedition/expeditionmonsterbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster",
+     "metadata/monsters/leagueexpedition/expeditionmonsterbasenomonster",
+     "metadata/monsters/leagueexpedition/expeditionmonsteremergenomonster"
+    ]
+   },
+   "Metadata/Monsters/LeagueExpedition/Olroth/Olroth": {
+    "row": 9314,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueexpedition/olroth/olroth",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueHellscape/DemonFaction/HellscapeDemonBoss": {
+    "row": 9377,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/leaguehellscape/demonfaction/hellscapedemonboss",
+     "metadata/monsters/leaguehellscape/hellscapemonsterbase",
+     "metadata/monsters/leaguehellscape/hellscapebossbase",
+     "metadata/monsters/leaguehellscape/demonfaction/hellscapedemonbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/monster",
+     "metadata/monsters/leaguehellscape/hellscapemonsteraddon",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueHellscape/DemonFaction/HellscapeDemonBossMemoryLine": {
+    "row": 9378,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/leaguehellscape/demonfaction/hellscapedemonboss",
+     "metadata/monsters/leaguehellscape/hellscapemonsterbase",
+     "metadata/monsters/leaguehellscape/hellscapebossbase",
+     "metadata/monsters/leaguehellscape/demonfaction/hellscapedemonbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/monster",
+     "metadata/monsters/leaguehellscape/hellscapemonsteraddon",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/leaguehellscape/memorylinespawn"
+    ]
+   },
+   "Metadata/Monsters/LeagueHellscape/DemonFaction/HellscapeDemonBossAliraGauntlet": {
+    "row": 9379,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/leaguehellscape/demonfaction/hellscapedemonbossgauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/leaguehellscape/demonfaction/hellscapedemonbase",
+     "metadata/monsters/bosslight"
+    ]
+   },
+   "Metadata/Monsters/LeagueHellscape/FleshFaction/HellscapeFleshBoss": {
+    "row": 9398,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/leaguehellscape/fleshfaction/hellscapefleshboss",
+     "metadata/monsters/leaguehellscape/hellscapemonsterbase",
+     "metadata/monsters/leaguehellscape/hellscapebossbase",
+     "metadata/monsters/leaguehellscape/fleshfaction/hellscapefleshbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/monster",
+     "metadata/monsters/leaguehellscape/hellscapemonsteraddon",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueHellscape/PaleFaction/HellscapePaleBoss": {
+    "row": 9413,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/leaguehellscape/palefaction/hellscapepaleboss",
+     "metadata/monsters/leaguehellscape/hellscapemonsterbase",
+     "metadata/monsters/leaguehellscape/hellscapebossbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/monster",
+     "metadata/monsters/leaguehellscape/hellscapemonsteraddon",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasInvaders/BlackStarMonsters/BlackStarBoss": {
+    "row": 9585,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasinvaders/blackstarmonsters/blackstarboss",
+     "metadata/monsters/atlasinvaders/atlasinvaderbossbase",
+     "metadata/monsters/atlasinvaders/atlasinvadermonsterbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss": {
+    "row": 9588,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasinvaders/cleansingmonsters/cleansingboss",
+     "metadata/monsters/atlasinvaders/atlasinvaderbossbase",
+     "metadata/monsters/atlasinvaders/atlasinvadermonsterbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBossGauntlet": {
+    "row": 9589,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasinvaders/cleansingmonsters/cleansingbossgauntlet",
+     "metadata/monsters/atlasinvaders/atlasinvaderbossbase",
+     "metadata/monsters/atlasinvaders/atlasinvadermonsterbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss": {
+    "row": 9590,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasinvaders/consumemonsters/consumeboss",
+     "metadata/monsters/atlasinvaders/atlasinvaderbossbase",
+     "metadata/monsters/atlasinvaders/atlasinvadermonsterbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossGauntlet": {
+    "row": 9591,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasinvaders/consumemonsters/consumebossgauntlet",
+     "metadata/monsters/atlasinvaders/atlasinvaderbossbase",
+     "metadata/monsters/atlasinvaders/atlasinvadermonsterbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/AtlasInvaders/DoomMonsters/DoomBoss_": {
+    "row": 9598,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasinvaders/doommonsters/doomboss",
+     "metadata/monsters/atlasinvaders/atlasinvaderbossbase",
+     "metadata/monsters/atlasinvaders/atlasinvadermonsterbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSanctum/Boss/GargoyleBoss": {
+    "row": 9774,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesanctum/boss/gargoyleboss",
+     "metadata/monsters/leaguesanctum/boss/sanctumbossbase",
+     "metadata/monsters/leaguesanctum/sanctummonsterbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSanctum/Boss/SentinelMaceBoss": {
+    "row": 9775,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesanctum/boss/sentinelmaceboss",
+     "metadata/monsters/leaguesanctum/boss/sanctumbossbase",
+     "metadata/monsters/leaguesanctum/sanctummonsterbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSanctum/Boss/SentinelUnarmedBoss_": {
+    "row": 9776,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesanctum/boss/sentinelunarmedboss",
+     "metadata/monsters/leaguesanctum/boss/sanctumbossbase",
+     "metadata/monsters/leaguesanctum/sanctummonsterbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSanctum/Boss/TemplarReaperBoss_": {
+    "row": 9777,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesanctum/boss/templarreaperboss",
+     "metadata/monsters/leaguesanctum/boss/sanctumbossbase",
+     "metadata/monsters/leaguesanctum/sanctummonsterbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSanctum/Boss/TemplarReaperBoss_fellshrine": {
+    "row": 9778,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/leaguesanctum/boss/templarreaperboss_fellshrine",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueSanctum/Boss/LyciaBoss": {
+    "row": 9779,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesanctum/boss/lyciaboss",
+     "metadata/monsters/leaguesanctum/boss/sanctumbossbase",
+     "metadata/monsters/leaguesanctum/sanctummonsterbase",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/LeagueSanctum/Boss/Lycia2Boss": {
+    "row": 9780,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguesanctum/boss/lycia2boss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslight",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueAzmeri/VoodooKingBoss/VoodooKingBoss2": {
+    "row": 10150,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueazmeri/voodookingboss/voodookingboss2",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueAzmeri/VoodooKingBoss/VoodooKingBoss3": {
+    "row": 10152,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueazmeri/voodookingboss/voodookingboss3",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/Daemon/UberMapShaperDaemon": {
+    "row": 10307,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasbosses/theshaper/theshaperfragmentubermap",
+     "metadata/monsters/atlasbosses/atlasbosses",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueKalguur/BanditArcher/BanditArcherBoss": {
+    "row": 10338,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguekalguur/banditarcher/banditarcherboss",
+     "metadata/monsters/leaguekalguur/kalguurbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueKalguur/VerisiumGuardBoss/VerisiumGuardBoss": {
+    "row": 10339,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguekalguur/verisiumguardboss/verisiumguardboss",
+     "metadata/monsters/leaguekalguur/kalguurbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/LeagueKalguur/DarnawPirateRaider/PirateCoveBoss": {
+    "row": 10340,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguekalguur/darnawpirateraider/piratecoveboss",
+     "metadata/monsters/leaguekalguur/kalguurbossbase",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/FragmentOfBenevolence": {
+    "row": 10380,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasmemories/fragmentofbenevolence/fragmentofbenevolence",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/atlasmemories/memoryfragmentbossbase"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/BenevolenceBoss": {
+    "row": 10383,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasmemories/benevolenceboss/spectaculardemonboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/atlasmemorybossbase",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/BenevolenceBossUBER": {
+    "row": 10384,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasmemories/benevolenceboss/uber/spectaculardemonbossuber",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/atlasmemorybossbase",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/BenevolenceBossGAUNTLET": {
+    "row": 10385,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasmemories/benevolenceboss/spectaculardemonbossgauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/atlasmemorybossbase",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/BenevolenceBossGAUNTLETUBER": {
+    "row": 10386,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasmemories/benevolenceboss/uber/spectaculardemonbossuber",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/atlasmemorybossbase",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/BenevolenceBossStandalone": {
+    "row": 10387,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasmemories/benevolenceboss/standalone/spectaculardemonboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/atlasmemorybossbasestandalone",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/standalonemonster"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/BenevolenceBossStandaloneMirage": {
+    "row": 10388,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasmemories/benevolenceboss/standalone/spectaculardemonboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/atlasmemorybossbasestandalone",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/standalonemapboss",
+     "metadata/monsters/standalonemonster"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/FragmentOfAnger": {
+    "row": 10391,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasmemories/fragmentofanger/fragmentofanger",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/atlasmemories/memoryfragmentbossbase"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/AngerBoss": {
+    "row": 10394,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasmemories/angerboss/prisonerboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/atlasmemorybossbase",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/AngerBossUBER": {
+    "row": 10395,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasmemories/angerboss/prisonerbossuber",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/atlasmemorybossbase",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/AngerBoss/BenevolenceBossRed": {
+    "row": 10396,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasmemories/benevolenceboss/uber/minions/angerbossminion",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/benevolenceboss/uber/minions/standalonebossbose",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/AngerBossGAUNTLET": {
+    "row": 10397,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasmemories/angerboss/prisonerbossgauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/atlasmemorybossbase",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/AngerBossUBERGAUNTLET_": {
+    "row": 10398,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasmemories/angerboss/prisonerbossubergauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/atlasmemorybossbase",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/IgnoranceBoss/IgnoranceBoss": {
+    "row": 10401,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasmemory/ignoranceboss/ignorance",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/atlasmemorybossbase",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/IgnoranceBoss/IgnoranceBossUBER": {
+    "row": 10402,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasmemory/ignoranceboss/ignoranceuber",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/atlasmemorybossbase",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/IgnoranceBoss/BenevolenceBossBlue": {
+    "row": 10403,
+    "flag": 0,
+    "chain": [
+     "metadata/monsters/atlasmemories/benevolenceboss/uber/minions/ignorancebossminion",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/benevolenceboss/uber/minions/standalonebossbose",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/IgnoranceBoss/IgnoranceBossGAUNTLET_": {
+    "row": 10404,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasmemory/ignoranceboss/ignorancegauntlet",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/atlasmemorybossbase",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/IgnoranceBoss/IgnoranceBossUBERGAUNTLET": {
+    "row": 10405,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasmemory/ignoranceboss/ignoranceuber",
+     "metadata/monsters/monster",
+     "metadata/monsters/atlasmemories/atlasmemorybossbase",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AtlasMemory/FragmentOfIgnorance/FragmentOfIgnorance__": {
+    "row": 10409,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/atlasmemory/fragmentofignorance/fragmentofignorance",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/atlasmemories/memoryfragmentbossbase"
+    ]
+   },
+   "Metadata/Monsters/BreachBossHandMage/HandMage": {
+    "row": 10482,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/breachbosshandmage/handmage",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/BreachBossFallenKnight/FallenKnight": {
+    "row": 10485,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/breachbossfallenknight/fallenknight",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/FaridunLeague/FaridunSareshBoss/Saresh_": {
+    "row": 10536,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/faridunleague/faridunsareshboss/saresh",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/DeepwaterLeague/EelBoss": {
+    "row": 10582,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguedeepwater/deepwaterboss/deepwatereelboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/DeepwaterLeague/EelBossRider": {
+    "row": 10583,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leaguedeepwater/deepwaterboss/deepwatereelbossrider",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AbyssTwoLeague/AbyssPinnacleBoss": {
+    "row": 10645,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueabysstwo/greatsnakeskeletonboss/abysstwopinnacleboss",
+     "metadata/monsters/monster",
+     "metadata/monsters/bosslifebar"
+    ]
+   },
+   "Metadata/Monsters/AbyssTwoLeague/MonolithicSlug": {
+    "row": 10670,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueabysstwo/monolithicslug/abysstwomonolithicslug",
+     "metadata/monsters/leagueabysstwo/abysstwobase",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   },
+   "Metadata/Monsters/AbyssTwoLeague/MonolithicSlugDepths": {
+    "row": 10671,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/leagueabysstwo/monolithicslug/abysstwomonolithicslug",
+     "metadata/monsters/leagueabysstwo/abysstwobase",
+     "metadata/monsters/bosslifebar",
+     "metadata/monsters/monster"
+    ]
+   }
+  },
+  "bar_without": [
+   "Metadata/Monsters/Breach/WildBreachBoss",
+   "Metadata/Monsters/DeepwaterLeague/EelBossRiderFake",
+   "Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBossProjectileApparition",
+   "Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBossSlamApparition_"
+  ]
+ },
+ "Metadata/Monsters/BossBase": {
+  "hit": {
+   "Metadata/Monsters/Breach/WildBreachBoss": {
+    "row": 10486,
+    "flag": 1,
+    "chain": [
+     "metadata/monsters/breach/monsters/wildbreachboss/breachwildboss",
+     "metadata/monsters/breach/brequelmonster",
+     "metadata/monsters/bossbase",
+     "metadata/monsters/monster"
+    ]
+   }
+  },
+  "bar_without": [
+   "Metadata/Monsters/Abberath/Abberath",
+   "Metadata/Monsters/Abberath/Abberath2",
+   "Metadata/Monsters/Abberath/Abberath2Gauntlet",
+   "Metadata/Monsters/Abberath/AbberathGauntlet",
+   "Metadata/Monsters/AbyssTwoLeague/AbyssPinnacleBoss",
+   "Metadata/Monsters/AbyssTwoLeague/MonolithicSlug",
+   "Metadata/Monsters/AbyssTwoLeague/MonolithicSlugDepths",
+   "Metadata/Monsters/AtlasBosses/TheElder/TheElder",
+   "Metadata/Monsters/AtlasBosses/TheElder/TheElderGauntlet",
+   "Metadata/Monsters/AtlasBosses/TheElder/TheElderUber",
+   "Metadata/Monsters/AtlasBosses/TheElder/TheElderUberGauntlet",
+   "Metadata/Monsters/AtlasBosses/TheShaperBoss",
+   "Metadata/Monsters/AtlasBosses/TheShaperBossGauntlet",
+   "Metadata/Monsters/AtlasBosses/TheShaperBossUberElder",
+   "Metadata/Monsters/AtlasExiles/AtlasExile5",
+   "Metadata/Monsters/AtlasExiles/AtlasExile5Gauntlet",
+   "Metadata/Monsters/AtlasInvaders/BlackStarMonsters/BlackStarBoss",
+   "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss",
+   "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBossGauntlet",
+   "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss",
+   "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossGauntlet",
+   "Metadata/Monsters/AtlasInvaders/DoomMonsters/DoomBoss_",
+   "Metadata/Monsters/AtlasMemory/AngerBoss",
+   "Metadata/Monsters/AtlasMemory/AngerBossGAUNTLET",
+   "Metadata/Monsters/AtlasMemory/AngerBossUBER",
+   "Metadata/Monsters/AtlasMemory/AngerBossUBERGAUNTLET_",
+   "Metadata/Monsters/AtlasMemory/BenevolenceBoss",
+   "Metadata/Monsters/AtlasMemory/BenevolenceBossGAUNTLET",
+   "Metadata/Monsters/AtlasMemory/BenevolenceBossGAUNTLETUBER",
+   "Metadata/Monsters/AtlasMemory/BenevolenceBossUBER",
+   "Metadata/Monsters/AtlasMemory/FragmentOfAnger",
+   "Metadata/Monsters/AtlasMemory/FragmentOfBenevolence",
+   "Metadata/Monsters/AtlasMemory/FragmentOfIgnorance/FragmentOfIgnorance__",
+   "Metadata/Monsters/AtlasMemory/IgnoranceBoss/IgnoranceBoss",
+   "Metadata/Monsters/AtlasMemory/IgnoranceBoss/IgnoranceBossGAUNTLET_",
+   "Metadata/Monsters/AtlasMemory/IgnoranceBoss/IgnoranceBossUBER",
+   "Metadata/Monsters/AtlasMemory/IgnoranceBoss/IgnoranceBossUBERGAUNTLET",
+   "Metadata/Monsters/Atziri/Atziri",
+   "Metadata/Monsters/Atziri/Atziri2",
+   "Metadata/Monsters/Atziri/Atziri2Gauntlet",
+   "Metadata/Monsters/AvariusCasticus/AvariusCasticus",
+   "Metadata/Monsters/AvariusCasticus/AvariusCasticusDivine",
+   "Metadata/Monsters/AvariusCasticus/AvariusCasticusWickerman",
+   "Metadata/Monsters/AvariusCasticus/AvariusCasticusWickermanGauntlet",
+   "Metadata/Monsters/Axis/PietyBeastBoss",
+   "Metadata/Monsters/Axis/PietyBeastBossGauntlet",
+   "Metadata/Monsters/Axis/PietyBoss",
+   "Metadata/Monsters/Axis/PietyBossGauntlet",
+   "Metadata/Monsters/BreachBossFallenKnight/FallenKnight",
+   "Metadata/Monsters/BreachBossHandMage/HandMage",
+   "Metadata/Monsters/BreachBosses/BreachBossChaosMap",
+   "Metadata/Monsters/BreachBosses/BreachBossColdMap",
+   "Metadata/Monsters/BreachBosses/BreachBossFireMap",
+   "Metadata/Monsters/BreachBosses/BreachBossLightningMap",
+   "Metadata/Monsters/BreachBosses/BreachBossPhysicalMap",
+   "Metadata/Monsters/BrineKing/BrineKing",
+   "Metadata/Monsters/BrineKing/BrineKingGauntlet",
+   "Metadata/Monsters/Brute/BossBrute",
+   "Metadata/Monsters/Brute/BossBrute2Gauntlet",
+   "Metadata/Monsters/Brute/BossBruteGAUNTLET",
+   "Metadata/Monsters/Brute/BruteTower",
+   "Metadata/Monsters/Daresso/DaressoBoss",
+   "Metadata/Monsters/Daresso/DaressoBossGauntlet",
+   "Metadata/Monsters/DeepwaterLeague/EelBoss",
+   "Metadata/Monsters/DeepwaterLeague/EelBossRider",
+   "Metadata/Monsters/DeepwaterLeague/EelBossRiderFake",
+   "Metadata/Monsters/DemonBosses/DemonBoss1/DemonBoss1",
+   "Metadata/Monsters/DemonBosses/DemonBoss2/DemonBoss2",
+   "Metadata/Monsters/DemonBosses/DemonBoss3/DemonBoss3",
+   "Metadata/Monsters/DespairBear/DespairBear",
+   "Metadata/Monsters/DespairBear/DespairBearGauntlet_",
+   "Metadata/Monsters/Doedre/DoedreSewers",
+   "Metadata/Monsters/Doedre/DoedreSoul",
+   "Metadata/Monsters/Doedre/DoedreSoul2",
+   "Metadata/Monsters/Dominusdemon/Dominusdemon",
+   "Metadata/Monsters/Dominusdemon/DominusdemonGAUNTLET_",
+   "Metadata/Monsters/FaridunLeague/FaridunSareshBoss/Saresh_",
+   "Metadata/Monsters/Frog/FrogGod/SilverFrog",
+   "Metadata/Monsters/Garukhan/Garukhan",
+   "Metadata/Monsters/GeneralAdus/GeneralAdus",
+   "Metadata/Monsters/IncaShadowBoss/BossIncaShadow",
+   "Metadata/Monsters/IncaShadowBoss/BossIncaShadowAtziri",
+   "Metadata/Monsters/IncaShadowBoss/BossIncaShadowGauntlet__",
+   "Metadata/Monsters/InsectSpawner/InsectSpawnerParasiteBoss",
+   "Metadata/Monsters/Kaom/KaomBoss",
+   "Metadata/Monsters/Kaom/KaomBossGauntlet",
+   "Metadata/Monsters/KitavaBoss/Kitava1",
+   "Metadata/Monsters/KitavaBoss/Kitava1Gauntlet",
+   "Metadata/Monsters/KitavaBoss/Kitava2",
+   "Metadata/Monsters/KitavaBoss/Kitava2Gauntlet",
+   "Metadata/Monsters/KitavaBoss/KitavaFinal",
+   "Metadata/Monsters/KitavaBoss/KitavaFinalGauntlet___",
+   "Metadata/Monsters/Labyrinth/LabyrinthBossDualWield",
+   "Metadata/Monsters/Labyrinth/LabyrinthBossMaul",
+   "Metadata/Monsters/Labyrinth/LabyrinthBossOneHandAndShield",
+   "Metadata/Monsters/LeagueAffliction/AfflictionDemonBossFinal",
+   "Metadata/Monsters/LeagueAffliction/AfflictionDemonBossPhysical",
+   "Metadata/Monsters/LeagueAzmeri/VoodooKingBoss/VoodooKingBoss2",
+   "Metadata/Monsters/LeagueAzmeri/VoodooKingBoss/VoodooKingBoss3",
+   "Metadata/Monsters/LeagueBestiary/MarakethBirdSpiritBoss",
+   "Metadata/Monsters/LeagueBestiary/NessaCrabBestiarySpiritBoss",
+   "Metadata/Monsters/LeagueBestiary/SpiderPlatedBestiarySpiritBoss",
+   "Metadata/Monsters/LeagueBestiary/SpiderPlatedBestiarySpiritBossMine",
+   "Metadata/Monsters/LeagueBestiary/TigerBestiarySpiritBoss",
+   "Metadata/Monsters/LeagueBetrayal/BetrayalCatarina1",
+   "Metadata/Monsters/LeagueBetrayal/BetrayalCatarina2",
+   "Metadata/Monsters/LeagueDelve/ProtoVaalCityBoss",
+   "Metadata/Monsters/LeagueDelve/VaalCityBoss",
+   "Metadata/Monsters/LeagueExpedition/ApparitionBoss/ApparitionExpedition",
+   "Metadata/Monsters/LeagueExpedition/Medved/MedvedBoss",
+   "Metadata/Monsters/LeagueExpedition/Olroth/Olroth",
+   "Metadata/Monsters/LeagueExpedition/ReaperBoss/ReaperBoss_",
+   "Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss",
+   "Metadata/Monsters/LeagueHeist/Boss/AdmiralDarnaw",
+   "Metadata/Monsters/LeagueHeist/Boss/Danai",
+   "Metadata/Monsters/LeagueHeist/Boss/Freidrich",
+   "Metadata/Monsters/LeagueHeist/Boss/Jamanra_",
+   "Metadata/Monsters/LeagueHeist/Boss/UnbreakableMk1",
+   "Metadata/Monsters/LeagueHeist/Boss/VicVox",
+   "Metadata/Monsters/LeagueHeist/Boss/VinnyVox",
+   "Metadata/Monsters/LeagueIncursion/VaalSaucerBoss",
+   "Metadata/Monsters/LeagueKalguur/BanditArcher/BanditArcherBoss",
+   "Metadata/Monsters/LeagueKalguur/DarnawPirateRaider/PirateCoveBoss",
+   "Metadata/Monsters/LeagueKalguur/VerisiumGuardBoss/VerisiumGuardBoss",
+   "Metadata/Monsters/LeagueSanctum/Boss/GargoyleBoss",
+   "Metadata/Monsters/LeagueSanctum/Boss/Lycia2Boss",
+   "Metadata/Monsters/LeagueSanctum/Boss/LyciaBoss",
+   "Metadata/Monsters/LeagueSanctum/Boss/SentinelMaceBoss",
+   "Metadata/Monsters/LeagueSanctum/Boss/SentinelUnarmedBoss_",
+   "Metadata/Monsters/LeagueSanctum/Boss/TemplarReaperBoss_",
+   "Metadata/Monsters/LeagueSynthesis/SynthesisGolemBoss",
+   "Metadata/Monsters/LeagueSynthesis/SynthesisGolemBoss2",
+   "Metadata/Monsters/LeagueSynthesis/SynthesisGolemBoss2Gauntlet",
+   "Metadata/Monsters/LeagueSynthesis/SynthesisGolemBossGauntlet_",
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBoss",
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBoss2",
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBoss2Gauntlet",
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBossGauntlet",
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian1Cortex",
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian2Cortex",
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian3Cortex",
+   "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian4Cortex_",
+   "Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBoss",
+   "Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBossProjectileApparition",
+   "Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBossSlamApparition_",
+   "Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBossStandalone",
+   "Metadata/Monsters/LunarisSolaris/Lunaris",
+   "Metadata/Monsters/LunarisSolaris/Solaris",
+   "Metadata/Monsters/Malachai/MalachaiBoss",
+   "Metadata/Monsters/Malachai/MalachaiBoss2",
+   "Metadata/Monsters/Malachai/MalachaiBoss2Gauntlet",
+   "Metadata/Monsters/Malachai/MalachaiBossGauntlet",
+   "Metadata/Monsters/Maligaro/Maligaro2",
+   "Metadata/Monsters/Maligaro/Maligaro2Gauntlet",
+   "Metadata/Monsters/Maligaro/MaligaroSoul",
+   "Metadata/Monsters/MavenBoss/TheMaven",
+   "Metadata/Monsters/MavenBoss/TheMavenEnragedGauntlet",
+   "Metadata/Monsters/MavenBoss/TheMavenEnraged_",
+   "Metadata/Monsters/Pope/Pope",
+   "Metadata/Monsters/Pope/PopeGauntlet",
+   "Metadata/Monsters/Ralakesh/Greust/Greust",
+   "Metadata/Monsters/ReligiousTemplar/AbyssLichBoss1",
+   "Metadata/Monsters/ReligiousTemplar/AbyssLichBoss2",
+   "Metadata/Monsters/ReligiousTemplar/AbyssLichBoss3",
+   "Metadata/Monsters/Seawitch/BossMerveil2",
+   "Metadata/Monsters/Seawitch/BossMerveil2Gauntlet",
+   "Metadata/Monsters/Shakari/Shakari",
+   "Metadata/Monsters/Shakari/Shakari2",
+   "Metadata/Monsters/Shavronne/ShavronneSoul",
+   "Metadata/Monsters/Shavronne/ShavronneTower",
+   "Metadata/Monsters/Spiders/SpiderBossWeaver",
+   "Metadata/Monsters/Spiders/SpiderBossWeaverGauntlet",
+   "Metadata/Monsters/Tukohama/Tukohama",
+   "Metadata/Monsters/UnholyTrio/UnholyTrio",
+   "Metadata/Monsters/UnholyTrio/UnholyTrioGauntlet",
+   "Metadata/Monsters/VaalSpiderGod/Arakaali",
+   "Metadata/Monsters/VaalSpiderGod/ArakaaliGauntlet_",
+   "Metadata/Monsters/Vilenta/Vilenta",
+   "Metadata/Monsters/ZombieBoss/ZombieBossHillockGauntlet",
+   "Metadata/Monsters/ZombieBoss/ZombieBossHillockNormal",
+   "Metadata/Monsters/ZombieBoss/ZombieBossHillockSpecialEventGauntlet",
+   "Metadata/Monsters/ZombieBoss/ZombieBossHillockSpecialEvent_",
+   "Metadata/Monsters/seawitchillusion/BossMerveil",
+   "Metadata/Monsters/seawitchillusion/BossMerveilGauntlet"
+  ]
+ }
+}

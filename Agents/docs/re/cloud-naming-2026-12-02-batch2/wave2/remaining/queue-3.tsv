@@ -1,0 +1,279 @@
+va	queue	row	size	lines	callers	callees	strings
+0x14225e2b7	queue-3.tsv	249	93	21	0	5	PassiveTreeExpansionSkills_Row
+0x14225f0df	queue-3.tsv	250	93	21	0	5	CharacterPanelStats_Row
+0x14227a624	queue-3.tsv	251	93	21	0	5	UniqueChests_Row
+0x14227c7f9	queue-3.tsv	252	93	21	0	5	GraphicalItemReceptacleAdditionalButton_Row
+0x14227f06e	queue-3.tsv	253	93	24	0	5	CraftingBenchSortCategories_Row
+0x142280123	queue-3.tsv	254	93	21	0	5	Scarabs_Row
+0x14228171d	queue-3.tsv	255	93	21	0	5	MemoryLineModifiers_Row
+0x142282e28	queue-3.tsv	256	92	20	0	5	AncestralTrialDialogue_Row
+0x142287855	queue-3.tsv	257	93	21	0	5	DelveUpgrades_Row
+0x142289cf6	queue-3.tsv	258	93	21	0	5	LakeRooms_Row
+0x14228b4dd	queue-3.tsv	259	93	21	0	5	VillageUpgrades_Row
+0x14228cb81	queue-3.tsv	260	93	21	0	5	MiscObjectsArtVariations_Row
+0x14228d526	queue-3.tsv	261	93	21	0	5	SkillArtVariations_Row
+0x14228feab	queue-3.tsv	262	93	24	0	5	MonsterVarieties_Row
+0x142294641	queue-3.tsv	263	93	24	0	5	Acts_Row
+0x1422ab786	queue-3.tsv	264	93	21	0	5	HideoutDoodads_Row
+0x1422ae99f	queue-3.tsv	265	93	21	0	5	CurrencyUseEffects_Row
+0x1422af63c	queue-3.tsv	266	93	21	0	5	AtlasPrimordialAltarChoices_Row
+0x1422b0dea	queue-3.tsv	267	93	21	0	5	ArchnemesisRecipes_Row
+0x1422b2e2f	queue-3.tsv	268	93	21	0	5	BlightTowersPerLevel_Row
+0x1422b71e4	queue-3.tsv	269	93	24	0	5	SentinelStorageLayout_Row
+0x1422b9f44	queue-3.tsv	270	92	23	0	5	Mods_Row
+0x1422bf65b	queue-3.tsv	271	93	21	0	5	AlternatePassiveSkills_Row
+0x1422d0aeb	queue-3.tsv	272	92	20	0	5	ItemVisualReplacement_Row
+0x1422d4a9a	queue-3.tsv	273	93	21	0	5	SkillGems_Row
+0x1422da168	queue-3.tsv	274	93	21	0	5	LegionRanks_Row
+0x1422e4795	queue-3.tsv	275	93	21	0	5	MapDeviceRecipes_Row
+0x1422f9b9d	queue-3.tsv	276	93	21	0	5	ItemisedVisualEffect_Row
+0x1422fcbea	queue-3.tsv	277	93	24	0	5	BlightStashTabLayout_Row
+0x1422fd992	queue-3.tsv	278	93	24	0	5	CurrencyStashTabLayout_Row
+0x1422fe3ba	queue-3.tsv	279	93	24	0	5	EssenceStashTabLayout_Row
+0x1422fedea	queue-3.tsv	280	93	24	0	5	MetamorphosisStashTabLayout_Row
+0x142301839	queue-3.tsv	281	93	24	0	5	AzmeriFeatureRooms_Row
+0x1423045be	queue-3.tsv	282	92	20	0	5	DeepwaterLockerLayout_Row
+0x1423057ab	queue-3.tsv	283	93	21	0	5	HeistDoors_Row
+0x1423064fd	queue-3.tsv	284	93	21	0	5	HeistNPCs_Row
+0x14231f392	queue-3.tsv	285	93	24	0	5	QuestAchievements_Row
+0x142320de0	queue-3.tsv	286	93	21	0	5	ItemSets_Row
+0x14232298a	queue-3.tsv	287	93	21	0	5	MicrotransactionCombineFormula_Row
+0x14232bd6d	queue-3.tsv	288	93	21	0	5	LakeRoomCompletion_Row
+0x14232c8aa	queue-3.tsv	289	93	24	0	5	MercenaryBuilds_Row
+0x142337f38	queue-3.tsv	290	93	21	0	5	Environments_Row
+0x14234fbb3	queue-3.tsv	291	93	21	0	5	NecropolisCraftBases_Row
+0x14235078c	queue-3.tsv	292	93	21	0	5	SkillSurgeEffects_Row
+0x142351241	queue-3.tsv	293	93	21	0	5	MiscAnimatedArtVariations_Row
+0x14235242d	queue-3.tsv	294	93	21	0	5	MonsterPacks_Row
+0x1423535a9	queue-3.tsv	295	93	21	0	5	TableMonsterSpawners_Row
+0x14235791f	queue-3.tsv	296	93	21	0	5	ClientLeagueAction_Row
+0x142361eff	queue-3.tsv	297	93	24	0	5	Achievements_Row
+0x142362808	queue-3.tsv	298	93	21	0	5	Ascendancy_Row
+0x142367569	queue-3.tsv	299	93	21	0	5	LeagueInfo_Row
+0x14236eccf	queue-3.tsv	300	93	21	0	5	BuffVisualsArtVariations_Row
+0x14236f5af	queue-3.tsv	301	93	21	0	5	MiscEffectPacksArtVariations_Row
+0x14238260d	queue-3.tsv	302	93	21	0	5	BattlePassRewards_Row
+0x142384c86	queue-3.tsv	303	93	21	0	5	MicrotransactionSlot_Row
+0x1423861f7	queue-3.tsv	304	92	20	0	5	Maps_Row
+0x142389463	queue-3.tsv	305	93	21	0	5	LabyrinthSectionLayout_Row
+0x14238ded0	queue-3.tsv	306	93	24	0	5	NecropolisCraftingMods_Row
+0x142390f4f	queue-3.tsv	307	93	21	0	5	MonsterPackEntries_Row
+0x142391ff9	queue-3.tsv	308	93	21	0	5	NPCTalk_Row
+0x1423a3a46	queue-3.tsv	309	93	24	0	5	BaseItemTypes_Row
+0x1423a60c2	queue-3.tsv	310	93	21	0	5	MicrotransactionSlotAdditionalDefaultOptions_Row
+0x1423a964f	queue-3.tsv	311	93	21	0	5	SanctumDeferredRewards_Row
+0x1423aca6e	queue-3.tsv	312	93	21	0	5	MonsterGroupEntries_Row
+0x1423b0670	queue-3.tsv	313	93	24	0	5	PassiveSkillOverrides_Row
+0x1423c0f1a	queue-3.tsv	314	93	24	0	5	DeliriumStashTabLayout_Row
+0x1423c289a	queue-3.tsv	315	93	21	0	5	BlightCraftingRecipes_Row
+0x1423c5f1a	queue-3.tsv	316	92	20	0	5	LegionMonsterVarieties_Row
+0x1423d9693	queue-3.tsv	317	93	21	0	5	MapDevices_Row
+0x1423da1df	queue-3.tsv	318	92	20	0	5	GraphicalItemReceptacleSlot_Row
+0x1423db37c	queue-3.tsv	319	92	20	0	5	Essences_Row
+0x1423df0be	queue-3.tsv	320	93	21	0	5	AfflictionRandomModCategories_Row
+0x1423dfd3d	queue-3.tsv	321	93	21	0	5	AfflictionSplitDemons_Row
+0x1423e0ee8	queue-3.tsv	322	93	21	0	5	DeepwaterRooms_Row
+0x1423e2a10	queue-3.tsv	323	93	24	0	5	IncursionRooms_Row
+0x1423e4c39	queue-3.tsv	324	93	21	0	5	NecropolisCraftItemTypes_Row
+0x1423ec36f	queue-3.tsv	325	93	21	0	5	AlternatePassiveAdditions_Row
+0x1423ed3d4	queue-3.tsv	326	93	21	0	5	GameObjectTasksFromStats_Row
+0x1423edf47	queue-3.tsv	327	93	21	0	5	MapPins_Row
+0x1423f8670	queue-3.tsv	328	256	71	3	0	RemovedItem; temisedCorpse
+0x1423f8770	queue-3.tsv	329	256	71	3	0	incubatorgem; nyincursionrarefire
+0x1423f8870	queue-3.tsv	330	254	71	10	0	MainHand
+0x1423f8970	queue-3.tsv	331	256	71	2	0	Ritual; arvest
+0x1423fb0a0	queue-3.tsv	332	150	31	0	1	generated_base_stack_size_variation; generated_stack_size_level_multiplier
+0x1423fb740	queue-3.tsv	333	301	44	0	3	current_stack_size
+0x1424306c0	queue-3.tsv	334	328	71	1	6	error>
+0x14243b6a0	queue-3.tsv	335	93	21	0	5	BuffVisualSetEntries_Row
+0x14243e834	queue-3.tsv	336	93	21	0	5	GraphicalItemExchangeSlot_Row
+0x1424400ee	queue-3.tsv	337	93	21	0	5	CraftingBenchOptions_Row
+0x142445524	queue-3.tsv	338	93	21	0	5	DeepwaterCraftingCurrencies_Row
+0x1424468dc	queue-3.tsv	339	92	20	0	5	HarvestCraftCostScalingByBasetype_Row
+0x142447744	queue-3.tsv	340	92	20	0	5	HeistStorageLayout_Row
+0x142449353	queue-3.tsv	341	93	21	0	5	SanctumPersistentEffects_Row
+0x14244c1c8	queue-3.tsv	342	93	21	0	5	NPCConversations_Row
+0x14245f32b	queue-3.tsv	343	93	21	0	5	FragmentStashTabLayout_Row
+0x142462e3a	queue-3.tsv	344	93	21	0	5	HeistChests_Row
+0x142467daf	queue-3.tsv	345	93	21	0	5	QuestRewardOffers_Row
+0x142486acf	queue-3.tsv	346	93	21	0	5	ItemCostPerLevel_Row
+0x142489cad	queue-3.tsv	347	93	21	0	5	UniqueItems_Row
+0x142496f1f	queue-3.tsv	348	93	21	0	5	KeywordPopupItemReference_Row
+0x1424a3ce0	queue-3.tsv	349	152	31	0	1	charges_per_use; max_charges
+0x1424a4050	queue-3.tsv	350	301	44	0	3	charges; current_charges
+0x1424ac2f0	queue-3.tsv	351	316	50	0	3	transformed
+0x1424ad7a0	queue-3.tsv	352	191	37	0	1	dexterity_requirement; intelligence_requirement; strength_requirement
+0x1424adf00	queue-3.tsv	353	91	25	0	1	usable_when_sockets_locked
+0x1424af8e0	queue-3.tsv	354	476	70	0	4	gifter_name; imprint; imprinted_item
+0x1424b07a0	queue-3.tsv	355	392	71	1	1	accuracy_rating; critical_chance; maximum_damage; minimum_attack_distance; minimum_damage; weapon_speed
+0x1424b5660	queue-3.tsv	356	87	25	0	1	max_quality
+0x1424b58d0	queue-3.tsv	357	180	29	1	2	Tincture
+0x1424bc050	queue-3.tsv	358	425	78	3	0	DeepwaterConnections_All; DeepwaterConnections_Down; DeepwaterConnections_Left; DeepwaterConnections_LeftDown; DeepwaterConnections_LeftRight; DeepwaterConnections_LeftRightDown
+0x1424c2490	queue-3.tsv	359	384	96	1	4	ObjectiveAdditionalSellPricePerJobLevel
+0x1424fba10	queue-3.tsv	360	87	25	0	1	block_percentage
+0x142506de0	queue-3.tsv	361	382	60	0	5	monster_variety
+0x142511ae0	queue-3.tsv	362	301	44	0	3	stored_experience
+0x142512440	queue-3.tsv	363	243	26	1	5	AnimatedArmour
+0x1428f1220	queue-3.tsv	364	474	111	3	1	onfig.json; signature.bin
+0x142914100	queue-3.tsv	365	8	9	0	0	DeepwaterLantern
+0x142915d10	queue-3.tsv	366	8	9	9	0	SkinMesh
+0x14291ac70	queue-3.tsv	367	427	98	0	7	enable_collisions; enable_heightmap_collisions; ignore_parent_scale; recreate_on_scale; use_shock_propagation
+0x14291b1c0	queue-3.tsv	368	404	75	1	1	RightFoot; aux_Back_attachment; aux_Head_attachment; aux_L_Foot_attachment; aux_L_Weapon_attachment; aux_R_Foot_attachment
+0x142946590	queue-3.tsv	369	88	25	0	1	tick_when_not_visible
+0x14294e100	queue-3.tsv	370	267	81	0	1	disable_effect_packs; event_ignores_animation_speed; event_is_interruptible; event_is_permanent
+0x1429551e0	queue-3.tsv	371	487	79	0	4	ore_animation_speed; remove_on_animation_end
+0x14295aa20	queue-3.tsv	372	202	40	0	2	attach_scale; attach_speed
+0x14295aaf0	queue-3.tsv	373	214	40	0	2	index_within_bone_group; to_index_within_bone_group
+0x14297e170	queue-3.tsv	374	393	93	0	1	casts_shadow; default_state; disable_mesh_lights; disabled; randomise_start_time
+0x14297e550	queue-3.tsv	375	255	45	0	1	profile; usage_frequency
+0x142982670	queue-3.tsv	376	182	37	0	7	tate_name
+0x142985570	queue-3.tsv	377	96	26	0	2	on_sibling_changed_visibility
+0x1429855d0	queue-3.tsv	378	299	57	0	4	hide_parent_base_mesh; inherit_non_local_parent_hides
+0x142985700	queue-3.tsv	379	92	22	0	1	SkinMesh
+0x142987010	queue-3.tsv	380	437	52	2	7	SkinMesh
+0x142987330	queue-3.tsv	381	437	52	2	7	SkinMesh
+0x142988db0	queue-3.tsv	382	150	29	0	1	fade_in_time; radius
+0x142988e50	queue-3.tsv	383	88	25	0	1	lock_scale
+0x14298d9d0	queue-3.tsv	384	507	135	0	4	duration; initial_phase; primary_velocity; primary_wavelength; secondary_velocity; secondary_wavelength
+0x14298dbd0	queue-3.tsv	385	441	93	0	4	bone_group_index; bone_index
+0x14298dd90	queue-3.tsv	386	272	70	0	1	anim_speed_scale; is_attached; is_persistent; scales_with_object
+0x142990630	queue-3.tsv	387	90	25	0	1	size_variation_maximum_increase
+0x142990690	queue-3.tsv	388	149	29	0	1	jitter; random_rotation
+0x1429922e0	queue-3.tsv	389	88	25	0	1	tick_when_not_visible
+0x1429a2040	queue-3.tsv	390	281	51	0	6	Courier
+0x1429b4780	queue-3.tsv	391	274	87	1	0	xpensive
+0x1429c5110	queue-3.tsv	392	335	43	5	1	byteBuffer; rw_byteBuffer; rw_structBuffer; rw_texelBuffer; rw_texture; structBuffer
+0x1429c55e0	queue-3.tsv	393	119	25	2	1	PhongMaterial; SpecGlossPbrMaterial
+0x1429c5660	queue-3.tsv	394	119	25	1	1	Material; ParticlesUpdate
+0x1429c56e0	queue-3.tsv	395	119	25	1	1	ParticlesRender; Temporary
+0x1429c58e0	queue-3.tsv	396	306	68	2	4	Compute; ComputePhysics
+0x1429d36f0	queue-3.tsv	397	119	25	1	1	EmitOnly
+0x1429d3770	queue-3.tsv	398	119	25	1	1	Gameplay; Important
+0x1429d37f0	queue-3.tsv	399	119	25	1	1	Random
+0x1429dadb0	queue-3.tsv	400	335	73	1	5	irror_Old
+0x1429db410	queue-3.tsv	401	335	73	1	5	Important; osmetic
+0x1429e4e24	queue-3.tsv	402	123	29	0	7	links.
+0x142c12f00	queue-3.tsv	403	296	49	3	2	Content-Type
+0x142c14040	queue-3.tsv	404	356	71	2	2	Content-Type
+0x142c18070	queue-3.tsv	405	235	43	9	3	schannel
+0x142c200c0	queue-3.tsv	406	84	19	0	2	destroy
+0x142c20550	queue-3.tsv	407	46	16	0	1	destroy
+0x142c218a0	queue-3.tsv	408	134	32	1	2	Digest
+0x142c21930	queue-3.tsv	409	447	89	1	5	Proxy-
+0x142c21af0	queue-3.tsv	410	399	81	1	7	AddDllDirectory; LoadLibraryExA; kernel32
+0x142c245a0	queue-3.tsv	411	434	90	0	4	deflate
+0x142c24760	queue-3.tsv	412	317	70	1	1	deflate
+0x142c2bb90	queue-3.tsv	413	384	75	1	6	If-Modified-Since; If-Unmodified-Since; Last-Modified
+0x142c2fa50	queue-3.tsv	414	337	56	1	3	Expect; Expect:
+0x142c35210	queue-3.tsv	415	23	12	1	1	Schannel
+0x142c38490	queue-3.tsv	416	181	27	0	6	LOGOUT
+0x142c39ad0	queue-3.tsv	417	209	40	1	4	CAPABILITY
+0x142c3be30	queue-3.tsv	418	437	91	0	10	localhost
+0x142c4df80	queue-3.tsv	419	274	39	1	4	USERPROFILE
+0x142c4e550	queue-3.tsv	420	310	64	20	2	USERPROFILE
+0x142c4ea00	queue-3.tsv	421	488	101	1	6	Negotiate; Proxy-
+0x142c50450	queue-3.tsv	422	375	53	0	7	destroy
+0x142c52230	queue-3.tsv	423	337	62	0	4	connect
+0x142c52790	queue-3.tsv	424	432	74	0	11	connect
+0x142c529c0	queue-3.tsv	425	55	14	0	2	destroy
+0x142c53a30	queue-3.tsv	426	69	20	0	2	destroy
+0x142c53ff0	queue-3.tsv	427	155	37	0	1	data_pending
+0x142c54160	queue-3.tsv	428	79	17	0	2	destroy
+0x142c56f90	queue-3.tsv	429	73	16	2	0	WDigest
+0x142c57430	queue-3.tsv	430	156	34	3	3	InitSecurityInterfaceA; secur32.dll; security.dll
+0x142c5a1e0	queue-3.tsv	431	73	16	1	0	Negotiate
+0x142c5f270	queue-3.tsv	432	289	57	3	5	dsa-with-sha1
+0x142c65790	queue-3.tsv	433	73	16	1	0	Kerberos
+0x142c6c858	queue-3.tsv	434	158	42	2	2	AcquireSRWLockExclusive; KERNEL32.DLL; ReleaseSRWLockExclusive
+0x142c70594	queue-3.tsv	435	204	77	1	0	regex_error
+0x142c733d4	queue-3.tsv	436	99	17	0	2	GetCurrentPackageId; GetSystemTimePreciseAsFileTime; GetTempPath2W
+0x142c8e590	queue-3.tsv	437	511	76	1	3	show_errors; show_stats
+0x142c98dd0	queue-3.tsv	438	510	75	1	6	GetCurrentProcessorNumberEx; GetLargePageMinimum; GetNumaHighestNodeNumber; GetNumaNodeProcessorMask; GetNumaNodeProcessorMaskEx; GetNumaProcessorNode
+0x142c991e0	queue-3.tsv	439	321	63	1	4	GetProcessMemoryInfo; psapi.dll
+0x142c99330	queue-3.tsv	440	126	22	1	2	BCryptGenRandom; bcrypt.dll
+0x142c993e0	queue-3.tsv	441	294	67	2	8	SeLockMemoryPrivilege
+0x142ca1d60	queue-3.tsv	442	98	27	1	4	oo2::Oodle_Core_Malloc_Failed
+0x142ca35a0	queue-3.tsv	443	277	62	1	7	oo2::newLZ_decode_chunk_phase2
+0x142cac220	queue-3.tsv	444	322	81	1	14	oo2::newLZHC_decode_chunk_phase2
+0x142cd1770	queue-3.tsv	445	51	15	0	3	nullptr
+0x142cd1816	queue-3.tsv	446	51	15	0	3	nullptr
+0x142cd18d0	queue-3.tsv	447	51	15	0	3	nullptr
+0x142cd1990	queue-3.tsv	448	51	15	0	3	nullptr
+0x142cd1a50	queue-3.tsv	449	51	15	0	3	nullptr
+0x142cd1b10	queue-3.tsv	450	51	15	0	3	nullptr
+0x142cd1bb6	queue-3.tsv	451	51	15	0	3	nullptr
+0x142cd2412	queue-3.tsv	452	51	15	0	3	nullptr
+0x142cd24c2	queue-3.tsv	453	51	15	0	3	nullptr
+0x142cd2572	queue-3.tsv	454	51	15	0	3	nullptr
+0x142cd5e80	queue-3.tsv	455	369	69	1	10	nullptr
+0x142cd7a70	queue-3.tsv	456	491	89	1	7	nullptr
+0x142cd7c5b	queue-3.tsv	457	51	15	0	3	nullptr
+0x142cd8b91	queue-3.tsv	458	51	15	0	3	nullptr
+0x142cd8c9e	queue-3.tsv	459	51	15	0	3	nullptr
+0x142cdb02b	queue-3.tsv	460	49	15	0	3	nullptr
+0x142cdc0e5	queue-3.tsv	461	49	15	0	3	nullptr
+0x142cdc2a7	queue-3.tsv	462	51	15	0	3	nullptr
+0x142cdc30d	queue-3.tsv	463	51	15	0	3	nullptr
+0x142cdf0b0	queue-3.tsv	464	51	15	0	3	nullptr
+0x142cdf170	queue-3.tsv	465	51	15	0	3	nullptr
+0x142cef364	queue-3.tsv	466	460	100	2	4	cli::array<; cli::pin_ptr<; std::nullptr_t
+0x142cf1f3c	queue-3.tsv	467	335	64	5	5	api-ms-
+0x142cf208c	queue-3.tsv	468	69	26	1	1	FlsAlloc
+0x142cf20d4	queue-3.tsv	469	70	26	1	1	FlsFree
+0x142cf211c	queue-3.tsv	470	70	27	2	1	FlsGetValue
+0x142cf2164	queue-3.tsv	471	81	25	2	3	FlsSetValue
+0x142cf21b8	queue-3.tsv	472	97	26	1	3	InitializeCriticalSectionEx
+0x142d06334	queue-3.tsv	473	111	25	2	4	CorExitProcess; mscoree.dll
+0x142d11e64	queue-3.tsv	474	489	112	1	5	LC_COLLATE; LC_CTYPE
+0x142d178b4	queue-3.tsv	475	447	70	19	5	api-ms-; ext-ms-
+0x142d17a74	queue-3.tsv	476	88	21	1	1	AppPolicyGetProcessTerminationMethod
+0x142d17acc	queue-3.tsv	477	88	21	1	1	AppPolicyGetThreadInitializationType
+0x142d17b24	queue-3.tsv	478	68	20	8	1	AreFileApisANSI
+0x142d17b68	queue-3.tsv	479	236	24	2	4	CompareStringEx
+0x142d17c54	queue-3.tsv	480	159	30	2	3	EnumSystemLocalesEx
+0x142d17d14	queue-3.tsv	481	192	24	1	4	GetDateFormatEx
+0x142d17dd4	queue-3.tsv	482	143	23	8	4	GetLocaleInfoEx
+0x142d17e64	queue-3.tsv	483	179	24	1	4	GetTimeFormatEx
+0x142d17f18	queue-3.tsv	484	107	24	1	4	GetUserDefaultLocaleName
+0x142d17f84	queue-3.tsv	485	112	22	4	3	InitializeCriticalSectionEx
+0x142d17ff4	queue-3.tsv	486	99	24	1	2	IsValidLocaleName
+0x142d18058	queue-3.tsv	487	130	21	2	3	LCIDToLocaleName
+0x142d180dc	queue-3.tsv	488	236	24	2	4	LCMapStringEx
+0x142d181c8	queue-3.tsv	489	93	21	6	3	LocaleNameToLCID
+0x142d18228	queue-3.tsv	490	74	19	1	1	RoInitialize
+0x142d18274	queue-3.tsv	491	61	18	1	2	RoUninitialize
+0x142d182b4	queue-3.tsv	492	88	20	1	2	SystemFunction036
+0x142d18310	queue-3.tsv	493	46	12	1	1	CompareStringEx
+0x142d18340	queue-3.tsv	494	346	26	3	1	AreFileApisANSI; CompareStringEx; EnumSystemLocalesEx; GetDateFormatEx; GetLocaleInfoEx; GetTimeFormatEx
+0x142d24d00	queue-3.tsv	495	32	10	1	1	log10f
+0x142d25ea0	queue-3.tsv	496	95	29	1	0	tt-cmaps
+0x142d25f50	queue-3.tsv	497	217	45	1	0	glyph-dict
+0x142d2b1f0	queue-3.tsv	498	471	86	1	6	truetype
+0x142d36970	queue-3.tsv	499	119	19	0	1	interpreter-version
+0x142d369f0	queue-3.tsv	500	72	16	0	1	interpreter-version
+0x142d3f760	queue-3.tsv	501	133	30	1	2	DFKaiSho-SB
+0x142d44ca0	queue-3.tsv	502	108	25	0	1	pshinter
+0x142d44d10	queue-3.tsv	503	143	27	0	2	pshinter
+0x142d44da0	queue-3.tsv	504	139	27	0	1	pshinter
+0x142d455e0	queue-3.tsv	505	87	22	0	1	pshinter
+0x142d474d0	queue-3.tsv	506	376	59	0	4	pshinter
+0x142d47650	queue-3.tsv	507	151	35	0	1	pshinter
+0x142d476f0	queue-3.tsv	508	408	63	0	4	pshinter
+0x142d47890	queue-3.tsv	509	366	55	1	3	pshinter
+0x142d47a00	queue-3.tsv	510	94	22	0	1	pshinter
+0x142d486c0	queue-3.tsv	511	225	52	0	1	postscript-cmaps
+0x142d48af0	queue-3.tsv	512	121	26	0	2	postscript-font-name
+0x142d48b70	queue-3.tsv	513	137	26	0	2	tt-cmaps
+0x142d48d30	queue-3.tsv	514	303	70	0	1	darkening-parameters; hinting-engine; no-stem-darkening
+0x142d48e60	queue-3.tsv	515	214	33	0	1	darkening-parameters; hinting-engine; no-stem-darkening
+0x142d522e0	queue-3.tsv	516	87	22	0	1	pshinter
+0x142d52340	queue-3.tsv	517	108	25	0	1	pshinter
+0x142d523b0	queue-3.tsv	518	154	30	0	1	pshinter
+0x142d52450	queue-3.tsv	519	120	24	0	2	pshinter
+0x142d53880	queue-3.tsv	520	402	87	1	2	CIDFontName; CIDFontVersion
+0x142d57f10	queue-3.tsv	521	56	16	0	1	truetype
+0x142d591f0	queue-3.tsv	522	480	86	1	3	FontDirectory; Notice; ersion
+0x142d60930	queue-3.tsv	523	147	33	5	1	Ascender; AxisLabel; AxisType
+0x142d6afa0	queue-3.tsv	524	136	27	0	1	CHARSET_ENCODING; CHARSET_REGISTRY
+0x142f41d70	queue-3.tsv	525	12	10	0	1	crucible
+0x142f42850	queue-3.tsv	526	33	13	0	1	disabled

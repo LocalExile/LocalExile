@@ -1,0 +1,401 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslot	table
+0x142c38760	163	39	0	1					
+0x142c38810	282	50	2	5	() {%*]\\"	_strdup	curl: Mime-Version		
+0x142c38f20	155	57	1	1			curl IMAP: custom request parser: validates CAPABILITY/STORE/FETCH/SELECT/EXAMINE/SEARCH/EXPUNGE/GETQUOTAROOT verbs		
+0x142c39660	243	37	1	4	No known authentication mechanisms supported	curl SASL: mechanism selection: LOGIN/PLAIN/CRAM-MD5/DIGEST-MD5/GSSAPI/OAUTHBEARER/XOAUTH2/EXTERNAL; formats an enabled diagnostic line, appends a newline, and passes it to an output helper	OpenSSL: STARTTLS		
+0x142c39760	214	56	2	2	Cannot FETCH without a UID.; FETCH %s BODY[%s]; FETCH %s BODY[%s]<%s>; UID FETCH %s BODY[%s]	formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer; tagged command formatter: prefixes requests using '%c%03d'	curl: Mime-Version		
+0x142c39840	345	67	2	7	() {%*]\\"; LIST "%s" *	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; _strdup; tagged command formatter: prefixes requests using '%c%03d'	curl: Mime-Version		
+0x142c399a0	197	35	2	3	LOGIN %s %s	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; tagged command formatter: prefixes requests using '%c%03d'	curl: CAPABILITY		
+0x142c3a0c0	478	107	1	11	Mailbox UIDVALIDITY has changed; OK [UIDVALIDITY ; Select failed	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; _strdup; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	curl: CAPABILITY		
+0x142c3a7a0	419	73	0	8	%s %s	curl: URL percent-decoder that rejects control characters and embedded NULs; stores the incoming qword in the qword at +0xaf0			
+0x142c3a950	129	26	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine			
+0x142c3a9e0	475	88	0	7	+APOP; AUTH=				
+0x142c3abc0	192	33	0	5		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine			
+0x142c3ac80	141	28	3	2					
+0x142c3adf0	465	107	2	1			'%s in chunked-encoding' reports a diagnostic; curl: PASS %s		
+0x142c3afd0	142	37	0	0					
+0x142c3b060	356	61	2	7	APOP %s %s	MSVC __security_check_cookie: verifies the stack cookie and its zero high word	curl: PASS %s		
+0x142c3b1d0	230	52	2	5	No known authentication mechanisms supported	curl SASL: mechanism selection: LOGIN/PLAIN/CRAM-MD5/DIGEST-MD5/GSSAPI/OAUTHBEARER/XOAUTH2/EXTERNAL; formats an enabled diagnostic line, appends a newline, and passes it to an output helper	curl: PASS %s		
+0x142c3b320	161	31	1	4			curl: PASS %s		
+0x142c3b440	471	93	1	5	STLS not supported.	formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	curl: PASS %s		
+0x142c3bb40	338	60	0	10		'SMTPUTF8' frees the CRT block; curl: AUTH=; curl: URL percent-decoder that rejects control characters and embedded NULs; stores the incoming qword in the qword at +0xaf0			
+0x142c3bca0	388	73	0	6		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; _strdup			
+0x142c3bff0	162	24	0	5	s%u%c_%s_%u_%s	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine			
+0x142c3c0a0	141	28	3	2			curl: credential attribute parser that reads the 'AUTH=' value and decodes the target host		
+0x142c3c1d0	163	39	0	1					
+0x142c3c610	161	35	2	3	No known authentication mechanisms supported	curl SASL: mechanism selection: LOGIN/PLAIN/CRAM-MD5/DIGEST-MD5/GSSAPI/OAUTHBEARER/XOAUTH2/EXTERNAL; formats an enabled diagnostic line, appends a newline, and passes it to an output helper	OpenSSL: STARTTLS; curl: MAIL failed: %d		
+0x142c3ce20	292	64	1	6	RCPT TO:<%s>; RCPT TO:<%s@%s>	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; _strdup	curl: MAIL failed: %d		
+0x142c3cf50	159	33	1	4			curl: MAIL failed: %d		
+0x142c3dd50	224	31	0	5					
+0x142c3de30	354	56	0	8	Failure sending QUIT command: %s	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; curl: No error; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer			
+0x142c3e210	158	27	0	2					
+0x142c3e2b0	189	28	0	2					
+0x142c3e370	347	58	0	5	;type=	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; _strdup			
+0x142c3e4d0	340	56	2	9	Connection accepted from server; Error accept()ing server connect	'getpeername() failed with errno %d: %s' reports a diagnostic; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; formats an enabled diagnostic line, appends a newline, and passes it to an output helper; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer			
+0x142c3e630	200	43	2	8	Accept timeout occurred while waiting server connect; Preparing for accepting server on data port	'Internal error removing splay node = %d' handler; formats an enabled diagnostic line, appends a newline, and passes it to an output helper; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	'bytes' reports a diagnostic; FTP control-reply state machine: checks the 220 greeting and retries active setup with EPRT disabled		
+0x142c3e700	427	98	2	8	FTP response aborted due to select/poll error: %d; FTP response timeout; We got a 421 - timeout	'response reading failed (errno: %d)' frees the CRT block; formats an enabled diagnostic line, appends a newline, and passes it to an output helper; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	curl: No data was received		
+0x142c3e8b0	225	44	4	6			'bytes' reports a diagnostic; FTP control-reply state machine: checks the 220 greeting and retries active setup with EPRT disabled		
+0x142c3e9a0	375	63	2	5	Accept timeout occurred while waiting server connect; Checking for server connect; Ctrl conn has data while waiting for data conn; Error while waiting for server connect	formats an enabled diagnostic line, appends a newline, and passes it to an output helper; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer			
+0x142c3eb60	178	31	3	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	curl: No data was received		
+0x142c3ec80	188	26	2	5	Failed EPSV attempt, exiting; Failed EPSV attempt. Disabling EPSV	formats an enabled diagnostic line, appends a newline, and passes it to an output helper; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	'Weirdly formatted EPSV reply' frees the CRT block		
+0x142c3ed40	148	27	2	2	TYPE %c				
+0x142c3f190	420	67	1	13	ftp_perform ends with SECONDARY: %d	'CWD %s' handler; formats an enabled diagnostic line, appends a newline, and passes it to an output helper; stores the incoming qword in the qword at +0xaf0			
+0x142c40540	436	66	2	4	File already completely downloaded; Instructs server to resume from offset %lld; Maximum file size exceeded; Offset (%lld) was beyond file size (%lld)	formats an enabled diagnostic line, appends a newline, and passes it to an output helper; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	'CWD %s' handler; FTP control-reply state machine: checks the 220 greeting and retries active setup with EPRT disabled		
+0x142c40700	154	41	2	2	REST %d; SIZE %s	command helper: selects 'PRET %s', 'PRET STOR %s' or 'PRET RETR %s' from transfer flags			
+0x142c40800	490	94	2	9	%s%s%s; Couldn't set desired mode; Got a %03d response code instead of the assumed 200	'CWD %s' handler; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; curl: URL percent-decoder that rejects control characters and embedded NULs; formats an enabled diagnostic line, appends a newline, and passes it to an output helper	FTP control-reply state machine: checks the 220 greeting and retries active setup with EPRT disabled		
+0x142c40c20	162	28	2	2	Connect data stream passively	formats an enabled diagnostic line, appends a newline, and passes it to an output helper	FTP control-reply state machine: checks the 220 greeting and retries active setup with EPRT disabled; command helper: selects 'PRET %s', 'PRET STOR %s' or 'PRET RETR %s' from transfer flags		
+0x142c41540	344	63	1	3	ACCT %s; ACCT requested but none available; Access denied: %03d; PASS %s	formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	FTP control-reply state machine: checks the 220 greeting and retries active setup with EPRT disabled		
+0x142c423c0	171	44	2	4		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142c42470	424	85	1	8	Wildcard - Parsing started	'path contains control characters' frees the CRT block; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; _strdup; formats an enabled diagnostic line, appends a newline, and passes it to an output helper	'Wildcard - START of "%s"' frees the CRT block		
+0x142c42d40	375	73	0	5	Couldn't open file %s	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; curl: URL percent-decoder that rejects control characters and embedded NULs; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer			
+0x142c439b0	173	34	0	3	Got an RTP Receive with a CSeq of %ld; The CSeq of this request %ld did not match the response %ld	formats an enabled diagnostic line, appends a newline, and passes it to an output helper; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer; reply completion helper: reports 'Empty reply from server' and returns 0x34 when its empty-reply checks pass			
+0x142c43ae0	442	76	0	2		'RTSP/' reports a diagnostic; HTTP response header parser: assembles lines, decodes status and rejects NUL bytes or missing colons			
+0x142c44460	315	58	0	6	missing share in URL path for SMB	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; _strdup; curl: URL percent-decoder that rejects control characters and embedded NULs; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer			
+0x142c445a0	269	45	0	4		_strdup; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure			
+0x142c44fb1	169	59	0	3			SMB upload handler: builds transfer requests, validates packet lengths and advances protocol states		
+0x142c4505a	168	57	0	3			SMB upload handler: builds transfer requests, validates packet lengths and advances protocol states		
+0x142c45102	148	37	0	3			SMB upload handler: builds transfer requests, validates packet lengths and advances protocol states		
+0x142c45280	146	32	6	2			'x86_64-pc-win32' handler; SMB upload handler: builds transfer requests, validates packet lengths and advances protocol states; SMB1 connection negotiation: advertises NT LM 0.12 and retains the reply challenge and user id		
+0x142c45390	505	87	2	5		'by trailing headers callback' reports a diagnostic	SMB upload handler: builds transfer requests, validates packet lengths and advances protocol states; SMB1 connection negotiation: advertises NT LM 0.12 and retains the reply challenge and user id		
+0x142c46040	448	99	1	6	No MQTT topic found. Forgot to URL encode it?; Too long MQTT topic	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; curl: URL percent-decoder that rejects control characters and embedded NULs; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks	'Got DISCONNECT' frees the CRT block		
+0x142c46460	192	38	2	4		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; returns the qword stored at +0x8	'EEEE AAAAGAIN' reports a diagnostic; 'Got DISCONNECT' frees the CRT block		
+0x142c46570	155	34	4	3			'Got DISCONNECT' frees the CRT block; 'Using client id '%s'' frees the CRT block		
+0x142c46610	424	90	1	6	No MQTT topic found. Forgot to URL encode it?; Too long MQTT topic	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; curl: URL percent-decoder that rejects control characters and embedded NULs; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks	'Got DISCONNECT' frees the CRT block		
+0x142c46b40	250	34	1	4		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; printf-to-owned-buffer: returns formatter output or null after a callback write failure	curl: lookup word is missing		
+0x142c46c40	163	28	1	3			curl: lookup word is missing		
+0x142c476c0	297	50	1	1	%s %d %d; %s %s %d; %s %s %s; %s IAC %d	formats an enabled diagnostic line, appends a newline, and passes it to an output helper			
+0x142c47b20	134	26	2	4	Sending data failed (%d)	formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	Telnet receive state machine: negotiates IAC options and processes suboptions; curl: Time-out		
+0x142c47bb0	359	84	2	5		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Polls socket entries through select, writes readiness masks, and counts ready entries; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	curl: Time-out		
+0x142c47d20	442	90	1	6	Sending data failed (%d)	'INFO/REPLY' handler; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	Telnet receive state machine: negotiates IAC options and processes suboptions		
+0x142c48af0	441	75	0	9	bind() failed; %s	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer			
+0x142c48f70	141	26	0	2	;mode=				
+0x142c49000	325	65	2	10		'TFTP error: %s' reports a diagnostic; CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	'bind() failed; %s' reports a diagnostic		
+0x142c4a070	248	46	4	4	Connection time-out; set timeouts for state %d; Total % lld, retry %d maxtry %d	CRT current time: convert system file time to Unix seconds and optionally store the result; formats an enabled diagnostic line, appends a newline, and passes it to an output helper; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	'bind() failed; %s' reports a diagnostic		
+0x142c4ae60	150	37	1	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	Windows LDAP transfer: parse the URL, connect and bind, search, and write entry attributes		
+0x142c4b310	312	58	1	6		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; _strdup	Windows LDAP transfer: parse the URL, connect and bind, search, and write entry attributes		
+0x142c4b740	251	50	3	1			'0123456789abcdef' frees the CRT block; 'Switch to %s' frees the CRT block; libcurl connection URL setup: parse URL parts, apply HSTS, validate protocol, and store host and credentials		
+0x142c4b840	508	111	1	8		strrchr: return the last matching byte in a NUL-terminated string, including its terminator	'0123456789abcdef' frees the CRT block		
+0x142c4ba70	345	71	2	4		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; _strdup	curl IMAP: FETCH response parser: MAILINDEX, UIDVALIDITY, SECTION and PARTIAL fields; libcurl connection URL setup: parse URL parts, apply HSTS, validate protocol, and store host and credentials		
+0x142c4cfc0	437	106	2	7	0123456789abcdefABCDEF:.	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; _strdup	Frees the CRT block		
+0x142c4dd40	149	48	1	2		URL parser: validates schemes, handles file paths and stores authority/path components in output fields	'0123456789abcdef' frees the CRT block		
+0x142c4dde0	403	97	3	3	0123456789abcdef		URL formatter: returns selected component strings or assembles file and network URLs from stored fields; URL parser: validates schemes, handles file paths and stores authority/path components in output fields		
+0x142c4e690	341	67	1	4		_strdup	URL formatter: returns selected component strings or assembles file and network URLs from stored fields		
+0x142c4e820	466	87	2	3	Negotiate auth restarted	'Negotiate' frees the CRT block; formats an enabled diagnostic line, appends a newline, and passes it to an output helper	curl: Negotiate Authorization header builder with the Proxy- prefix variant; curl: WWW-Authenticate challenge dispatcher: Digest/Basic/Bearer/Negotiate, ignoring duplicate digest headers		
+0x142c4f030	210	42	1	6		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; _strdup	URL formatter: returns selected component strings or assembles file and network URLs from stored fields		
+0x142c4f1c0	228	48	2	6		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; _strdup			
+0x142c4f2e0	420	86	1	8	NTLM auth restarted; NTLM handshake rejected	Frees the CRT block; formats an enabled diagnostic line, appends a newline, and passes it to an output helper	curl: WWW-Authenticate challenge dispatcher: Digest/Basic/Bearer/Negotiate, ignoring duplicate digest headers		
+0x142c4fb50	462	70	0	6	buffered %zd additional bytes; partial read: empty buffer first; recv from buffer; recv(len=%zu) -> %d, err=%d	Buffered byte reader: consumes node payloads into output, returns bytes copied or -1 with status 0x51 when empty; helper: prefixes a formatted message with '[%s] ' and appends a newline; nw_in_read helper: calls recv, maps would-block to error 0x51 and other receive failures to 0x38			
+0x142c4ff50	192	46	0	3	is_alive: err/hup/etc events, assume dead; is_alive: poll error, assume dead; is_alive: poll timeout, assume alive; is_alive: valid events, looks alive	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Polls socket entries through select, writes readiness masks, and counts ready entries; helper: prefixes a formatted message with '[%s] ' and appends a newline			
+0x142c50010	263	60	0	1					
+0x142c50120	420	61	0	7	%s socket %qd connected: [%s:%d] -> [%s:%d]; cf_udp_connect(), open failed -> %d; cf_udp_connect(), opened socket=%qd (%s:%d); cf_udp_connect(), opened socket=%qd (unconnected)	'error)' reports a diagnostic; helper: prefixes a formatted message with '[%s] ' and appends a newline			
+0x142c502f0	351	48	0	5	cf_socket_close(%qd)	helper: prefixes a formatted message with '[%s] ' and appends a newline			
+0x142c50980	304	49	0	6	Send failure: %s; send(len=%zu) -> %d, err=%d	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer; helper: prefixes a formatted message with '[%s] ' and appends a newline			
+0x142c50ab0	167	40	0	4		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; Descriptor initializer: clamp source length to 0x80, copy bytes to +0x18 and initialize the +0xa0 state			
+0x142c50b60	167	40	0	4		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; Descriptor initializer: clamp source length to 0x80, copy bytes to +0x18 and initialize the +0xa0 state			
+0x142c50c10	167	40	0	4		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; Descriptor initializer: clamp source length to 0x80, copy bytes to +0x18 and initialize the +0xa0 state			
+0x142c50f10	309	46	1	8		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; helper: prefixes a formatted message with '[%s] ' and appends a newline	FTP active-data setup: binds and listens on a local socket, then sends EPRT or PORT		
+0x142c51050	197	33	1	3		'ntdll' fills memory			
+0x142c51e10	355	92	6	7	getsockname() failed with errno %d: %s; ssloc inet_ntop() failed with errno %d: %s	MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	'connected' handler; 'error)' reports a diagnostic; 'getpeername() failed with errno %d: %s' reports a diagnostic		
+0x142c51f80	137	22	1	3			'connected' handler		
+0x142c52010	140	27	2	3	Immediate connect fail for %s: %s	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; formats an enabled diagnostic line, appends a newline, and passes it to an output helper	'connected' handler		
+0x142c520a0	162	29	2	2			'error)' reports a diagnostic; Builds a descriptor with tag-mapped +0x4/+0x8 fields and a source span truncated to 0x80 bytes		
+0x142c52150	131	30	1	3			'connected' handler		
+0x142c52390	151	31	0	2		helper: prefixes a formatted message with '[%s] ' and appends a newline			
+0x142c52a00	147	30	0	2	new tunnel state 'init'	helper: prefixes a formatted message with '[%s] ' and appends a newline			
+0x142c53740	215	30	2	4	new tunnel state 'failed'	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; helper: prefixes a formatted message with '[%s] ' and appends a newline	curl: 'destroy' connection callback: logs and runs the transport close routine; curl: CONNECT tunnel request that rejects a command it cannot tunnel		
+0x142c53870	440	93	0	7	PROXY %s %s %s %i %i\r\n; PROXY UNKNOWN\r\n	returns the qword stored at +0x8			
+0x142c53b30	171	30	1	6		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'unsupported transport type %d' frees the CRT block		
+0x142c53f50	147	24	0	2	adjust_pollset -> %d socks	helper: prefixes a formatted message with '[%s] ' and appends a newline			
+0x142c541b0	282	57	1	6		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine			
+0x142c542d0	395	70	1	7	connect+handshake %s: %dms, 1st data: %dms; nse %d; using HTTP/1.x; using HTTP/2	formats an enabled diagnostic line, appends a newline, and passes it to an output helper; helper: prefixes a formatted message with '[%s] ' and appends a newline	'connect, init' handler		
+0x142c54460	317	66	1	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142c54600	143	28	1	2			'connect, init' handler		
+0x142c54690	176	32	3	2			curl: 'destroy' connection callback: logs and runs the transport shutdown routine		
+0x142c54740	476	111	0	6	unknown proxytype option given	'connect request ack' reports a diagnostic; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; SOCKS5 connection state machine: negotiates authentication, builds connect requests and validates replies; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer			
+0x142c54920	128	28	0	2		five-entry 64-bit key table update: count +0x28, flag bytes +0x2c, erases entries with zero flags			
+0x142c54a70	290	43	1	3			SOCKS5 GSS-API authentication via SSPI: exchanges context tokens and negotiates the protection mode		
+0x142c55be0	180	35	2	3	SOCKS4: Failed receiving %s: %s; connection to proxy closed	curl: No error; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	'connect request ack' reports a diagnostic; SOCKS5 connection state machine: negotiates authentication, builds connect requests and validates replies		
+0x142c55ca0	180	35	2	3	Failed to send %s: %s; connection to proxy closed	curl: No error; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	'connect request ack' reports a diagnostic; SOCKS5 connection state machine: negotiates authentication, builds connect requests and validates replies		
+0x142c55db0	204	49	2	3		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word	IPv6 address text formatter with longest-zero-run compression and dotted-decimal IPv4 suffixes		
+0x142c56d80	405	86	1	5	stale	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; MSVC __security_check_cookie: verifies the stack cookie and its zero high word	curl: Digest challenge parameter parser		
+0x142c57230	374	81	6	6		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; _strdup; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	'Kerberos' reports a diagnostic; 'Negotiate' frees the CRT block; 'SSPI: couldn't get auth info' reports a diagnostic		
+0x142c57900	403	72	1	8	Content-Type: application/dns-message	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; DoH request setup: encodes hostname labels and query type, configures the transfer and completion callback; Frees memory; context destructor: clears caller handle, releases owned buffers and shared state, and frees the context	'localhost' reports a diagnostic		
+0x142c585f0	150	29	0	4	DoH request %s; a DoH request is completed, %u to go	'Internal error removing splay node = %d' handler; curl: No error; formats an enabled diagnostic line, appends a newline, and passes it to an output helper			
+0x142c59660	157	28	5	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'SSPI: couldn't get auth info' reports a diagnostic		
+0x142c599a0	400	92	2	5	NTLM handshake failure (type-3 message): Status=%x	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; formats an enabled diagnostic line, appends a newline, and passes it to an output helper; replace owned byte span with an allocated NUL-terminated copy; return 27 on allocation failure	'Proxy-' frees the CRT block; curl: Unsupported SASL authentication mechanism		
+0x142c59b30	213	36	2	5	NTLM handshake failure (empty type-2 message)	formats an enabled diagnostic line, appends a newline, and passes it to an output helper; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks; returns the qword stored at +0x10; returns the qword stored at +0x8	curl: Unsupported SASL authentication mechanism		
+0x142c59c60	149	28	3	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	curl: Negotiate Authorization header builder with the Proxy- prefix variant		
+0x142c5bd00	286	71	1	0			Parse a bracket character class into a byte-membership table with negation, escapes and named-class support		
+0x142c5f3a0	140	47	1	0			X.509 certificate formatter: prints decoded fields and PEM armor		
+0x142c60bd0	362	80	1	1			OpenSSL: algorithm OID to name mapping for the DSA and DSA-with-SHA1 identifiers		
+0x142c60dc0	299	68	5	1			X.509 certificate formatter: prints decoded fields and PEM armor; X.509 field value formatter: converts one ASN.1 primitive into a name=value string at the end of the caller's buffer; curl: X.509 public key formatter: rsaEncryption/ecPublicKey/dhpublicnumber with rsa(n)/rsa(e)/dsa/dh parameters		
+0x142c613c0	319	63	38	8		returns the qword stored at +0x8	'CWD %s' handler; 'FTP response timeout' reports a diagnostic; 'SIZE %s' reports a diagnostic		
+0x142c61510	196	46	2	2			'FTP response timeout' reports a diagnostic		
+0x142c615e0	498	124	12	7	select/poll error; server response timeout	formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer; low-speed check: emits 'Operation too slow' and returns 28 after the configured below-limit interval			
+0x142c62010	221	39	3	1	LOGIN	memcmp: unsigned bytewise ordering of bounded memory ranges	OpenSSL: STARTTLS		
+0x142c620f0	128	44	3	0			curl: credential attribute parser that reads the 'AUTH=' value and decodes the target host		
+0x142c62170	309	62	3	2	LOGIN	memcmp: unsigned bytewise ordering of bounded memory ranges	curl: credential attribute parser that reads the 'AUTH=' value and decodes the target host		
+0x142c62780	188	34	2	4		returns the qword stored at +0x10; returns the qword stored at +0x8	curl SASL: mechanism selection: LOGIN/PLAIN/CRAM-MD5/DIGEST-MD5/GSSAPI/OAUTHBEARER/XOAUTH2/EXTERNAL; curl: Unsupported SASL authentication mechanism		
+0x142c62970	135	22	0	3					
+0x142c62b20	135	43	2	0			'error)' reports a diagnostic; FTP active-data setup: binds and listens on a local socket, then sends EPRT or PORT		
+0x142c62bb0	317	50	2	1			'Content-Length: %lld\r\n' reports a diagnostic		
+0x142c62e20	203	48	1	4		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; _strdup; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	'x86_64-pc-win32' handler		
+0x142c62ef0	418	68	2	7		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	byte-text transformation: truncate or zero-pad to fourteen bytes and process two seven-byte halves		
+0x142c632a0	252	58	1	1					
+0x142c633a0	265	64	1	1					
+0x142c634b0	161	46	1	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	Buffered byte reader: consumes node payloads into output, returns bytes copied or -1 with status 0x51 when empty		
+0x142c63560	175	23	1	3	%s %s%s%s%s HTTP/1.%d\r\n		curl: CONNECT send		
+0x142c64320	145	26	1	3	SSPI error: %s failed: %s	Format a Schannel or CRYPT error code into "NAME (hex) - text" from a 0x60-code name table and FormatMessageW; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	SOCKS5 GSS-API authentication via SSPI: exchanges context tokens and negotiates the protection mode		
+0x142c643c0	273	82	2	0			SSPI digest response: reuses or initializes a WDigest context and returns a copied signature token		
+0x142c64560	357	57	2	1		thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure			
+0x142c646d0	191	35	1	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	AWS SigV4 request signer: derives the signing key and stores the HMAC-SHA256 Authorization header		
+0x142c64810	135	22	0	3					
+0x142c648a0	308	48	1	8		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	AWS SigV4 request signer: derives the signing key and stores the HMAC-SHA256 Authorization header		
+0x142c649e0	379	65	1	5			Acquires Schannel outbound credentials from certificate, protocol and cipher settings		
+0x142c64ff0	140	26	1	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine			
+0x142c65850	301	43	1	8		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142c65980	482	98	0	3					
+0x142c66d20	267	61	1	0			Client-data telemetry request builder: compresses JSON and packages client and session data for the API route		
+0x142c66e30	218	40	2	0			'insufficient memory' handler; Client-data telemetry request builder: compresses JSON and packages client and session data for the API route		
+0x142c67210	195	40	1	3					
+0x142c672e0	452	72	1	3			Deflate stream processor: emits gzip framing and assigns buffer error or stream error on failures		
+0x142c67b90	467	89	2	0			LZ77 tokenizer: emits literals or greedy length-distance matches and updates hash chains and symbol frequencies; Lazy LZ77 tokenization using hash chains, preferring the previous match and tallying literals or length/distance pairs		
+0x142c69670	225	41	3	3			zlib: Error while processing content unencoding: %s		
+0x142c697a0	168	38	1	1					
+0x142c69fc0	284	47	1	1			Deflate stream processor: emits gzip framing and assigns buffer error or stream error on failures		
+0x142c6a390	151	30	2	1			Deflate stream processor: emits gzip framing and assigns buffer error or stream error on failures		
+0x142c6a430	128	32	1	0					
+0x142c6a530	197	35	1	2					
+0x142c6aca0	166	31	1	1					
+0x142c6b060	128	37	2	0					
+0x142c6b0e0	265	62	1	0					
+0x142c6b1f0	255	77	1	0					
+0x142c6c7ac	170	25	1	3		curl: SRW lock probe that binds the kernel32 AcquireSRWLockExclusive and ReleaseSRWLockExclusive exports			
+0x142c6c8f8	152	52	1	2					
+0x142c6c990	154	26	1	0					
+0x142c6ca2c	142	48	2	3					
+0x142c6cabc	147	25	1	3		curl: SRW lock probe that binds the kernel32 AcquireSRWLockExclusive and ReleaseSRWLockExclusive exports			
+0x142c6cf70	146	53	5	1			Exception pointer initializer: preserves the record code, sets flag bit 0 and copies at most fifteen parameters; Frees the CRT block; installs a shared global handle through a helper, then releases temporary strong and weak references		
+0x142c6d004	152	46	0	1					
+0x142c6d22c	472	83	2	7		MSVC _CopyExceptionObject: copies simple values or invokes the CatchableType copy constructor; empty `ret` (no-op slot); memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table			
+0x142c6d6b0	150	33	3	1					
+0x142c6dfd8	409	89	13	2		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142c6e1b0	205	50	1	6		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142c6e348	198	41	1	0					
+0x142c6e440	312	89	0	0					
+0x142c6ea10	401	166	0	0					
+0x142c6f040	390	166	0	0					
+0x142c6f1d0	367	140	0	0					
+0x142c6f340	229	117	5	0			Conditional .tmd handle replacement: visit generated paths and move accepted results into +0x178; UTF-16 lexer: emits identifiers, numbers and quoted strings, skips comments, and diagnoses malformed tokens; UTF-16 tokenizer building nested token groups		
+0x142c6f440	197	111	17	0			'0123456789-' raises the invalid-parameter failure; Allocates aligned memory; Grows the byte buffer		
+0x142c6f510	199	104	56	0			'0123456789-' raises the invalid-parameter failure; Argument parser: handles name=value settings and throws for missing setting values or unrecognised extra arguments; Attaches the object to the table cache		
+0x142c6f760	261	102	9	0			Dispatches the observer; Looks the row up by id		
+0x142c6f9c0	261	102	2	0			Looks the row up by id		
+0x142c6fad0	261	102	1	0			Shader: hashes the byte range		
+0x142c6fbe0	283	79	67	0			'Attempted to get invalid index for 'm_AnimatedObjects'' reaches the table cache; Aggregate ctor: counts +0x104 wide keys across 48-byte input entries and copies r8b to +0x5b; Attaches the object to the table cache		
+0x142c6fdb0	137	49	1	0					
+0x142c6ff30	206	64	1	0			Rotate adjacent dword ranges using a scratch copy of either side, or three in-place reversals		
+0x142c70000	207	60	12	0			Raises the invalid-parameter failure; Tests action speed and squared distance to the VastiriCentre object; buffered qword range rotation: copies the shorter side through scratch or uses a three-call in-place fallback		
+0x142c700d0	216	79	2	0					
+0x142c70d20	184	45	2	3			stream constructor: initializes the embedded buffer at +8 and invokes it with mode 0x22		
+0x142c70dd8	184	45	3	3			stream constructor: initializes the embedded buffer at +8 and invokes it with mode 0x22		
+0x142c70fac	190	71	6	5			C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale; Installs category-selected locale facets from locale data or an existing source locale; Populate char locale facets by category: ctype, codecvt, num_get, num_put and numpunct; record mask and name		
+0x142c7106c	305	76	2	5		CRT narrow locale comparison: converts both byte strings to UTF-16 and forwards to CompareStringEx			
+0x142c712fc	152	77	18	4			':Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday' frees the CRT block; 'bad locale name' frees the CRT block; C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale		
+0x142c71438	321	77	2	5		CRT narrow locale comparison: converts both byte strings to UTF-16 and forwards to CompareStringEx			
+0x142c715f8	226	70	1	3		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142c71710	205	54	1	5		CRT narrow locale comparison: converts both byte strings to UTF-16 and forwards to CompareStringEx; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; memcmp: unsigned bytewise ordering of bounded memory ranges			
+0x142c718f0	254	54	3	3		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142c719f0	221	62	9	3		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Allocates aligned memory; Bounded signed decimal field parser over wide stream iterators, with locale narrowing and range checks; Parse a range-checked decimal integer from a character iterator with whitespace, sign and digit limits		
+0x142c71ad0	475	113	9	4	0123456789abcdefghijklmnopqrstuvwxyz	MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142c71cac	483	113	7	4	0123456789abcdefghijklmnopqrstuvwxyz	MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142c71ee4	240	47	6	5		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale; Install category-selected locale facets by construction or reuse from a source locale; Installs category-selected locale facets from locale data or an existing source locale		
+0x142c71fd8	214	49	1	8		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ; Populate char locale facets by category: ctype, codecvt, num_get, num_put and numpunct; record mask and name; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure			
+0x142c72864	144	38	2	1		MSVC wide basic_streambuf constructor: clears buffer state, points accessors at inline fields and allocates locale state			
+0x142c7291c	150	35	1	2	!x-sys-default-locale				
+0x142c734bc	136	31	3	2			Wide-range locale transform: generates sort-key bytes and widens them into the output range		
+0x142c73840	190	37	1	2					
+0x142c7406c	181	43	1	1					
+0x142c750ac	238	57	1	2					
+0x142c7519c	140	33	1	1					
+0x142c75228	252	65	2	6	:AM:am:PM:pm; :Jan:January:Feb:February:Mar:March:Apr:April:May:May:Jun:June:Jul:July:Aug:August:Sep:September:Oct:October:Nov:November:Dec:December; :Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; owned C-string assignment: keeps an identical pointer or allocates and copies through the first NUL	Installs category-selected locale facets from locale data or an existing source locale		
+0x142c753cc	227	53	3	3					
+0x142c77ee8	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Installs category-selected locale facets from locale data or an existing source locale		
+0x142c78000	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ; lazily creates a 0x20-byte collation facet from a locale name and stores it through an empty slot	Installs category-selected locale facets from locale data or an existing source locale		
+0x142c78118	276	70	14	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	'0123456789-' raises the invalid-parameter failure; C++ wide-character locale date parser: date-order month/day/year into tm with EOF and failure flags; Installs category-selected locale facets from locale data or an existing source locale		
+0x142c78230	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Installs category-selected locale facets from locale data or an existing source locale		
+0x142c78348	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale		
+0x142c78460	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Installs category-selected locale facets from locale data or an existing source locale		
+0x142c78578	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale		
+0x142c78690	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Installs category-selected locale facets from locale data or an existing source locale		
+0x142c787a8	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale		
+0x142c788c0	276	70	3	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Installs category-selected locale facets from locale data or an existing source locale; Wide monetary parser: converts patterned currency input to a signed narrow digit string; Wide-string format expander: pads a virtual filler to a field width and substitutes space/$/+/v/x in a 4-byte format		
+0x142c789d8	276	70	3	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Installs category-selected locale facets from locale data or an existing source locale; Wide monetary parser: converts patterned currency input to a signed narrow digit string; Wide-string format expander: pads a virtual filler to a field width and substitutes space/$/+/v/x in a 4-byte format		
+0x142c78af0	276	70	3	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale; Control-string template decoder: walks a 4-char operator string (' ', '$', '+', 'v') over a count and text field; Monetary field parser: matches locale fields and converts wide digits to a signed narrow string		
+0x142c78c08	276	70	3	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale; Control-string template decoder: walks a 4-char operator string (' ', '$', '+', 'v') over a count and text field; Monetary field parser: matches locale fields and converts wide digits to a signed narrow string		
+0x142c78d20	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Installs category-selected locale facets from locale data or an existing source locale		
+0x142c78e38	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Installs category-selected locale facets from locale data or an existing source locale		
+0x142c78f50	276	70	7	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Installs category-selected locale facets from locale data or an existing source locale; Raises the invalid-parameter failure; Signed hexadecimal and decimal numeric-text parser with grouping and exponent handling		
+0x142c79068	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Installs category-selected locale facets from locale data or an existing source locale		
+0x142c79180	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Installs category-selected locale facets from locale data or an existing source locale		
+0x142c79298	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale		
+0x142c79904	146	72	2	0			Raises the invalid-parameter failure		
+0x142c79998	234	61	1	4		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c79b84	263	70	1	5		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c79c8c	185	52	1	3		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c79d48	185	52	1	3		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c79e04	185	61	1	3		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c79ec0	185	61	1	3		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c79f7c	185	61	1	3		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c7a038	185	61	1	3		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c7a0f4	214	56	1	4		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c7a1cc	214	56	1	4		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c7a2a4	214	56	1	4		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c7a37c	214	56	1	4		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c7a454	185	61	1	3		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c7a510	185	61	1	3		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c7a5cc	200	54	1	4		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c7a694	229	62	1	5		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c7a77c	237	56	1	5		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c7a86c	237	55	1	5		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c7d060	135	42	1	1					
+0x142c7d150	327	76	3	4	+v$x+v$xv$+xv+$xv$+x+$vx+$vx$v+x+$vx$+vx+v $+v $v $+v +$v $++$ v+$ v$ v++$ v$+ v+xv$+ v$v$ +v+ $v$ ++x$v+ $v$v ++ $v$ +v		Installs category-selected locale facets from locale data or an existing source locale		
+0x142c7d298	327	76	3	4	+v$x+v$xv$+xv+$xv$+x+$vx+$vx$v+x+$vx$+vx+v $+v $v $+v +$v $++$ v+$ v$ v++$ v$+ v+xv$+ v$v$ +v+ $v$ ++x$v+ $v$v ++ $v$ +v		C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale		
+0x142c7d3e0	395	103	2	7		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	Installs category-selected locale facets from locale data or an existing source locale		
+0x142c7f2c0	184	44	2	1			Control-string template decoder: walks a 4-char operator string (' ', '$', '+', 'v') over a count and text field; Wide-string format expander: pads a virtual filler to a field width and substitutes space/$/+/v/x in a 4-byte format		
+0x142c7f378	184	46	3	1			Raises the invalid-parameter failure		
+0x142c80298	174	54	2	1			Control-string template decoder: walks a 4-char operator string (' ', '$', '+', 'v') over a count and text field; Wide-string format expander: pads a virtual filler to a field width and substitutes space/$/+/v/x in a 4-byte format		
+0x142c80348	176	55	3	1			Raises the invalid-parameter failure		
+0x142c80c6c	362	72	0	5		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Wide-stream integer field scanner: normalizes signs and digits, selects radix and checks digit grouping		slot 12 of 0x142f70f70	
+0x142c80e58	285	59	0	5		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Wide-stream integer field scanner: normalizes signs and digits, selects radix and checks digit grouping		slot 10 of 0x142f70f70	
+0x142c80f78	285	59	1	5		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Wide-stream integer field scanner: normalizes signs and digits, selects radix and checks digit grouping		slot 9 of 0x142f70f70	
+0x142c81098	328	66	0	6		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Signed hexadecimal and decimal numeric-text parser with grouping and exponent handling		slot 6 of 0x142f70f70	
+0x142c811e0	328	66	1	6		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Signed hexadecimal and decimal numeric-text parser with grouping and exponent handling		slot 5 of 0x142f70f70	
+0x142c81328	129	31	0	1				slot 4 of 0x142f70f70	
+0x142c813ac	327	62	0	5		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Wide-stream integer field scanner: normalizes signs and digits, selects radix and checks digit grouping		slot 3 of 0x142f70f70	
+0x142c814f4	285	59	0	5		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Wide-stream integer field scanner: normalizes signs and digits, selects radix and checks digit grouping		slot 8 of 0x142f70f70	
+0x142c81614	285	59	0	5		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Wide-stream integer field scanner: normalizes signs and digits, selects radix and checks digit grouping		slot 7 of 0x142f70f70	
+0x142c82dc4	276	60	0	3		Bounded signed decimal field parser over wide stream iterators, with locale narrowing and range checks		slot 8 of 0x142f71298	
+0x142c82f28	172	48	0	1				slot 6 of 0x142f70af0	
+0x142c82fd4	159	39	0	1				slot 9 of 0x142f70af0	
+0x142c830c8	148	41	0	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word		slot 13 of 0x142f70b48	
+0x142c84298	259	55	0	3		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Raises the invalid-parameter failure		slot 9 of 0x142f70fe8	
+0x142c8439c	259	55	0	3		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Raises the invalid-parameter failure		slot 8 of 0x142f70fe8	
+0x142c84a10	162	38	0	3		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Raises the invalid-parameter failure		slot 3 of 0x142f70fe8	
+0x142c84ab4	268	58	0	3		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Raises the invalid-parameter failure		slot 7 of 0x142f70fe8	
+0x142c84bc0	268	58	0	3		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Raises the invalid-parameter failure		slot 6 of 0x142f70fe8	
+0x142c84f44	491	110	0	9		CRT invalid parameter no-information failure followed by Watson termination; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; empty `ret` (no-op slot)		slot 3 of 0x142f70bc8; slot 3 of 0x142f712f0	
+0x142c85288	451	89	0	3		Wide-string repeated-character append: fills WORDs, updates length +0x10 and terminates with NUL; empty `ret` (no-op slot)		slot 4 of 0x142f71090	
+0x142c855ac	230	67	20	1			Bounded signed decimal field parser over wide stream iterators, with locale narrowing and range checks; C++ wide-character locale date parser: date-order month/day/year into tm with EOF and failure flags; Parse a date/time conversion specifier into tm fields, including year pivots and AM/PM		
+0x142c85ce4	151	40	1	1					
+0x142c85d7c	252	60	2	6	:AM:am:PM:pm; :Jan:January:Feb:February:Mar:March:Apr:April:May:May:Jun:June:Jul:July:Aug:August:Sep:September:Oct:October:Nov:November:Dec:December; :Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; owned C-string assignment: keeps an identical pointer or allocates and copies through the first NUL	Install category-selected locale facets by construction or reuse from a source locale		
+0x142c85e78	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Install category-selected locale facets by construction or reuse from a source locale		
+0x142c85f90	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Install category-selected locale facets by construction or reuse from a source locale		
+0x142c860a8	276	70	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Install category-selected locale facets by construction or reuse from a source locale		
+0x142c861c0	276	70	3	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Expands a run-length-coded byte text from a format mask and pads it to a width scaled by that mask; Install category-selected locale facets by construction or reuse from a source locale; Monetary input parser: converts locale currency patterns into signed decimal digit strings		
+0x142c862d8	276	70	3	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Expands a run-length-coded byte text from a format mask and pads it to a width scaled by that mask; Install category-selected locale facets by construction or reuse from a source locale; Monetary input parser: converts locale currency patterns into signed decimal digit strings		
+0x142c863f0	276	71	1	7		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Install category-selected locale facets by construction or reuse from a source locale		
+0x142c865d0	185	52	1	3		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c8668c	185	60	1	3		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c86748	185	60	1	3		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c86804	214	56	1	4		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c868dc	214	56	1	4		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c869b4	229	61	1	5		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142c87e68	327	76	3	4	+v$x+v$xv$+xv+$xv$+x+$vx+$vx$v+x+$vx$+vx+v $+v $v $+v +$v $++$ v+$ v$ v++$ v$+ v+xv$+ v$v$ +v+ $v$ ++x$v+ $v$v ++ $v$ +v		Install category-selected locale facets by construction or reuse from a source locale		
+0x142c8a418	276	52	0	3		Parse a range-checked decimal integer from a character iterator with whitespace, sign and digit limits		slot 8 of 0x142f71648	
+0x142c8af08	139	47	1	3		CRT fail-fast bridge: invokes int 0x29 or builds a fatal-app-exit exception for the Windows unhandled filter			
+0x142c8af94	145	37	1	0					
+0x142c8b258	165	41	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine			
+0x142c8b300	155	34	12	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	'{skill_name}' handler; C→S 0x01e4 sender: builds and sends 0x01e4, then flushes; Resolves the animation property		
+0x142c8b39c	182	53	0	19		CRT fail-fast bridge: invokes int 0x29 or builds a fatal-app-exit exception for the Windows unhandled filter; ClientItemDisplayCase reader; atexit registration: registers the handler and returns 0 on success or -1 on failure; empty `ret` (no-op slot)			
+0x142c8b480	296	77	1	16					
+0x142c8ba24	211	38	1	3			MSVC __security_check_cookie: verifies the stack cookie and its zero high word		
+0x142c8bb0c	157	35	1	3					
+0x142c8bf70	172	38	1	4					
+0x142c8c0f0	137	28	0	2		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH			
+0x142c8c180	128	26	0	2		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH			
+0x142c8c200	172	35	0	3		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH			
+0x142c8c2f0	148	33	0	2					
+0x142c8c470	147	33	2	2			Heap allocation with offset alignment: overallocate, adjust the result, and mark shifted blocks		
+0x142c8c510	144	34	1	2			Heap allocation with offset alignment: overallocate, adjust the result, and mark shifted blocks		
+0x142c8c5a0	174	38	2	4					
+0x142c8c720	206	41	1	7		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH; free: finds the heap that owns the block and hands it back to that heap's free path	Round pointer down in the +0x30-based region using +0x22 exponent or +0x28 block size		
+0x142c8c8d0	191	47	2	5	out of memory in 'new'	throws a C++ exception: fills the exception record and raises it through RaiseException	Per-thread small-block allocator: pop the rounded-size free list up to 0x400, otherwise use slow paths		
+0x142c8cba0	163	36	45	3		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH	'HAS_LIGHTING' handler; 'There needs to be at least one doodad in the doodad layer properties' reaches the table cache; 0x70-byte-element storage initializer: 0x24 inline entries, with halving retries for heap allocation		
+0x142c8cd10	193	26	2	4		Heap allocation with offset alignment: overallocate, adjust the result, and mark shifted blocks; free: finds the heap that owns the block and hands it back to that heap's free path	aligned allocation: takes the per-thread heap and the size and hands them to the aligned allocator		
+0x142c8d060	359	74	1	12			thread-local allocator teardown: resets TLS and caches or releases per-thread metadata		
+0x142c8d1d0	187	35	1	3					
+0x142c8d7d0	495	97	1	16		unlinks via +0xe0 and frees a node, skipping null, a global sentinel and the owner's +0x10 node	thread-local allocator teardown: resets TLS and caches or releases per-thread metadata		
+0x142c8e030	237	64	1	0					
+0x142c8e120	433	77	11	9	%sthread 0x%tx: ; mimalloc: error:	'mimalloc_' handler; Atomically reserves a slice of a 0x4000-byte global buffer and copies a bounded input prefix into it	'internal error: failed to visit all abandoned segments due to failure to acquire the visitor lock' handler; 'page with tag %u cannot be reclaimed by a heap with the same tag (using heap tag %u instead)\n' handler; 'trying to free an already freed arena block: %p, size %zu\n' handler		
+0x142c8e2e0	186	39	2	5		Atomically reserves a slice of a 0x4000-byte global buffer and copies a bounded input prefix into it	heap statistics report: emits memory, segment/page and thread counters, leak-status checks and process timings		
+0x142c8e3a0	175	35	2	4		Atomically reserves a slice of a 0x4000-byte global buffer and copies a bounded input prefix into it			
+0x142c8e450	285	66	1	8	%sthread 0x%tx: ; mimalloc:	Atomically reserves a slice of a 0x4000-byte global buffer and copies a bounded input prefix into it	OpenSSL: version banner that prints the build options and the debug settings		
+0x142c8e790	228	42	8	5	mimalloc:	'mimalloc_' handler; Atomically reserves a slice of a 0x4000-byte global buffer and copies a bounded input prefix into it	'failed to reserve %zu GiB huge pages\n' handler; reports a failed aligned OS memory allocation with the size, error code and alignment		
+0x142c8e880	440	88	26	9	%sthread 0x%tx: ; mimalloc: warning:	'mimalloc_' handler; Atomically reserves a slice of a 0x4000-byte global buffer and copies a bounded input prefix into it	'cannot commit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' fills memory; 'failed to reserve %zu GiB huge pages\n' handler; 'mimalloc_' handler		
+0x142c8f0a0	211	50	3	7		'page with tag %u cannot be reclaimed by a heap with the same tag (using heap tag %u instead)\n' handler			
+0x142c8f390	428	116	3	0			64-KiB-granular range update of a 512-bit commit mask; purge aligned 64-KiB segment blocks and update two 512-bit tracking masks		
+0x142c8f540	212	36	1	4		'page with tag %u cannot be reclaimed by a heap with the same tag (using heap tag %u instead)\n' handler			
+0x142c8f6e0	168	32	1	2					
+0x142c8f790	145	25	6	4			Thread-local free-list allocator: obtain a block and replenish cached lists		
+0x142c8f840	169	34	1	0					
+0x142c8f8f0	197	53	1	0			Frees memory		
+0x142c8f9c0	250	41	2	6					
+0x142c8fd10	280	48	2	3					
+0x142c90280	250	40	4	5		'trying to free an already freed arena block: %p, size %zu\n' handler	'page with tag %u cannot be reclaimed by a heap with the same tag (using heap tag %u instead)\n' handler		
+0x142c90380	321	55	1	2		Fills memory			
+0x142c90790	442	79	4	5			'page with tag %u cannot be reclaimed by a heap with the same tag (using heap tag %u instead)\n' handler		
+0x142c90f50	509	70	1	7		Fills memory			
+0x142c914e0	455	79	2	1		64-KiB-granular range update of a 512-bit commit mask	Fills memory		
+0x142c916b0	375	81	3	1		Queue complete 64-KiB blocks for purge using a 512-bit mask and timer field +0x30	Fills memory		
+0x142c91830	316	48	4	2			'page with tag %u cannot be reclaimed by a heap with the same tag (using heap tag %u instead)\n' handler		
+0x142c91970	168	52	3	0					
+0x142c91a20	365	87	7	2		purge aligned 64-KiB segment blocks and update two 512-bit tracking masks	Queue complete 64-KiB blocks for purge using a 512-bit mask and timer field +0x30		
+0x142c91de0	222	43	1	3					
+0x142c920e0	142	29	5	2			'page with tag %u cannot be reclaimed by a heap with the same tag (using heap tag %u instead)\n' handler; Frees memory		
+0x142c921d0	308	61	3	2					
+0x142c92310	154	64	3	2					
+0x142c923b0	140	55	3	1					
+0x142c92440	502	77	11	13	unable to allocate memory (%zu bytes)\n	memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	Per-thread small-block allocator: pop the rounded-size free list up to 0x400, otherwise use slow paths		
+0x142c926c0	274	66	1	6					
+0x142c92840	237	72	10	1	corrupted thread-free list\n		'page with tag %u cannot be reclaimed by a heap with the same tag (using heap tag %u instead)\n' handler		
+0x142c92930	249	65	1	2					
+0x142c92aa0	215	42	3	3			Returns a block to the region's +0x18 free list and decrements its +0x20 allocation count; free: finds the heap that owns the block and hands it back to that heap's free path		
+0x142c92c50	141	44	6	1			'page with tag %u cannot be reclaimed by a heap with the same tag (using heap tag %u instead)\n' handler		
+0x142c92d40	321	51	1	8	allocation request is too large (%zu bytes)\n	Thread-local free-list allocator: obtain a block and replenish cached lists			
+0x142c92f00	354	89	6	0			Thread-local free-list allocator: obtain a block and replenish cached lists		
+0x142c93150	264	52	2	4			Thread-local free-list allocator: obtain a block and replenish cached lists		
+0x142c93260	138	29	2	0					
+0x142c932f0	263	59	3	1			Thread-local free-list allocator: obtain a block and replenish cached lists		
+0x142c938c0	152	31	6	1			Thread-local free-list allocator: obtain a block and replenish cached lists		
+0x142c939c0	231	49	1	10	process done: 0x%zx\n	MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH; empty `ret` (no-op slot)			
+0x142c93ab0	195	45	0	10	malloc is redirected.\n	OpenSSL: version banner that prints the build options and the debug settings; SentinelDrone reader; empty `ret` (no-op slot)			
+0x142c94060	146	24	3	3			OpenSSL: unable to allocate thread local heap metadata (%zu bytes)\n		
+0x142c94100	363	82	3	14	process init: 0x%zx\n	OpenSSL: unable to allocate thread local heap metadata (%zu bytes)\n; clears 0x1058-byte global and context +0x3b8 blocks; initializes cached sample and sample delta; empty `ret` (no-op slot)			
+0x142c942a0	149	28	1	1			'unable to use secure randomness\n' handler		
+0x142c94360	153	34	2	1		ChaCha20 block generator: writes 16 words at +0x40 and advances the counter at +0x30/+0x34/+0x38	constructs owner-linked state from a 0xc00-byte template and initializes three derived pointers		
+0x142c94420	149	73	1	1		ChaCha20 block generator: writes 16 words at +0x40 and advances the counter at +0x30/+0x34/+0x38	constructs owner-linked state from a 0xc00-byte template and initializes three derived pointers		
+0x142c94870	368	38	1	0			'unable to use secure randomness\n' handler		
+0x142c94ef0	191	64	3	1			'page with tag %u cannot be reclaimed by a heap with the same tag (using heap tag %u instead)\n' handler		
+0x142c95250	135	34	1	3					
+0x142c95310	217	53	3	2					
+0x142c953f0	283	56	1	2					
+0x142c95520	192	30	2	4			'trying to free an already freed arena block: %p, size %zu\n' handler		
+0x142c95810	331	76	1	4	internal error: failed to visit all abandoned segments due to failure to acquire the OS visitor lock				
+0x142c95960	235	58	1	3					
+0x142c95a50	508	81	1	1					
+0x142c960e0	324	61	3	4			'trying to free an already freed arena block: %p, size %zu\n' handler		
+0x142c96a10	227	61	1	2		'failed to reserve %zu GiB huge pages\n' handler			
+0x142c96b20	337	49	2	4	(in large os pages); failed to reserve %zu KiB memory\n; reserved %zu KiB memory%s\n	'the arena size is too small (memory at %p with size %zu)\n' handler			
+0x142c97f30	212	35	0	1					
+0x142c98010	443	65	1	2	%ld.%ld %-3s; %lld %-3s; %s%s%s		heap statistics report: emits memory, segment/page and thread counters, leak-status checks and process timings		
+0x142c98950	234	43	2	3		reports a failed aligned OS memory allocation with the size, error code and alignment			
+0x142c98a40	438	74	1	4	unable to allocate using huge (1GiB) pages, trying large (2MiB) pages instead (status 0x%lx)\n	OpenSSL: large page privilege helper that enables SeLockMemoryPrivilege	OpenSSL: could not allocate contiguous huge OS page %zu at %p\n		
+0x142c98ce0	180	39	6	3			'cannot commit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' fills memory; 'unable to free OS memory (error: %d (0x%x), size: 0x%zx bytes, address: %p)\n' handler; OpenSSL: could not allocate contiguous huge OS page %zu at %p\n		
+0x142c98fd0	133	34	1	1					
+0x142c99060	151	56	2	0					
+0x142c99100	218	44	2	8			OpenSSL: version banner that prints the build options and the debug settings		
+0x142c99750	353	51	3	2		'unable to free OS memory (error: %d (0x%x), size: 0x%zx bytes, address: %p)\n' handler			
+0x142c998c0	415	63	1	4	cannot decommit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n				
+0x142c99da0	255	49	3	4	cannot commit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n		'unable to free OS memory (error: %d (0x%x), size: 0x%zx bytes, address: %p)\n' handler; 64-KiB-granular range update of a 512-bit commit mask; Frees memory		
+0x142c99ea0	258	49	1	4	cannot commit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n				

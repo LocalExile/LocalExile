@@ -1,0 +1,9 @@
+{
+  "binarySha256": "f98b0d4dbdb4a7a19859fa210eea4012e6ed5a7e7046fed94db3e7ecc947c060",
+  "text_sha256": "ba8ebaaebcff04e758d80e517c1906d605ebaa01fe5a6582c74d7b81b08df8bb",
+  "binary": "F:\\LocalExile-RE-Database\\Client\\Game.patched.exe",
+  "build": "3.29.3c",
+  "note": "The whole-file hash is the patched client that was read; its .text section is byte-identical to Client/Game.exe, whose whole-file hash is the 3.29.3c release build cc8aa38345be2a837575215d2ce142ebecf7b007345843265b335ebb8ac5964c, so every code address here is the release's.",
+  "phase": "boss-wave-2026-12-03 phase 0 and 3 - the monster component's deserializer and the varieties with other components",
+  "produced": "2026-12-03"
+}

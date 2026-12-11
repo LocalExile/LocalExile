@@ -467,6 +467,22 @@ public sealed class StandaloneOperationsHost : IOperationsHost
         var (account, league) = VillageStore.ScopeOf(player);
         var snapshot = BuildFullStateSnapshot(account, league);
         await Send(player, InstanceVillage.FullVillageState(snapshot), "0x02c9 village FullVillageState");
+        await SyncWorkerListAsync(player, account, league);
+    }
+
+    /// <summary>
+    /// Sends <c>S→C 0x02c9</c> subtag <c>0x00</c>. The client derives each job's speed stat - and therefore the
+    /// map-device countdown's rate - from the workers it knows about, so a village record without this list
+    /// leaves the countdown invalid even while a map is running.
+    /// </summary>
+    public async Task SyncWorkerListAsync(Player player, string account, string league)
+    {
+        var snap = ReadSnapshot(account, league);
+        if (snap is null) return;
+        var workers = new List<InstanceVillage.HiredWorker>(snap.Workers.Count);
+        foreach (var w in snap.Workers)
+            if (w.Status == 0) workers.Add(ToWireHiredWorker(w));
+        await Send(player, InstanceVillage.FullWorkerList(workers), $"0x02c9 village FullWorkerList({workers.Count})");
     }
 
     public InstanceVillage.VillageStateSnapshot BuildFullStateSnapshot(string account, string league)
@@ -493,6 +509,7 @@ public sealed class StandaloneOperationsHost : IOperationsHost
         var shipTimers = VillageShippingService.BuildShipTimers(snap, now);
         var (shipKidnapSlot, shipKidnapFlag) = VillageShippingService.GetShipKidnapState(snap);
         var mapDevices = VillageMappingService.BuildMapDeviceStates(snap, now);
+        var (mapGridX, mapGridY) = VillageMappingService.GetRunningMapGridCell(snap);
         var (mapKidnapSlot, mapKidnapFlag) = VillageMappingService.GetMapKidnapState(snap);
         var disenchantTimer = VillageDisenchantingService.BuildDisenchantTimer(snap);
 
@@ -505,8 +522,8 @@ public sealed class StandaloneOperationsHost : IOperationsHost
             shipTimers,
             mapDevices,
             disenchantTimer,
-            0,
-            0,
+            mapGridX,
+            mapGridY,
             (ulong)Math.Max(0, snap.Town.LastSimulatedUtc > 0 ? snap.Town.LastSimulatedUtc : (long)now),
             shipKidnapSlot,
             shipKidnapFlag,
@@ -610,6 +627,60 @@ public sealed class StandaloneOperationsHost : IOperationsHost
         }
         catch { }
         return (dis, map, ship);
+    }
+
+    /// <summary>
+    /// Rebuilds the wire form of one hired worker from its stored row. The client derives a job's speed
+    /// stat (the map-device countdown's rate) from the workers assigned to that job, so the full worker
+    /// list has to reach the client with <c>firstWord</c>/<c>lastWord</c> and every skill intact.
+    /// </summary>
+    public static InstanceVillage.HiredWorker ToWireHiredWorker(VillageStore.WorkerRow row)
+    {
+        uint first = 0, last = 0;
+        var skills = new List<InstanceVillage.WorkerSkill>();
+        if (!string.IsNullOrWhiteSpace(row.SkillsJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(row.SkillsJson);
+                var root = doc.RootElement;
+                if (root.ValueKind == JsonValueKind.Object)
+                {
+                    if (root.TryGetProperty("firstWord", out var fw) && fw.TryGetUInt32(out uint f)) first = f;
+                    else if (root.TryGetProperty("FirstWord", out var fwu) && fwu.TryGetUInt32(out uint fu)) first = fu;
+                    if (root.TryGetProperty("lastWord", out var lw) && lw.TryGetUInt32(out uint l)) last = l;
+                    else if (root.TryGetProperty("LastWord", out var lwu) && lwu.TryGetUInt32(out uint lu)) last = lu;
+                    if ((root.TryGetProperty("skills", out var sp) || root.TryGetProperty("Skills", out sp))
+                        && sp.ValueKind == JsonValueKind.Array)
+                        ReadSkillList(sp, skills);
+                }
+                else if (root.ValueKind == JsonValueKind.Array)
+                {
+                    ReadSkillList(root, skills);
+                }
+            }
+            catch { }
+        }
+        var core = new InstanceVillage.WorkerCore(first, last, (ushort)Math.Clamp(row.WagePerHour, 0, ushort.MaxValue), skills);
+        return new InstanceVillage.HiredWorker(core, (byte)Math.Clamp(row.AssignedJob, 0, InstanceVillage.NoneRow));
+    }
+
+    static void ReadSkillList(JsonElement arr, List<InstanceVillage.WorkerSkill> skills)
+    {
+        foreach (var el in arr.EnumerateArray())
+        {
+            int jobType = el.TryGetProperty("j", out var j) ? j.GetInt32()
+                : el.TryGetProperty("J", out var ju) ? ju.GetInt32()
+                : el.TryGetProperty("jobType", out var jt) ? jt.GetInt32()
+                : el.TryGetProperty("JobTypeRow", out var jtr) ? jtr.GetInt32()
+                : el.TryGetProperty("JobType", out var jte) ? jte.GetInt32() : -1;
+            int rank = el.TryGetProperty("r", out var r) ? r.GetInt32()
+                : el.TryGetProperty("R", out var ru) ? ru.GetInt32()
+                : el.TryGetProperty("rank", out var rk) ? rk.GetInt32()
+                : el.TryGetProperty("Rank", out var rke) ? rke.GetInt32() : 0;
+            if (jobType < 0 || jobType > byte.MaxValue) continue;
+            skills.Add(new InstanceVillage.WorkerSkill((byte)jobType, (byte)Math.Clamp(rank, 0, byte.MaxValue)));
+        }
     }
 
     static void ReadSkillArray(JsonElement arr, ref int dis, ref int map, ref int ship)

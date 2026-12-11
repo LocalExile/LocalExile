@@ -261,9 +261,14 @@ Mocked execute/RPC regressions cover this wait, rejection 6 and timeouts; this f
 It also creates and deletes characters, travels by waypoint (by WorldAreas Id too), waits for an area and knows the
 current area; it uses items, deposits into the stash and picks up ground items (the campaign driver's requests).
 
-Client function naming: 27,445 names from the 2026-12-02 run are in the [address index](../docs/protocol/address-index.md)
-and in the database, each with its evidence in the proposal table; the ledger and what was accepted, dropped or left open
-are in [re/cloud-naming-2026-12-02](../docs/re/cloud-naming-2026-12-02/REVIEW.md).
+Client function naming: 211,996 of the client's functions carry a name in the
+[address index](../docs/protocol/address-index.md), each with its evidence in the proposal table — 89.5% of the
+229,817 functions the decompile has a body for. The runs that produced them are under `docs/re/cloud-naming-*`: the
+2026-12-02 batch is in [re/cloud-naming-2026-12-02](../docs/re/cloud-naming-2026-12-02/REVIEW.md), and the
+[2026-12-03 thunk sweep](../docs/re/cloud-naming-2026-12-03-thunks/REPORT.md) closed the standalone tail-call stubs
+(2,038 of them, including 21 that jump through an import slot). What is left is mostly the 24,164 bodies no evidence
+identifies — 78% of them are 32 bytes or less — and the 5,465 `thunk_of` rows that `.pdata` places inside another
+function's range, which are that function's fragments and not addresses of their own.
 
 ## Doc caveats
 

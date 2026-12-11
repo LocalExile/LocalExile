@@ -1,0 +1,4781 @@
+{
+ "AbberathEmerge": [
+  "0x14126cc50",
+  "0x1419788f0"
+ ],
+ "AbberathFireballCombo": [
+  "0x14126cc20",
+  "0x1419788c0"
+ ],
+ "AbberathHide": [
+  "0x14126cbf0",
+  "0x141978890"
+ ],
+ "AbberathMeteorUpheaval": [
+  "0x14126cbc0",
+  "0x141978860"
+ ],
+ "AbberathsFury": [
+  "0x14126cb90",
+  "0x141978830"
+ ],
+ "AbsolutionBlast": [
+  "0x14126fad0",
+  "0x14197ac00"
+ ],
+ "AbyssTeleportStrike": [
+  "0x14126cec0"
+ ],
+ "AbyssalConstructs": [
+  "0x14126cb30",
+  "0x1419787d0"
+ ],
+ "AbyssalCry": [
+  "0x14126cb60",
+  "0x141978800"
+ ],
+ "ActionRaiseZombie": [
+  "0x14126ca70"
+ ],
+ "AddBuffToTarget": [
+  "0x141978470"
+ ],
+ "AddSpecialBuffToTarget": [
+  "0x14197aab0"
+ ],
+ "Aegis": [
+  "0x14126cef0",
+  "0x141978950"
+ ],
+ "AfflictionBossFinalGrowBeam": [
+  "0x14126f0e0",
+  "0x14197a0c0"
+ ],
+ "AfflictionDaemonDestroyCorpseProjectileCascade": [
+  "0x14126f170",
+  "0x14197a180"
+ ],
+ "AfflictionDaemonDestroyCorpseSummonMonster": [
+  "0x14197a1b0"
+ ],
+ "AfflictionSplit": [
+  "0x14197a090"
+ ],
+ "AilmentBearer": [
+  "0x14197b5c0"
+ ],
+ "AlchemistsMark": [
+  "0x141265210"
+ ],
+ "AliraRainOfArrows": [
+  "0x14126cd10"
+ ],
+ "Ambush": [
+  "0x14126ca10",
+  "0x141978440"
+ ],
+ "AncestorTotemActivate": [
+  "0x14126c9e0",
+  "0x141978410"
+ ],
+ "AncestorTotemDeactivate": [
+  "0x14126c9b0",
+  "0x1419783e0"
+ ],
+ "AncestorTotemSlam": [
+  "0x14126c980",
+  "0x1419783b0"
+ ],
+ "AncestorTotemSlash": [
+  "0x14126c950",
+  "0x141978380"
+ ],
+ "AncestralCry": [
+  "0x14126f2c0",
+  "0x14197a2a0"
+ ],
+ "AncestralEmbrace": [
+  "0x141270370",
+  "0x14197b410"
+ ],
+ "AncestralTrialDestroyTotem": [
+  "0x1412703a0",
+  "0x14197b350"
+ ],
+ "AnimateArmour": [
+  "0x141978350"
+ ],
+ "AnimateGuardianWeapon": [
+  "0x141978ec0"
+ ],
+ "AnimateWeapon": [
+  "0x141978320"
+ ],
+ "AnimateWeaponExplosive": [
+  "0x14126c920",
+  "0x1419782f0"
+ ],
+ "AnimatedGoTo": [
+  "0x141270a90",
+  "0x14197bc50"
+ ],
+ "AnimatedThrownWeaponProjectile": [
+  "0x14126c8f0",
+  "0x1419782c0"
+ ],
+ "ArakaaliAspect": [
+  "0x141270cd0"
+ ],
+ "ArakaaliHide": [
+  "0x14126c8c0",
+  "0x141978290"
+ ],
+ "Arc": [
+  "0x14126c890",
+  "0x141978260"
+ ],
+ "ArcaneCloak": [
+  "0x14126e540"
+ ],
+ "ArchitectBloodBeam": [
+  "0x14126daf0",
+  "0x1419791f0"
+ ],
+ "ArchitectBloodExplosion": [
+  "0x14126c860",
+  "0x141978230"
+ ],
+ "ArchitectComboStomp": [
+  "0x14126c830",
+  "0x141978200"
+ ],
+ "ArchitectHealingBeam": [
+  "0x14126da60"
+ ],
+ "ArcticBreath": [
+  "0x14126c800",
+  "0x1419781d0"
+ ],
+ "AreaTransitionAnimation": [
+  "0x14126c7d0",
+  "0x1419781a0"
+ ],
+ "Arm": [
+  "0x141970280"
+ ],
+ "ArmourEvasionBanner": [
+  "0x14197ab40"
+ ],
+ "ArrowSwarm": [
+  "0x1412708e0",
+  "0x14197ba40"
+ ],
+ "AtlasCharge": [
+  "0x14126c7a0",
+  "0x141978170"
+ ],
+ "AtlasFrostBoltVortex": [
+  "0x14126c770",
+  "0x141978140"
+ ],
+ "AtlasGrowingMaelstrom": [
+  "0x141978110"
+ ],
+ "AtlasLightningGolemBuff": [
+  "0x14126c740",
+  "0x1419780e0"
+ ],
+ "AtlasLightningGolemNova": [
+  "0x14126c710",
+  "0x1419780b0"
+ ],
+ "AtlasRandomMaelstrom": [
+  "0x141978080"
+ ],
+ "AtlasRiftwalk": [
+  "0x14126c6e0",
+  "0x141978050"
+ ],
+ "AtlasSpiderWeb": [
+  "0x141978020"
+ ],
+ "AtlasSplitForm": [
+  "0x14126c6b0",
+  "0x141977ff0"
+ ],
+ "AttachedStormCall": [
+  "0x14126c680"
+ ],
+ "AttachedVaalChargedBlast": [
+  "0x14126c650",
+  "0x141977fc0"
+ ],
+ "AttackVortex": [
+  "0x14126c620",
+  "0x141977f90"
+ ],
+ "AtziriDemonSelfSacrifice": [
+  "0x14126c5f0",
+  "0x141977f60"
+ ],
+ "AtziriFlameblast": [
+  "0x14126c5c0",
+  "0x141977f30"
+ ],
+ "AtziriFlameblastEmpowered": [
+  "0x14126c590",
+  "0x141977f00"
+ ],
+ "AtziriMirrorImage": [
+  "0x14126c560",
+  "0x141977ed0"
+ ],
+ "AtziriSpearThrow": [
+  "0x14126c530",
+  "0x141977ea0"
+ ],
+ "AtziriSpearThrowEmpowered": [
+  "0x141977e70"
+ ],
+ "AtziriStormCall": [
+  "0x14126c500",
+  "0x141977e40"
+ ],
+ "AtziriStormCallEmpowered": [
+  "0x14126c4d0",
+  "0x141977e10"
+ ],
+ "AtziriSummonDemons": [
+  "0x14126c4a0",
+  "0x141977de0"
+ ],
+ "Automation": [
+  "0x141265120",
+  "0x14196f0b0"
+ ],
+ "AvariusCharge": [
+  "0x14126c470",
+  "0x141977db0"
+ ],
+ "AvariusCleave": [
+  "0x14126c440",
+  "0x141977d80"
+ ],
+ "AvariusDivineBeam": [
+  "0x14126c410",
+  "0x141977d50"
+ ],
+ "AvariusDivineSlam": [
+  "0x14126c3e0",
+  "0x141977d20"
+ ],
+ "AvariusKillStatues": [
+  "0x14126c3b0",
+  "0x141977cf0"
+ ],
+ "AvariusOffsetProjectile": [
+  "0x141977cc0"
+ ],
+ "AvariusPentagonProjectile": [
+  "0x141977c90"
+ ],
+ "AvariusRaiseStatues": [
+  "0x14126c380",
+  "0x141977c60"
+ ],
+ "AvariusRapidProjectile": [
+  "0x14126c350",
+  "0x141977c30"
+ ],
+ "AvariusSummonTemplars": [
+  "0x14126c320",
+  "0x141977c00"
+ ],
+ "AvariusSuperProjectile": [
+  "0x14126c2f0",
+  "0x141977bd0"
+ ],
+ "AwakenGargoyle": [
+  "0x14126c2c0",
+  "0x141977ba0"
+ ],
+ "AxisClaimSoldierMinions": [
+  "0x141977b70"
+ ],
+ "Backstab": [
+  "0x141977b40"
+ ],
+ "BallLightning": [
+  "0x14126c290",
+  "0x141977b10"
+ ],
+ "Barkskin": [
+  "0x14196f0e0"
+ ],
+ "BarnacleSnap": [
+  "0x141264ee0",
+  "0x14196eed0"
+ ],
+ "Barrage": [
+  "0x14126c260",
+  "0x141977ae0"
+ ],
+ "BarrelExplosion": [
+  "0x14126c230",
+  "0x141977ab0"
+ ],
+ "BatScreech": [
+  "0x14126c200",
+  "0x141977a80"
+ ],
+ "BeThrown": [
+  "0x141977a50"
+ ],
+ "Beacon": [
+  "0x14126c1d0",
+  "0x141977a20"
+ ],
+ "BeamAura": [
+  "0x14126f800",
+  "0x14197a840"
+ ],
+ "BeamOrb": [
+  "0x14126d040",
+  "0x141978a40"
+ ],
+ "BeatChest": [
+  "0x14126c1a0",
+  "0x1419779f0"
+ ],
+ "Berserk": [
+  "0x14126e6c0",
+  "0x141979a90"
+ ],
+ "BestiarySpiderGroundStab": [
+  "0x14126d5e0"
+ ],
+ "BestiarySpiderHallucinate": [
+  "0x14126d5b0"
+ ],
+ "BetrayalSiegeCannon": [
+  "0x141979970"
+ ],
+ "BirdAspect": [
+  "0x14126c170"
+ ],
+ "BirdmanBloodProjectile": [
+  "0x14126c140",
+  "0x1419779c0"
+ ],
+ "BirdmanConsume": [
+  "0x14126c110",
+  "0x141977990"
+ ],
+ "BirdmanConsumeCorpse": [
+  "0x14126c0e0",
+  "0x141977960"
+ ],
+ "BlackHole": [
+  "0x14126f440",
+  "0x14197a4b0"
+ ],
+ "BlackStarCometBarrage": [
+  "0x1412652a0",
+  "0x14196f200"
+ ],
+ "BlackStarLaserSpears": [
+  "0x14126ffb0"
+ ],
+ "BlackguardZombieEnrage": [
+  "0x14126c0b0",
+  "0x141977930"
+ ],
+ "BladeBurst": [
+  "0x14126f080",
+  "0x14197a000"
+ ],
+ "BladeFlurry": [
+  "0x14126c080",
+  "0x141977900"
+ ],
+ "BladeVortex": [
+  "0x14126c050",
+  "0x1419778d0"
+ ],
+ "Bladestorm": [
+  "0x14126e600"
+ ],
+ "BlastRain": [
+  "0x14126c020",
+  "0x1419778a0"
+ ],
+ "BleedNova": [
+  "0x14126bff0",
+  "0x141977870"
+ ],
+ "Blight": [
+  "0x14126bf90",
+  "0x141977840"
+ ],
+ "BlightChannel": [
+  "0x14126bfc0",
+  "0x141977810"
+ ],
+ "BlightSuicide": [
+  "0x141979e20"
+ ],
+ "BlightTowerAura": [
+  "0x14126ed20",
+  "0x14196f2f0"
+ ],
+ "BlightTowerPetrify": [
+  "0x14196f2c0"
+ ],
+ "BlindingGaze": [
+  "0x1419777e0"
+ ],
+ "Blitz": [
+  "0x14126e6f0",
+  "0x141979ac0"
+ ],
+ "BloodChieftainSummonGhostMonkeys": [
+  "0x1419777b0"
+ ],
+ "BloodChieftainSummonMonkeys": [
+  "0x141977780"
+ ],
+ "BloodMeteor": [
+  "0x14126bf30",
+  "0x1419776c0"
+ ],
+ "BloodRage": [
+  "0x14126bf60",
+  "0x141977750"
+ ],
+ "BloodSandArmour": [
+  "0x14126e780",
+  "0x141979b50"
+ ],
+ "BloodSandStance": [
+  "0x14126e7b0",
+  "0x141979a00"
+ ],
+ "BloodSandTriggered": [
+  "0x141270220",
+  "0x14197b260"
+ ],
+ "BloodScythe": [
+  "0x14126f980",
+  "0x14197aa50"
+ ],
+ "BloodSpears": [
+  "0x14126e630",
+  "0x141979a30"
+ ],
+ "BloodSurge": [
+  "0x14126f950",
+  "0x14197a990"
+ ],
+ "BloodTendrils": [
+  "0x14126f920",
+  "0x14197a960"
+ ],
+ "BloodVortexGetUp": [
+  "0x141977720"
+ ],
+ "BloodWhirl": [
+  "0x14126f0b0",
+  "0x14197a060"
+ ],
+ "BloodlineDaemonNova": [
+  "0x1419776f0"
+ ],
+ "BloodstainedBanner": [
+  "0x141979640"
+ ],
+ "BoneArmour": [
+  "0x14126bf00"
+ ],
+ "BoneCorpses": [
+  "0x141270250",
+  "0x14197b290"
+ ],
+ "BoneGolemCascade": [
+  "0x14126ea80",
+  "0x141979c40"
+ ],
+ "BoneGolemMultiAttack": [
+  "0x14126eab0",
+  "0x141979c70"
+ ],
+ "BoneLance": [
+  "0x14126bed0",
+  "0x141977690"
+ ],
+ "BonePrison": [
+  "0x14126bea0",
+  "0x141977660"
+ ],
+ "BoneSlam": [
+  "0x14126e1b0"
+ ],
+ "BreachBallLightning": [
+  "0x14126be70",
+  "0x141977600"
+ ],
+ "BreachBlizzard": [
+  "0x14126be40",
+  "0x1419775d0"
+ ],
+ "BreachBoneNova": [
+  "0x14126be10",
+  "0x1419775a0"
+ ],
+ "BreachFlameVortex": [
+  "0x14126bde0",
+  "0x141977570"
+ ],
+ "BreachFlickerStrike": [
+  "0x14126bdb0",
+  "0x141977540"
+ ],
+ "BreachLightningOrbs": [
+  "0x14126bd80",
+  "0x141977510"
+ ],
+ "BreachMassFlickerStrike": [
+  "0x14126bd50",
+  "0x1419774e0"
+ ],
+ "BreachRecall": [
+  "0x1419774b0"
+ ],
+ "BreachSpellBarrage": [
+  "0x14126bd20",
+  "0x141977480"
+ ],
+ "BreachSummonMonsterAtMarker": [
+  "0x141977450"
+ ],
+ "BreachTeamWarp": [
+  "0x141977420"
+ ],
+ "BrineKingAspect": [
+  "0x141270c40"
+ ],
+ "BrineKingCleave": [
+  "0x14126bcf0",
+  "0x1419773f0"
+ ],
+ "BrineKingFloodArena": [
+  "0x14126bcc0",
+  "0x1419773c0"
+ ],
+ "BrineKingSlam": [
+  "0x14126bc90",
+  "0x141977390"
+ ],
+ "BrineKingStormCall": [
+  "0x14126bc60",
+  "0x141977360"
+ ],
+ "BrineKingTideRush": [
+  "0x14126bc30",
+  "0x141977330"
+ ],
+ "BrineKingUpheaval": [
+  "0x14126bc00",
+  "0x141977300"
+ ],
+ "BrutusCageSummon": [
+  "0x14126bbd0",
+  "0x1419772d0"
+ ],
+ "BrutusGroundSlam": [
+  "0x14126bba0",
+  "0x1419772a0"
+ ],
+ "BrutusHook": [
+  "0x14126bb70",
+  "0x141977270"
+ ],
+ "BrutusLevitationSlam": [
+  "0x14126bb40",
+  "0x141977240"
+ ],
+ "BrutusSpikedGround": [
+  "0x14126bb10",
+  "0x141977210"
+ ],
+ "BrutusWallHook": [
+  "0x14126bae0",
+  "0x1419771e0"
+ ],
+ "BubbleShield": [
+  "0x14126ff20",
+  "0x14197aff0"
+ ],
+ "BullThorns": [
+  "0x14126bab0",
+  "0x1419771b0"
+ ],
+ "BulwarkLink": [
+  "0x14126fe30"
+ ],
+ "BurningArrow": [
+  "0x14126ba80",
+  "0x141977180"
+ ],
+ "BurnwillowTargetArea": [
+  "0x14126ba50",
+  "0x141977150"
+ ],
+ "CallMercenary": [
+  "0x14126ba20",
+  "0x1419770f0"
+ ],
+ "CallToArms": [
+  "0x1412650f0",
+  "0x14196f080"
+ ],
+ "CameraLensExpandingDonut": [
+  "0x14126b9f0",
+  "0x1419770c0"
+ ],
+ "CaptureMonster": [
+  "0x14126d610",
+  "0x141978e90"
+ ],
+ "CaptureMonsterRope": [
+  "0x14126d6a0",
+  "0x141978ef0"
+ ],
+ "CarpetBombProjectile": [
+  "0x14126b9c0",
+  "0x141977120"
+ ],
+ "CascadingTriangleSlam": [
+  "0x14126e3f0",
+  "0x1419798e0"
+ ],
+ "CastAuraAccuracyAndCrit": [
+  "0x141977090"
+ ],
+ "CastAuraArmour": [
+  "0x141977060"
+ ],
+ "CastAuraBlinding": [
+  "0x141977030"
+ ],
+ "CastAuraChaosDegenUnique": [
+  "0x141977000"
+ ],
+ "CastAuraChaosDegeneration": [
+  "0x141976fd0"
+ ],
+ "CastAuraColdDamage": [
+  "0x141976fa0"
+ ],
+ "CastAuraColdResistance": [
+  "0x141976f70"
+ ],
+ "CastAuraDamage": [
+  "0x141976f40"
+ ],
+ "CastAuraDamageOnMovementSkillUse": [
+  "0x141976f10"
+ ],
+ "CastAuraDamageOverTime": [
+  "0x141979940"
+ ],
+ "CastAuraElementalResistances": [
+  "0x141976ee0"
+ ],
+ "CastAuraEnergyShield": [
+  "0x141976eb0"
+ ],
+ "CastAuraEvasion": [
+  "0x141976e80"
+ ],
+ "CastAuraFireDamage": [
+  "0x141976e50"
+ ],
+ "CastAuraFireResistance": [
+  "0x141976e20"
+ ],
+ "CastAuraIncreasedDamageTaken": [
+  "0x141976df0"
+ ],
+ "CastAuraLifeRegen": [
+  "0x141976dc0"
+ ],
+ "CastAuraLightningDamage": [
+  "0x141976d90"
+ ],
+ "CastAuraLightningResistance": [
+  "0x141976d60"
+ ],
+ "CastAuraManaRegen": [
+  "0x141976d30"
+ ],
+ "CastAuraPhysicalDamage": [
+  "0x141979be0"
+ ],
+ "CastAuraPhysicalDegeneration": [
+  "0x141976d00"
+ ],
+ "CastAuraSlow": [
+  "0x141976cd0"
+ ],
+ "CastAuraSpeed": [
+  "0x141976ca0"
+ ],
+ "CastAuraSpellDamage": [
+  "0x1419798b0"
+ ],
+ "CastGroundEffect": [
+  "0x14126b990",
+  "0x141976c70"
+ ],
+ "CatAspect": [
+  "0x14126b960"
+ ],
+ "CataclysmSigil": [
+  "0x14126dfd0",
+  "0x1419796d0"
+ ],
+ "CatarinaBarrage": [
+  "0x14126e270",
+  "0x1419797f0"
+ ],
+ "CatarinaCarpetMortar": [
+  "0x14126e120"
+ ],
+ "CatarinaRollout_": [
+  "0x14126e210",
+  "0x141979790"
+ ],
+ "CatarinaScythe": [
+  "0x14126e240",
+  "0x1419797c0"
+ ],
+ "CatarinaSidewaysCarpetBomb": [
+  "0x14126e1e0",
+  "0x141979760"
+ ],
+ "CausticArrow": [
+  "0x14126b930",
+  "0x141976c40"
+ ],
+ "ChainGrab": [
+  "0x14126f8f0",
+  "0x14197a930"
+ ],
+ "ChainStrike": [
+  "0x14126e660",
+  "0x141979a60"
+ ],
+ "ChampionTeleport": [
+  "0x1419794f0"
+ ],
+ "ChangeStance": [
+  "0x141976c10"
+ ],
+ "ChangeToStance1": [
+  "0x141976be0"
+ ],
+ "ChangeToStance1Immediate": [
+  "0x141976bb0"
+ ],
+ "ChangeToStance2": [
+  "0x141976b80"
+ ],
+ "ChangeToStance2Immediate": [
+  "0x141976b50"
+ ],
+ "ChangeToStance3": [
+  "0x141976b20"
+ ],
+ "ChangeToStance3Immediate": [
+  "0x141976af0"
+ ],
+ "ChangeToStance4": [
+  "0x141976ac0"
+ ],
+ "ChangeToStance4Immediate": [
+  "0x141976a90"
+ ],
+ "ChangeToStance5": [
+  "0x141976a60"
+ ],
+ "ChangeToStance5Immediate": [
+  "0x141976a30"
+ ],
+ "ChannelledGroundLaser": [
+  "0x14126d9d0",
+  "0x141979100"
+ ],
+ "ChannelledSnipe": [
+  "0x14126f110",
+  "0x14197a0f0"
+ ],
+ "ChaosWeakness": [
+  "0x14126d190",
+  "0x141978b90"
+ ],
+ "ChargedAttack": [
+  "0x141976a00"
+ ],
+ "ChargedAttackChannelled": [
+  "0x14126b900",
+  "0x1419769d0"
+ ],
+ "ChargedBlast": [
+  "0x14126b8d0",
+  "0x1419769a0"
+ ],
+ "ChargedDash": [
+  "0x14126b8a0",
+  "0x141976970"
+ ],
+ "ChargedDashAim": [
+  "0x14126d820"
+ ],
+ "ChimeraChargedAttack": [
+  "0x14126b870",
+  "0x141976940"
+ ],
+ "ChimeraComboAttack": [
+  "0x14126b840",
+  "0x141976910"
+ ],
+ "ChimeraFlickerLance": [
+  "0x14126b810",
+  "0x1419768e0"
+ ],
+ "ChimeraHideAttack": [
+  "0x14126b7e0",
+  "0x1419768b0"
+ ],
+ "Chronomancer": [
+  "0x14126fd70",
+  "0x14197af60"
+ ],
+ "ChronosStatueCast": [
+  "0x14126b7b0",
+  "0x141976880"
+ ],
+ "CircleOfPower": [
+  "0x14126f500",
+  "0x14197a570"
+ ],
+ "CleansingFireWall": [
+  "0x1412652d0",
+  "0x14196f230"
+ ],
+ "Cleave": [
+  "0x14126b780",
+  "0x1419787a0"
+ ],
+ "CloneShot": [
+  "0x14126b750"
+ ],
+ "ClusterBurst": [
+  "0x14126b720"
+ ],
+ "CobraLash": [
+  "0x14126eb70",
+  "0x141979cd0"
+ ],
+ "CoilingAssault": [
+  "0x14126b6f0"
+ ],
+ "ColdBeamRetaliation": [
+  "0x14126b6c0",
+  "0x141976850"
+ ],
+ "ColdProjectileMine": [
+  "0x14126ebd0"
+ ],
+ "ColdSnap": [
+  "0x14126b690",
+  "0x141976820"
+ ],
+ "ColdThorns": [
+  "0x14126b660",
+  "0x1419767f0"
+ ],
+ "ColdWeakness": [
+  "0x14126b630",
+  "0x1419767c0"
+ ],
+ "CollapsingRing": [
+  "0x14126b600",
+  "0x141976790"
+ ],
+ "ComboStrike": [
+  "0x141976760"
+ ],
+ "ConcentratedBeam": [
+  "0x14126b5d0",
+  "0x141976730"
+ ],
+ "ConduitSigil": [
+  "0x14126df70",
+  "0x141979610"
+ ],
+ "ConeStrike": [
+  "0x14126b5a0",
+  "0x141976700"
+ ],
+ "Consecrate": [
+  "0x1419766d0"
+ ],
+ "Contagion": [
+  "0x14126b570",
+  "0x1419766a0"
+ ],
+ "ConversionStrike": [
+  "0x14126b540"
+ ],
+ "Convocation": [
+  "0x141976670"
+ ],
+ "CorpseErruption": [
+  "0x14126b510",
+  "0x141976640"
+ ],
+ "CorpseMortar": [
+  "0x14126cc80"
+ ],
+ "CorpseWalk": [
+  "0x141976610"
+ ],
+ "CorpseWarp": [
+  "0x14126cd70"
+ ],
+ "CorrosiveShroud": [
+  "0x14126eb10"
+ ],
+ "CorruptPietyTransformToPiety": [
+  "0x1419765e0"
+ ],
+ "CoverInAsh": [
+  "0x14126b4e0",
+  "0x1419765b0"
+ ],
+ "CoverInSpiders": [
+  "0x14126b4b0",
+  "0x141976580"
+ ],
+ "CrabAspect": [
+  "0x14126b480"
+ ],
+ "CrabSpiritBurrowPath": [
+  "0x14126d4c0"
+ ],
+ "CrabSpiritCharge": [
+  "0x14126d4f0"
+ ],
+ "CreateBlockingWall": [
+  "0x14197a390"
+ ],
+ "CreateCutoutCircle": [
+  "0x14126b450",
+  "0x141976550"
+ ],
+ "CreateExpandingRing": [
+  "0x14126b420",
+  "0x141976520"
+ ],
+ "CreateFungalGround": [
+  "0x14126ecc0"
+ ],
+ "CreateLesserShrine": [
+  "0x141970ac0"
+ ],
+ "CreateMonsterFromCorpses": [
+  "0x14126b3f0",
+  "0x1419764f0"
+ ],
+ "CreateSandMirage": [
+  "0x14126b3c0",
+  "0x1419764c0"
+ ],
+ "CreateSmokeCloud": [
+  "0x141976490"
+ ],
+ "CriticalLink": [
+  "0x14126fdd0"
+ ],
+ "CriticalWeakness": [
+  "0x14126b360",
+  "0x141976430"
+ ],
+ "CrucibleChannel": [
+  "0x141270280",
+  "0x14197b0e0"
+ ],
+ "CrystalFallSlam": [
+  "0x14126b390",
+  "0x141976460"
+ ],
+ "CurseConsume": [
+  "0x14126b330",
+  "0x141976400"
+ ],
+ "CurseNova": [
+  "0x14126b300",
+  "0x1419763d0"
+ ],
+ "CursePillar": [
+  "0x141978980"
+ ],
+ "CurseTransfer": [
+  "0x14126b2d0",
+  "0x1419763a0"
+ ],
+ "Cyclone": [
+  "0x14126b2a0",
+  "0x141976370"
+ ],
+ "CycloneChannelled": [
+  "0x14126e510"
+ ],
+ "DaemonPulseBeam": [
+  "0x14126b270"
+ ],
+ "DamageInfusion": [
+  "0x141976340"
+ ],
+ "Dance": [
+  "0x14126b240",
+  "0x141976310"
+ ],
+ "DanceOnCorpse": [
+  "0x1419762e0"
+ ],
+ "DaressoAttackCombo": [
+  "0x14126b210",
+  "0x1419762b0"
+ ],
+ "DaressoCharge": [
+  "0x14126b1e0",
+  "0x141976280"
+ ],
+ "DaressoCloneCharge": [
+  "0x141976250"
+ ],
+ "DaressoEnrage": [
+  "0x14126b1b0",
+  "0x141976220"
+ ],
+ "DaressoReave": [
+  "0x14126b180",
+  "0x1419761f0"
+ ],
+ "DaressoSummonClones": [
+  "0x14126b150",
+  "0x1419761c0"
+ ],
+ "DaressoSwordTrap": [
+  "0x14126b120",
+  "0x141976190"
+ ],
+ "DarkRitual": [
+  "0x14126e330"
+ ],
+ "DarktongueKiss": [
+  "0x14126b0f0",
+  "0x141976160"
+ ],
+ "DashToTarget": [
+  "0x14126b0c0",
+  "0x141976130"
+ ],
+ "DeathClap": [
+  "0x14126b090",
+  "0x141976100"
+ ],
+ "DeathExplode": [
+  "0x14126b060",
+  "0x1419760d0"
+ ],
+ "DeathProjectileSpell": [
+  "0x14126b030",
+  "0x1419760a0"
+ ],
+ "DeathWalk": [
+  "0x141978b00"
+ ],
+ "DeathWish": [
+  "0x14126f680",
+  "0x14197a6f0"
+ ],
+ "DeceleratingProjectile": [
+  "0x14126ce00"
+ ],
+ "DecoyShot": [
+  "0x14126b000"
+ ],
+ "DelayedAreaBarrage": [
+  "0x14126e870"
+ ],
+ "DelayedBlast": [
+  "0x14126afd0",
+  "0x141976070"
+ ],
+ "DelayedSkillTrigger": [
+  "0x14126afa0",
+  "0x141976040"
+ ],
+ "DelayedSpellProjectile": [
+  "0x14126d9a0",
+  "0x1419790d0"
+ ],
+ "DeleteTarget": [
+  "0x141976010"
+ ],
+ "DelveDynamiteMortar": [
+  "0x14126dd60"
+ ],
+ "DelveFlareMortar": [
+  "0x14126dd90"
+ ],
+ "DelveSpawnObject": [
+  "0x14126db20"
+ ],
+ "Desecrate": [
+  "0x14126af70",
+  "0x141975fe0"
+ ],
+ "DespairBearEarthquake": [
+  "0x141975fb0"
+ ],
+ "DespairBearRoar": [
+  "0x141975f80"
+ ],
+ "DespairBearUpheaval": [
+  "0x14126af40",
+  "0x141975f50"
+ ],
+ "DetonateCutoutCircle": [
+  "0x141975f20"
+ ],
+ "DetonateDead": [
+  "0x141975ec0"
+ ],
+ "DetonateDeadNew": [
+  "0x141975ef0"
+ ],
+ "DetonateMines": [
+  "0x14126ec60",
+  "0x141975e90"
+ ],
+ "DirectLineOfAnts": [
+  "0x14196f170"
+ ],
+ "Discharge": [
+  "0x14126af10",
+  "0x141975e60"
+ ],
+ "DiscorectangleSlam": [
+  "0x14126aee0",
+  "0x141975e30"
+ ],
+ "DiscusSlam": [
+  "0x14126aeb0",
+  "0x141975e00"
+ ],
+ "Disintegrate": [
+  "0x14126f470",
+  "0x14197a4e0"
+ ],
+ "DistanceScaledGroundSlam": [
+  "0x14126ae80",
+  "0x141975dd0"
+ ],
+ "DivineCry": [
+  "0x14126faa0",
+  "0x14197abd0"
+ ],
+ "DivineTempest": [
+  "0x14126e390"
+ ],
+ "DoNothing": [
+  "0x141975da0"
+ ],
+ "DoedreBubbleBurst": [
+  "0x14126ae50",
+  "0x141975d70"
+ ],
+ "DoedreEmptyCauldron": [
+  "0x141975d40"
+ ],
+ "DoedreFormWarp": [
+  "0x14126ae20",
+  "0x141975d10"
+ ],
+ "DoedreScreech": [
+  "0x14126adf0",
+  "0x141975ce0"
+ ],
+ "DoedreWarp": [
+  "0x14126adc0",
+  "0x141975cb0"
+ ],
+ "DominusBloodRain": [
+  "0x14126ad90",
+  "0x141975c80"
+ ],
+ "DominusChillingBond": [
+  "0x14126ad60",
+  "0x141975c50"
+ ],
+ "DominusDash": [
+  "0x14126ad30",
+  "0x141975c20"
+ ],
+ "DominusDeathTeleport": [
+  "0x141975bf0"
+ ],
+ "DominusDemonCharge": [
+  "0x14126ad00",
+  "0x141975bc0"
+ ],
+ "DominusDemonCleave": [
+  "0x14126acd0",
+  "0x141975b90"
+ ],
+ "DominusDemonProjectile": [
+  "0x14126aca0",
+  "0x141975b60"
+ ],
+ "DominusGrab": [
+  "0x14126ac70",
+  "0x141975b30"
+ ],
+ "DominusLightningSlam": [
+  "0x14126ac40",
+  "0x141975b00"
+ ],
+ "DominusLightningSouls": [
+  "0x14126ac10",
+  "0x141975ad0"
+ ],
+ "DominusMark": [
+  "0x14126abe0",
+  "0x141975aa0"
+ ],
+ "DonutCircle": [
+  "0x14126abb0",
+  "0x141975a70"
+ ],
+ "DoomArrow": [
+  "0x14126ab80",
+  "0x141975a40"
+ ],
+ "DoomBlast": [
+  "0x14126f6b0",
+  "0x14197a720"
+ ],
+ "DoubleCry": [
+  "0x14126f380",
+  "0x14197a360"
+ ],
+ "DoubleSlash": [
+  "0x14126ab50"
+ ],
+ "DoubleStrike": [
+  "0x14126ab20",
+  "0x141975a10"
+ ],
+ "DrainEssence": [
+  "0x14126aaf0",
+  "0x1419759e0"
+ ],
+ "DropBearAmbush": [
+  "0x14126aac0",
+  "0x1419759b0"
+ ],
+ "DropBearDesecration": [
+  "0x141975980"
+ ],
+ "DropBearEnrage": [
+  "0x14126aa90",
+  "0x141975950"
+ ],
+ "DropBearRain": [
+  "0x141975920"
+ ],
+ "DualStrike": [
+  "0x14126aa60",
+  "0x1419758f0"
+ ],
+ "DualWieldCounterattack": [
+  "0x14126aa30"
+ ],
+ "Dynamite": [
+  "0x14126dd30"
+ ],
+ "EarthquakeCascade": [
+  "0x14126aa00",
+  "0x1419758c0"
+ ],
+ "EffectDrivenAttack": [
+  "0x14126a9d0",
+  "0x141975890"
+ ],
+ "EffectDrivenSpell": [
+  "0x14126a9a0",
+  "0x141975860"
+ ],
+ "EinharCaptureMonster": [
+  "0x141979310"
+ ],
+ "ElderCloneShot": [
+  "0x14126d0d0"
+ ],
+ "ElderDoomProjectile": [
+  "0x14126d220",
+  "0x141978c50"
+ ],
+ "ElderExpandingNova": [
+  "0x14126d250",
+  "0x141978c80"
+ ],
+ "ElderGuardianChangeArena": [
+  "0x14126d070",
+  "0x141978aa0"
+ ],
+ "ElderImprison": [
+  "0x14126d2b0",
+  "0x141978cb0"
+ ],
+ "ElderSiphon": [
+  "0x14126d160",
+  "0x141978b30"
+ ],
+ "ElderSlammingTentacles": [
+  "0x14126d1c0",
+  "0x141978bc0"
+ ],
+ "ElementalHit": [
+  "0x141264dc0",
+  "0x141264df0",
+  "0x14196eab0",
+  "0x14196eae0"
+ ],
+ "ElementalProjectiles": [
+  "0x14126a970",
+  "0x141975830"
+ ],
+ "ElementalStrike": [
+  "0x14126a940",
+  "0x141975800"
+ ],
+ "ElementalWeakness": [
+  "0x14126a910",
+  "0x1419757d0"
+ ],
+ "Ember": [
+  "0x14126f410",
+  "0x14197a480"
+ ],
+ "EmbraceMadness": [
+  "0x1419757a0"
+ ],
+ "Emerge": [
+  "0x141978770"
+ ],
+ "Emerge2": [
+  "0x141978740"
+ ],
+ "Emerge3": [
+  "0x141978710"
+ ],
+ "EmpoweringHowl": [
+  "0x14126a8e0",
+  "0x141975770"
+ ],
+ "EmptyActionAttack": [
+  "0x14196ecc0"
+ ],
+ "EmptyActionAttack2": [
+  "0x14196ec90"
+ ],
+ "EmptyActionAttack3": [
+  "0x14196ec60"
+ ],
+ "EmptyActionAttack4": [
+  "0x14196ec30"
+ ],
+ "EmptyActionAttack5": [
+  "0x14196ec00"
+ ],
+ "EmptyActionAttackLoop": [
+  "0x14196ebd0"
+ ],
+ "EmptyActionLoopAttack2": [
+  "0x14196eba0"
+ ],
+ "EmptyActionLoopAttack3": [
+  "0x14196eb70"
+ ],
+ "EmptyActionLoopAttack4": [
+  "0x14196eb40"
+ ],
+ "EmptyActionLoopAttack5": [
+  "0x14196eb10"
+ ],
+ "EmptyActionLoopSpell2": [
+  "0x14196ed80"
+ ],
+ "EmptyActionLoopSpell3": [
+  "0x14196ed50"
+ ],
+ "EmptyActionLoopSpell4": [
+  "0x14196ed20"
+ ],
+ "EmptyActionLoopSpell5": [
+  "0x14196ecf0"
+ ],
+ "EmptyActionSpell": [
+  "0x14196eea0"
+ ],
+ "EmptyActionSpell2": [
+  "0x14196ee70"
+ ],
+ "EmptyActionSpell3": [
+  "0x14196ee40"
+ ],
+ "EmptyActionSpell4": [
+  "0x14196ee10"
+ ],
+ "EmptyActionSpell5": [
+  "0x14196ede0"
+ ],
+ "EmptyActionSpellLoop": [
+  "0x14196edb0"
+ ],
+ "EnchantedWeaponProjectile": [
+  "0x14126a8b0",
+  "0x141975740"
+ ],
+ "EnchantmentMeteor": [
+  "0x14126a880",
+  "0x141975710"
+ ],
+ "EnduranceChargeSlam": [
+  "0x14126cf50",
+  "0x1419789e0"
+ ],
+ "EnduringCry": [
+  "0x14126a850",
+  "0x1419756e0"
+ ],
+ "Enfeeble": [
+  "0x14126a820",
+  "0x1419756b0"
+ ],
+ "Enrage": [
+  "0x14126a7f0",
+  "0x141975680"
+ ],
+ "Envy": [
+  "0x141975650"
+ ],
+ "EpicChestPulse": [
+  "0x14126a7c0",
+  "0x141975620"
+ ],
+ "EpilogueKnockdown": [
+  "0x14126a730",
+  "0x141975590"
+ ],
+ "ExecuteGEAL": [
+  "0x141979400"
+ ],
+ "ExpandingConeWaves": [
+  "0x14126a790",
+  "0x1419755f0"
+ ],
+ "ExpandingEffect": [
+  "0x14126a760",
+  "0x1419755c0"
+ ],
+ "ExpandingFireCone": [
+  "0x14126d8e0"
+ ],
+ "ExpandingPulse": [
+  "0x14126d8b0"
+ ],
+ "ExpandingRainOfArrows": [
+  "0x14126a700",
+  "0x141975560"
+ ],
+ "ExplodingPoisonToad": [
+  "0x14126a6d0",
+  "0x141975530"
+ ],
+ "ExplosiveArrow": [
+  "0x14126ee10"
+ ],
+ "ExplosiveDoomArrow": [
+  "0x14126a6a0",
+  "0x141975500"
+ ],
+ "ExplosiveHit": [
+  "0x141264d30",
+  "0x14196e9f0",
+  "0x14196ea20"
+ ],
+ "EyrieBarrage": [
+  "0x14126ee40"
+ ],
+ "FaceLastTarget": [
+  "0x1419754d0"
+ ],
+ "FakeDeath": [
+  "0x14197b380"
+ ],
+ "FeastOfFlesh": [
+  "0x14126a670",
+  "0x1419754a0"
+ ],
+ "FigureheadIncinerate": [
+  "0x14126a640",
+  "0x141975470"
+ ],
+ "FireBeam": [
+  "0x14126a610",
+  "0x141975440"
+ ],
+ "FireBloodMeteors": [
+  "0x141975410"
+ ],
+ "FireBurst": [
+  "0x14126a5e0",
+  "0x1419753e0"
+ ],
+ "FireElementalCone": [
+  "0x14126a5b0",
+  "0x1419753b0"
+ ],
+ "FireElementalMeteor": [
+  "0x14126a580",
+  "0x141975380"
+ ],
+ "FireEnrage": [
+  "0x141975350"
+ ],
+ "FireHarpoon": [
+  "0x14126d550",
+  "0x141978e30"
+ ],
+ "FireMortar": [
+  "0x14126a550",
+  "0x141975320"
+ ],
+ "FireNova": [
+  "0x141268450",
+  "0x141972e30"
+ ],
+ "FireNovaOnKill": [
+  "0x14126a520",
+  "0x1419752c0"
+ ],
+ "FireOrbs": [
+  "0x14126a4f0",
+  "0x141975290"
+ ],
+ "FireProjectileRetaliation": [
+  "0x14126a4c0",
+  "0x1419752f0"
+ ],
+ "FireShield": [
+  "0x14126a490"
+ ],
+ "FireStorm": [
+  "0x14126a430"
+ ],
+ "FireStormCascade": [
+  "0x14126a460",
+  "0x141975260"
+ ],
+ "FireWakeArrowCombo": [
+  "0x14126a400",
+  "0x141975230"
+ ],
+ "FireWeakness": [
+  "0x14126a3d0",
+  "0x141975200"
+ ],
+ "FireWeapon": [
+  "0x1419751d0"
+ ],
+ "Fireball": [
+  "0x14126cb00",
+  "0x1419786e0"
+ ],
+ "Firewall": [
+  "0x14126f530",
+  "0x14197a5a0"
+ ],
+ "FlameDash": [
+  "0x14126a3a0",
+  "0x1419751a0"
+ ],
+ "FlameLink": [
+  "0x14126fe90"
+ ],
+ "FlameTotemChannelled": [
+  "0x14126e480"
+ ],
+ "FlameWhip": [
+  "0x14126a370",
+  "0x141975170"
+ ],
+ "FlameblastChannelled": [
+  "0x14126a340",
+  "0x141975140"
+ ],
+ "Flamebreath": [
+  "0x14126a310",
+  "0x141975110"
+ ],
+ "Flamethrower": [
+  "0x14126a2b0",
+  "0x1419750e0"
+ ],
+ "FlamethrowerChannelled": [
+  "0x14126a2e0",
+  "0x1419750b0"
+ ],
+ "FlamethrowerTrap": [
+  "0x14126d730",
+  "0x141978f50"
+ ],
+ "FlaskChargeNova": [
+  "0x14126a280",
+  "0x141975080"
+ ],
+ "FlaskDrainingLasso": [
+  "0x14126a250",
+  "0x141975050"
+ ],
+ "Flee": [
+  "0x141975020"
+ ],
+ "FleeFaceLeft": [
+  "0x141974f90"
+ ],
+ "FleeFaceRight": [
+  "0x141974fc0"
+ ],
+ "FleeFaceTarget": [
+  "0x141974ff0"
+ ],
+ "FlickerStrike": [
+  "0x14126a220",
+  "0x141974f60"
+ ],
+ "FlickerThrust": [
+  "0x14126a1f0",
+  "0x141974f30"
+ ],
+ "Focus": [
+  "0x14126a1c0",
+  "0x141974f00"
+ ],
+ "FollowPath": [
+  "0x141978dd0"
+ ],
+ "Fortify": [
+  "0x14126a190",
+  "0x141974ed0"
+ ],
+ "Freeze": [
+  "0x141974ea0"
+ ],
+ "FreezingPulse": [
+  "0x14126a160",
+  "0x141974e70"
+ ],
+ "Frenzy": [
+  "0x141264e80",
+  "0x141264eb0",
+  "0x14196e990",
+  "0x14196e9c0"
+ ],
+ "FrogGodSplit": [
+  "0x14126a130",
+  "0x141974e40"
+ ],
+ "FrogJump": [
+  "0x14197b0b0"
+ ],
+ "FrontalDamageWave": [
+  "0x14126db80",
+  "0x141979280"
+ ],
+ "FrontalFlamethrower": [
+  "0x14126dbb0",
+  "0x1419792b0"
+ ],
+ "FrostBolt": [
+  "0x14126a0d0",
+  "0x141974e10"
+ ],
+ "FrostBoltChannel": [
+  "0x14126a100",
+  "0x141974de0"
+ ],
+ "FrostBoltNova": [
+  "0x14126a0a0",
+  "0x141974db0"
+ ],
+ "FrostBomb": [
+  "0x14126a070",
+  "0x141974d80"
+ ],
+ "FrostFury": [
+  "0x14126dee0",
+  "0x141979580"
+ ],
+ "FrostGlobe": [
+  "0x14126f4a0",
+  "0x14197a510"
+ ],
+ "FrostWall": [
+  "0x14126a040",
+  "0x141974d50"
+ ],
+ "FrozenSphere": [
+  "0x141265300",
+  "0x14196f290"
+ ],
+ "FuseArrow": [
+  "0x14126a010"
+ ],
+ "GainCharges": [
+  "0x141974d20"
+ ],
+ "GarukhanComboAttack": [
+  "0x141269fe0",
+  "0x141974cf0"
+ ],
+ "GarukhanStationaryTornado": [
+  "0x14126cd40"
+ ],
+ "GarukhanTornado": [
+  "0x141269fb0",
+  "0x141974cc0"
+ ],
+ "GeometryAttack": [
+  "0x14126d0a0"
+ ],
+ "GeometryMortars": [
+  "0x14126f9e0",
+  "0x14197aae0"
+ ],
+ "GeometryMortarsAttack": [
+  "0x14126fa10",
+  "0x14197ab10"
+ ],
+ "GeometryProjectiles": [
+  "0x14126e090"
+ ],
+ "GeometryProjectilesAttack": [
+  "0x14126e0c0"
+ ],
+ "GeometrySpell": [
+  "0x14126d130"
+ ],
+ "GeometryThruster": [
+  "0x14126d100"
+ ],
+ "GeometryTrigger": [
+  "0x14126e2a0"
+ ],
+ "GlacialCascadeNew": [
+  "0x14126f650",
+  "0x14197a6c0"
+ ],
+ "GlacialHammer": [
+  "0x141269f80",
+  "0x141974c90"
+ ],
+ "GladiatorSwordThrow": [
+  "0x141269f50",
+  "0x141974c60"
+ ],
+ "GoddessBeam": [
+  "0x141269f20",
+  "0x141974c30"
+ ],
+ "GoddessWarp": [
+  "0x141269ef0",
+  "0x141974c00"
+ ],
+ "GraftSkillApplyBuffToOwner": [
+  "0x141270790",
+  "0x14197b8f0"
+ ],
+ "GraftSkillEshLightningHands": [
+  "0x1412707f0",
+  "0x14197b950"
+ ],
+ "GraftSkillEshLightningRing": [
+  "0x141270730",
+  "0x14197b890"
+ ],
+ "GraftSkillTulIceMortar": [
+  "0x1412707c0",
+  "0x14197b920"
+ ],
+ "GraftSkillTulSummonSpiderHands": [
+  "0x141270910",
+  "0x14197ba70"
+ ],
+ "GraftSkillUulNetolGraftHandSlam": [
+  "0x141270760",
+  "0x14197b8c0"
+ ],
+ "GraftSkillXophFlamePillars": [
+  "0x141270820",
+  "0x14197b980"
+ ],
+ "GraftTulTornadoProjectile": [
+  "0x141264f40"
+ ],
+ "GraftUulNetolBoneSpires": [
+  "0x1412708b0",
+  "0x14197ba10"
+ ],
+ "GraftXophFireGeysers": [
+  "0x141270850",
+  "0x14197b9b0"
+ ],
+ "GraftXophGeyserProjectile": [
+  "0x141270880",
+  "0x14197b9e0"
+ ],
+ "GraspingOrnaments": [
+  "0x141269ec0",
+  "0x141974bd0"
+ ],
+ "GroundCrab": [
+  "0x14126d670"
+ ],
+ "GroundEffectSlam": [
+  "0x141269e90",
+  "0x141974ba0"
+ ],
+ "GroundSearingLaser": [
+  "0x14126fd40",
+  "0x14197af00"
+ ],
+ "GroundSlam": [
+  "0x141269e60",
+  "0x1419786b0"
+ ],
+ "HandSlam": [
+  "0x14126e150"
+ ],
+ "HandfingerHammerThrow": [
+  "0x141269e30",
+  "0x141974b70"
+ ],
+ "HarbingerAilmentArc": [
+  "0x141269e00",
+  "0x141974b40"
+ ],
+ "HarbingerLightningOrb": [
+  "0x141269dd0"
+ ],
+ "HarbingerSummonMonsters": [
+  "0x141269da0",
+  "0x141974b10"
+ ],
+ "HarbingerWarp": [
+  "0x141269d70",
+  "0x141974ae0"
+ ],
+ "HardQuickDodge": [
+  "0x14126e570"
+ ],
+ "HarvestCatBossProwl": [
+  "0x14197a3c0"
+ ],
+ "Haunt": [
+  "0x141269d40",
+  "0x141974ab0"
+ ],
+ "Heal": [
+  "0x141974a80"
+ ],
+ "HeartGrantShield": [
+  "0x141269d10",
+  "0x141974a50"
+ ],
+ "HeavensScourge": [
+  "0x141270d30"
+ ],
+ "HeavyStrike": [
+  "0x141269ce0"
+ ],
+ "HeistAttachSnipe": [
+  "0x14126f6e0"
+ ],
+ "HeistBouncingSawblade": [
+  "0x14126f5c0",
+  "0x14197a630"
+ ],
+ "HeistLockPick": [
+  "0x14126f3e0",
+  "0x14197a450"
+ ],
+ "HeistMindControl": [
+  "0x14126f560",
+  "0x14197a5d0"
+ ],
+ "HellfireBarrage": [
+  "0x141269cb0",
+  "0x141974a20"
+ ],
+ "HellscapeDemonBossBloodDrain": [
+  "0x141269c80",
+  "0x1419749f0"
+ ],
+ "HellscapeDemonBossFissureSlam": [
+  "0x141269c50",
+  "0x1419749c0"
+ ],
+ "HellscapeTentacleGrab": [
+  "0x14126fef0",
+  "0x14197afc0"
+ ],
+ "HeraldOfAgony": [
+  "0x14126dc70",
+  "0x141979430"
+ ],
+ "HeraldOfAsh": [
+  "0x141269c20",
+  "0x141974990"
+ ],
+ "HeraldOfIce": [
+  "0x141269bf0",
+  "0x141974960"
+ ],
+ "HeraldOfLight": [
+  "0x14126dcd0",
+  "0x141979490"
+ ],
+ "HeraldOfTheBreach": [
+  "0x141269b90",
+  "0x141974900"
+ ],
+ "HeraldOfThunder": [
+  "0x141269bc0",
+  "0x141974930"
+ ],
+ "HiddenBlade": [
+  "0x14126f710",
+  "0x14197a750"
+ ],
+ "Hide": [
+  "0x141269b60",
+  "0x1419748d0"
+ ],
+ "HitCounterattack": [
+  "0x141269b30"
+ ],
+ "HolyHammers": [
+  "0x141269ad0",
+  "0x141974870"
+ ],
+ "HolyPath": [
+  "0x14126dbe0",
+  "0x141979340"
+ ],
+ "HolyStrike": [
+  "0x141269aa0",
+  "0x141974840"
+ ],
+ "HotdogUpheaval": [
+  "0x141269b00",
+  "0x1419748a0"
+ ],
+ "HydraBarrage": [
+  "0x141269a70",
+  "0x141974810"
+ ],
+ "HydraDoomArrow": [
+  "0x141269a40",
+  "0x1419747e0"
+ ],
+ "HydraForkArrow": [
+  "0x141269a10",
+  "0x1419747b0"
+ ],
+ "HydraTeleportShot": [
+  "0x1412699e0",
+  "0x141974780"
+ ],
+ "HydraTurretProjectile": [
+  "0x1412699b0",
+  "0x141974750"
+ ],
+ "IceCrash_": [
+  "0x141269980",
+  "0x141974720"
+ ],
+ "IceDash": [
+  "0x14126e750",
+  "0x141979b20"
+ ],
+ "IceElementalSpear": [
+  "0x141269950",
+  "0x1419746f0"
+ ],
+ "IceFlower": [
+  "0x14126d280"
+ ],
+ "IceNova": [
+  "0x141269920",
+  "0x1419746c0"
+ ],
+ "IceShield": [
+  "0x1412698f0",
+  "0x141974690"
+ ],
+ "IceShot": [
+  "0x1412698c0"
+ ],
+ "IceSiphonTrap": [
+  "0x14126d790",
+  "0x141978fb0"
+ ],
+ "IceSpear": [
+  "0x141269890",
+  "0x141974660"
+ ],
+ "IceStrike": [
+  "0x141269860",
+  "0x141974630"
+ ],
+ "IceWarp": [
+  "0x141269830",
+  "0x141974600"
+ ],
+ "Icefire": [
+  "0x141269800",
+  "0x1419745d0"
+ ],
+ "Ignite": [
+  "0x1419745a0"
+ ],
+ "IgnitionBlast": [
+  "0x141264f70"
+ ],
+ "IguanaFlamethrower": [
+  "0x1412697d0"
+ ],
+ "ImmolationSigil": [
+  "0x14126f350",
+  "0x14197a330"
+ ],
+ "ImmortalCall": [
+  "0x1412697a0",
+  "0x141974570"
+ ],
+ "ImpactingSteel": [
+  "0x14126f4d0",
+  "0x14197a540"
+ ],
+ "ImpurityAura": [
+  "0x14126cf20",
+  "0x1419789b0"
+ ],
+ "IncaBossBallLightning": [
+  "0x141269770",
+  "0x141974540"
+ ],
+ "IncaBossExplosion": [
+  "0x141269740"
+ ],
+ "IncaBossFreezingPulse": [
+  "0x141269710",
+  "0x141974510"
+ ],
+ "IncaBossIcestorm": [
+  "0x1412696e0",
+  "0x1419744e0"
+ ],
+ "IncaBossLaser": [
+  "0x1412696b0"
+ ],
+ "IncaBossRocks": [
+  "0x141269680"
+ ],
+ "IncaBossSpray": [
+  "0x1419744b0"
+ ],
+ "IncaBossSummon": [
+  "0x141974480"
+ ],
+ "IncaBossTravel": [
+  "0x141269650",
+  "0x141974450"
+ ],
+ "IncaMinionProjectile": [
+  "0x141974420"
+ ],
+ "InfernalBlow": [
+  "0x141269620",
+  "0x1419743f0"
+ ],
+ "InfernalBlowNew": [
+  "0x14126d970",
+  "0x1419790a0"
+ ],
+ "InfernalBolt": [
+  "0x141265180",
+  "0x14196f140"
+ ],
+ "InfernalCry": [
+  "0x14126f260",
+  "0x14197a240"
+ ],
+ "InfernalCryOnHitExplosion": [
+  "0x14126f2f0",
+  "0x14197a2d0"
+ ],
+ "InfernalSwarm": [
+  "0x1412695f0",
+  "0x1419743c0"
+ ],
+ "InfernalSweep": [
+  "0x1412695c0",
+  "0x141974390"
+ ],
+ "InsectSpawnerSpit": [
+  "0x141269590",
+  "0x141974360"
+ ],
+ "InspiringCry": [
+  "0x141269560",
+  "0x141974330"
+ ],
+ "InstantSpell": [
+  "0x1412704c0",
+  "0x14197b500"
+ ],
+ "Interaction": [
+  "0x14126cad0",
+  "0x141978680"
+ ],
+ "InteractionChannelled": [
+  "0x141978650"
+ ],
+ "IntimidatingCry": [
+  "0x141269530"
+ ],
+ "InvisibleFire": [
+  "0x141269500"
+ ],
+ "IonCannonCage": [
+  "0x14126fc80",
+  "0x14197ae40"
+ ],
+ "IzaroAbsorbElemental": [
+  "0x141974300"
+ ],
+ "IzaroPedestalBuff": [
+  "0x1412694a0",
+  "0x1419742a0"
+ ],
+ "IzaroReave": [
+  "0x141269470",
+  "0x141974270"
+ ],
+ "IzaroTaunt": [
+  "0x1419741b0"
+ ],
+ "IzaroWarp": [
+  "0x1412693e0",
+  "0x141974180"
+ ],
+ "KaomFireChasm": [
+  "0x1412693b0",
+  "0x141974150"
+ ],
+ "KaomVolcanoMortar": [
+  "0x141269380",
+  "0x141974120"
+ ],
+ "KaruiElderDropArrow": [
+  "0x141269350",
+  "0x1419740f0"
+ ],
+ "Kill": [
+  "0x1419740c0"
+ ],
+ "KillKitava": [
+  "0x14126da00",
+  "0x141979130"
+ ],
+ "KineticBarrier": [
+  "0x141270940",
+  "0x14197baa0"
+ ],
+ "KineticFusillade": [
+  "0x141270a00",
+  "0x14197bb90"
+ ],
+ "KineticInstability_": [
+  "0x141269320",
+  "0x141974090"
+ ],
+ "KineticRain": [
+  "0x1412692f0",
+  "0x141974060"
+ ],
+ "KineticShell": [
+  "0x141270a30",
+  "0x14197bbc0"
+ ],
+ "KitavaBeamOrb": [
+  "0x1412692c0",
+  "0x141974030"
+ ],
+ "KitavaBeamSweep": [
+  "0x141269290",
+  "0x141974000"
+ ],
+ "KitavaDeathBreath": [
+  "0x141269260",
+  "0x141973fd0"
+ ],
+ "KitavaDestroySign": [
+  "0x141269230",
+  "0x141973fa0"
+ ],
+ "KitavaDevouringDarkness": [
+  "0x141269200",
+  "0x141973f70"
+ ],
+ "KitavaGrabInnocence": [
+  "0x141973f40"
+ ],
+ "KitavaGrabSin": [
+  "0x141973f10"
+ ],
+ "KitavaHeartSummon": [
+  "0x1412691d0",
+  "0x141973ee0"
+ ],
+ "KitavaRelease": [
+  "0x1412691a0",
+  "0x141973eb0"
+ ],
+ "KitavaSlam": [
+  "0x141269170",
+  "0x141973e80"
+ ],
+ "KitavaSwipe": [
+  "0x141269140",
+  "0x141973e50"
+ ],
+ "KitavaThrowDebris": [
+  "0x141269110",
+  "0x141973e20"
+ ],
+ "KitavaUltimateDeathBreath": [
+  "0x1412690e0",
+  "0x141973df0"
+ ],
+ "KitavaXBlast": [
+  "0x1412690b0",
+  "0x141973dc0"
+ ],
+ "KitavaXNuke": [
+  "0x141269080",
+  "0x141973d90"
+ ],
+ "KiteWestBossUsePortal": [
+  "0x141973d60"
+ ],
+ "LancingSteel": [
+  "0x14126df40",
+  "0x1419795e0"
+ ],
+ "LancingSteelNew_": [
+  "0x14126f620",
+  "0x14197a690"
+ ],
+ "LavaHoundCharge": [
+  "0x141268f90",
+  "0x141973c70"
+ ],
+ "LbArrowTrap": [
+  "0x141269050",
+  "0x141973d30"
+ ],
+ "LbBeamTrap": [
+  "0x141269020",
+  "0x141973d00"
+ ],
+ "LbBossFlee": [
+  "0x1412694d0",
+  "0x1419742d0"
+ ],
+ "LbBossShield": [
+  "0x141269440",
+  "0x141974240"
+ ],
+ "LbBossSpiritMortar": [
+  "0x141269410",
+  "0x141974210"
+ ],
+ "LbBossSummonLieutenants": [
+  "0x1419741e0"
+ ],
+ "LbEdgeTrap": [
+  "0x141268ff0",
+  "0x141973cd0"
+ ],
+ "LbRetractableTrap": [
+  "0x141268fc0",
+  "0x141973ca0"
+ ],
+ "LeapSlam": [
+  "0x14126caa0",
+  "0x141978620"
+ ],
+ "LegionBreakout": [
+  "0x14126e720",
+  "0x141979af0"
+ ],
+ "LegionRevive": [
+  "0x14126e900",
+  "0x141979c10"
+ ],
+ "LightningArrow": [
+  "0x141268f60"
+ ],
+ "LightningChannel": [
+  "0x141268f30",
+  "0x141973c40"
+ ],
+ "LightningCircle": [
+  "0x141268f00",
+  "0x141973c10"
+ ],
+ "LightningCloneRetaliation": [
+  "0x141973be0"
+ ],
+ "LightningElderBolt": [
+  "0x14126cfb0"
+ ],
+ "LightningElderBouncingOrb": [
+  "0x14126d010"
+ ],
+ "LightningElderTeleportSpark": [
+  "0x14126cf80"
+ ],
+ "LightningElderTendrils": [
+  "0x14126cfe0"
+ ],
+ "LightningGolemArc": [
+  "0x141268ed0",
+  "0x141973bb0"
+ ],
+ "LightningGolemWrath": [
+  "0x141973b80"
+ ],
+ "LightningOrbs": [
+  "0x141268ea0",
+  "0x141973b50"
+ ],
+ "LightningProjectileTrap": [
+  "0x141268e70",
+  "0x141973b20"
+ ],
+ "LightningShield": [
+  "0x141268e40"
+ ],
+ "LightningSlam": [
+  "0x141268e10",
+  "0x141973af0"
+ ],
+ "LightningSpell": [
+  "0x141268de0",
+  "0x141973ac0"
+ ],
+ "LightningStrike": [
+  "0x141268db0",
+  "0x141973a90"
+ ],
+ "LightningTendrilsChannelled": [
+  "0x141268d80",
+  "0x141973a60"
+ ],
+ "LightningThorns": [
+  "0x141268d50",
+  "0x141973a30"
+ ],
+ "LightningTouch": [
+  "0x141268d20",
+  "0x141973a00"
+ ],
+ "LightningTowerTrap": [
+  "0x14126d7c0",
+  "0x141978fe0"
+ ],
+ "LightningWarp": [
+  "0x141268cf0",
+  "0x1419739d0"
+ ],
+ "LightningWeakness": [
+  "0x141268cc0",
+  "0x1419739a0"
+ ],
+ "LivingBomb": [
+  "0x141268c90"
+ ],
+ "LivingLightningZap_": [
+  "0x141270970",
+  "0x14197bb00"
+ ],
+ "LunarisAspect": [
+  "0x141270c70"
+ ],
+ "LunarisComboAttack": [
+  "0x141268c60",
+  "0x141973970"
+ ],
+ "LunarisDarkProjectile": [
+  "0x141268c30",
+  "0x141973940"
+ ],
+ "LunarisGlaiveProjectile": [
+  "0x141268c00",
+  "0x141973910"
+ ],
+ "LunarisSpellBarrage": [
+  "0x141268bd0",
+  "0x1419738e0"
+ ],
+ "LunarisSuperDarkProjectile": [
+  "0x141268ba0",
+  "0x1419738b0"
+ ],
+ "MTXPolymorphPlayer": [
+  "0x1412651e0",
+  "0x14196f1d0"
+ ],
+ "MTXQuicksilverBestiaryStampede": [
+  "0x1412651b0",
+  "0x14196f1a0"
+ ],
+ "MagmaSigil": [
+  "0x14126f320",
+  "0x14197a300"
+ ],
+ "MainHandAttack": [
+  "0x141973880"
+ ],
+ "MalachaiElementalCone": [
+  "0x141268b70",
+  "0x141973850"
+ ],
+ "MalachaiImpale": [
+  "0x141268b40",
+  "0x141973820"
+ ],
+ "MalachaiOpenHeart": [
+  "0x1419737f0"
+ ],
+ "MalachaiShadowBarrage": [
+  "0x141268b10",
+  "0x1419737c0"
+ ],
+ "MalachaiShield": [
+  "0x141268ae0",
+  "0x141973790"
+ ],
+ "MalachaiSpawnTriBomb": [
+  "0x141973760"
+ ],
+ "MalachaiTeleport": [
+  "0x141973730"
+ ],
+ "MalachaiTeleportSlam": [
+  "0x141268ab0",
+  "0x141973700"
+ ],
+ "MalachaiTransformPiety": [
+  "0x1419736d0"
+ ],
+ "MaligaroBarrage": [
+  "0x141268a80",
+  "0x1419736a0"
+ ],
+ "MaligaroBladeFlurry": [
+  "0x141268a50",
+  "0x141973670"
+ ],
+ "MaligaroComboAttack": [
+  "0x141268a20",
+  "0x141973640"
+ ],
+ "MaligaroSoulComboAttack": [
+  "0x1412689f0",
+  "0x141973610"
+ ],
+ "MaligaroTelekineticBlades": [
+  "0x1412689c0",
+  "0x1419735e0"
+ ],
+ "MaligaroTeleportSlam": [
+  "0x141268990",
+  "0x1419735b0"
+ ],
+ "MaligaroVanish": [
+  "0x141268960",
+  "0x141973580"
+ ],
+ "MambaStrike": [
+  "0x14126ec30"
+ ],
+ "ManaInfusedStaff": [
+  "0x141268930"
+ ],
+ "ManaVoid": [
+  "0x14126fb30",
+  "0x14197ac90"
+ ],
+ "ManualGraftTrigger": [
+  "0x14197b860"
+ ],
+ "MarkerWarp": [
+  "0x141268900",
+  "0x141973550"
+ ],
+ "MassBeamBarrage": [
+  "0x1412688d0",
+  "0x141973520"
+ ],
+ "MassCharge": [
+  "0x1419734f0"
+ ],
+ "MassEndurance": [
+  "0x1419734c0"
+ ],
+ "MassFrenzy": [
+  "0x141973490"
+ ],
+ "MassPower": [
+  "0x141973460"
+ ],
+ "MassReviveUndead": [
+  "0x141973430"
+ ],
+ "MassSpecialBeamCannon": [
+  "0x14126d370"
+ ],
+ "MassSummonBloodRaven": [
+  "0x1412688a0",
+  "0x141973400"
+ ],
+ "MasterGrantBuff": [
+  "0x14126d520",
+  "0x141978e00"
+ ],
+ "MasterOpenChest": [
+  "0x141268870",
+  "0x1419733d0"
+ ],
+ "MasterPortalEscape": [
+  "0x141268840",
+  "0x1419733a0"
+ ],
+ "MatriachFireMortar": [
+  "0x141268810",
+  "0x141973370"
+ ],
+ "MavenBrainChargeBeam": [
+  "0x14126f860",
+  "0x14197a8a0"
+ ],
+ "MavenMemoryGame": [
+  "0x14126f8c0",
+  "0x14197a900"
+ ],
+ "MavenRotatingBeams": [
+  "0x14126f890",
+  "0x14197a8d0"
+ ],
+ "Melee": [
+  "0x141264d60",
+  "0x141264d90",
+  "0x14196ea50",
+  "0x14196ea80"
+ ],
+ "MeleeThrustAttack": [
+  "0x1412687e0",
+  "0x141973340"
+ ],
+ "MerveilAnimateWeapon": [
+  "0x141973310"
+ ],
+ "MerveilGeyser": [
+  "0x1412687b0",
+  "0x1419732e0"
+ ],
+ "MerveilIceSpear": [
+  "0x141268780",
+  "0x1419732b0"
+ ],
+ "MerveilMultiGeyser": [
+  "0x141268750",
+  "0x141973280"
+ ],
+ "MerveilSummonDaughters": [
+  "0x141973250"
+ ],
+ "MerveilSummonSpawn": [
+  "0x141973220"
+ ],
+ "MerveilSummonStatue": [
+  "0x1419731f0"
+ ],
+ "MerveilTeleport": [
+  "0x141268720",
+  "0x1419731c0"
+ ],
+ "MerveilWarp": [
+  "0x1412686f0",
+  "0x141973190"
+ ],
+ "MineDetonate": [
+  "0x141979d00"
+ ],
+ "MineFreeze": [
+  "0x1412686c0",
+  "0x141973160"
+ ],
+ "MineLightningExplosion": [
+  "0x141268690"
+ ],
+ "MinerBeacon": [
+  "0x141973130"
+ ],
+ "MinerExcavateElemental": [
+  "0x141973100"
+ ],
+ "MinerThrowFire": [
+  "0x141268660",
+  "0x1419730d0"
+ ],
+ "MinerThrowSpawn": [
+  "0x141268630",
+  "0x1419730a0"
+ ],
+ "MiniTornadoes": [
+  "0x1412709d0",
+  "0x14197bb60"
+ ],
+ "MinionFocusFire": [
+  "0x141979d60"
+ ],
+ "MinionSacrifice": [
+  "0x141270460",
+  "0x14197b4a0"
+ ],
+ "MinionTaunt": [
+  "0x141973070"
+ ],
+ "MinotaurArcTrap": [
+  "0x141268600",
+  "0x141973040"
+ ],
+ "MinotaurBurrow": [
+  "0x1412685d0",
+  "0x141973010"
+ ],
+ "MinotaurSlam": [
+  "0x1412685a0",
+  "0x141972fe0"
+ ],
+ "MinotaurSweep": [
+  "0x141268570",
+  "0x141972fb0"
+ ],
+ "MiragePortalReturn": [
+  "0x141270b50",
+  "0x14197bd10"
+ ],
+ "MistyReflection_": [
+  "0x141270a60",
+  "0x14197bc20"
+ ],
+ "MoltenBurst": [
+  "0x141268540",
+  "0x141972f80"
+ ],
+ "MoltenStrike": [
+  "0x141268510",
+  "0x141972f50"
+ ],
+ "MonkeyThrow": [
+  "0x1412684e0",
+  "0x141972f20"
+ ],
+ "MonsterAreaOfEffectSpell": [
+  "0x141972ef0"
+ ],
+ "MonsterChargedDash": [
+  "0x1412684b0",
+  "0x141972ec0"
+ ],
+ "MonsterConsume": [
+  "0x141972e90"
+ ],
+ "MonsterDetonateDeadArea": [
+  "0x14126d460",
+  "0x14197b530"
+ ],
+ "MonsterDodge": [
+  "0x141268480",
+  "0x141972e60"
+ ],
+ "MonsterFadingProjectileSpell": [
+  "0x14126d580",
+  "0x141978e60"
+ ],
+ "MonsterFrostFury": [
+  "0x14126e060"
+ ],
+ "MonsterGroundEffectRing": [
+  "0x141972e00"
+ ],
+ "MonsterIceSpearAttack": [
+  "0x14126e7e0",
+  "0x141979b80"
+ ],
+ "MonsterMortar": [
+  "0x1412683f0"
+ ],
+ "MonsterMortarAroundCaster": [
+  "0x141268420",
+  "0x141972dd0"
+ ],
+ "MonsterMortarAttack": [
+  "0x1412683c0"
+ ],
+ "MonsterPickup": [
+  "0x141972da0"
+ ],
+ "MonsterProjectileEquippedWeapon": [
+  "0x141268390",
+  "0x141972d70"
+ ],
+ "MonsterProjectileSpell": [
+  "0x141268360",
+  "0x141972d40"
+ ],
+ "MonsterProjectileWeapon": [
+  "0x141268330",
+  "0x141972d10"
+ ],
+ "MonsterSelfSlam": [
+  "0x141268300",
+  "0x141972ce0"
+ ],
+ "MonsterSlam": [
+  "0x1412682d0",
+  "0x141972cb0"
+ ],
+ "MonsterSnipe": [
+  "0x141972c80"
+ ],
+ "MonsterSoulrend": [
+  "0x14126e450"
+ ],
+ "MonsterStormBurst": [
+  "0x1412682a0",
+  "0x141972c50"
+ ],
+ "MonsterSubmergeDelete": [
+  "0x141972c20"
+ ],
+ "MonsterSummonAnimatedWeapon": [
+  "0x141972bf0"
+ ],
+ "MonsterTeleport": [
+  "0x141268270"
+ ],
+ "MonsterTornado": [
+  "0x14126da90",
+  "0x141979190"
+ ],
+ "MonsterUseFlask": [
+  "0x1412681e0",
+  "0x141972bc0"
+ ],
+ "Mortar": [
+  "0x1412681b0",
+  "0x141972b90"
+ ],
+ "MortarBarrageMine": [
+  "0x14126eba0"
+ ],
+ "MortarInCone": [
+  "0x141268180",
+  "0x141972b60"
+ ],
+ "MortarInRectangle": [
+  "0x141268150",
+  "0x141972b30"
+ ],
+ "MortarWithGroundEffects": [
+  "0x141268120",
+  "0x141972b00"
+ ],
+ "MossMonsterSlam": [
+  "0x1412680f0",
+  "0x141972ad0"
+ ],
+ "Move": [
+  "0x1419785f0"
+ ],
+ "MoveDaemon": [
+  "0x1412680c0"
+ ],
+ "MoveForced": [
+  "0x1419785c0"
+ ],
+ "MoveSpecial": [
+  "0x141978590"
+ ],
+ "MtxAfkPodium": [
+  "0x141270b20",
+  "0x14197bcb0"
+ ],
+ "MtxChannelledBeam": [
+  "0x1412704f0",
+  "0x14197b590"
+ ],
+ "MtxCoinFlip": [
+  "0x1412701f0",
+  "0x14197b230"
+ ],
+ "MtxCommandCrueltyKillerBird": [
+  "0x141270700",
+  "0x14197b830"
+ ],
+ "MtxCommandLandShark": [
+  "0x14197b770"
+ ],
+ "MtxCommandPiedPiperPet": [
+  "0x14197b7d0"
+ ],
+ "MtxCrueltyKillerBirdConsume": [
+  "0x1412706d0",
+  "0x14197b800"
+ ],
+ "MtxDisguise": [
+  "0x141270550",
+  "0x14197b620"
+ ],
+ "MtxEncaseInCrystal": [
+  "0x141270af0",
+  "0x14197bce0"
+ ],
+ "MtxHuntingDogCommand": [
+  "0x14197b2c0"
+ ],
+ "MtxLandSharkConsume": [
+  "0x141270670",
+  "0x14197b740"
+ ],
+ "MtxMimicTransform": [
+  "0x141270400",
+  "0x14197b470"
+ ],
+ "MtxPiedPiperPetHypnotize": [
+  "0x1412706a0",
+  "0x14197b7a0"
+ ],
+ "MtxPlayerDieBeam": [
+  "0x141270520",
+  "0x14197b5f0"
+ ],
+ "MtxRaccoonTrash": [
+  "0x14197b2f0"
+ ],
+ "MtxSeveredArmSlap": [
+  "0x14197bbf0"
+ ],
+ "MtxSitOnTheThrone": [
+  "0x141270580",
+  "0x14197b650"
+ ],
+ "MultiReflectionBeam": [
+  "0x141268210",
+  "0x141972aa0"
+ ],
+ "MultiSplittingProjectile": [
+  "0x14126e8d0"
+ ],
+ "MultiTeleportBlackholeProjectile": [
+  "0x141268240",
+  "0x141972a70"
+ ],
+ "MultiTriggerBeam": [
+  "0x14126dac0",
+  "0x1419791c0"
+ ],
+ "NapalmArrows": [
+  "0x141268060",
+  "0x141972a10"
+ ],
+ "NewArcticArmour": [
+  "0x141268030",
+  "0x1419729e0"
+ ],
+ "NewBladeVortex": [
+  "0x141268000",
+  "0x1419729b0"
+ ],
+ "NewColdSnap": [
+  "0x141267fd0",
+  "0x141972980"
+ ],
+ "NewNewShieldCharge": [
+  "0x14126e840"
+ ],
+ "NewPhaseRun": [
+  "0x141267fa0",
+  "0x141972950"
+ ],
+ "NewPunishment": [
+  "0x141267f70",
+  "0x141972920"
+ ],
+ "NewShieldCharge": [
+  "0x141267f40",
+  "0x1419728f0"
+ ],
+ "NewShockNova": [
+  "0x141267f10",
+  "0x1419728c0"
+ ],
+ "NewSunder": [
+  "0x141267ee0",
+  "0x141972890"
+ ],
+ "NovaProjectileSpell": [
+  "0x141267eb0",
+  "0x141972860"
+ ],
+ "OakRainOfArrows": [
+  "0x14126cce0"
+ ],
+ "OakSunder": [
+  "0x14126ccb0"
+ ],
+ "OffHandAttack": [
+  "0x141972830"
+ ],
+ "OfferingBlood": [
+  "0x141267e80",
+  "0x141972800"
+ ],
+ "OfferingDefensive": [
+  "0x141267e50",
+  "0x1419727d0"
+ ],
+ "OfferingOfJudgement": [
+  "0x141267e20",
+  "0x1419727a0"
+ ],
+ "OfferingOffensive": [
+  "0x141267df0",
+  "0x141972770"
+ ],
+ "OfferingSpirit": [
+  "0x141267dc0",
+  "0x141972740"
+ ],
+ "OilArrow": [
+  "0x14126f770"
+ ],
+ "OrionBeamBomb": [
+  "0x14126ef90"
+ ],
+ "OrionBeamSweep": [
+  "0x14126eea0",
+  "0x141979e80"
+ ],
+ "OrionCircleMazeBlast": [
+  "0x14126ef30",
+  "0x141979f10"
+ ],
+ "OrionCorridorBlast": [
+  "0x14126ef00",
+  "0x141979ee0"
+ ],
+ "OrionMeteor": [
+  "0x14126eed0",
+  "0x141979eb0"
+ ],
+ "OshabiOrbProjectile": [
+  "0x14126f3b0",
+  "0x14197a420"
+ ],
+ "PackTeleport": [
+  "0x14126f1d0",
+  "0x14197a120"
+ ],
+ "PactOfBeidat": [
+  "0x141270bb0"
+ ],
+ "PactOfGhorr": [
+  "0x141270b80"
+ ],
+ "PactOfKtash": [
+  "0x141270be0"
+ ],
+ "PactOfLycia": [
+  "0x141270c10"
+ ],
+ "PenanceMark": [
+  "0x141270430"
+ ],
+ "PerandusRevive": [
+  "0x141267d90",
+  "0x141972710"
+ ],
+ "PhaseRun": [
+  "0x141267d60"
+ ],
+ "PhoenixFirebomb": [
+  "0x141267d30",
+  "0x1419726e0"
+ ],
+ "PhysCascadeTrap": [
+  "0x14126d760",
+  "0x141978f80"
+ ],
+ "PhysicalProjectileRetaliation": [
+  "0x1419726b0"
+ ],
+ "PietyActivateEyeSpawner": [
+  "0x141972680"
+ ],
+ "PietyAllyBeam": [
+  "0x141267d00",
+  "0x141972650"
+ ],
+ "PietyCorruptedBallLightning": [
+  "0x141267cd0",
+  "0x141972620"
+ ],
+ "PietyCorruptedLightningBeam": [
+  "0x141267ca0",
+  "0x1419725f0"
+ ],
+ "PietyFireForm": [
+  "0x141267c70",
+  "0x1419725c0"
+ ],
+ "PietyIceForm": [
+  "0x141267c40",
+  "0x141972590"
+ ],
+ "PietyReverseCleave": [
+  "0x141267be0",
+  "0x141972530"
+ ],
+ "PietySummonBloodElementals": [
+  "0x141972500"
+ ],
+ "PietyTransformEnd": [
+  "0x1419724d0"
+ ],
+ "PietyTransformToCorruptPiety": [
+  "0x1419724a0"
+ ],
+ "PilotRowBoat": [
+  "0x14197b680"
+ ],
+ "PirateBossBreakChest": [
+  "0x141267bb0",
+  "0x141972470"
+ ],
+ "PlaceObjectsAlongPath": [
+  "0x141972440"
+ ],
+ "Plague": [
+  "0x141267b80",
+  "0x141972410"
+ ],
+ "PlayerProjectileSpell": [
+  "0x1419723e0"
+ ],
+ "PoachersMark": [
+  "0x141267b50",
+  "0x1419723b0"
+ ],
+ "PortalEscape": [
+  "0x141267c10",
+  "0x141972560"
+ ],
+ "PowerShot": [
+  "0x141267b20",
+  "0x141972380"
+ ],
+ "PrismaticBurst": [
+  "0x141267af0",
+  "0x141972350"
+ ],
+ "PrismaticRain": [
+  "0x14126fb60",
+  "0x14197acc0"
+ ],
+ "ProjectilePortal": [
+  "0x14126eff0"
+ ],
+ "ProjectileWeakness": [
+  "0x141267ac0",
+  "0x141972320"
+ ],
+ "ProtoAbyssSlam": [
+  "0x14126de20"
+ ],
+ "ProtoPizzaSlam": [
+  "0x14126ddc0"
+ ],
+ "ProtoPizzaSlice": [
+  "0x14126de50"
+ ],
+ "ProtoProjectileShield": [
+  "0x14126ddf0"
+ ],
+ "ProximityShield": [
+  "0x141267a90",
+  "0x1419722f0"
+ ],
+ "Puncture": [
+  "0x141264e20",
+  "0x141264e50",
+  "0x14196e930",
+  "0x14196e960"
+ ],
+ "Punishment": [
+  "0x1419722c0"
+ ],
+ "PuresteelBanner": [
+  "0x141979670"
+ ],
+ "Purge": [
+  "0x14126e360",
+  "0x141979850"
+ ],
+ "PurgeHoundWhirlingBlades": [
+  "0x141267a60",
+  "0x141972290"
+ ],
+ "PushMovingFlameWall": [
+  "0x14126ff50"
+ ],
+ "QiongqiTornadoes": [
+  "0x14126deb0"
+ ],
+ "QuakeSlam": [
+  "0x141267a30",
+  "0x141972260"
+ ],
+ "QueensDemand": [
+  "0x14197aa80"
+ ],
+ "QuickBlock": [
+  "0x1419799a0"
+ ],
+ "QuickDodge": [
+  "0x14126e5a0"
+ ],
+ "QuickGuard": [
+  "0x14197ac30"
+ ],
+ "Quieten": [
+  "0x141270490"
+ ],
+ "RabbitSummonTiger": [
+  "0x14126d640"
+ ],
+ "RageSlash": [
+  "0x14126fa70",
+  "0x14197aba0"
+ ],
+ "RainOfArrows": [
+  "0x141267a00"
+ ],
+ "RainOfBlades": [
+  "0x1412679d0",
+  "0x141972230"
+ ],
+ "RainOfSpores": [
+  "0x14126dd00",
+  "0x1419794c0"
+ ],
+ "RaiseRestlessDead": [
+  "0x1412679a0",
+  "0x141972200"
+ ],
+ "RaiseSkeleton": [
+  "0x141267940",
+  "0x1419721d0"
+ ],
+ "RaiseSkeletonChannelled": [
+  "0x141267970",
+  "0x1419721a0"
+ ],
+ "RaiseSpawnLegion": [
+  "0x141972170"
+ ],
+ "RaiseSpectre": [
+  "0x141267910",
+  "0x141972140"
+ ],
+ "RaiseZombie": [
+  "0x141978560"
+ ],
+ "RalakeshBlessing": [
+  "0x1412678e0",
+  "0x141972110"
+ ],
+ "RallyingCryNew": [
+  "0x14126f230",
+  "0x14197a210"
+ ],
+ "RampageSummonAnimatedWeapon": [
+  "0x1419720e0"
+ ],
+ "RangeFinder": [
+  "0x1419720b0"
+ ],
+ "RangedDemonFemaleProjectile": [
+  "0x141972080"
+ ],
+ "RapidSlam": [
+  "0x141972050"
+ ],
+ "Ravenous": [
+  "0x14197b4d0"
+ ],
+ "ReaperConsumeMinion": [
+  "0x14126fbc0",
+  "0x14197ad80"
+ ],
+ "ReaperSlam": [
+  "0x14126e180"
+ ],
+ "ReaperSlashDash": [
+  "0x14196f260"
+ ],
+ "Reave": [
+  "0x1412678b0",
+  "0x141972020"
+ ],
+ "RectangleMortarWithRotatingOrbs": [
+  "0x141267880",
+  "0x141971ff0"
+ ],
+ "RelicHolyNova": [
+  "0x14126de80",
+  "0x141979520"
+ ],
+ "RemoraLink": [
+  "0x14126fe60"
+ ],
+ "RendingSteel": [
+  "0x14126df10",
+  "0x1419795b0"
+ ],
+ "RepeatableWave": [
+  "0x141267850",
+  "0x141971fc0"
+ ],
+ "RepeatedPulse": [
+  "0x141267820",
+  "0x141971f90"
+ ],
+ "RepeatingShockwave": [
+  "0x1412677f0",
+  "0x141971f60"
+ ],
+ "RepeatingVaalChargedBlast": [
+  "0x141265ae0"
+ ],
+ "RepeatingVaalDetonateDead": [
+  "0x14126d940"
+ ],
+ "Replicate": [
+  "0x14126e5d0",
+  "0x1419799d0"
+ ],
+ "Restore": [
+  "0x1412677c0",
+  "0x141971f30"
+ ],
+ "RetaliationHandOfJustice": [
+  "0x141265060",
+  "0x14196eff0"
+ ],
+ "RetaliationHolySpell": [
+  "0x141264fa0",
+  "0x14196ef30"
+ ],
+ "RetaliationIceWave": [
+  "0x141265030",
+  "0x14196efc0"
+ ],
+ "RetaliationLightningWave": [
+  "0x141265000",
+  "0x14196ef90"
+ ],
+ "RetaliationRageWarcry": [
+  "0x141264fd0",
+  "0x14196ef60"
+ ],
+ "RetaliationShieldEvisceration": [
+  "0x141265090",
+  "0x14196f020"
+ ],
+ "RetaliationWeaponStorm": [
+  "0x1412650c0",
+  "0x14196f050"
+ ],
+ "RetractArrowNuke": [
+  "0x14126e8a0"
+ ],
+ "RevenantReviveUndead": [
+  "0x141267790"
+ ],
+ "ReverseExpandingRing": [
+  "0x141971f00"
+ ],
+ "Revive": [
+  "0x141971ed0"
+ ],
+ "ReviveAfterDuration": [
+  "0x141267760",
+  "0x141971ea0"
+ ],
+ "ReviveAllWithOnslaught": [
+  "0x141267730",
+  "0x141971e70"
+ ],
+ "ReviveMonstersInCone": [
+  "0x141267700",
+  "0x141971e10"
+ ],
+ "ReviveSkeleton": [
+  "0x141268090",
+  "0x141972a40"
+ ],
+ "ReviveSpecificMonsters": [
+  "0x141971e40"
+ ],
+ "RighteousBlades": [
+  "0x141270640",
+  "0x14197b710"
+ ],
+ "RighteousFire": [
+  "0x1412676d0"
+ ],
+ "RighteousFireSacrifice": [
+  "0x1412676a0",
+  "0x141971de0"
+ ],
+ "RighteousLightning": [
+  "0x141971db0"
+ ],
+ "RigwaldWolfBarrage": [
+  "0x141267670",
+  "0x141971d80"
+ ],
+ "RigwaldWolfForm": [
+  "0x141267640",
+  "0x141971d50"
+ ],
+ "RikerBombShot": [
+  "0x14126e0f0"
+ ],
+ "RingOfIce": [
+  "0x141270040"
+ ],
+ "RingOfIceSweep": [
+  "0x141270010"
+ ],
+ "Riptide": [
+  "0x141267610",
+  "0x141971d20"
+ ],
+ "RootSpiderAmbush": [
+  "0x141971cf0"
+ ],
+ "RootSpiderBurrow": [
+  "0x141971cc0"
+ ],
+ "RootSpiderEmerge": [
+  "0x141971c90"
+ ],
+ "RotateDaemon": [
+  "0x141978a70"
+ ],
+ "RotateObject": [
+  "0x141978ad0"
+ ],
+ "RuneDetonate": [
+  "0x14126f020",
+  "0x141979fa0"
+ ],
+ "RuneExplosion": [
+  "0x1412675e0"
+ ],
+ "RunePaint": [
+  "0x14126f050",
+  "0x141979fd0"
+ ],
+ "RyslathaParasiteGround": [
+  "0x14126d1f0"
+ ],
+ "RyslathaSlide": [
+  "0x1412675b0",
+  "0x141971c60"
+ ],
+ "Sanctify": [
+  "0x14126e2d0",
+  "0x141979820"
+ ],
+ "SandSpitterProjectile": [
+  "0x141978530"
+ ],
+ "SandSpitterSpray": [
+  "0x141971c30"
+ ],
+ "Sandstorm": [
+  "0x141267580"
+ ],
+ "ScaledMove": [
+  "0x14197a030"
+ ],
+ "ScavengerThrowFire": [
+  "0x141267550",
+  "0x141971c00"
+ ],
+ "ScreechSnipe": [
+  "0x14126e930"
+ ],
+ "SeaWitchWave": [
+  "0x141978500"
+ ],
+ "SearingBond": [
+  "0x141267520",
+  "0x141971bd0"
+ ],
+ "SeawitchLightningBeam": [
+  "0x1412674f0",
+  "0x141971ba0"
+ ],
+ "SeawitchScreech": [
+  "0x1412674c0",
+  "0x141971b70"
+ ],
+ "SeismicCry": [
+  "0x14126f290",
+  "0x14197a270"
+ ],
+ "SentinelTagBeam": [
+  "0x14126ffe0",
+  "0x14197b020"
+ ],
+ "SequentialWifiArcs": [
+  "0x141267490",
+  "0x141971b40"
+ ],
+ "SerpentStrike": [
+  "0x14126eb40",
+  "0x141979d30"
+ ],
+ "ShadeForm": [
+  "0x141978bf0"
+ ],
+ "ShadowBlades": [
+  "0x141267460",
+  "0x141971b10"
+ ],
+ "ShadowProjectiles": [
+  "0x141267430",
+  "0x141971ae0"
+ ],
+ "ShakariBurrow": [
+  "0x141267400"
+ ],
+ "ShakariQuicksand": [
+  "0x1412673a0"
+ ],
+ "ShakariTailStrike": [
+  "0x1412673d0"
+ ],
+ "ShakariTrailBurrow": [
+  "0x14126cda0"
+ ],
+ "ShakariUpheaval": [
+  "0x141267370"
+ ],
+ "ShaperBanishPlayer": [
+  "0x141267340",
+  "0x141971ab0"
+ ],
+ "ShaperBanishZana": [
+  "0x141267310",
+  "0x141971a80"
+ ],
+ "ShaperBeam": [
+  "0x1412672e0",
+  "0x141971a50"
+ ],
+ "ShaperBulletHell": [
+  "0x1412672b0",
+  "0x141971a20"
+ ],
+ "ShaperOpenPortal": [
+  "0x141267280",
+  "0x1419719f0"
+ ],
+ "ShaperProjectile": [
+  "0x141267250",
+  "0x1419719c0"
+ ],
+ "ShaperTeleportSlam": [
+  "0x141267220",
+  "0x141971990"
+ ],
+ "ShatteringSteel": [
+  "0x14126dfa0",
+  "0x1419796a0"
+ ],
+ "ShavronneBallLightning": [
+  "0x1412671f0",
+  "0x141971960"
+ ],
+ "ShavronneEmpowerBeam": [
+  "0x1412671c0",
+  "0x141971930"
+ ],
+ "ShavronneGhostBrutusSlam": [
+  "0x141267190",
+  "0x141971900"
+ ],
+ "ShavronneLevitatingProjectile": [
+  "0x141267160",
+  "0x1419718d0"
+ ],
+ "ShavronneLightningPulse": [
+  "0x141267130",
+  "0x1419718a0"
+ ],
+ "ShavronneLightningTouch": [
+  "0x141267100",
+  "0x141971870"
+ ],
+ "ShavronnePossess": [
+  "0x141971840"
+ ],
+ "ShavronneProjectileBarrage": [
+  "0x1412670d0",
+  "0x141971810"
+ ],
+ "ShavronneTeleport": [
+  "0x1412670a0",
+  "0x1419717e0"
+ ],
+ "ShieldCharge": [
+  "0x141267070",
+  "0x1419717b0"
+ ],
+ "ShieldCounterattack": [
+  "0x141267040"
+ ],
+ "ShieldShatter": [
+  "0x14126f740",
+  "0x14197a780"
+ ],
+ "ShieldWaves": [
+  "0x14126fc20",
+  "0x14197ade0"
+ ],
+ "ShockEnergyRelease": [
+  "0x141265270"
+ ],
+ "ShockNova": [
+  "0x141267010"
+ ],
+ "ShockRifleDisco": [
+  "0x14126e4e0"
+ ],
+ "ShockwaveSlam": [
+  "0x141266fe0",
+  "0x141971780"
+ ],
+ "ShrapnelShot": [
+  "0x141266fb0",
+  "0x141971750"
+ ],
+ "ShrapnelTrap": [
+  "0x14126d700",
+  "0x141978f20"
+ ],
+ "ShrinePlayerSmokeTrail": [
+  "0x141266f80",
+  "0x141971720"
+ ],
+ "ShrineSmokeCloud": [
+  "0x1419716f0"
+ ],
+ "Shrink": [
+  "0x141266f50",
+  "0x1419716c0"
+ ],
+ "SigilDetonate": [
+  "0x14126e000",
+  "0x141979700"
+ ],
+ "SigilRecall": [
+  "0x14126e030",
+  "0x141979730"
+ ],
+ "SignWeakenKitava": [
+  "0x141266f20",
+  "0x141971690"
+ ],
+ "Silence": [
+  "0x141266ef0",
+  "0x141971660"
+ ],
+ "SimpleNovaSpell": [
+  "0x141266ec0",
+  "0x141971630"
+ ],
+ "SinPickup": [
+  "0x141266e60",
+  "0x1419715d0"
+ ],
+ "SingleGroundLaser": [
+  "0x141266e90",
+  "0x141971600"
+ ],
+ "Siphon": [
+  "0x141266e30",
+  "0x1419715a0"
+ ],
+ "SitOnDoodad": [
+  "0x141270ac0",
+  "0x14197bc80"
+ ],
+ "SkeletalChains": [
+  "0x141266e00",
+  "0x141971570"
+ ],
+ "SkeletonExplosionSlam": [
+  "0x141266dd0",
+  "0x141971540"
+ ],
+ "SkeletonProjectileCold": [
+  "0x141971510"
+ ],
+ "SkeletonProjectileFire": [
+  "0x1419714e0"
+ ],
+ "SkeletonProjectileLightning": [
+  "0x1419714b0"
+ ],
+ "SkeletonSoldierArrowSpray": [
+  "0x141266da0",
+  "0x141971480"
+ ],
+ "SkitterbotDetonateMines": [
+  "0x14126ecf0"
+ ],
+ "Skitterbots": [
+  "0x14126ec00"
+ ],
+ "SliceAndDice": [
+  "0x14126e810",
+  "0x141979bb0"
+ ],
+ "SlideEmerge": [
+  "0x141978a10"
+ ],
+ "Slither": [
+  "0x14126eae0",
+  "0x141979ca0"
+ ],
+ "Smite": [
+  "0x14126dc10",
+  "0x141979370"
+ ],
+ "SmokeMine": [
+  "0x141266d70",
+  "0x141971450"
+ ],
+ "SnappingAdder": [
+  "0x14126ec90"
+ ],
+ "SolarisAspect": [
+  "0x141270ca0"
+ ],
+ "SolarisBackflip": [
+  "0x141266d40",
+  "0x141971420"
+ ],
+ "SolarisEnergyLance": [
+  "0x141266d10",
+  "0x1419713f0"
+ ],
+ "SolarisLunarisTransform": [
+  "0x141266ce0",
+  "0x1419713c0"
+ ],
+ "SolarisSkyBeam": [
+  "0x141266cb0",
+  "0x141971390"
+ ],
+ "SolarisSolarFlare": [
+  "0x141266c80",
+  "0x141971360"
+ ],
+ "SolarisSuperSkyBeam": [
+  "0x141266c50",
+  "0x141971330"
+ ],
+ "SoulLink": [
+  "0x14126fec0"
+ ],
+ "Soulfeast": [
+  "0x14126fb00",
+  "0x14197ac60"
+ ],
+ "Soulrend": [
+  "0x14126e300"
+ ],
+ "Spark": [
+  "0x141266c20",
+  "0x141971300"
+ ],
+ "SpawnArakaaliHatchling": [
+  "0x1419712d0"
+ ],
+ "SpawnBloodMeteors": [
+  "0x141266bf0",
+  "0x1419712a0"
+ ],
+ "SpawnInsect": [
+  "0x141971270"
+ ],
+ "SpawnObject": [
+  "0x1419793d0"
+ ],
+ "SpecialBeamCannon": [
+  "0x141266bc0",
+  "0x141971240"
+ ],
+ "SpectralSawblade": [
+  "0x141266b90",
+  "0x141971210"
+ ],
+ "SpectralSpinningWeapon": [
+  "0x141266b60",
+  "0x1419711e0"
+ ],
+ "SpellNova": [
+  "0x141266b30",
+  "0x1419711b0"
+ ],
+ "Spellslinger": [
+  "0x14126f1a0"
+ ],
+ "SpiderAspect": [
+  "0x141266b00"
+ ],
+ "SpiderGodAcidLightning": [
+  "0x141266ad0",
+  "0x141971180"
+ ],
+ "SpiderGodActivateLaser": [
+  "0x141266aa0",
+  "0x141971150"
+ ],
+ "SpiderGodComboAttack": [
+  "0x141266a70",
+  "0x141971120"
+ ],
+ "SpiderGodLaserBarrage": [
+  "0x141266a40",
+  "0x1419710c0"
+ ],
+ "SpiderGodRiptide": [
+  "0x141266a10",
+  "0x141971090"
+ ],
+ "SpiderGodWebZone": [
+  "0x1412669b0",
+  "0x141971060"
+ ],
+ "SpikeSlam": [
+  "0x141266950",
+  "0x1419710f0"
+ ],
+ "SpikyDonut": [
+  "0x141266980",
+  "0x141971030"
+ ],
+ "SpinningEtherealBlades": [
+  "0x141970fd0"
+ ],
+ "SpinningGroundLaser": [
+  "0x141266920",
+  "0x141970fa0"
+ ],
+ "SpiritBomb": [
+  "0x1412669e0",
+  "0x141971000"
+ ],
+ "SpiritBurst": [
+  "0x14126d6d0",
+  "0x141978b60"
+ ],
+ "SplitArrow": [
+  "0x1412668f0",
+  "0x141970f70"
+ ],
+ "SplitSpellProjectile": [
+  "0x1412668c0",
+  "0x141970f40"
+ ],
+ "SprayPaint": [
+  "0x141265150",
+  "0x14196f110"
+ ],
+ "Stampede": [
+  "0x14126d340",
+  "0x141978da0"
+ ],
+ "StaticStrike": [
+  "0x141266890"
+ ],
+ "StaticStrikeNew": [
+  "0x14126dc40",
+  "0x1419793a0"
+ ],
+ "StaticTether": [
+  "0x141266860",
+  "0x141970f10"
+ ],
+ "StatueSpearThrow": [
+  "0x141266830",
+  "0x141970ee0"
+ ],
+ "SteelSteal": [
+  "0x14126f5f0",
+  "0x14197a660"
+ ],
+ "StormBlade": [
+  "0x14126fda0"
+ ],
+ "StormBurst": [
+  "0x141266800",
+  "0x141970eb0"
+ ],
+ "StormBurstNew": [
+  "0x14126e3c0",
+  "0x141979880"
+ ],
+ "StormCall": [
+  "0x1412667d0",
+  "0x141970e80"
+ ],
+ "StormCascade": [
+  "0x1412667a0",
+  "0x141970e50"
+ ],
+ "StormCloud": [
+  "0x141266770",
+  "0x141970e20"
+ ],
+ "StormCloudLightningWarp": [
+  "0x141266740",
+  "0x141970df0"
+ ],
+ "StormWhip": [
+  "0x141266710",
+  "0x141970dc0"
+ ],
+ "StormflayLightningStrike": [
+  "0x1412666e0",
+  "0x141970d90"
+ ],
+ "StrongboxCorpseExplode": [
+  "0x141970d60"
+ ],
+ "SuicideExplosion": [
+  "0x1412666b0",
+  "0x141970d30"
+ ],
+ "SuicideExplosionSelf": [
+  "0x141266680",
+  "0x141970d00"
+ ],
+ "SummonArbalists": [
+  "0x14126fd10",
+  "0x14197aed0"
+ ],
+ "SummonBeastCompanion": [
+  "0x141970cd0"
+ ],
+ "SummonBoneGolem": [
+  "0x14126ea50"
+ ],
+ "SummonChaosElemental": [
+  "0x14126e960"
+ ],
+ "SummonCritters": [
+  "0x141266650",
+  "0x141970ca0"
+ ],
+ "SummonDaemonsAtLocators": [
+  "0x141970c70"
+ ],
+ "SummonDoubleOnCrit": [
+  "0x14126ef60",
+  "0x141979f40"
+ ],
+ "SummonElemental": [
+  "0x141970c40"
+ ],
+ "SummonEssenceSpirits": [
+  "0x141970c10"
+ ],
+ "SummonExile": [
+  "0x141970be0"
+ ],
+ "SummonExplosiveIcyRagingSpirit": [
+  "0x141970bb0"
+ ],
+ "SummonEye": [
+  "0x141970b80"
+ ],
+ "SummonFireElemental": [
+  "0x14126ea20"
+ ],
+ "SummonGoldAnimatedArmour": [
+  "0x141970b50"
+ ],
+ "SummonGuardianRelic": [
+  "0x141270310",
+  "0x14197b3e0"
+ ],
+ "SummonHarbinger": [
+  "0x141266620",
+  "0x141970b20"
+ ],
+ "SummonIceElemental": [
+  "0x14126e9f0"
+ ],
+ "SummonKaomTotems": [
+  "0x1412665f0",
+  "0x141970af0"
+ ],
+ "SummonLightningElemental": [
+  "0x14126e990"
+ ],
+ "SummonMirageChieftain": [
+  "0x141270340",
+  "0x14197a3f0"
+ ],
+ "SummonMonsters": [
+  "0x1412665c0",
+  "0x141970a90"
+ ],
+ "SummonMovingFlameWall": [
+  "0x14126ff80"
+ ],
+ "SummonPetrificationStatue": [
+  "0x141978c20"
+ ],
+ "SummonPhantasm": [
+  "0x1419792e0"
+ ],
+ "SummonRadiantSentinel": [
+  "0x1412702e0",
+  "0x14197b3b0"
+ ],
+ "SummonReaper": [
+  "0x14197ad50"
+ ],
+ "SummonRelic": [
+  "0x141979550"
+ ],
+ "SummonRigwaldsPack": [
+  "0x141970a60"
+ ],
+ "SummonRockGolem": [
+  "0x14126e9c0"
+ ],
+ "SummonSacredWisp": [
+  "0x14197b560"
+ ],
+ "SummonSandSpitters": [
+  "0x141970a30"
+ ],
+ "SummonShaperApparition": [
+  "0x141270610",
+  "0x14197b6b0"
+ ],
+ "SummonSpawn": [
+  "0x141266590",
+  "0x141970a00"
+ ],
+ "SummonSpecificBarrels": [
+  "0x1419709d0"
+ ],
+ "SummonSpecificBarrelsFromMortar": [
+  "0x141266560",
+  "0x1419709a0"
+ ],
+ "SummonSpecificBarrelsInFront": [
+  "0x141970970"
+ ],
+ "SummonSpecificMonsters": [
+  "0x141970940"
+ ],
+ "SummonSpecificMonstersCannotDie": [
+  "0x141970910"
+ ],
+ "SummonSpecificMonstersFromMortars": [
+  "0x141266530",
+  "0x1419708e0"
+ ],
+ "SummonSpecificMonstersInFront": [
+  "0x1419708b0"
+ ],
+ "SummonSpider": [
+  "0x141970880"
+ ],
+ "SummonStandaloneMapBoss": [
+  "0x14197b050"
+ ],
+ "SummonStorms": [
+  "0x141266500"
+ ],
+ "SummonStupidBeast": [
+  "0x14197af30"
+ ],
+ "SummonTaniwhaTail": [
+  "0x141970850"
+ ],
+ "SummonTauntingContraption": [
+  "0x14197a7b0"
+ ],
+ "SummonVoidSpawn": [
+  "0x14197ad20"
+ ],
+ "SummonVoidSphere": [
+  "0x141978d10"
+ ],
+ "SummonVoodooDoll": [
+  "0x1412703d0",
+  "0x14197b440"
+ ],
+ "SummonWarbandPack": [
+  "0x1412664d0",
+  "0x141970820"
+ ],
+ "SummonWaterElementals": [
+  "0x1419707f0"
+ ],
+ "SummoningArrow": [
+  "0x1412664a0",
+  "0x1419707c0"
+ ],
+ "SuperGoatEmerge": [
+  "0x141266470",
+  "0x141970790"
+ ],
+ "SupportBluntShockwave": [
+  "0x141266440",
+  "0x141970760"
+ ],
+ "Sweep": [
+  "0x141266410",
+  "0x141970730"
+ ],
+ "SweepAltX": [
+  "0x141264f10",
+  "0x14196ef00"
+ ],
+ "SynthesisBeamRefraction": [
+  "0x14126e420",
+  "0x141979910"
+ ],
+ "SynthesisTurretChargeProjectile": [
+  "0x14126e4b0"
+ ],
+ "TableCharge": [
+  "0x1412663e0",
+  "0x141970700"
+ ],
+ "TalismanDegen": [
+  "0x1412663b0",
+  "0x1419706d0"
+ ],
+ "TalismanSummonLightningSpiral": [
+  "0x141266380",
+  "0x1419706a0"
+ ],
+ "Taunt": [
+  "0x141970670"
+ ],
+ "TauntTarget": [
+  "0x141266350",
+  "0x141970640"
+ ],
+ "Teleport": [
+  "0x141266320",
+  "0x141970610"
+ ],
+ "TeleportExplodeKill": [
+  "0x14126f140",
+  "0x14197a150"
+ ],
+ "TeleportStrike": [
+  "0x1412662f0",
+  "0x1419705e0"
+ ],
+ "TemporalAnomalySkill": [
+  "0x14126ed50",
+  "0x141978d40"
+ ],
+ "TemporalChains": [
+  "0x1412662c0",
+  "0x1419705b0"
+ ],
+ "TentacleSmash": [
+  "0x14126d310",
+  "0x141978d70"
+ ],
+ "TeslaSphere": [
+  "0x141265240"
+ ],
+ "TetheringArrow": [
+  "0x14126ede0",
+  "0x141979df0"
+ ],
+ "ThrowFlask": [
+  "0x14126fce0",
+  "0x14197aea0"
+ ],
+ "ThrowFlaskPoison": [
+  "0x14126fcb0",
+  "0x14197ae70"
+ ],
+ "ThrowRandomWeapon": [
+  "0x141266290",
+  "0x141970580"
+ ],
+ "ThrownShieldProjectile": [
+  "0x141266260",
+  "0x141970550"
+ ],
+ "ThrownWeaponProjectile": [
+  "0x141266230",
+  "0x141970520"
+ ],
+ "TigerSpiritFangs": [
+  "0x14126d3a0"
+ ],
+ "TigerSpiritLacerate": [
+  "0x14126d3d0"
+ ],
+ "TigerSpiritTeleportSlam": [
+  "0x14126d400"
+ ],
+ "TituciusComboAttack": [
+  "0x141266200",
+  "0x1419704f0"
+ ],
+ "ToggleBuff": [
+  "0x14126f830",
+  "0x14197a870"
+ ],
+ "ToraMonsterTrap": [
+  "0x14126d430"
+ ],
+ "TormentSpiritFlee": [
+  "0x1419704c0"
+ ],
+ "TormentSpiritPause": [
+  "0x141970490"
+ ],
+ "TormentedSpiritTether": [
+  "0x14126e690"
+ ],
+ "Tornado": [
+  "0x14197af90"
+ ],
+ "TornadoShot": [
+  "0x1412661d0",
+  "0x141970460"
+ ],
+ "TotemAncestorMelee": [
+  "0x1412661a0",
+  "0x141970430"
+ ],
+ "TotemAuraLifeRegen": [
+  "0x141970400"
+ ],
+ "TotemConsumeCorpse": [
+  "0x141266170",
+  "0x1419703d0"
+ ],
+ "TotemEarthquake": [
+  "0x141266140",
+  "0x1419703a0"
+ ],
+ "TotemFireSpray": [
+  "0x141266110",
+  "0x141970370"
+ ],
+ "TotemMortar": [
+  "0x14126edb0",
+  "0x141979dc0"
+ ],
+ "TotemShotgun": [
+  "0x14126ed80",
+  "0x141979d90"
+ ],
+ "TotemSnipe": [
+  "0x1412660e0",
+  "0x141970340"
+ ],
+ "TotemTaunt": [
+  "0x1412660b0",
+  "0x141970310"
+ ],
+ "TownPortal": [
+  "0x1419702e0"
+ ],
+ "TrackingSlam": [
+  "0x14126f7d0",
+  "0x14197a810"
+ ],
+ "Transform": [
+  "0x14126ee70",
+  "0x141979e50"
+ ],
+ "TransitionBeam": [
+  "0x141977630"
+ ],
+ "TransitionObject": [
+  "0x1419702b0"
+ ],
+ "TrapBeartrap": [
+  "0x141266080",
+  "0x141970250"
+ ],
+ "TrapBlade": [
+  "0x1419701f0"
+ ],
+ "TrapBreachPhysical": [
+  "0x141266050",
+  "0x141970220"
+ ],
+ "TrapConvert": [
+  "0x141266020",
+  "0x1419701c0"
+ ],
+ "TrapGroundCausticCloud": [
+  "0x141265ff0",
+  "0x141970190"
+ ],
+ "TrapGroundFire": [
+  "0x141265fc0",
+  "0x141970160"
+ ],
+ "TrapGroundIce": [
+  "0x141265f90",
+  "0x141970130"
+ ],
+ "TrapGroundSmoke": [
+  "0x141265f60",
+  "0x141970100"
+ ],
+ "TrapIceRune": [
+  "0x141265f30",
+  "0x1419700d0"
+ ],
+ "TraumaStrike": [
+  "0x14126fc50",
+  "0x14197ae10"
+ ],
+ "TrialmasterChaosShrine": [
+  "0x14197a9f0"
+ ],
+ "TrialmasterTetherSpike": [
+  "0x14197aa20"
+ ],
+ "TrialmasterTimestop": [
+  "0x14126f9b0",
+  "0x14197a9c0"
+ ],
+ "TriggerBeam": [
+  "0x14126d910",
+  "0x141979070"
+ ],
+ "TriggerCascade": [
+  "0x1419700a0"
+ ],
+ "TriggerCharge": [
+  "0x141265f00",
+  "0x141970070"
+ ],
+ "TriggerKaomArcherSpawners": [
+  "0x141970040"
+ ],
+ "TriggerKaomSkullSpawners": [
+  "0x141970010"
+ ],
+ "TriggerLink": [
+  "0x14126fe00"
+ ],
+ "TriggerProjectileSpell": [
+  "0x141265ed0",
+  "0x14196ffe0"
+ ],
+ "TriggerSigil": [
+  "0x14126f200",
+  "0x14197a1e0"
+ ],
+ "TriggerSpawners": [
+  "0x14196ffb0"
+ ],
+ "TriggerWave": [
+  "0x141978920"
+ ],
+ "Triggerbots": [
+  "0x141270100",
+  "0x14197b170"
+ ],
+ "TriggeredCleave": [
+  "0x141265ea0",
+  "0x14196ff80"
+ ],
+ "TriggeredClone": [
+  "0x14196ff50"
+ ],
+ "TriggeredConsecrate": [
+  "0x141265e70",
+  "0x14196ff20"
+ ],
+ "TriggeredExplosion": [
+  "0x141265e40",
+  "0x14196fef0"
+ ],
+ "TriggeredGhostCannons": [
+  "0x141270d00"
+ ],
+ "TriggeredLightningCones": [
+  "0x141265e10",
+  "0x14196fec0"
+ ],
+ "TriggeredLightningWeaponSpiral": [
+  "0x141265de0",
+  "0x14196fe90"
+ ],
+ "TriggeredLivingLightning": [
+  "0x14197bad0"
+ ],
+ "TriggeredThunderbolt": [
+  "0x141265db0",
+  "0x14196fe60"
+ ],
+ "TrioAddDoedreStack": [
+  "0x141265d80",
+  "0x14196fe30"
+ ],
+ "TukohamaSlam": [
+  "0x141265d50",
+  "0x14196fe00"
+ ],
+ "TukohamaSunder": [
+  "0x141265d20",
+  "0x14196fdd0"
+ ],
+ "TukohamaTotemShield": [
+  "0x141265cf0",
+  "0x14196fda0"
+ ],
+ "UnholyTrioBallLightning": [
+  "0x14126cdd0"
+ ],
+ "UnholyTrioHide": [
+  "0x141265cc0",
+  "0x14196fd70"
+ ],
+ "UniqueAnimateWeapon": [
+  "0x14196fd40"
+ ],
+ "UnleashPower": [
+  "0x1412705b0"
+ ],
+ "UpgradeMinion": [
+  "0x141270160",
+  "0x14197b1d0"
+ ],
+ "Upheaval": [
+  "0x141265c90",
+  "0x14196fd10"
+ ],
+ "UpheavalToTarget": [
+  "0x141265c60",
+  "0x14196fce0"
+ ],
+ "UtulaRemoteSlam": [
+  "0x141265c30",
+  "0x14196fcb0"
+ ],
+ "VaalAncestralWarchief": [
+  "0x14126da30",
+  "0x141979160"
+ ],
+ "VaalArcticArmour": [
+  "0x1412700d0",
+  "0x14197b140"
+ ],
+ "VaalAuraArmour": [
+  "0x141265c00",
+  "0x14196fc80"
+ ],
+ "VaalAuraDodge": [
+  "0x14196fc50"
+ ],
+ "VaalAuraElementalDamageHealing": [
+  "0x14196fc20"
+ ],
+ "VaalAuraEnergyShield": [
+  "0x14196fbf0"
+ ],
+ "VaalAuraLifeRegen": [
+  "0x141265bd0",
+  "0x14196fbc0"
+ ],
+ "VaalAuraNoManaCost": [
+  "0x141265ba0",
+  "0x14196fb90"
+ ],
+ "VaalAuraSpeed": [
+  "0x141265b70",
+  "0x14196fb60"
+ ],
+ "VaalBladeVortex": [
+  "0x14126d880"
+ ],
+ "VaalBlight": [
+  "0x141265b40",
+  "0x14196fb30"
+ ],
+ "VaalBloodScythe": [
+  "0x1412701c0",
+  "0x14197b110"
+ ],
+ "VaalBreach": [
+  "0x14196fb00"
+ ],
+ "VaalCausticArrow": [
+  "0x1412700a0",
+  "0x14197b080"
+ ],
+ "VaalChargedAttack": [
+  "0x1412702b0",
+  "0x14197b320"
+ ],
+ "VaalChargedBlast": [
+  "0x141265b10",
+  "0x14196fad0"
+ ],
+ "VaalCloud": [
+  "0x14196faa0"
+ ],
+ "VaalColdSnap": [
+  "0x141265ab0",
+  "0x14196fa70"
+ ],
+ "VaalCyclone": [
+  "0x141265a80",
+  "0x14196fa40"
+ ],
+ "VaalDistanceScaledGroundSlam": [
+  "0x141265a50",
+  "0x14196fa10"
+ ],
+ "VaalDoubleStrike": [
+  "0x141265a20",
+  "0x14196f9e0"
+ ],
+ "VaalDoubleStrikeTwo": [
+  "0x1412659f0",
+  "0x14196f9b0"
+ ],
+ "VaalEarthquake": [
+  "0x14126d7f0",
+  "0x141979010"
+ ],
+ "VaalEarthquakeFootstep": [
+  "0x14126db50",
+  "0x141979250"
+ ],
+ "VaalGlacialHammer": [
+  "0x1412659c0",
+  "0x14196f980"
+ ],
+ "VaalGroundSlam": [
+  "0x141265990",
+  "0x14196f950"
+ ],
+ "VaalHeavyStrike": [
+  "0x141265960",
+  "0x14196f920"
+ ],
+ "VaalIceShot": [
+  "0x141270190",
+  "0x14197b200"
+ ],
+ "VaalLightningArrow": [
+  "0x141270130",
+  "0x14197b1a0"
+ ],
+ "VaalLightningStrike": [
+  "0x141265930",
+  "0x14196f8f0"
+ ],
+ "VaalLightningWarp": [
+  "0x141265900",
+  "0x14196f8c0"
+ ],
+ "VaalNewLightningStrike": [
+  "0x14126d850",
+  "0x141979040"
+ ],
+ "VaalOfferingOffensive": [
+  "0x1412658d0",
+  "0x14196f890"
+ ],
+ "VaalRighteousFire": [
+  "0x1412658a0",
+  "0x14196f860"
+ ],
+ "VaalRighteousFireDuration": [
+  "0x141265870",
+  "0x14196f830"
+ ],
+ "VaalStormCall": [
+  "0x141265840",
+  "0x14196f800"
+ ],
+ "VaalSummonSkeletons": [
+  "0x141265810",
+  "0x14196f7d0"
+ ],
+ "VaalThrownWeapon": [
+  "0x1412657e0",
+  "0x14196f7a0"
+ ],
+ "VanishingAmbush": [
+  "0x14126fb90",
+  "0x14197acf0"
+ ],
+ "ViciousHexExplosion": [
+  "0x14126f590",
+  "0x14197a600"
+ ],
+ "VikingUpheaval": [
+  "0x1412657b0",
+  "0x14196f770"
+ ],
+ "VilentaBombToss": [
+  "0x14126d490"
+ ],
+ "VilentaGasMortar": [
+  "0x14126ce60"
+ ],
+ "VilentaPillarHop": [
+  "0x14126ce90"
+ ],
+ "VilentaReflection": [
+  "0x14126ce30"
+ ],
+ "VinktarHide": [
+  "0x141265780",
+  "0x14196f740"
+ ],
+ "VinktarLightningBond": [
+  "0x141265750",
+  "0x14196f710"
+ ],
+ "ViperStrike": [
+  "0x141265720"
+ ],
+ "VirulentArrow": [
+  "0x14126dca0",
+  "0x141979460"
+ ],
+ "VoidGaze": [
+  "0x1412656f0",
+  "0x14196f6e0"
+ ],
+ "VoidShot": [
+  "0x14126d2e0",
+  "0x141978ce0"
+ ],
+ "Voidburst": [
+  "0x14126fa40",
+  "0x14197ab70"
+ ],
+ "VolatileDead": [
+  "0x1412656c0"
+ ],
+ "VolatileDeadDetonate": [
+  "0x141265690"
+ ],
+ "VolatileWormholeSlam": [
+  "0x141265660",
+  "0x14196f6b0"
+ ],
+ "VolcanicSlam": [
+  "0x141270070"
+ ],
+ "VollCharge": [
+  "0x141265630",
+  "0x14196f680"
+ ],
+ "VollReviveUndead": [
+  "0x141265600",
+  "0x14196f650"
+ ],
+ "VollSlam": [
+  "0x1412655d0"
+ ],
+ "Vortex": [
+  "0x14196f620"
+ ],
+ "Vulnerability": [
+  "0x1412655a0",
+  "0x14196f5f0"
+ ],
+ "Vulnerable": [
+  "0x14196f5c0"
+ ],
+ "VultureTakeoff": [
+  "0x14196f590"
+ ],
+ "Wait": [
+  "0x14196f560"
+ ],
+ "WalkEmerge": [
+  "0x141265570",
+  "0x14196f530"
+ ],
+ "WalkingDoubleSlash": [
+  "0x141265540"
+ ],
+ "WandStrike": [
+  "0x141265510",
+  "0x14196f500"
+ ],
+ "WandTeleport": [
+  "0x1412654e0",
+  "0x14196f4d0"
+ ],
+ "WashedUp": [
+  "0x1419784d0"
+ ],
+ "WaterSphere": [
+  "0x14126f7a0",
+  "0x14197a7e0"
+ ],
+ "WaterVortex": [
+  "0x1412654b0"
+ ],
+ "WeaponTrap": [
+  "0x14126fbf0",
+  "0x14197adb0"
+ ],
+ "WhirlingCharge": [
+  "0x141265480",
+  "0x14196f4a0"
+ ],
+ "WhirlingLeap": [
+  "0x141265450",
+  "0x14196f470"
+ ],
+ "Windstorm": [
+  "0x1412709a0",
+  "0x14197bb30"
+ ],
+ "Wither": [
+  "0x1412653f0",
+  "0x14196f440"
+ ],
+ "WitherChannelled": [
+  "0x141265420",
+  "0x14196f410"
+ ],
+ "YeenaFireBreath": [
+  "0x14196f3e0"
+ ],
+ "ZanaDisruptPortal": [
+  "0x1412653c0",
+  "0x14196f3b0"
+ ],
+ "ZanaExtendShield": [
+  "0x141265390",
+  "0x14196f380"
+ ],
+ "ZanaInfluenceNova": [
+  "0x1412705e0",
+  "0x14197b6e0"
+ ],
+ "ZanaPlayerBubble": [
+  "0x141265360",
+  "0x14196f350"
+ ],
+ "ZanaRetreat": [
+  "0x141265330",
+  "0x14196f320"
+ ],
+ "ZigZagProjectile": [
+  "0x14126efc0",
+  "0x141979f70"
+ ],
+ "ZombieBossExtract": [
+  "0x14126ca40",
+  "0x1419784a0"
+ ]
+}

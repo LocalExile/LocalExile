@@ -1,0 +1,614 @@
+13032 .ot files extracted from the GGPK
+
+MonsterVarieties rows                     : 10691
+  BossHealthBar = 1                       : 185
+  rows whose BaseMonsterTypeIndex .ot is in the GGPK: 10691
+
+=== Metadata/Monsters/BossLifeBar
+  varieties whose .ot chain reaches it   : 247
+    BossHealthBar = 1                    : 181
+    BossHealthBar = 0                    : 66
+  BossHealthBar=1 rows NOT reaching it   : 4
+  -- the rows that reach it --
+     row    150 bar=1  Metadata/Monsters/Brute/BossBrute
+              metadata/monsters/brute/brute > metadata/monsters/monster > metadata/monsters/bosslight > metadata/monsters/bosslifebar
+     row    153 bar=1  Metadata/Monsters/Brute/BossBruteGAUNTLET
+              metadata/monsters/brute/gauntlet/brutegaunlet > metadata/monsters/monster > metadata/monsters/bosslight > metadata/monsters/bosslifebar
+     row    158 bar=1  Metadata/Monsters/IncaShadowBoss/BossIncaShadow
+              metadata/monsters/incashadowboss/incashadowboss > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row    159 bar=0  Metadata/Monsters/IncaShadowBoss/BossIncaShadowStandalone
+              metadata/monsters/incashadowboss/incashadowbossstandalone > metadata/monsters/actboss > metadata/monsters/standalonemonster > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row    160 bar=1  Metadata/Monsters/IncaShadowBoss/BossIncaShadowGauntlet__
+              metadata/monsters/incashadowboss/incashadowboss_gauntlet > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row    162 bar=1  Metadata/Monsters/seawitchillusion/BossMerveil
+              metadata/monsters/seawitchillusion/merveil > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row    163 bar=1  Metadata/Monsters/seawitchillusion/BossMerveilGauntlet
+              metadata/monsters/seawitchillusion/merveilgauntlet > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row    164 bar=1  Metadata/Monsters/Seawitch/BossMerveil2
+              metadata/monsters/seawitch/seawitchboss > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row    165 bar=1  Metadata/Monsters/Seawitch/BossMerveil2Gauntlet
+              metadata/monsters/seawitch/seawitchbossgauntlet > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row    541 bar=0  Metadata/Monsters/ShieldCrabs/ShieldCrabBossSlowAura
+              metadata/monsters/shieldcrabs/dweller/crabcoconutboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row    550 bar=0  Metadata/Monsters/Skeletons/SkeletonBossFairgraves
+              metadata/monsters/skeletons/skeletonbossemerge > metadata/monsters/skeletons/skeleton > metadata/monsters/bosslifebar > metadata/monsters/monsterignoremeleepatternrange > metadata/monsters/monster
+     row    551 bar=0  Metadata/Monsters/Skeletons/SkeletonBossFairgravesDeepwater
+              metadata/monsters/skeletons/skeletonbossemergedeepwater > metadata/monsters/skeletons/skeleton > metadata/monsters/bosslifebar > metadata/monsters/monsterignoremeleepatternrange > metadata/monsters/monster
+     row    979 bar=1  Metadata/Monsters/Spiders/SpiderBossWeaver
+              metadata/monsters/spiders/spiderboss/spiderboss > metadata/monsters/spiders/spider > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row    984 bar=1  Metadata/Monsters/Spiders/SpiderBossWeaverGauntlet
+              metadata/monsters/spiders/spiderboss/spiderboss > metadata/monsters/spiders/spider > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   1160 bar=0  Metadata/Monsters/ZombieBoss/ZombieBossHillock
+              metadata/monsters/zombieboss/zombieboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   1161 bar=1  Metadata/Monsters/ZombieBoss/ZombieBossHillockGauntlet
+              metadata/monsters/zombieboss/zombiebossgauntlet > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   1162 bar=1  Metadata/Monsters/ZombieBoss/ZombieBossHillockSpecialEvent_
+              metadata/monsters/zombieboss/zombiebossspecialevent > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   1163 bar=1  Metadata/Monsters/ZombieBoss/ZombieBossHillockSpecialEventGauntlet
+              metadata/monsters/zombieboss/zombiebossspecialeventgauntlet > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   1166 bar=1  Metadata/Monsters/ZombieBoss/ZombieBossHillockNormal
+              metadata/monsters/zombieboss/zombieboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   1421 bar=1  Metadata/Monsters/Axis/PietyBoss
+              metadata/monsters/axis/piety/pietyboss > metadata/monsters/axis/axiscaster > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   1423 bar=1  Metadata/Monsters/Axis/PietyBossGauntlet
+              metadata/monsters/axis/piety/gauntlet/pietybossgauntlet > metadata/monsters/axis/axiscaster > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   1424 bar=0  Metadata/Monsters/Axis/PietyEscape
+              metadata/monsters/axis/piety/pietyescape > metadata/monsters/axis/axiscaster > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   1425 bar=1  Metadata/Monsters/Axis/PietyBeastBoss
+              metadata/monsters/axis/piety/pietybeastboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   1428 bar=1  Metadata/Monsters/Axis/PietyBeastBossGauntlet
+              metadata/monsters/axis/piety/gauntlet/pietybeastbossgauntlet > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   1459 bar=1  Metadata/Monsters/Brute/BossBrute2Gauntlet
+              metadata/monsters/brute/gauntlet/kolegauntlet > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   1610 bar=1  Metadata/Monsters/InsectSpawner/InsectSpawnerParasiteBoss
+              metadata/monsters/insectspawner/puppetmistress > metadata/monsters/insectspawner/insectspawner > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   1678 bar=1  Metadata/Monsters/Pope/Pope
+              metadata/monsters/pope/pope > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   1679 bar=1  Metadata/Monsters/Pope/PopeGauntlet
+              metadata/monsters/pope/gauntlet/popegauntlet > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   1688 bar=1  Metadata/Monsters/Dominusdemon/Dominusdemon
+              metadata/monsters/dominusdemon/dominusdemon > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   1690 bar=1  Metadata/Monsters/Dominusdemon/DominusdemonGAUNTLET_
+              metadata/monsters/dominusdemon/gauntlet/dominusdemongauntlet > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   3415 bar=1  Metadata/Monsters/DemonBosses/DemonBoss1/DemonBoss1
+              metadata/monsters/demonbosses/demonboss1/demonboss1 > metadata/monsters/demonbosses/demonboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   3416 bar=1  Metadata/Monsters/DemonBosses/DemonBoss2/DemonBoss2
+              metadata/monsters/demonbosses/demonboss2/demonboss2 > metadata/monsters/demonbosses/demonboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   3417 bar=1  Metadata/Monsters/DemonBosses/DemonBoss3/DemonBoss3
+              metadata/monsters/demonbosses/demonboss3/demonboss3 > metadata/monsters/demonbosses/demonboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   3418 bar=0  Metadata/Monsters/DemonBosses/DemonBoss1/DemonBoss1Map
+              metadata/monsters/demonbosses/demonboss1/demonboss1map > metadata/monsters/demonbosses/demonboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   3421 bar=0  Metadata/Monsters/DemonBosses/DemonBoss2/DemonBoss2Map
+              metadata/monsters/demonbosses/demonboss2/demonboss2map > metadata/monsters/demonbosses/demonboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   3424 bar=0  Metadata/Monsters/DemonBosses/DemonBoss3/DemonBoss3Map
+              metadata/monsters/demonbosses/demonboss3/demonboss3map > metadata/monsters/demonbosses/demonboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   3438 bar=1  Metadata/Monsters/IncaShadowBoss/BossIncaShadowAtziri
+              metadata/monsters/incashadowboss/incashadowbossatziri > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   3448 bar=1  Metadata/Monsters/Atziri/Atziri
+              metadata/monsters/atziri/atziri > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   3600 bar=1  Metadata/Monsters/Atziri/Atziri2
+              metadata/monsters/atziri/atziri > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   3602 bar=1  Metadata/Monsters/Atziri/Atziri2Gauntlet
+              metadata/monsters/atziri/atzirigauntlet > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   4270 bar=1  Metadata/Monsters/Kaom/KaomBoss
+              metadata/monsters/kaom/kaom > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   4271 bar=1  Metadata/Monsters/Kaom/KaomBossGauntlet
+              metadata/monsters/kaom/kaomgauntlet > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   4273 bar=0  Metadata/Monsters/Kaom/KaomBossMerciless
+              metadata/monsters/kaom/kaom > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   4334 bar=1  Metadata/Monsters/Daresso/DaressoBoss
+              metadata/monsters/daresso/daresso > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   4336 bar=0  Metadata/Monsters/Daresso/DaressoBossMerciless
+              metadata/monsters/daresso/daresso > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   4344 bar=1  Metadata/Monsters/Daresso/DaressoBossGauntlet
+              metadata/monsters/daresso/daressogauntlet > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   4407 bar=1  Metadata/Monsters/Malachai/MalachaiBoss
+              metadata/monsters/malachai/malachai > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   4408 bar=1  Metadata/Monsters/Malachai/MalachaiBossGauntlet
+              metadata/monsters/malachai/malachaigauntlet > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   4409 bar=1  Metadata/Monsters/Malachai/MalachaiBoss2
+              metadata/monsters/malachai/malachai2 > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   4410 bar=1  Metadata/Monsters/Malachai/MalachaiBoss2Gauntlet
+              metadata/monsters/malachai/malachai2gauntlet > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   4803 bar=1  Metadata/Monsters/Labyrinth/LabyrinthBossMaul
+              metadata/monsters/labyrinth/labyrinthboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   4804 bar=1  Metadata/Monsters/Labyrinth/LabyrinthBossOneHandAndShield
+              metadata/monsters/labyrinth/labyrinthboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   4805 bar=1  Metadata/Monsters/Labyrinth/LabyrinthBossDualWield
+              metadata/monsters/labyrinth/labyrinthboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5168 bar=0  Metadata/Monsters/WickerMan/WickerManAvarius
+              metadata/monsters/avariuscasticus/avariuscasticus > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5169 bar=0  Metadata/Monsters/AtlasBosses/PhoenixBoss
+              metadata/monsters/atlasbosses/atlasbossphoenix > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5170 bar=0  Metadata/Monsters/AtlasBosses/PhoenixBossStandalone
+              metadata/monsters/atlasbosses/atlasbossphoenixstandalone > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/standalonemapboss > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/standalonemonster
+     row   5171 bar=0  Metadata/Monsters/AtlasBosses/PhoenixBossStandaloneScarab
+              metadata/monsters/atlasbosses/atlasbossphoenixstandalone > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/standalonemapboss > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/standalonemonster
+     row   5172 bar=0  Metadata/Monsters/AtlasBosses/PhoenixBossStandaloneGauntlet
+              metadata/monsters/atlasbosses/atlasbossphoenixstandalone > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/standalonemapboss > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/standalonemonster
+     row   5176 bar=0  Metadata/Monsters/AtlasBosses/HydraBoss
+              metadata/monsters/atlasbosses/atlasbosshydra > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5177 bar=0  Metadata/Monsters/AtlasBosses/HydraBossStandalone
+              metadata/monsters/atlasbosses/atlasbosshydrastandalone > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/standalonemapboss > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/standalonemonster
+     row   5178 bar=0  Metadata/Monsters/AtlasBosses/HydraBossStandaloneScarab
+              metadata/monsters/atlasbosses/atlasbosshydrastandalone > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/standalonemapboss > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/standalonemonster
+     row   5179 bar=0  Metadata/Monsters/AtlasBosses/HydraBossStandaloneGauntlet
+              metadata/monsters/atlasbosses/atlasbosshydrastandalone > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/standalonemapboss > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/standalonemonster
+     row   5182 bar=0  Metadata/Monsters/AtlasBosses/MinotaurBoss
+              metadata/monsters/atlasbosses/atlasbossminotaur > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5183 bar=0  Metadata/Monsters/AtlasBosses/MinotaurBossStandalone
+              metadata/monsters/atlasbosses/atlasbossminotaurstandalone > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/standalonemapboss > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/standalonemonster
+     row   5184 bar=0  Metadata/Monsters/AtlasBosses/MinotaurBossStandaloneScarab
+              metadata/monsters/atlasbosses/atlasbossminotaurstandalone > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/standalonemapboss > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/standalonemonster
+     row   5185 bar=0  Metadata/Monsters/AtlasBosses/MinotaurBossStandaloneGauntlet
+              metadata/monsters/atlasbosses/atlasbossminotaurstandalone > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/standalonemapboss > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/standalonemonster
+     row   5187 bar=0  Metadata/Monsters/AtlasBosses/ChimeraBoss
+              metadata/monsters/atlasbosses/atlasbosschimera > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5188 bar=0  Metadata/Monsters/AtlasBosses/ChimeraBossStandalone
+              metadata/monsters/atlasbosses/atlasbosschimerastandalone > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/standalonemapboss > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/standalonemonster
+     row   5189 bar=0  Metadata/Monsters/AtlasBosses/ChimeraBossStandaloneScarab
+              metadata/monsters/atlasbosses/atlasbosschimerastandalone > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/standalonemapboss > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/standalonemonster
+     row   5190 bar=0  Metadata/Monsters/AtlasBosses/ChimeraBossStandaloneGauntlet
+              metadata/monsters/atlasbosses/atlasbosschimerastandalone > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/standalonemapboss > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/standalonemonster
+     row   5276 bar=1  Metadata/Monsters/AtlasBosses/TheShaperBoss
+              metadata/monsters/atlasbosses/theshaper/theshaper > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5279 bar=1  Metadata/Monsters/AtlasBosses/TheShaperBossGauntlet
+              metadata/monsters/atlasbosses/theshaper/gauntlet/theshaper > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5281 bar=1  Metadata/Monsters/AtlasBosses/TheShaperBossUberElder
+              metadata/monsters/atlasbosses/theshaper/theshaperuber > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5282 bar=0  Metadata/Monsters/AtlasBosses/TheShaperBossElderEncounter
+              metadata/monsters/atlasbosses/theshaper/theshaperelderencounter > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5283 bar=0  Metadata/Monsters/AtlasBosses/TheShaperBossBeamOnly
+              metadata/monsters/atlasbosses/theshaper/theshaperfragment > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5284 bar=0  Metadata/Monsters/AtlasBosses/TheShaperBossProjectilesOnly
+              metadata/monsters/atlasbosses/theshaper/theshaperfragment > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5287 bar=0  Metadata/Monsters/AtlasBosses/TheShaperBossMeleeOnly
+              metadata/monsters/atlasbosses/theshaper/theshaperfragment > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5431 bar=1  Metadata/Monsters/BreachBosses/BreachBossFireMap
+              metadata/monsters/breachbosses/breachbossfire > metadata/monsters/breachbosses/breachboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5434 bar=1  Metadata/Monsters/BreachBosses/BreachBossColdMap
+              metadata/monsters/breachbosses/breachbosscold > metadata/monsters/breachbosses/breachboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5437 bar=1  Metadata/Monsters/BreachBosses/BreachBossLightningMap
+              metadata/monsters/breachbosses/breachbosslightning > metadata/monsters/breachbosses/breachboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5440 bar=1  Metadata/Monsters/BreachBosses/BreachBossPhysicalMap
+              metadata/monsters/breachbosses/breachbossphysical > metadata/monsters/breachbosses/breachboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5443 bar=1  Metadata/Monsters/BreachBosses/BreachBossChaosMap
+              metadata/monsters/breachbosses/breachbosschaos > metadata/monsters/breachbosses/breachboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5466 bar=1  Metadata/Monsters/AvariusCasticus/AvariusCasticus
+              metadata/monsters/avariuscasticus/avariuscasticus > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5469 bar=1  Metadata/Monsters/AvariusCasticus/AvariusCasticusWickerman
+              metadata/monsters/avariuscasticus/avariuscasticuswickerman > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5471 bar=1  Metadata/Monsters/AvariusCasticus/AvariusCasticusWickermanGauntlet
+              metadata/monsters/avariuscasticus/avariuscasticuswickermangauntlet > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5475 bar=1  Metadata/Monsters/AvariusCasticus/AvariusCasticusDivine
+              metadata/monsters/avariuscasticus/avariuscasticusdivine > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5482 bar=1  Metadata/Monsters/Brute/BruteTower
+              metadata/monsters/brute/brutetower > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5488 bar=1  Metadata/Monsters/Shavronne/ShavronneTower
+              metadata/monsters/shavronne/shavronnetower > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5493 bar=1  Metadata/Monsters/BrineKing/BrineKing
+              metadata/monsters/brineking/brineking > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5494 bar=1  Metadata/Monsters/BrineKing/BrineKingGauntlet
+              metadata/monsters/brineking/brinekinggauntlet > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5536 bar=1  Metadata/Monsters/Doedre/DoedreSewers
+              metadata/monsters/doedre/doedresewers > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5642 bar=1  Metadata/Monsters/LunarisSolaris/Lunaris
+              metadata/monsters/lunarissolaris/lunaris > metadata/monsters/lunarissolaris/lunarissolarisbase > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5666 bar=1  Metadata/Monsters/LunarisSolaris/Solaris
+              metadata/monsters/lunarissolaris/solaris > metadata/monsters/lunarissolaris/lunarissolarisbase > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5692 bar=1  Metadata/Monsters/Maligaro/Maligaro2
+              metadata/monsters/maligaro/maligaro2 > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5697 bar=1  Metadata/Monsters/Maligaro/Maligaro2Gauntlet
+              metadata/monsters/maligaro/maligaro2 > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5724 bar=1  Metadata/Monsters/Ralakesh/Greust/Greust
+              metadata/monsters/ralakesh/banditlordbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5731 bar=0  Metadata/Monsters/Ralakesh/Oak/Oak
+              metadata/monsters/ralakesh/banditlordbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5734 bar=0  Metadata/Monsters/Ralakesh/Alira/Alira
+              metadata/monsters/ralakesh/banditlordbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5737 bar=0  Metadata/Monsters/Ralakesh/Kraityn/Kraityn
+              metadata/monsters/ralakesh/kraityn/banditlordkraityn > metadata/monsters/ralakesh/banditlordbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5740 bar=1  Metadata/Monsters/VaalSpiderGod/Arakaali
+              metadata/monsters/arakaali/arakaaliboss > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5742 bar=1  Metadata/Monsters/VaalSpiderGod/ArakaaliGauntlet_
+              metadata/monsters/arakaali/gauntlet/arakaalibossgauntlet > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5747 bar=1  Metadata/Monsters/KitavaBoss/Kitava1
+              metadata/monsters/kitavaboss/kitava1 > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5748 bar=1  Metadata/Monsters/KitavaBoss/Kitava1Gauntlet
+              metadata/monsters/kitavaboss/kitava1gauntlet > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5751 bar=1  Metadata/Monsters/KitavaBoss/Kitava2
+              metadata/monsters/kitavaboss/kitava1 > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5752 bar=1  Metadata/Monsters/KitavaBoss/Kitava2Gauntlet
+              metadata/monsters/kitavaboss/kitava1 > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5755 bar=0  Metadata/Monsters/KitavaBoss/Kitava3
+              metadata/monsters/kitavaboss/kitava1 > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5756 bar=1  Metadata/Monsters/KitavaBoss/KitavaFinal
+              metadata/monsters/kitavaboss/kitava1 > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5757 bar=1  Metadata/Monsters/KitavaBoss/KitavaFinalGauntlet___
+              metadata/monsters/kitavaboss/kitavafinalgauntlet > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   5783 bar=1  Metadata/Monsters/Tukohama/Tukohama
+              metadata/monsters/tukohama/tukohama > metadata/monsters/kaomwarrior/kaomwarrior > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   6008 bar=1  Metadata/Monsters/Abberath/Abberath
+              metadata/monsters/abberath/abberath > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6009 bar=1  Metadata/Monsters/Abberath/AbberathGauntlet
+              metadata/monsters/abberath/abberathgauntlet > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6012 bar=1  Metadata/Monsters/Abberath/Abberath2
+              metadata/monsters/abberath/abberath2 > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6013 bar=1  Metadata/Monsters/Abberath/Abberath2Gauntlet
+              metadata/monsters/abberath/abberath2 > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/abberath/abberath2gauntlet
+     row   6047 bar=1  Metadata/Monsters/DespairBear/DespairBear
+              metadata/monsters/despairbear/despairbear > metadata/monsters/beasts/beast > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   6048 bar=1  Metadata/Monsters/DespairBear/DespairBearGauntlet_
+              metadata/monsters/despairbear/despairbeargauntlet > metadata/monsters/beasts/beast > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   6061 bar=1  Metadata/Monsters/Frog/FrogGod/SilverFrog
+              metadata/monsters/frog/froggod/silverfrog > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6103 bar=1  Metadata/Monsters/Garukhan/Garukhan
+              metadata/monsters/garukhan/garukhan > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6159 bar=1  Metadata/Monsters/Doedre/DoedreSoul
+              metadata/monsters/unholytrio/doedresoul > metadata/monsters/unholytrio/unholytriosubboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6164 bar=1  Metadata/Monsters/Doedre/DoedreSoul2
+              metadata/monsters/unholytrio/doedresoul2 > metadata/monsters/unholytrio/unholytriosubboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6169 bar=1  Metadata/Monsters/Shavronne/ShavronneSoul
+              metadata/monsters/unholytrio/shavronnesoul > metadata/monsters/unholytrio/unholytriosubboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6175 bar=1  Metadata/Monsters/Maligaro/MaligaroSoul
+              metadata/monsters/unholytrio/maligarosoul > metadata/monsters/unholytrio/unholytriosubboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6192 bar=1  Metadata/Monsters/UnholyTrio/UnholyTrio
+              metadata/monsters/unholytrio/unholytrio > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6194 bar=1  Metadata/Monsters/UnholyTrio/UnholyTrioGauntlet
+              metadata/monsters/unholytrio/unholytriogauntlet > metadata/monsters/actboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6211 bar=1  Metadata/Monsters/GeneralAdus/GeneralAdus
+              metadata/monsters/generaladus/generaladus > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6275 bar=1  Metadata/Monsters/Shakari/Shakari
+              metadata/monsters/shakari/shakari > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6278 bar=1  Metadata/Monsters/Shakari/Shakari2
+              metadata/monsters/shakari/shakari2 > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6359 bar=1  Metadata/Monsters/ReligiousTemplar/AbyssLichBoss1
+              metadata/monsters/religioustemplar/abysslichboss/abysslichboss1 > metadata/monsters/religioustemplar/abysslichboss/abysslichbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6361 bar=1  Metadata/Monsters/ReligiousTemplar/AbyssLichBoss2
+              metadata/monsters/religioustemplar/abysslichboss/abysslichboss2 > metadata/monsters/religioustemplar/abysslichboss/abysslichbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6363 bar=1  Metadata/Monsters/ReligiousTemplar/AbyssLichBoss3
+              metadata/monsters/religioustemplar/abysslichboss/abysslichboss3 > metadata/monsters/leaguedelve/citybosses/delvecitybosses > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6365 bar=0  Metadata/Monsters/AtlasBosses/TheElder/ElderGuardian1
+              metadata/monsters/atlasbosses/theelder/elderguardian1 > metadata/monsters/atlasbosses/theelder/elderguardians > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6368 bar=0  Metadata/Monsters/AtlasBosses/TheElder/ElderGuardian2
+              metadata/monsters/atlasbosses/theelder/elderguardian2 > metadata/monsters/atlasbosses/theelder/elderguardians > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6371 bar=0  Metadata/Monsters/AtlasBosses/TheElder/ElderGuardian3
+              metadata/monsters/atlasbosses/theelder/elderguardian3 > metadata/monsters/atlasbosses/theelder/elderguardians > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6375 bar=0  Metadata/Monsters/AtlasBosses/TheElder/ElderGuardian4_
+              metadata/monsters/atlasbosses/theelder/elderguardian4 > metadata/monsters/atlasbosses/theelder/elderguardians > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6378 bar=1  Metadata/Monsters/AtlasBosses/TheElder/TheElder
+              metadata/monsters/atlasbosses/theelder/theelder > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6381 bar=1  Metadata/Monsters/AtlasBosses/TheElder/TheElderGauntlet
+              metadata/monsters/atlasbosses/theelder/gauntlet/theeldergauntlet > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6384 bar=1  Metadata/Monsters/AtlasBosses/TheElder/TheElderUber
+              metadata/monsters/atlasbosses/theelder/theelderuber > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6385 bar=1  Metadata/Monsters/AtlasBosses/TheElder/TheElderUberGauntlet
+              metadata/monsters/atlasbosses/theelder/theelderuber > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/atlasbosses/theelder/gauntlet/uberelderinheritgauntlet
+     row   6510 bar=1  Metadata/Monsters/LeagueBestiary/MarakethBirdSpiritBoss
+              metadata/monsters/leaguebestiary/avians/marakethbirdbestiaryspiritboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6557 bar=1  Metadata/Monsters/LeagueBestiary/TigerBestiarySpiritBoss
+              metadata/monsters/leaguebestiary/cats/tigerbestiaryspiritboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6565 bar=1  Metadata/Monsters/LeagueBestiary/NessaCrabBestiarySpiritBoss
+              metadata/monsters/leaguebestiary/crustaceans/nessacrabspiritboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6591 bar=1  Metadata/Monsters/LeagueBestiary/SpiderPlatedBestiarySpiritBoss
+              metadata/monsters/leaguebestiary/arachnids/spiderplatedbestiaryspiritboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6592 bar=1  Metadata/Monsters/LeagueBestiary/SpiderPlatedBestiarySpiritBossMine
+              metadata/monsters/leaguebestiary/arachnids/spiderplatedbestiaryspiritbossmine > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6686 bar=1  Metadata/Monsters/Vilenta/Vilenta
+              metadata/monsters/vilenta/vilenta > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   6714 bar=1  Metadata/Monsters/LeagueIncursion/VaalSaucerBoss
+              metadata/monsters/leagueincursion/vaalsaucerboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   7072 bar=1  Metadata/Monsters/LeagueDelve/VaalCityBoss
+              metadata/monsters/leaguedelve/citybosses/delvevaalcityboss > metadata/monsters/leaguedelve/citybosses/delvecitybosses > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   7073 bar=1  Metadata/Monsters/LeagueDelve/ProtoVaalCityBoss
+              metadata/monsters/leaguedelve/citybosses/delveprotovaalcityboss > metadata/monsters/leaguedelve/citybosses/delvecitybosses > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   7354 bar=1  Metadata/Monsters/LeagueBetrayal/BetrayalCatarina1
+              metadata/monsters/leaguebetrayal/betrayalcatarina > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   7355 bar=1  Metadata/Monsters/LeagueBetrayal/BetrayalCatarina2
+              metadata/monsters/leaguebetrayal/betrayalcatarinafinal > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   7576 bar=1  Metadata/Monsters/LeagueSynthesis/SynthesisGolemBoss
+              metadata/monsters/leaguesynthesis/synthesisgolemboss > metadata/monsters/leaguesynthesis/synthesisgolembossbase > metadata/monsters/leaguesynthesis/synthesisfinalbossbase > metadata/monsters/leaguesynthesis/synthesismonsterbase > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   7577 bar=1  Metadata/Monsters/LeagueSynthesis/SynthesisGolemBossGauntlet_
+              metadata/monsters/leaguesynthesis/synthesisgolembossgauntlet > metadata/monsters/leaguesynthesis/synthesisgolembossbase > metadata/monsters/leaguesynthesis/synthesisfinalbossbase > metadata/monsters/leaguesynthesis/synthesismonsterbase > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   7578 bar=1  Metadata/Monsters/LeagueSynthesis/SynthesisGolemBoss2
+              metadata/monsters/leaguesynthesis/synthesisgolemboss2 > metadata/monsters/leaguesynthesis/synthesisgolembossbase > metadata/monsters/leaguesynthesis/synthesisfinalbossbase > metadata/monsters/leaguesynthesis/synthesismonsterbase > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   7579 bar=1  Metadata/Monsters/LeagueSynthesis/SynthesisGolemBoss2Gauntlet
+              metadata/monsters/leaguesynthesis/synthesisgolemboss2gauntlet > metadata/monsters/leaguesynthesis/synthesisgolembossbase > metadata/monsters/leaguesynthesis/synthesisfinalbossbase > metadata/monsters/leaguesynthesis/synthesismonsterbase > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   7585 bar=1  Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian1Cortex
+              metadata/monsters/leaguesynthesis/synthesissoulstealerguardian1cortex > metadata/monsters/leaguesynthesis/synthesissoulstealerguardian1standalone > metadata/monsters/leaguesynthesis/synthesissoulstealerguardiancortexbase > metadata/monsters/monster > metadata/monsters/standalonemapboss > metadata/monsters/bosslifebar
+     row   7589 bar=1  Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian2Cortex
+              metadata/monsters/leaguesynthesis/synthesissoulstealerguardian2cortex > metadata/monsters/leaguesynthesis/synthesissoulstealerguardian2standalone > metadata/monsters/leaguesynthesis/synthesissoulstealerguardiancortexbase > metadata/monsters/monster > metadata/monsters/standalonemapboss > metadata/monsters/bosslifebar
+     row   7593 bar=1  Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian3Cortex
+              metadata/monsters/leaguesynthesis/synthesissoulstealerguardian3cortex > metadata/monsters/leaguesynthesis/synthesissoulstealerguardian3standalone > metadata/monsters/leaguesynthesis/synthesissoulstealerguardiancortexbase > metadata/monsters/monster > metadata/monsters/standalonemapboss > metadata/monsters/bosslifebar
+     row   7597 bar=1  Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian4Cortex_
+              metadata/monsters/leaguesynthesis/synthesissoulstealerguardian4cortex > metadata/monsters/leaguesynthesis/synthesissoulstealerguardian4standalone > metadata/monsters/leaguesynthesis/synthesissoulstealerguardiancortexbase > metadata/monsters/monster > metadata/monsters/standalonemapboss > metadata/monsters/bosslifebar
+     row   7598 bar=1  Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBoss
+              metadata/monsters/leaguesynthesis/synthesissoulstealerboss > metadata/monsters/leaguesynthesis/synthesissoulstealerbossbase > metadata/monsters/leaguesynthesis/synthesisfinalbossbase > metadata/monsters/leaguesynthesis/synthesismonsterbase > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   7599 bar=1  Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBossGauntlet
+              metadata/monsters/leaguesynthesis/synthesissoulstealerbossgauntlet > metadata/monsters/leaguesynthesis/synthesissoulstealerbossbase > metadata/monsters/leaguesynthesis/synthesisfinalbossbase > metadata/monsters/leaguesynthesis/synthesismonsterbase > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   7600 bar=1  Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBoss2
+              metadata/monsters/leaguesynthesis/synthesissoulstealerboss2 > metadata/monsters/leaguesynthesis/synthesissoulstealerbossbase > metadata/monsters/leaguesynthesis/synthesisfinalbossbase > metadata/monsters/leaguesynthesis/synthesismonsterbase > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   7601 bar=1  Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBoss2Gauntlet
+              metadata/monsters/leaguesynthesis/synthesissoulstealerboss2gauntlet > metadata/monsters/leaguesynthesis/synthesissoulstealerbossbase > metadata/monsters/leaguesynthesis/synthesisfinalbossbase > metadata/monsters/leaguesynthesis/synthesismonsterbase > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   8232 bar=0  Metadata/Monsters/AtlasExiles/AtlasExile1Apparition
+              metadata/monsters/atlasexiles/atlasexile1apparition > metadata/monsters/atlasexiles/atlasexileapparitionbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8233 bar=0  Metadata/Monsters/AtlasExiles/AtlasExile1ApparitionUber
+              metadata/monsters/atlasexiles/atlasexile1apparition > metadata/monsters/atlasexiles/atlasexileapparitionbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8258 bar=0  Metadata/Monsters/AtlasExiles/AtlasExile2Apparition
+              metadata/monsters/atlasexiles/atlasexile2apparition > metadata/monsters/atlasexiles/atlasexileapparitionbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8259 bar=0  Metadata/Monsters/AtlasExiles/AtlasExile2ApparitionUber
+              metadata/monsters/atlasexiles/atlasexile2apparition > metadata/monsters/atlasexiles/atlasexileapparitionbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8284 bar=0  Metadata/Monsters/AtlasExiles/AtlasExile3Apparition
+              metadata/monsters/atlasexiles/atlasexile3apparition > metadata/monsters/atlasexiles/atlasexileapparitionbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8285 bar=0  Metadata/Monsters/AtlasExiles/AtlasExile3ApparitionUber
+              metadata/monsters/atlasexiles/atlasexile3apparition > metadata/monsters/atlasexiles/atlasexileapparitionbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8314 bar=0  Metadata/Monsters/AtlasExiles/AtlasExile4Apparition
+              metadata/monsters/atlasexiles/atlasexile4apparition > metadata/monsters/atlasexiles/atlasexileapparitionbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8315 bar=0  Metadata/Monsters/AtlasExiles/AtlasExile4ApparitionUber
+              metadata/monsters/atlasexiles/atlasexile4apparition > metadata/monsters/atlasexiles/atlasexileapparitionbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8376 bar=1  Metadata/Monsters/AtlasExiles/AtlasExile5
+              metadata/monsters/atlasexiles/atlasexile5 > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8377 bar=0  Metadata/Monsters/AtlasExiles/AtlasExile5Throne
+              metadata/monsters/atlasexiles/atlasexile5 > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8384 bar=1  Metadata/Monsters/AtlasExiles/AtlasExile5Gauntlet
+              metadata/monsters/atlasexiles/atlasexile5gauntlet > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8442 bar=0  Metadata/Monsters/LeagueAffliction/AfflictionDemonBossPhysicalWild
+              metadata/monsters/leagueaffliction/demons/afflictiondemonphysicalbosswild > metadata/monsters/leagueaffliction/demons/afflictiondemonphysicalboss > metadata/monsters/leagueaffliction/demons/afflictiondemonbosswildbase > metadata/monsters/leagueaffliction/demons/afflictiondemonbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8443 bar=0  Metadata/Monsters/LeagueAffliction/AfflictionDemonBossPhysicalWildOakGauntlet
+              metadata/monsters/leagueaffliction/demons/afflictiondemonphysicalbosswildoakgauntlet > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8444 bar=1  Metadata/Monsters/LeagueAffliction/AfflictionDemonBossPhysical
+              metadata/monsters/leagueaffliction/demons/afflictiondemonphysicalboss > metadata/monsters/leagueaffliction/demons/afflictiondemonbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8445 bar=0  Metadata/Monsters/LeagueAffliction/AfflictionDemonBossFinalWild
+              metadata/monsters/leagueaffliction/demons/afflictiondemonfinalbosswild > metadata/monsters/leagueaffliction/demons/afflictiondemonfinalboss > metadata/monsters/leagueaffliction/demons/afflictiondemonbosswildbase > metadata/monsters/leagueaffliction/demons/afflictiondemonbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8446 bar=1  Metadata/Monsters/LeagueAffliction/AfflictionDemonBossFinal
+              metadata/monsters/leagueaffliction/demons/afflictiondemonfinalboss > metadata/monsters/leagueaffliction/demons/afflictiondemonbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8637 bar=0  Metadata/Monsters/LeagueHarvest/Red/HarvestBearBoss
+              metadata/monsters/leagueharvest/red/bearboss > metadata/monsters/leagueharvest/harvestbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8654 bar=0  Metadata/Monsters/LeagueHarvest/Green/HarvestCatBoss
+              metadata/monsters/leagueharvest/green/catboss > metadata/monsters/leagueharvest/harvestbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8656 bar=0  Metadata/Monsters/LeagueHarvest/Blue/HarvestBirdBoss
+              metadata/monsters/leagueharvest/blue/ravenboss > metadata/monsters/leagueharvest/harvestbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8658 bar=1  Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss
+              metadata/monsters/leagueharvest/oshabi/oshabiboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8779 bar=1  Metadata/Monsters/LeagueHeist/Boss/UnbreakableMk1
+              metadata/monsters/leagueheist/boss/unbreakablemk1 > metadata/monsters/leagueheist/heistbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8784 bar=1  Metadata/Monsters/LeagueHeist/Boss/Danai
+              metadata/monsters/leagueheist/boss/danai > metadata/monsters/leagueheist/heistbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8786 bar=1  Metadata/Monsters/LeagueHeist/Boss/Freidrich
+              metadata/monsters/leagueheist/boss/friedrichtarollo > metadata/monsters/leagueheist/heistbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8790 bar=1  Metadata/Monsters/LeagueHeist/Boss/Jamanra_
+              metadata/monsters/leagueheist/boss/jamanra > metadata/monsters/leagueheist/heistbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8791 bar=1  Metadata/Monsters/LeagueHeist/Boss/AdmiralDarnaw
+              metadata/monsters/leagueheist/boss/admiraldarnaw > metadata/monsters/leagueheist/heistbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8796 bar=1  Metadata/Monsters/LeagueHeist/Boss/VicVox
+              metadata/monsters/leagueheist/boss/vicvox > metadata/monsters/leagueheist/boss/heisttwinsbase > metadata/monsters/leagueheist/heistbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   8797 bar=1  Metadata/Monsters/LeagueHeist/Boss/VinnyVox
+              metadata/monsters/leagueheist/boss/vinnyvox > metadata/monsters/leagueheist/boss/heisttwinsbase > metadata/monsters/leagueheist/heistbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   9018 bar=1  Metadata/Monsters/MavenBoss/TheMaven
+              metadata/monsters/thecollector/thecollector > metadata/monsters/thecollector/thecollectorbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   9019 bar=1  Metadata/Monsters/MavenBoss/TheMavenEnraged_
+              metadata/monsters/thecollector/thecollectorenraged > metadata/monsters/thecollector/thecollectorbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   9020 bar=1  Metadata/Monsters/MavenBoss/TheMavenEnragedGauntlet
+              metadata/monsters/thecollector/thecollectorenragedgauntlet > metadata/monsters/thecollector/thecollectorbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   9055 bar=1  Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBoss
+              metadata/monsters/leagueultimatum/trialmaster/trialmasterboss > metadata/monsters/leagueultimatum/ultimatummonsterbase > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   9057 bar=1  Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBossStandalone
+              metadata/monsters/leagueultimatum/trialmaster/trialmasterbossstandalone > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   9240 bar=1  Metadata/Monsters/LeagueExpedition/ApparitionBoss/ApparitionExpedition
+              metadata/monsters/leagueexpedition/apparitionboss/apparitionboss > metadata/monsters/leagueexpedition/expeditionmonsterbase > metadata/monsters/bosslight > metadata/monsters/bosslifebar > metadata/monsters/monster > metadata/monsters/leagueexpedition/expeditionmonsterbasenomonster
+     row   9243 bar=1  Metadata/Monsters/LeagueExpedition/ReaperBoss/ReaperBoss_
+              metadata/monsters/leagueexpedition/reaperboss/reaperboss > metadata/monsters/leagueexpedition/expeditionmonsterbase > metadata/monsters/bosslifebar > metadata/monsters/monster > metadata/monsters/leagueexpedition/expeditionmonsterbasenomonster > metadata/monsters/leagueexpedition/expeditionmonsteremergenomonster
+     row   9308 bar=1  Metadata/Monsters/LeagueExpedition/Medved/MedvedBoss
+              metadata/monsters/leagueexpedition/medved/medvedboss > metadata/monsters/leagueexpedition/expeditionmonsterbase > metadata/monsters/bosslight > metadata/monsters/bosslifebar > metadata/monsters/monster > metadata/monsters/leagueexpedition/expeditionmonsterbasenomonster
+     row   9314 bar=1  Metadata/Monsters/LeagueExpedition/Olroth/Olroth
+              metadata/monsters/leagueexpedition/olroth/olroth > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   9377 bar=0  Metadata/Monsters/LeagueHellscape/DemonFaction/HellscapeDemonBoss
+              metadata/monsters/leaguehellscape/demonfaction/hellscapedemonboss > metadata/monsters/leaguehellscape/hellscapemonsterbase > metadata/monsters/leaguehellscape/hellscapebossbase > metadata/monsters/leaguehellscape/demonfaction/hellscapedemonbase > metadata/monsters/bosslight > metadata/monsters/monster
+     row   9378 bar=0  Metadata/Monsters/LeagueHellscape/DemonFaction/HellscapeDemonBossMemoryLine
+              metadata/monsters/leaguehellscape/demonfaction/hellscapedemonboss > metadata/monsters/leaguehellscape/hellscapemonsterbase > metadata/monsters/leaguehellscape/hellscapebossbase > metadata/monsters/leaguehellscape/demonfaction/hellscapedemonbase > metadata/monsters/bosslight > metadata/monsters/monster
+     row   9379 bar=0  Metadata/Monsters/LeagueHellscape/DemonFaction/HellscapeDemonBossAliraGauntlet
+              metadata/monsters/leaguehellscape/demonfaction/hellscapedemonbossgauntlet > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/leaguehellscape/demonfaction/hellscapedemonbase > metadata/monsters/bosslight
+     row   9398 bar=0  Metadata/Monsters/LeagueHellscape/FleshFaction/HellscapeFleshBoss
+              metadata/monsters/leaguehellscape/fleshfaction/hellscapefleshboss > metadata/monsters/leaguehellscape/hellscapemonsterbase > metadata/monsters/leaguehellscape/hellscapebossbase > metadata/monsters/leaguehellscape/fleshfaction/hellscapefleshbase > metadata/monsters/bosslight > metadata/monsters/monster
+     row   9413 bar=0  Metadata/Monsters/LeagueHellscape/PaleFaction/HellscapePaleBoss
+              metadata/monsters/leaguehellscape/palefaction/hellscapepaleboss > metadata/monsters/leaguehellscape/hellscapemonsterbase > metadata/monsters/leaguehellscape/hellscapebossbase > metadata/monsters/bosslight > metadata/monsters/monster > metadata/monsters/leaguehellscape/hellscapemonsteraddon
+     row   9585 bar=1  Metadata/Monsters/AtlasInvaders/BlackStarMonsters/BlackStarBoss
+              metadata/monsters/atlasinvaders/blackstarmonsters/blackstarboss > metadata/monsters/atlasinvaders/atlasinvaderbossbase > metadata/monsters/atlasinvaders/atlasinvadermonsterbase > metadata/monsters/bosslight > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   9588 bar=1  Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss
+              metadata/monsters/atlasinvaders/cleansingmonsters/cleansingboss > metadata/monsters/atlasinvaders/atlasinvaderbossbase > metadata/monsters/atlasinvaders/atlasinvadermonsterbase > metadata/monsters/bosslight > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   9589 bar=1  Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBossGauntlet
+              metadata/monsters/atlasinvaders/cleansingmonsters/cleansingbossgauntlet > metadata/monsters/atlasinvaders/atlasinvaderbossbase > metadata/monsters/atlasinvaders/atlasinvadermonsterbase > metadata/monsters/bosslight > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   9590 bar=1  Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss
+              metadata/monsters/atlasinvaders/consumemonsters/consumeboss > metadata/monsters/atlasinvaders/atlasinvaderbossbase > metadata/monsters/atlasinvaders/atlasinvadermonsterbase > metadata/monsters/bosslight > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   9591 bar=1  Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossGauntlet
+              metadata/monsters/atlasinvaders/consumemonsters/consumebossgauntlet > metadata/monsters/atlasinvaders/atlasinvaderbossbase > metadata/monsters/atlasinvaders/atlasinvadermonsterbase > metadata/monsters/bosslight > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   9598 bar=1  Metadata/Monsters/AtlasInvaders/DoomMonsters/DoomBoss_
+              metadata/monsters/atlasinvaders/doommonsters/doomboss > metadata/monsters/atlasinvaders/atlasinvaderbossbase > metadata/monsters/atlasinvaders/atlasinvadermonsterbase > metadata/monsters/bosslight > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   9774 bar=1  Metadata/Monsters/LeagueSanctum/Boss/GargoyleBoss
+              metadata/monsters/leaguesanctum/boss/gargoyleboss > metadata/monsters/leaguesanctum/boss/sanctumbossbase > metadata/monsters/leaguesanctum/sanctummonsterbase > metadata/monsters/bosslight > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   9775 bar=1  Metadata/Monsters/LeagueSanctum/Boss/SentinelMaceBoss
+              metadata/monsters/leaguesanctum/boss/sentinelmaceboss > metadata/monsters/leaguesanctum/boss/sanctumbossbase > metadata/monsters/leaguesanctum/sanctummonsterbase > metadata/monsters/bosslight > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   9776 bar=1  Metadata/Monsters/LeagueSanctum/Boss/SentinelUnarmedBoss_
+              metadata/monsters/leaguesanctum/boss/sentinelunarmedboss > metadata/monsters/leaguesanctum/boss/sanctumbossbase > metadata/monsters/leaguesanctum/sanctummonsterbase > metadata/monsters/bosslight > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   9777 bar=1  Metadata/Monsters/LeagueSanctum/Boss/TemplarReaperBoss_
+              metadata/monsters/leaguesanctum/boss/templarreaperboss > metadata/monsters/leaguesanctum/boss/sanctumbossbase > metadata/monsters/leaguesanctum/sanctummonsterbase > metadata/monsters/bosslight > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   9778 bar=0  Metadata/Monsters/LeagueSanctum/Boss/TemplarReaperBoss_fellshrine
+              metadata/monsters/leaguesanctum/boss/templarreaperboss_fellshrine > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row   9779 bar=1  Metadata/Monsters/LeagueSanctum/Boss/LyciaBoss
+              metadata/monsters/leaguesanctum/boss/lyciaboss > metadata/monsters/leaguesanctum/boss/sanctumbossbase > metadata/monsters/leaguesanctum/sanctummonsterbase > metadata/monsters/bosslight > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row   9780 bar=1  Metadata/Monsters/LeagueSanctum/Boss/Lycia2Boss
+              metadata/monsters/leaguesanctum/boss/lycia2boss > metadata/monsters/monster > metadata/monsters/bosslight > metadata/monsters/bosslifebar
+     row  10150 bar=1  Metadata/Monsters/LeagueAzmeri/VoodooKingBoss/VoodooKingBoss2
+              metadata/monsters/leagueazmeri/voodookingboss/voodookingboss2 > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row  10152 bar=1  Metadata/Monsters/LeagueAzmeri/VoodooKingBoss/VoodooKingBoss3
+              metadata/monsters/leagueazmeri/voodookingboss/voodookingboss3 > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row  10307 bar=0  Metadata/Monsters/Daemon/UberMapShaperDaemon
+              metadata/monsters/atlasbosses/theshaper/theshaperfragmentubermap > metadata/monsters/atlasbosses/atlasbosses > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row  10338 bar=1  Metadata/Monsters/LeagueKalguur/BanditArcher/BanditArcherBoss
+              metadata/monsters/leaguekalguur/banditarcher/banditarcherboss > metadata/monsters/leaguekalguur/kalguurbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row  10339 bar=1  Metadata/Monsters/LeagueKalguur/VerisiumGuardBoss/VerisiumGuardBoss
+              metadata/monsters/leaguekalguur/verisiumguardboss/verisiumguardboss > metadata/monsters/leaguekalguur/kalguurbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row  10340 bar=1  Metadata/Monsters/LeagueKalguur/DarnawPirateRaider/PirateCoveBoss
+              metadata/monsters/leaguekalguur/darnawpirateraider/piratecoveboss > metadata/monsters/leaguekalguur/kalguurbossbase > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row  10380 bar=1  Metadata/Monsters/AtlasMemory/FragmentOfBenevolence
+              metadata/monsters/atlasmemories/fragmentofbenevolence/fragmentofbenevolence > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/atlasmemories/memoryfragmentbossbase
+     row  10383 bar=1  Metadata/Monsters/AtlasMemory/BenevolenceBoss
+              metadata/monsters/atlasmemories/benevolenceboss/spectaculardemonboss > metadata/monsters/monster > metadata/monsters/atlasmemories/atlasmemorybossbase > metadata/monsters/bosslifebar
+     row  10384 bar=1  Metadata/Monsters/AtlasMemory/BenevolenceBossUBER
+              metadata/monsters/atlasmemories/benevolenceboss/uber/spectaculardemonbossuber > metadata/monsters/monster > metadata/monsters/atlasmemories/atlasmemorybossbase > metadata/monsters/bosslifebar
+     row  10385 bar=1  Metadata/Monsters/AtlasMemory/BenevolenceBossGAUNTLET
+              metadata/monsters/atlasmemories/benevolenceboss/spectaculardemonbossgauntlet > metadata/monsters/monster > metadata/monsters/atlasmemories/atlasmemorybossbase > metadata/monsters/bosslifebar
+     row  10386 bar=1  Metadata/Monsters/AtlasMemory/BenevolenceBossGAUNTLETUBER
+              metadata/monsters/atlasmemories/benevolenceboss/uber/spectaculardemonbossuber > metadata/monsters/monster > metadata/monsters/atlasmemories/atlasmemorybossbase > metadata/monsters/bosslifebar
+     row  10387 bar=0  Metadata/Monsters/AtlasMemory/BenevolenceBossStandalone
+              metadata/monsters/atlasmemories/benevolenceboss/standalone/spectaculardemonboss > metadata/monsters/monster > metadata/monsters/atlasmemories/atlasmemorybossbasestandalone > metadata/monsters/bosslifebar > metadata/monsters/standalonemapboss > metadata/monsters/standalonemonster
+     row  10388 bar=0  Metadata/Monsters/AtlasMemory/BenevolenceBossStandaloneMirage
+              metadata/monsters/atlasmemories/benevolenceboss/standalone/spectaculardemonboss > metadata/monsters/monster > metadata/monsters/atlasmemories/atlasmemorybossbasestandalone > metadata/monsters/bosslifebar > metadata/monsters/standalonemapboss > metadata/monsters/standalonemonster
+     row  10391 bar=1  Metadata/Monsters/AtlasMemory/FragmentOfAnger
+              metadata/monsters/atlasmemories/fragmentofanger/fragmentofanger > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/atlasmemories/memoryfragmentbossbase
+     row  10394 bar=1  Metadata/Monsters/AtlasMemory/AngerBoss
+              metadata/monsters/atlasmemories/angerboss/prisonerboss > metadata/monsters/monster > metadata/monsters/atlasmemories/atlasmemorybossbase > metadata/monsters/bosslifebar
+     row  10395 bar=1  Metadata/Monsters/AtlasMemory/AngerBossUBER
+              metadata/monsters/atlasmemories/angerboss/prisonerbossuber > metadata/monsters/monster > metadata/monsters/atlasmemories/atlasmemorybossbase > metadata/monsters/bosslifebar
+     row  10396 bar=0  Metadata/Monsters/AtlasMemory/AngerBoss/BenevolenceBossRed
+              metadata/monsters/atlasmemories/benevolenceboss/uber/minions/angerbossminion > metadata/monsters/monster > metadata/monsters/atlasmemories/benevolenceboss/uber/minions/standalonebossbose > metadata/monsters/bosslifebar
+     row  10397 bar=1  Metadata/Monsters/AtlasMemory/AngerBossGAUNTLET
+              metadata/monsters/atlasmemories/angerboss/prisonerbossgauntlet > metadata/monsters/monster > metadata/monsters/atlasmemories/atlasmemorybossbase > metadata/monsters/bosslifebar
+     row  10398 bar=1  Metadata/Monsters/AtlasMemory/AngerBossUBERGAUNTLET_
+              metadata/monsters/atlasmemories/angerboss/prisonerbossubergauntlet > metadata/monsters/monster > metadata/monsters/atlasmemories/atlasmemorybossbase > metadata/monsters/bosslifebar
+     row  10401 bar=1  Metadata/Monsters/AtlasMemory/IgnoranceBoss/IgnoranceBoss
+              metadata/monsters/atlasmemory/ignoranceboss/ignorance > metadata/monsters/monster > metadata/monsters/atlasmemories/atlasmemorybossbase > metadata/monsters/bosslifebar
+     row  10402 bar=1  Metadata/Monsters/AtlasMemory/IgnoranceBoss/IgnoranceBossUBER
+              metadata/monsters/atlasmemory/ignoranceboss/ignoranceuber > metadata/monsters/monster > metadata/monsters/atlasmemories/atlasmemorybossbase > metadata/monsters/bosslifebar
+     row  10403 bar=0  Metadata/Monsters/AtlasMemory/IgnoranceBoss/BenevolenceBossBlue
+              metadata/monsters/atlasmemories/benevolenceboss/uber/minions/ignorancebossminion > metadata/monsters/monster > metadata/monsters/atlasmemories/benevolenceboss/uber/minions/standalonebossbose > metadata/monsters/bosslifebar
+     row  10404 bar=1  Metadata/Monsters/AtlasMemory/IgnoranceBoss/IgnoranceBossGAUNTLET_
+              metadata/monsters/atlasmemory/ignoranceboss/ignorancegauntlet > metadata/monsters/monster > metadata/monsters/atlasmemories/atlasmemorybossbase > metadata/monsters/bosslifebar
+     row  10405 bar=1  Metadata/Monsters/AtlasMemory/IgnoranceBoss/IgnoranceBossUBERGAUNTLET
+              metadata/monsters/atlasmemory/ignoranceboss/ignoranceuber > metadata/monsters/monster > metadata/monsters/atlasmemories/atlasmemorybossbase > metadata/monsters/bosslifebar
+     row  10409 bar=1  Metadata/Monsters/AtlasMemory/FragmentOfIgnorance/FragmentOfIgnorance__
+              metadata/monsters/atlasmemory/fragmentofignorance/fragmentofignorance > metadata/monsters/monster > metadata/monsters/bosslifebar > metadata/monsters/atlasmemories/memoryfragmentbossbase
+     row  10482 bar=1  Metadata/Monsters/BreachBossHandMage/HandMage
+              metadata/monsters/breachbosshandmage/handmage > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row  10485 bar=1  Metadata/Monsters/BreachBossFallenKnight/FallenKnight
+              metadata/monsters/breachbossfallenknight/fallenknight > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row  10536 bar=1  Metadata/Monsters/FaridunLeague/FaridunSareshBoss/Saresh_
+              metadata/monsters/faridunleague/faridunsareshboss/saresh > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row  10582 bar=1  Metadata/Monsters/DeepwaterLeague/EelBoss
+              metadata/monsters/leaguedeepwater/deepwaterboss/deepwatereelboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row  10583 bar=1  Metadata/Monsters/DeepwaterLeague/EelBossRider
+              metadata/monsters/leaguedeepwater/deepwaterboss/deepwatereelbossrider > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row  10645 bar=1  Metadata/Monsters/AbyssTwoLeague/AbyssPinnacleBoss
+              metadata/monsters/leagueabysstwo/greatsnakeskeletonboss/abysstwopinnacleboss > metadata/monsters/monster > metadata/monsters/bosslifebar
+     row  10670 bar=1  Metadata/Monsters/AbyssTwoLeague/MonolithicSlug
+              metadata/monsters/leagueabysstwo/monolithicslug/abysstwomonolithicslug > metadata/monsters/leagueabysstwo/abysstwobase > metadata/monsters/bosslifebar > metadata/monsters/monster
+     row  10671 bar=1  Metadata/Monsters/AbyssTwoLeague/MonolithicSlugDepths
+              metadata/monsters/leagueabysstwo/monolithicslug/abysstwomonolithicslug > metadata/monsters/leagueabysstwo/abysstwobase > metadata/monsters/bosslifebar > metadata/monsters/monster
+
+=== Metadata/Monsters/BossBase
+  varieties whose .ot chain reaches it   : 1
+    BossHealthBar = 1                    : 1
+    BossHealthBar = 0                    : 0
+  BossHealthBar=1 rows NOT reaching it   : 184
+  -- the rows that reach it --
+     row  10486 bar=1  Metadata/Monsters/Breach/WildBreachBoss
+              metadata/monsters/breach/monsters/wildbreachboss/breachwildboss > metadata/monsters/breach/brequelmonster > metadata/monsters/bossbase > metadata/monsters/monster
+
+=== .ot files that mention the life bar vocabulary ===
+  boss_life_bar: 2
+       metadata/monsters/bossbase
+       metadata/monsters/bosslifebar
+  disable_life_bar: 2
+       metadata/monsters/bossbase
+       metadata/monsters/bosslifebar
+  global_first_aggro: 1
+       metadata/monsters/bosslifebar
+  first_aggro: 17
+       metadata/monsters/bossbase
+       metadata/monsters/bosslifebar
+       metadata/monsters/leaguedelve/cavedwellerchampion
+       metadata/monsters/leaguedelve/cavedwellerchampionspawned
+       metadata/monsters/leaguedelve/delveminebatranged
+       metadata/monsters/leaguedelve/delveminebatspawnedranged
+       metadata/monsters/leaguedelve/delvemonkey2
+       metadata/monsters/leaguedelve/delvemonkeyspawned2
+       metadata/monsters/leaguedelve/delvemonsteremissive
+       metadata/monsters/leaguedelve/delvemonsteremissivesink
+       metadata/monsters/leaguedelve/delvespidermedium
+       metadata/monsters/leaguedelve/delvespidermediumspawned
+       metadata/monsters/leaguedelve/delvespidermother
+       metadata/monsters/leaguedelve/qiongqichampion
+       metadata/monsters/leaguedelve/qiongqichampionspawned
+       metadata/monsters/leaguedelve/taowuchampion
+       metadata/monsters/leaguedelve/taowuchampionspawned
+  dont_hide_lifebar_on_unaggro: 2
+       metadata/monsters/bossbase
+       metadata/monsters/bosslifebar
+  show_life_bar_when_in_range: 2
+       metadata/monsters/bossbase
+       metadata/monsters/bosslifebar
+  SetStaticLifeBarVisibilty: 2
+       metadata/monsters/bossbase
+       metadata/monsters/bosslifebar
+  hide_mini_life_bar: 82
+       metadata/effects/microtransactions/misc/uniques/waxensoul/shrinedaemonsummonedrattornadoplayer
+       metadata/miscellaneousobjects/ancestraltrial/fielditems/icenova
+       metadata/miscellaneousobjects/ancestraltrial/fielditems/jadeprison
+       metadata/monsters/animateditem/animatedweaponrampage
+       metadata/monsters/animateditem/holystrikeanimatedweapon/holystrikeanimatedweapon
+       metadata/monsters/atlasmemories/angerboss/objects/angerbosssolarorb
+       metadata/monsters/atlasmemories/angerboss/objects/angerbosssolarorbuber
+       metadata/monsters/bossbase
+       metadata/monsters/bosslifebar
+       metadata/monsters/breach/monsters/corruptedeliteranger/movedaemonlaser
+       metadata/monsters/breach/monsters/wildbreachboss/breachbell
+       metadata/monsters/breach/npc/chayulafarmer
+       metadata/monsters/clone/lightningclone
+       metadata/monsters/clone/lightningclonegraft
+       metadata/monsters/daemon/graftdaemon/graftskillresources/grafttornado
+       metadata/monsters/daemon/shrinedaemonsummonedlocustswarmplayer
+       metadata/monsters/disabledspectre/disabledspectre
+       metadata/monsters/double/doublesingleuse
+       metadata/monsters/doublecrywarrior/doublecrywarriorbase
+       metadata/monsters/faridunleague/faridunsareshboss/sareshfleshpillar
+       metadata/monsters/leagueabysstwo/greatsnakeskeletonboss/abysstwopinnacleboss
+       metadata/monsters/leagueancestral/fallenkarui/fallenkaruioldermale/rongokuraitribemembers/karuishieldwall
+       metadata/monsters/leagueancestral/fielditemskills/arohonguiblessing
+       metadata/monsters/leagueancestral/fielditemskills/boarstampede
+       metadata/monsters/leagueancestral/fielditemskills/cremation
+       metadata/monsters/leagueancestral/fielditemskills/divineire
+       metadata/monsters/leagueancestral/fielditemskills/healingaura
+       metadata/monsters/leagueancestral/fielditemskills/multihook
+       metadata/monsters/leagueancestral/fielditemskills/proximityshield
+       metadata/monsters/leagueancestral/fielditemskills/rocksmash
+       ... and 52 more
+
+=== on_state_* handlers ===
+  on_state_boss_life_bar_1: 2
+       metadata/monsters/bossbase
+       metadata/monsters/bosslifebar
+  on_state_disable_life_bar_0: 2
+       metadata/monsters/bossbase
+       metadata/monsters/bosslifebar
+  on_state_disable_life_bar_1: 2
+       metadata/monsters/bossbase
+       metadata/monsters/bosslifebar
+  on_state_global_first_aggro: 0
+  on_state_first_aggro: 15
+       metadata/monsters/leaguedelve/cavedwellerchampion
+       metadata/monsters/leaguedelve/cavedwellerchampionspawned
+       metadata/monsters/leaguedelve/delveminebatranged
+       metadata/monsters/leaguedelve/delveminebatspawnedranged
+       metadata/monsters/leaguedelve/delvemonkey2
+       metadata/monsters/leaguedelve/delvemonkeyspawned2
+       metadata/monsters/leaguedelve/delvemonsteremissive
+       metadata/monsters/leaguedelve/delvemonsteremissivesink
+       metadata/monsters/leaguedelve/delvespidermedium
+       metadata/monsters/leaguedelve/delvespidermediumspawned
+       metadata/monsters/leaguedelve/delvespidermother
+       metadata/monsters/leaguedelve/qiongqichampion
+       metadata/monsters/leaguedelve/qiongqichampionspawned
+       metadata/monsters/leaguedelve/taowuchampion
+       metadata/monsters/leaguedelve/taowuchampionspawned
+
+wrote F:\local exile\Agents\docs\re\boss-wave-2026-12-03\phase2-life-bar\lifebar-variety-chains.json

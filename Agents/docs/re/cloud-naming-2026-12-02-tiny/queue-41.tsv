@@ -1,0 +1,401 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslots	reachable	literal	slot
+0x142bfebb4	103	28	0	6	Expected bool after string duration_length_ratio	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bfec1b	103	28	0	6	Expected string after string culling_priority	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bfec82	103	28	0	6	Expected float after string "segment_duration"	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bfece9	103	28	0	6	Expected float after string segment_period	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bfed50	103	28	0	6	Expected float after string "texture_stretch"	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bfedb7	103	28	0	6	Could not read emit_b	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bfee1e	103	28	0	6	Could not read emit_g	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bfee85	103	28	0	6	Could not read emit_r	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bfeeec	103	28	0	6	Could not read emit_scale	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bfef53	103	28	0	6	Could not read emit_opacity	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bfefba	103	28	0	6	Could not read b	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff021	103	28	0	6	Could not read g	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff088	103	28	0	6	Could not read r	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff0ef	103	28	0	6	Could not read velocity_world_z	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff156	103	28	0	6	Could not read velocity_model_y	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff1bd	103	28	0	6	Could not read velocity_model_x	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff224	103	28	0	6	Could not read scale	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff28b	103	28	0	6	Could not read opacity	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff2f2	103	28	0	6	Could not read color	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff359	103	28	0	6	Could not read scale	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff3c0	103	28	0	6	Could not read velocity_model_x	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff427	103	28	0	6	Could not read velocity_model_y	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff48e	103	28	0	6	Could not read velocity_model_z	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff4f5	103	28	0	6	Could not read velocity_world_x	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff55c	103	28	0	6	Could not read velocity_world_y	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff5c3	103	28	0	6	Could not read velocity_world_z	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff62a	103	28	0	6	Could not read emit_scale	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff691	103	28	0	6	Could not read emit_color	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff6f8	103	28	0	6	Could not read emit_color_r	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff75f	103	28	0	6	Could not read emit_color_g	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff7c6	103	28	0	6	Could not read emit_color_b	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff82d	103	28	0	6	Could not read emit_color_a	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff894	103	28	0	6	Could not read locked_to_parent	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff962	103	28	0	6	Expected string "segment_duration"	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142bff9c9	103	28	0	6	Could not read texture_stretch	MSVC wide string default constructor: initialize empty inline text and short-string capacity; appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable				yes	
+0x142c00987	111	32	0	6	Couldn't read number of trails templates	appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address				yes	
+0x142c009f6	111	32	0	6	Invalid file version	appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address				yes	
+0x142c00a65	111	32	0	6	Expected 'version' or {	appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address				yes	
+0x142c00ad4	111	32	0	6	Expected {	appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address				yes	
+0x142c00b43	111	32	0	6	Expected }	appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address				yes	
+0x142c01dc0	75	44	14	0			Compute the high half of a multi-limb product from two factors and a supplied low half; Shader: frees aligned memory; copies qword limbs then applies repeated one-bit right shifts with an odd-value correction		yes		
+0x142c01e10	75	44	12	0			Compute the high half of a multi-limb product from two factors and a supplied low half; Limb-buffer transform: copies source and propagates a decrement through higher 64-bit words; Shader: frees aligned memory		yes		
+0x142c05440	37	15	14	1		context destructor: clears caller handle, releases owned buffers and shared state, and frees the context	0x40-byte object cleanup: removes its pointer from owner vector, destroys narrow string and frees object; 0xa0-byte state-block disposal: resets shared status and destroys two inline-or-heap callable holders; Allocates aligned memory		yes		
+0x142c05470	36	10	5	1		libcurl typed transfer-info getter (getinfo dispatcher)	Queue completion dispatcher: drains to a matching entry, reports a status callback and atomically sets state 2; curl: ss cURL request because: {} ({}); download result handler: accepts HTTP 200, formats transport or HTTP errors, requeues until 10 failures		yes		
+0x142c054a0	106	25	6	4			0xa0-byte factory: stores argument two at +0 and requires nonzero initialization results at +0x88/+0x90; MSVC STL: Unable to create CURL easy handle; Raises the invalid-parameter failure		yes		
+0x142c05740	53	14	1	3			D3D12: '*.dmp.txt' raises the invalid-parameter failure		yes		
+0x142c06540	34	15	1	1		libcurl multipart form builder: variadic/array options, owned/borrowed values and MIME defaults	download worker: runs the GET through the multi loop and records error code, mcode and detail on failure		yes		
+0x142c06570	110	27	2	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	download worker: runs the GET through the multi loop and records error code, mcode and detail on failure		yes		
+0x142c09260	48	19	8	1		Network transfer option setter: validates values, stores strings and callbacks, and applies HTTP cookie commands	DoH request setup: encodes hostname labels and query type, configures the transfer and completion callback; MSVC STL: Unable to create CURL easy handle; Queue completion dispatcher: drains to a matching entry, reports a status callback and atomically sets state 2		yes		
+0x142c09370	35	13	1	1			Transfer state-machine driver: advances DNS, connection, and request phases to completion		yes		
+0x142c093a0	78	20	1	3		'Internal error clearing splay node = %d' handler	Transfer state-machine driver: advances DNS, connection, and request phases to completion		yes		
+0x142c093f0	96	19	4	2			'Connection %lld seems to be dead' handler; connection close helper: clears +0x50, runs cleanup and emits 'Closing connection'; connection reuse selector: logs Found bundle for host and enforces multiplex stream limits		yes		
+0x142c09450	90	19	7	2			'Connection #%lld to host %s left intact' frees the CRT block; 'Connection %lld seems to be dead' handler; Frees memory		yes		
+0x142c09790	46	22	3	1			'select/poll returned error' reports a diagnostic; HTTP request builder: formats connection and byte-range headers, assembles the request and prepares uploads; HTTP response header parser: assembles lines, decodes status and rejects NUL bytes or missing colons		yes		
+0x142c097c0	48	16	1	0					yes		
+0x142c098f0	8	10	1	0			HTTP response header parser: assembles lines, decodes status and rejects NUL bytes or missing colons		yes		
+0x142c09a60	7	9	1	0			connection reuse selector: logs Found bundle for host and enforces multiplex stream limits		yes		
+0x142c09a70	18	12	1	0			libcurl connection acquisition: applies anonymous FTP defaults, reuses cached connections, and enforces limits		yes		
+0x142c09a90	18	12	1	0			libcurl connection acquisition: applies anonymous FTP defaults, reuses cached connections, and enforces limits		yes		
+0x142c09ab0	20	12	1	0			connection reuse selector: logs Found bundle for host and enforces multiplex stream limits		yes		
+0x142c09ad0	26	11	1	1			'ALPN: server accepted %.*s' reports a diagnostic		yes		
+0x142c09af0	69	21	1	1		thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure			yes		
+0x142c09b40	36	16	19	0			'Callback aborted' reports a diagnostic; 'Connection accepted from server' reports a diagnostic; 'Failed writing header' reports a diagnostic		yes		
+0x142c0a5b0	34	10	1	1		libcurl multi_wait: transfer and extra-fd poll with optional Winsock wakeup	'easy handle already used in multi handle' reports a diagnostic		yes		
+0x142c0a970	39	18	1	1			Download updater coordinator: collects transfer metrics and launches the successor with process ID and language		yes		
+0x142c0a9a0	34	10	2	1		libcurl multi_wait: transfer and extra-fd poll with optional Winsock wakeup	Queue completion dispatcher: drains to a matching entry, reports a status callback and atomically sets state 2; cURL multi worker: initializes shared transfer state, runs queued requests and aborts leftovers on shutdown		yes		
+0x142c0d020	72	19	1	3			Frees the CRT block		yes		
+0x142c0d070	3	9	2	0			Frees the CRT block	spirv_cross::Compiler::ActiveBuiltinHandler slot 4; spirv_cross::Compiler::ActiveBuiltinHandler slot 5	yes		yes
+0x142c0d080	69	24	2	0			Frees memory; Transfer state-machine driver: advances DNS, connection, and request phases to completion		yes		
+0x142c0d0d0	110	30	4	1		thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	'host:%s' frees the CRT block; Frees the CRT block; Key/value string builder: formats key: plus a counted value and replaces the indexed +0x1420 entry		yes		
+0x142c0d200	81	20	24	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'by trailing headers callback' reports a diagnostic; 'host:%s' frees the CRT block; Frees the CRT block		yes		
+0x142c0d260	57	19	28	0			'(non-permanent)' reports a diagnostic; 'Connection #%lld to host %s left intact' frees the CRT block; 'Set-Cookie:' frees the CRT block		yes		
+0x142c0d2a0	57	19	28	0			'(non-permanent)' reports a diagnostic; 'Connection #%lld to host %s left intact' frees the CRT block; 'Set-Cookie:' frees the CRT block		yes		
+0x142c0d430	66	17	1	2			cURL multi worker: initializes shared transfer state, runs queued requests and aborts leftovers on shutdown		yes		
+0x142c0fcf0	99	23	1	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	curl: outgoing Cookie header builder with the header-size restriction		yes		
+0x142c10f40	74	17	1	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	cookie parser/store: reads header or seven-field records, validates __Secure-/__Host-, then adds or replaces		yes		
+0x142c112d0	94	18	28	0			'Connection %lld seems to be dead' handler; 'Failed to alloc scratch buffer' reports a diagnostic; 'Internal error removing splay node = %d' handler		yes		
+0x142c11330	100	18	2	0					yes		
+0x142c113a0	80	18	6	0			Runs the stack cookie check		yes		
+0x142c113f0	13	10	1	1		Frees the CRT block	connection close helper: clears +0x50, runs cleanup and emits 'Closing connection'		yes		
+0x142c115c0	3	9	5	0			'Local port: %hu' reports a diagnostic; FTP active-data setup: binds and listens on a local socket, then sends EPRT or PORT; Transfer state-machine driver: advances DNS, connection, and request phases to completion		yes		
+0x142c115d0	49	18	1	1			libcurl connection acquisition: applies anonymous FTP defaults, reuses cached connections, and enforces limits		yes		
+0x142c11770	74	20	1	2		Frees the CRT block	'Connection #%lld to host %s left intact' frees the CRT block		yes		
+0x142c11950	114	35	3	4		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	Frees the CRT block		yes		
+0x142c11d90	31	16	11	1		capped byte-string append: grows capacity, copies bytes and terminates; failure frees and clears buffer with code 27	'0123456789abcdef' frees the CRT block; 'IPv6: %s' handler; 'Malformatted trailing header, skipping trailer' handler		yes		
+0x142c11db0	41	16	13	1			'PROXY UNKNOWN\r\n' handler; HTTP request builder: formats connection and byte-range headers, assembles the request and prepares uploads; HTTP request payload handler: formats length and form headers, sends POST/PUT bodies, and reports failures		yes		
+0x142c11df0	37	13	27	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'0123456789abcdef' frees the CRT block; 'Got DISCONNECT' frees the CRT block; 'IPv6: %s' handler		yes		
+0x142c11e20	18	13	32	0			'0123456789abcdef' frees the CRT block; 'AUTH=' handler; 'IPv6: %s' handler		yes		
+0x142c11e50	4	9	35	0			'%s in chunked-encoding' reports a diagnostic; '0123456789abcdef' frees the CRT block; 'EEEE AAAAGAIN' reports a diagnostic		yes		
+0x142c11e60	22	13	19	0			'EEEE AAAAGAIN' reports a diagnostic; 'Got DISCONNECT' frees the CRT block; 'new tunnel state 'failed'' frees the CRT block		yes		
+0x142c11e80	26	14	2	0			Frees the CRT block; incremental directory-listing parser: Unix permission fields and DOS date/time/<DIR> records		yes		
+0x142c11ea0	123	27	2	1		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks	'PROXY UNKNOWN\r\n' handler		yes		
+0x142c11f20	21	12	2	1			text line builder: appends the given byte range and CRLF at +0x58, then fills the span view at +0x28		yes		
+0x142c125c0	107	32	3	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; printf-to-owned-buffer: returns formatter output or null after a callback write failure	curl: AUTH=; curl: Mime-Version; curl: mime part header writer: Content-Type, Content-Disposition and Content-Transfer-Encoding		yes		
+0x142c12790	98	29	2	1		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table			yes		
+0x142c12e10	21	12	4	1			'Cannot rewind mime/post data' reports a diagnostic; curl: AUTH=; curl: HTTP request setup: allocates the mime state, emits Transfer-Encoding: chunked, rejects chunky upload on HTTP 1.0		yes		
+0x142c13030	111	26	6	0			Frees the CRT block; Resource-state cleanup: clear 0x1b0 bytes and set qword +0x1b0 to 1; owned byte-buffer source setup: copies data, NUL-terminates it, and installs three callbacks		yes		
+0x142c13240	114	28	1	1			Frees the CRT block		yes		
+0x142c13490	123	26	1	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; _strdup	Frees the CRT block		yes		
+0x142c13650	123	26	1	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; _strdup	Frees the CRT block		yes		
+0x142c137a0	123	26	1	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; _strdup	Frees the CRT block		yes		
+0x142c14bf0	10	30	4	0			Frees the CRT block		yes		
+0x142c15060	112	19	3	2			Frees the CRT block		yes		
+0x142c15430	87	18	1	2			libcurl connection acquisition: applies anonymous FTP defaults, reuses cached connections, and enforces limits		yes		
+0x142c15490	98	22	5	1			Frees memory; connection reuse selector: logs Found bundle for host and enforces multiplex stream limits		yes		
+0x142c15f50	6	9	1	0					yes		
+0x142c15f60	6	9	4	0			Frees the CRT block		yes		
+0x142c15f70	3	9	2	0					yes		
+0x142c16330	28	15	1	0			Frees the CRT block		yes		
+0x142c16a50	112	29	2	2		five-entry 64-bit key table update: count +0x28, flag bytes +0x2c, erases entries with zero flags			yes		
+0x142c16ac0	25	10	3	1		curl: SSL backend selection from the CURL_SSL_BACKEND environment variable	libcurl typed transfer-info getter (getinfo dispatcher)		yes		
+0x142c16af0	29	15	4	0			Acquires Schannel outbound credentials from certificate, protocol and cipher settings; curl: (memory blob); curl: ntdll		yes		
+0x142c16b10	28	15	6	0			Acquires Schannel outbound credentials from certificate, protocol and cipher settings; Compares memory; Frees the CRT block		yes		
+0x142c16b30	14	9	1	0			Schannel handshake continuation: exchanges security tokens, preserves extra input and checks a pinned public key		yes		
+0x142c16db0	38	11	1	1		Frees the CRT block	Frees the CRT block		yes		
+0x142c16de0	99	21	1	1			libcurl connection acquisition: applies anonymous FTP defaults, reuses cached connections, and enforces limits		yes		
+0x142c16e50	43	14	1	1		Compares memory	connection reuse selector: logs Found bundle for host and enforces multiplex stream limits		yes		
+0x142c16e80	102	36	1	0			Network transfer option setter: validates values, stores strings and callbacks, and applies HTTP cookie commands		yes		
+0x142c17570	33	18	1	0					yes		
+0x142c17670	98	20	1	1			curl: No URL set		yes		
+0x142c176e0	94	19	2	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; Frees the CRT block	Frees the CRT block		yes		
+0x142c17aa0	35	14	3	1			curl: ntdll; curl: schannel: ApplyControlToken failure: %s; curl: schannel: failed to retrieve ALPN result		yes		
+0x142c17ad0	29	14	3	1			curl: ntdll; curl: schannel: ApplyControlToken failure: %s; curl: schannel: failed to retrieve ALPN result		yes		
+0x142c17b30	14	10	2	0			Network transfer option setter: validates values, stores strings and callbacks, and applies HTTP cookie commands; curl: proxy URL parser: scheme/host/port for socks4/4a/5/5h and https, reporting unsupported proxy schemes		yes		
+0x142c17bd0	108	22	3	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'http/1.1' frees the CRT block		yes		
+0x142c19150	110	22	3	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; Frees the CRT block; context destructor: clears caller handle, releases owned buffers and shared state, and frees the context	context destructor: clears caller handle, releases owned buffers and shared state, and frees the context; libcurl connection setup: resets transfer state, acquires a connection and cleans up failed attempts; state reset: zero 0x8e8 bytes at +0x1d0 and 0x188 at +0xad0, and set qword +0xcb8 to -1		yes		
+0x142c19ce0	39	18	1	0			'Switch to %s' frees the CRT block		yes		
+0x142c19d10	108	30	2	1	Connected to %s (%s) port %u	formats an enabled diagnostic line, appends a newline, and passes it to an output helper	curl: formatted diagnostic reporter; reports a diagnostic for a proxy type option it does not recognise		yes	yes	
+0x142c1d820	87	16	3	2		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	Frees the CRT block; libcurl multipart form builder: variadic/array options, owned/borrowed values and MIME defaults		yes		
+0x142c1d880	68	15	2	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	Frees the CRT block; zlib: Error while processing content unencoding: %s		yes		
+0x142c1d8d0	113	22	10	3		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	'Included max number of cookies (%zu) in request!' frees the CRT block; Frees the CRT block; Three-string context factory: copies a prefix of at most 22 bytes and initializes two bounded buffers		yes		
+0x142c1d950	97	19	15	1			'Curl_conn_tcp_listen_set(%qd)' frees the CRT block; 'http/1.1' frees the CRT block; 'unsupported transport type %d' frees the CRT block		yes		
+0x142c1dbb0	48	19	4	1	added	helper: prefixes a formatted message with '[%s] ' and appends a newline	'Curl_conn_tcp_listen_set(%qd)' frees the CRT block; 'http/1.1' frees the CRT block; Frees the CRT block		yes	yes	
+0x142c1dbe0	102	22	2	0			'adjust_pollset -> %d socks' handler		yes		
+0x142c1dc50	16	15	3	0			curl: CONNECT send; curl: CONNECT tunnel setup that negotiates the tunnel protocol		yes		
+0x142c1dd10	21	17	4	0			'unsupported transport type %d' frees the CRT block; curl: %s trying next; curl: CONNECT send		yes		
+0x142c1dd30	111	23	6	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'Curl_conn_tcp_listen_set(%qd)' frees the CRT block; 'Failed EPSV attempt, exiting' reports a diagnostic; 'ftp_perform ends with SECONDARY: %d' handler		yes		
+0x142c1dda0	110	23	7	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'connect, init' handler; Frees the CRT block; curl: CONNECT tunnel setup that negotiates the tunnel protocol		yes		
+0x142c1de10	119	34	2	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine			yes		
+0x142c1de90	59	16	7	0			curl: SSL/TLS connection timeout; curl: chunk reading DONE; curl: select/poll on SSL socket, errno: %d		yes		
+0x142c1ded0	47	21	8	0			'http/1.1' frees the CRT block; 'unsupported transport type %d' frees the CRT block; Frees the CRT block		yes		
+0x142c1df00	36	18	1	0			curl: CONNECT tunnel setup that negotiates the tunnel protocol		yes		
+0x142c1df30	34	19	4	0			Schannel handshake continuation: exchanges security tokens, preserves extra input and checks a pinned public key; curl: connection to proxy closed; curl: schannel: renegotiation failed		yes		
+0x142c1df60	34	19	6	0			SOCKS5 GSS-API authentication via SSPI: exchanges context tokens and negotiates the protection mode; Schannel handshake continuation: exchanges security tokens, preserves extra input and checks a pinned public key; curl: Failed to send %s: %s		yes		
+0x142c1df90	37	18	5	0			'Failed EPSV attempt, exiting' reports a diagnostic; 'ftp_perform ends with SECONDARY: %d' handler; connection close helper: clears +0x50, runs cleanup and emits 'Closing connection'		yes		
+0x142c1e0f0	54	23	5	0			'%s in chunked-encoding' reports a diagnostic; 'FTP response timeout' reports a diagnostic; 'select/poll error' reports a diagnostic		yes		
+0x142c1e620	78	22	2	0			curl SASL: mechanism selection: LOGIN/PLAIN/CRAM-MD5/DIGEST-MD5/GSSAPI/OAUTHBEARER/XOAUTH2/EXTERNAL; curl: Unsupported SASL authentication mechanism		yes		
+0x142c1e670	83	20	1	0			connection reuse selector: logs Found bundle for host and enforces multiplex stream limits		yes		
+0x142c1e760	63	19	2	0			'Connection %lld seems to be dead' handler		yes		
+0x142c1e7a0	28	17	7	0			'ftp_perform ends with SECONDARY: %d' handler; Transfer state-machine driver: advances DNS, connection, and request phases to completion; connection reuse selector: logs Found bundle for host and enforces multiplex stream limits		yes		
+0x142c1e7c0	50	18	1	0					yes		
+0x142c1e800	52	20	2	0			'Connection #%lld to host %s left intact' frees the CRT block		yes		
+0x142c1e840	55	22	9	0			'unsupported transport type %d' frees the CRT block; FTP control-reply state machine: checks the 220 greeting and retries active setup with EPRT disabled; OpenSSL: STARTTLS		yes		
+0x142c1e880	102	26	0	1	recv: no filter connected	formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer				yes	
+0x142c1e8f0	102	26	1	1	send: no filter connected	formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	'PROXY UNKNOWN\r\n' handler		yes	yes	
+0x142c1e960	88	19	2	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	libcurl multi_wait: transfer and extra-fd poll with optional Winsock wakeup		yes		
+0x142c1e9c0	82	19	2	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	libcurl multi_wait: transfer and extra-fd poll with optional Winsock wakeup		yes		
+0x142c1eaf0	50	16	2	0			libcurl multi_wait: transfer and extra-fd poll with optional Winsock wakeup		yes		
+0x142c1f410	123	27	19	1		Frees the CRT block	'%s in chunked-encoding' reports a diagnostic; 'Content-Length: %lld\r\n' reports a diagnostic; 'EEEE AAAAGAIN' reports a diagnostic		yes		
+0x142c1f490	91	27	2	1		Frees the CRT block	Frees the CRT block; curl: content-encoding handler for chunked and deflate responses with the too-many-encodings rejection		yes		
+0x142c1f4f0	40	24	1	0			curl: content-encoding handler for chunked and deflate responses with the too-many-encodings rejection		yes		
+0x142c1f5e0	38	13	1	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	curl: content-encoding handler for chunked and deflate responses with the too-many-encodings rejection		yes		
+0x142c1f610	39	22	4	0			curl: Accept-Encoding request header builder that rejects an encoding libcurl does not know; zlib: Error while processing content unencoding: %s		yes		
+0x142c1f640	96	18	9	0			'Failed sending Gopher request' frees the CRT block; Copies memory; Reports a diagnostic		yes		
+0x142c1f6a0	108	22	8	0			'%s in chunked-encoding' reports a diagnostic; 'EEEE AAAAGAIN' reports a diagnostic; 'Got DISCONNECT' frees the CRT block		yes		
+0x142c20810	76	22	36	1			'%s in chunked-encoding' reports a diagnostic; 'AUTH=' handler; 'Connection #%lld to host %s left intact' frees the CRT block		yes		
+0x142c21800	16	15	1	1		Reads the CRT errno	'Content-Length: %lld\r\n' reports a diagnostic		yes		
+0x142c21810	7	9	6	0			'error)' reports a diagnostic; Parse leading three-digit response codes and recognize dash continuation in states 2 or 7; date token parser: recognizes weekday and month names, numbers, colon times and GMT in a date string		yes		
+0x142c21820	4	9	8	0			Alt-Svc header parser: clear or replace origin entries and store protocol/host/port with expiry and persist; FTP active-data setup: binds and listens on a local socket, then sends EPRT or PORT; Frees the CRT block		yes		
+0x142c21830	4	9	8	0			'Content-Length: %lld\r\n' reports a diagnostic; 'SIZE %s' reports a diagnostic; 'sha256//' frees the CRT block		yes		
+0x142c21840	14	9	1	0			'Failed sending Gopher request' frees the CRT block		yes		
+0x142c21850	3	9	16	0			'APOP %s %s' runs the stack cookie check; 'GSSAPI handshake failure (invalid security data)' frees the CRT block; 'Kerberos' reports a diagnostic		yes		
+0x142c21860	16	15	1	1			'Can't get the size of %s' reports a diagnostic		yes		
+0x142c21870	38	11	2	1			context destructor: clears caller handle, releases owned buffers and shared state, and frees the context; state reset: zero 0x8e8 bytes at +0x1d0 and 0x188 at +0xad0, and set qword +0xcb8 to -1		yes		
+0x142c21f10	48	21	1	0			'Connecting to port: %d' frees the CRT block		yes		
+0x142c21fd0	16	13	1	0			Network transfer option setter: validates values, stores strings and callbacks, and applies HTTP cookie commands		yes		
+0x142c21fe0	63	17	1	2			Network transfer option setter: validates values, stores strings and callbacks, and applies HTTP cookie commands		yes		
+0x142c23360	127	26	4	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	Frees the CRT block; Network transfer option setter: validates values, stores strings and callbacks, and applies HTTP cookie commands; context destructor: clears caller handle, releases owned buffers and shared state, and frees the context		yes		
+0x142c233e0	49	15	2	2			Frees the CRT block; Network transfer option setter: validates values, stores strings and callbacks, and applies HTTP cookie commands		yes		
+0x142c23550	96	20	1	3		Frees the CRT block	curl: No URL set		yes		
+0x142c23e30	15	9	11	0			'(non-permanent)' reports a diagnostic; '0123456789abcdef' frees the CRT block; 'Hostname in DNS cache doesn't have needed family, zapped' reads the current time		yes		
+0x142c23e40	15	9	6	0			'aws-sigv4: too many query pairs in URL' reports a diagnostic; 'host:%s' frees the CRT block; Frees the CRT block		yes		
+0x142c23e50	52	28	1	0			Compares memory		yes		
+0x142c23e90	47	22	6	0			'host:%s' frees the CRT block; AWS SigV4 request signer: derives the signing key and stores the HMAC-SHA256 Authorization header; Append a bounded pair of counted byte strings; grow the pointer array by 16 and return status 0 or 0x1b		yes		
+0x142c23ec0	47	22	3	0			AWS SigV4 request signer: derives the signing key and stores the HMAC-SHA256 Authorization header; byte-text transformation: truncate or zero-pad to fourteen bytes and process two seven-byte halves; curl: no_proxy		yes		
+0x142c23ef0	113	36	3	0			SSPI digest response: reuses or initializes a WDigest context and returns a copied signature token; connection reuse selector: logs Found bundle for host and enforces multiplex stream limits; curl: netrc file parser: macdef, machine, login and password tokens		yes		
+0x142c23f70	107	28	39	0			'Included max number of cookies (%zu) in request!' frees the CRT block; 'Select failed' reports a diagnostic; 'localhost' reports a diagnostic		yes		
+0x142c23fe0	122	39	47	0			'AUTH=' handler; 'Connecting to port: %d' frees the CRT block; 'NTLM auth restarted' frees the CRT block		yes		
+0x142c24190	125	30	0	3	Error while processing content unencoding: %s; Error while processing content unencoding: Unknown failure within decompression software.	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer				yes	
+0x142c24f60	81	33	1	1		zlib: Error while processing content unencoding: %s	zlib: Error while processing content unencoding: %s		yes		
+0x142c24fc0	57	17	1	1	Error while processing content unencoding: %s; Error while processing content unencoding: Unknown failure within decompression software.	formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	zlib: Error while processing content unencoding: %s		yes	yes	
+0x142c25020	110	23	13	1			'host:%s' frees the CRT block; AWS SigV4 request signer: derives the signing key and stores the HMAC-SHA256 Authorization header; HTTP request builder: formats connection and byte-range headers, assembles the request and prepares uploads		yes		
+0x142c25090	20	11	1	1			HTTP response header parser: assembles lines, decodes status and rejects NUL bytes or missing colons		yes		
+0x142c259d0	67	21	8	1		thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	'x86_64-pc-win32' handler; Copies memory; SMB upload handler: builds transfer requests, validates packet lengths and advances protocol states		yes		
+0x142c25a20	45	12	2	0			Transfer state-machine driver: advances DNS, connection, and request phases to completion		yes		
+0x142c25a50	100	29	2	1	The requested document is not new enough; The requested document is not old enough	formats an enabled diagnostic line, appends a newline, and passes it to an output helper	'Content-Length: %lld\r\n' reports a diagnostic; 'Ignoring the response-body' reports a diagnostic		yes	yes	
+0x142c270e0	71	19	2	2		printf formatter: emits padded values through a callback using lowercase or uppercase digit tables			yes		
+0x142c27230	44	15	5	1		printf formatter: emits padded values through a callback using lowercase or uppercase digit tables	'** Resuming transfer from byte position %lld\n' handler; 'Callback aborted' reports a diagnostic; curl: # Netscape HTTP Cookie File\n# https://curl.se/docs/http-cookies.html\n# This file was generated by libcurl!		yes		
+0x142c27260	102	27	41	1		printf formatter: emits padded values through a callback using lowercase or uppercase digit tables	'%2lld.%0lldM' handler; '%2lld:%02lld:%02lld' handler; '(non-permanent)' reports a diagnostic		yes		
+0x142c27370	91	25	3	1		printf formatter: emits padded values through a callback using lowercase or uppercase digit tables	formats an enabled diagnostic line, appends a newline, and passes it to an output helper; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer; helper: prefixes a formatted message with '[%s] ' and appends a newline		yes		
+0x142c287d0	18	13	10	0			0x740-byte state factory: copies configuration flags and duplicates the source +0x748 string; Bucketed key insertion: replaces matching entry, copies key bytes, and stores associated pointer at +0x18; Frees the CRT block		yes		
+0x142c287f0	113	37	10	0			'Internal error removing splay node = %d' handler; Alt-Svc header parser: clear or replace origin entries and store protocol/host/port with expiry and persist; Bucketed key insertion: replaces matching entry, copies key bytes, and stores associated pointer at +0x18		yes		
+0x142c28c50	110	27	7	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	Frees the CRT block; reconcile keyed bit-1 and bit-2 interest counts and notify a callback of changes or removal		yes		
+0x142c28cc0	31	16	5	0			Frees the CRT block; reconcile keyed bit-1 and bit-2 interest counts and notify a callback of changes or removal		yes		
+0x142c28ce0	127	41	8	0			Frees memory; Frees the CRT block; connection reuse selector: logs Found bundle for host and enforces multiplex stream limits		yes		
+0x142c28e00	13	12	8	0			Frees memory; Frees the CRT block; connection reuse selector: logs Found bundle for host and enforces multiplex stream limits		yes		
+0x142c291b0	117	21	3	3		'Hostname in DNS cache doesn't have needed family, zapped' reads the current time	'connect request ack' reports a diagnostic; SOCKS5 connection state machine: negotiates authentication, builds connect requests and validates replies; Transfer state-machine driver: advances DNS, connection, and request phases to completion		yes		
+0x142c29230	109	23	5	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	'Included max number of cookies (%zu) in request!' frees the CRT block; 'max-age=' frees the CRT block; cookie parser/store: reads header or seven-field records, validates __Secure-/__Host-, then adds or replaces		yes		
+0x142c292a0	104	22	2	3			Frees memory; Frees the CRT block		yes		
+0x142c29400	40	10	3	1			Frees the CRT block		yes		
+0x142c299d0	108	26	1	4		connection close helper: clears +0x50, runs cleanup and emits 'Closing connection'	Transfer state-machine driver: advances DNS, connection, and request phases to completion		yes		
+0x142c29a40	53	18	5	1			'Local port: %hu' reports a diagnostic; 'Weirdly formatted EPSV reply' frees the CRT block; 'connect request ack' reports a diagnostic		yes		
+0x142c29fe0	82	20	3	3		'IPv6: %s' handler; DoH resolution completion: parses A/AAAA replies, logs addresses and TTL, and builds a linked socket-address list	'connect request ack' reports a diagnostic; SOCKS5 connection state machine: negotiates authentication, builds connect requests and validates replies; Transfer state-machine driver: advances DNS, connection, and request phases to completion		yes		
+0x142c2a060	34	18	1	1		'localhost' reports a diagnostic	'localhost/' frees the CRT block		yes		
+0x142c2a090	109	23	7	4		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'Connection #%lld to host %s left intact' frees the CRT block; 'Local port: %hu' reports a diagnostic; 'Weirdly formatted EPSV reply' frees the CRT block		yes		
+0x142c2a100	70	19	2	1	Could not resolve %s: %s; proxy	formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer			yes	yes	
+0x142c2b750	53	11	2	2			Transfer state-machine driver: advances DNS, connection, and request phases to completion		yes		
+0x142c2bf90	126	41	1	1	Too large response headers: %zu > %u	formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer	curl: chunk reading DONE		yes	yes	
+0x142c2f670	76	17	2	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	curl: CONNECT send; curl: proxy CONNECT request builder: CONNECT line plus Proxy-Connection/Keep-Alive/User-Agent headers		yes		
+0x142c2fc80	108	27	1	2	RTSP/	curl: HTTP/	HTTP response header parser: assembles lines, decodes status and rejects NUL bytes or missing colons		yes	yes	
+0x142c2fef0	99	27	2	0			HTTP response header parser: assembles lines, decodes status and rejects NUL bytes or missing colons; curl: Forcing HTTP/1.1 for NTLM		yes		
+0x142c31040	17	12	4	0			'Switch to %s' frees the CRT block; 'Wildcard - Parsing started' frees the CRT block; curl: proxy URL parser: scheme/host/port for socks4/4a/5/5h and https, reporting unsupported proxy schemes		yes		
+0x142c31060	57	17	2	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'Wildcard - Parsing started' frees the CRT block		yes		
+0x142c310a0	4	9	26	0			'Slant' handler; 'StartData' handler; 'Wildcard - START of "%s"' frees the CRT block		yes		
+0x142c310b0	120	27	2	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	Frees memory; context destructor: clears caller handle, releases owned buffers and shared state, and frees the context		yes		
+0x142c31130	37	11	1	1			curl: No URL set		yes		
+0x142c31620	24	12	2	0			'Switch to %s' frees the CRT block; curl: No URL set		yes		
+0x142c31640	10	10	7	0			'Exceeded the maximum allowed file size (%lld) with %lld bytes' reports a diagnostic; 'ftp_perform ends with SECONDARY: %d' handler; Windows LDAP transfer: parse the URL, connect and bind, search, and write entry attributes		yes		
+0x142c31650	48	20	13	0			'CWD %s' handler; 'Content-Length: %lld\r\n' reports a diagnostic; 'EEEE AAAAGAIN' reports a diagnostic		yes		
+0x142c31690	48	20	12	0			'Can't get the size of %s' reports a diagnostic; 'ftp_perform ends with SECONDARY: %d' handler; HTTP request builder: formats connection and byte-range headers, assembles the request and prepares uploads		yes		
+0x142c32a40	67	22	2	2			Runs the stack cookie check; libcurl multi_wait: transfer and extra-fd poll with optional Winsock wakeup		yes		
+0x142c32b70	11	11	1	0					yes		
+0x142c32d00	45	16	3	1			'Can't get the size of %s' reports a diagnostic; Frees the CRT block; curl: Couldn't open file %s		yes		
+0x142c32f90	32	18	3	0			cookie parser/store: reads header or seven-field records, validates __Secure-/__Host-, then adds or replaces		yes		
+0x142c32fb0	74	23	6	1		date token parser: recognizes weekday and month names, numbers, colon times and GMT in a date string	'Skipping time comparison' handler; Frees the CRT block; HTTP header handler: parses Content-Length, handles keep-alive, cookies, redirects and transport-security headers		yes		
+0x142c33000	67	25	7	1			'Content-Length: %lld\r\n' reports a diagnostic; 'Skipping time comparison' handler; AWS SigV4 request signer: derives the signing key and stores the HMAC-SHA256 Authorization header		yes		
+0x142c33d60	44	13	8	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'(non-permanent)' reports a diagnostic; 'localhost' reports a diagnostic; DoH resolution completion: parses A/AAAA replies, logs addresses and TTL, and builds a linked socket-address list		yes		
+0x142c343b0	60	20	1	1		Reads the CRT errno	Frees the CRT block		yes		
+0x142c34400	66	14	4	2			Frees the CRT block		yes		
+0x142c34620	63	13	1	2		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table			yes		
+0x142c34e60	11	10	2	1		curl: SSL/TLS connection timeout	curl: cf_connect()		yes		
+0x142c34e70	22	12	1	1		curl: SSL/TLS connection timeout	curl: cf_connect()		yes		
+0x142c34e90	41	19	1	0					yes		
+0x142c34ec0	94	27	3	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	Frees the CRT block		yes		
+0x142c35230	11	10	1	1					yes		
+0x142c35370	9	9	2	0					yes		
+0x142c37ae0	35	10	7	1	ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=		'Proxy-' frees the CRT block; 'sha256//' frees the CRT block; Windows LDAP transfer: parse the URL, connect and bind, search, and write entry attributes		yes	yes	
+0x142c37cc0	68	22	11	3		'0123456789' handler; '0123456789abcdef' runs the stack cookie check; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	'0123456789abcdefABCDEF:.' runs the stack cookie check; 'IPv6: %s' handler; 'Local port: %hu' reports a diagnostic		yes		
+0x142c386a0	82	17	0	2	AUTHENTICATE %s; AUTHENTICATE %s %s	returns the qword stored at +0x8; tagged command formatter: prefixes requests using '%c%03d'				yes	
+0x142c38930	86	20	2	1		'select/poll error' reports a diagnostic	Frees the CRT block; curl: FTP LOGOUT command sender that then releases the transfer state		yes		
+0x142c38e70	67	41	1	0			curl IMAP: FETCH response parser: MAILINDEX, UIDVALIDITY, SECTION and PARTIAL fields		yes		
+0x142c39a70	84	21	2	2	Cannot SEARCH without a query string.; SEARCH %s	formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer; tagged command formatter: prefixes requests using '%c%03d'	'Select failed' reports a diagnostic; curl: Mime-Version		yes	yes	
+0x142c3ad80	111	20	0	2	AUTH %s; AUTH %s %s	returns the qword stored at +0x8				yes	
+0x142c3b2c0	81	18	1	1					yes		
+0x142c3b3d0	105	24	2	1	USER %s		curl: No known authentication mechanisms supported; curl: PASS %s		yes	yes	
+0x142c3c4b0	86	20	2	1		'select/poll error' reports a diagnostic	Frees the CRT block		yes		
+0x142c3c910	91	21	2	1	EHLO %s		curl: MAIL failed: %d		yes	yes	
+0x142c3eb20	53	11	1	2			'Connection accepted from server' reports a diagnostic		yes		
+0x142c3f7b0	105	26	2	1	PBSZ %d		'PASS %s' reports a diagnostic; FTP control-reply state machine: checks the 220 greeting and retries active setup with EPRT disabled		yes	yes	
+0x142c3f820	99	25	2	2	MDTM %s		'CWD %s' handler; FTP control-reply state machine: checks the 220 greeting and retries active setup with EPRT disabled		yes	yes	
+0x142c40210	56	15	1	1			FTP control-reply state machine: checks the 220 greeting and retries active setup with EPRT disabled		yes		
+0x142c404e0	91	21	1	2	REST %d	command helper: selects 'PRET %s', 'PRET STOR %s' or 'PRET RETR %s' from transfer flags	FTP control-reply state machine: checks the 220 greeting and retries active setup with EPRT disabled		yes	yes	
+0x142c407a0	92	25	2	2		'SIZE %s' handler; 'TYPE %c' handler	'Skipping time comparison' handler		yes		
+0x142c414e0	88	21	1	1	USER %s		FTP control-reply state machine: checks the 220 greeting and retries active setup with EPRT disabled		yes	yes	
+0x142c45320	107	23	6	1			'x86_64-pc-win32' handler; SMB upload handler: builds transfer requests, validates packet lengths and advances protocol states; SMB1 connection negotiation: advertises NT LM 0.12 and retains the reply challenge and user id		yes		
+0x142c45810	95	21	0	2	Error %d sending MQTT CONNECT request	'Using client id '%s'' frees the CRT block; formatted diagnostic reporter: saves the first message, appends a newline and dispatches a 256-byte formatted buffer				yes	
+0x142c46520	76	19	2	3		returns the qword stored at +0x8	'EEEE AAAAGAIN' reports a diagnostic; 'Got DISCONNECT' frees the CRT block		yes		
+0x142c491c0	77	21	1	3	Connected for receive	'Connection time-out' reports a diagnostic; 'tftp_rx: internal error' reads the current time; formats an enabled diagnostic line, appends a newline, and passes it to an output helper	curl TFTP: protocol state machine: builds RRQ/WRQ with octet/netascii mode and handles timeouts		yes	yes	
+0x142c49210	77	21	1	3	Connected for transmit	'Connection time-out' reports a diagnostic; 'tftp_tx: internal error, event: %i' reads the current time; formats an enabled diagnostic line, appends a newline, and passes it to an output helper	curl TFTP: protocol state machine: builds RRQ/WRQ with octet/netascii mode and handles timeouts		yes	yes	
+0x142c4a170	112	34	3	5	Internal state machine error; TFTP finished	'tftp_rx: internal error' reads the current time; 'tftp_tx: internal error, event: %i' reads the current time; curl TFTP: protocol state machine: builds RRQ/WRQ with octet/netascii mode and handles timeouts; formats an enabled diagnostic line, appends a newline, and passes it to an output helper	'TFTP error: %s' reports a diagnostic; 'bind() failed; %s' reports a diagnostic; Reads the current time		yes	yes	
+0x142c4a1e0	53	15	1	1			'TFTP error: %s' reports a diagnostic		yes		
+0x142c4a220	106	34	2	0			'bind() failed; %s' reports a diagnostic		yes		
+0x142c4ba40	33	13	4	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'Switch to %s' frees the CRT block; Frees the CRT block; curl IMAP: FETCH response parser: MAILINDEX, UIDVALIDITY, SECTION and PARTIAL fields		yes		
+0x142c4ccd0	114	21	5	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'0123456789abcdef' frees the CRT block; Frees the CRT block; URL parser: validates schemes, handles file paths and stores authority/path components in output fields		yes		
+0x142c4cd50	79	24	2	2	\r\n\t/:#?!@{}[]\\$'"^`*<>=;,+&()%	'0123456789abcdefABCDEF:.' runs the stack cookie check	'0123456789abcdef' frees the CRT block; Frees the CRT block		yes	yes	
+0x142c4e4f0	92	31	1	0	0123456789abcdef		AWS SigV4 request signer: derives the signing key and stores the HMAC-SHA256 Authorization header		yes	yes	
+0x142c4e7f0	47	12	1	1		Frees the CRT block	connection close helper: clears +0x50, runs cleanup and emits 'Closing connection'		yes		
+0x142c4efd0	38	13	5	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'RCPT TO:<%s>' frees the CRT block; 'SMTPUTF8' frees the CRT block; Frees the CRT block		yes		
+0x142c4f000	46	17	1	1		Frees the CRT block	URL formatter: returns selected component strings or assembles file and network URLs from stored fields		yes		
+0x142c4f110	115	35	5	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; Frees the CRT block	'RCPT TO:<%s>' frees the CRT block; 'SMTPUTF8' frees the CRT block; curl: AUTH=		yes		
+0x142c4f190	37	22	3	0			'SMTPUTF8' frees the CRT block; URL formatter: returns selected component strings or assembles file and network URLs from stored fields; curl: AUTH=		yes		
+0x142c4f2b0	38	11	1	1		Frees the CRT block	connection close helper: clears +0x50, runs cleanup and emits 'Closing connection'		yes		
+0x142c4f7f0	96	20	2	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	context destructor: clears caller handle, releases owned buffers and shared state, and frees the context; curl: No URL set		yes		
+0x142c508b0	117	16	0	2	adjust_pollset -> %d socks	five-entry 64-bit key table update: count +0x28, flag bytes +0x2c, erases entries with zero flags; helper: prefixes a formatted message with '[%s] ' and appends a newline				yes	
+0x142c51120	39	13	1	2			FTP active-data setup: binds and listens on a local socket, then sends EPRT or PORT		yes		
+0x142c52430	117	27	1	4		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'unsupported transport type %d' frees the CRT block		yes		
+0x142c52aa0	65	17	1	2			curl: CONNECT tunnel setup that negotiates the tunnel protocol		yes		
+0x142c53820	67	15	3	1			'new tunnel state 'init'' handler; curl: CONNECT send; curl: CONNECT tunnel request that rejects a command it cannot tunnel		yes		
+0x142c545a0	81	20	1	1			'connect, init' handler		yes		
+0x142c54ba0	65	17	1	2			'unsupported transport type %d' frees the CRT block		yes		
+0x142c55d60	74	22	5	3		IPv6 address text formatter with longest-zero-run compression and dotted-decimal IPv4 suffixes; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; Reads the CRT errno	'0123456789abcdefABCDEF:.' runs the stack cookie check; 'IPv6: %s' handler; FTP active-data setup: binds and listens on a local socket, then sends EPRT or PORT		yes		
+0x142c56f20	106	21	1	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine			yes		
+0x142c573b0	71	17	7	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'Negotiate' frees the CRT block; Frees the CRT block; SSPI digest response: reuses or initializes a WDigest context and returns a copied signature token		yes		
+0x142c57400	43	14	1	1					yes		
+0x142c574d0	85	24	1	0	Bad content-encoding found; Illegal or missing hexadecimal sequence; Malformed encoding found; Too long hexadecimal number		'%s in chunked-encoding' reports a diagnostic		yes	yes	
+0x142c57540	32	15	2	1			curl: CONNECT response header handler: WWW-Authenticate/Proxy-authenticate and ignores Content-Length/Transfer-Encoding; curl: content-encoding handler for chunked and deflate responses with the too-many-encodings rejection		yes		
+0x142c578f0	16	27	1	0			'localhost' reports a diagnostic		yes		
+0x142c591c0	57	21	1	1		Append a bounded pair of counted byte strings; grow the pointer array by 16 and return status 0 or 0x1b	curl: proxy CONNECT request builder: CONNECT line plus Proxy-Connection/Keep-Alive/User-Agent headers		yes		
+0x142c59200	110	23	2	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	Three-string context factory: copies a prefix of at most 22 bytes and initializes two bounded buffers		yes		
+0x142c59450	39	20	1	1		parse a colon-delimited header line or unfold whitespace continuation into the last value	curl: proxy CONNECT request builder: CONNECT line plus Proxy-Connection/Keep-Alive/User-Agent headers		yes		
+0x142c59480	109	26	1	1	%.*s: %.*s\r\n				yes	yes	
+0x142c594f0	29	16	1	0			Three-string context factory: copies a prefix of at most 22 bytes and initializes two bounded buffers		yes		
+0x142c59510	124	28	4	1			HTTP request builder: formats connection and byte-range headers, assembles the request and prepares uploads; curl: HTTP/RTSP request header appender: Content-Length, Connection, Transfer-Encoding, Authorization, Cookie; curl: proxy CONNECT header appender: Content-Length, Connection, Transfer-Encoding, Authorization, Cookie		yes		
+0x142c59590	108	23	4	3	%s/%s	CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; _strdup; variadic formatting wrapper: uses a printf callback and returns null when the callback flags failure	'Kerberos' reports a diagnostic; 'Negotiate' frees the CRT block; 'SSPI: couldn't get auth info' reports a diagnostic		yes	yes	
+0x142c59600	88	29	1	1			curl SASL: mechanism selection: LOGIN/PLAIN/CRAM-MD5/DIGEST-MD5/GSSAPI/OAUTHBEARER/XOAUTH2/EXTERNAL		yes		
+0x142c59c10	73	16	2	0			curl SASL: mechanism selection: LOGIN/PLAIN/CRAM-MD5/DIGEST-MD5/GSSAPI/OAUTHBEARER/XOAUTH2/EXTERNAL; curl: WWW-Authenticate challenge dispatcher: Digest/Basic/Bearer/Negotiate, ignoring duplicate digest headers		yes		
+0x142c59d00	75	16	1	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	curl: Negotiate Authorization header builder with the Proxy- prefix variant		yes		
+0x142c5b680	17	12	1	0			incremental directory-listing parser: Unix permission fields and DOS date/time/<DIR> records		yes		
+0x142c5b6a0	40	13	4	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	incremental directory-listing parser: Unix permission fields and DOS date/time/<DIR> records		yes		
+0x142c5b6d0	39	15	1	1					yes		
+0x142c5bfc0	101	32	1	0			Polls socket entries through select, writes readiness masks, and counts ready entries		yes		
+0x142c5c030	36	13	5	1			'Connection accepted from server' reports a diagnostic; 'cf_udp_connect(), open failed -> %d' reports a diagnostic; 'error)' reports a diagnostic		yes		
+0x142c5f1f0	125	24	1	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; X.509 field value formatter: converts one ASN.1 primitive into a name=value string at the end of the caller's buffer; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	X.509 certificate formatter: prints decoded fields and PEM armor		yes		
+0x142c60d40	117	27	2	1					yes		
+0x142c60ef0	109	23	3	4	%02x:		Frees the CRT block; X.509 certificate formatter: prints decoded fields and PEM armor; X.509 field value formatter: converts one ASN.1 primitive into a name=value string at the end of the caller's buffer		yes	yes	
+0x142c60f60	42	12	4	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	Frees the CRT block; curl: FTP LOGOUT command sender that then releases the transfer state; curl: Failure sending QUIT command: %s		yes		
+0x142c60f90	113	32	4	2			FTP control-reply state machine: checks the 220 greeting and retries active setup with EPRT disabled; curl: CAPABILITY; curl: MAIL failed: %d		yes		
+0x142c61010	33	16	2	0					yes		
+0x142c61040	55	20	4	1			'AUTH=' handler; curl: credential attribute parser that reads the 'AUTH=' value and decodes the target host		yes		
+0x142c61080	29	15	3	0			curl: CAPABILITY; curl: MAIL failed: %d; curl: PASS %s		yes		
+0x142c61500	14	10	4	1			'AUTH=' handler; curl: credential attribute parser that reads the 'AUTH=' value and decodes the target host		yes		
+0x142c61920	47	15	4	0			'NTLM auth restarted' frees the CRT block; 'Proxy-' frees the CRT block; curl SASL: mechanism selection: LOGIN/PLAIN/CRAM-MD5/DIGEST-MD5/GSSAPI/OAUTHBEARER/XOAUTH2/EXTERNAL		yes		
+0x142c61950	14	12	4	0			'NTLM auth restarted' frees the CRT block; 'Proxy-' frees the CRT block; curl SASL: mechanism selection: LOGIN/PLAIN/CRAM-MD5/DIGEST-MD5/GSSAPI/OAUTHBEARER/XOAUTH2/EXTERNAL		yes		
+0x142c61a00	83	15	15	0			'GSSAPI handshake failure (invalid security data)' frees the CRT block; 'Kerberos' reports a diagnostic; 'NTLM auth restarted' frees the CRT block		yes		
+0x142c61a60	26	12	4	0			curl: CAPABILITY; curl: No known authentication mechanisms supported		yes		
+0x142c61a80	37	17	3	2		Frees the CRT block	Frees the CRT block; curl: FTP LOGOUT command sender that then releases the transfer state		yes		
+0x142c62a00	56	12	1	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	'APOP %s %s' runs the stack cookie check		yes		
+0x142c62a40	111	27	1	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	'APOP %s %s' runs the stack cookie check		yes		
+0x142c62ab0	25	10	2	0			'APOP %s %s' runs the stack cookie check		yes		
+0x142c62ad0	70	22	1	2			curl: credential attribute parser that reads the 'AUTH=' value and decodes the target host		yes		
+0x142c62cf0	85	12	1	1		Runs the stack cookie check	'x86_64-pc-win32' handler		yes		
+0x142c630a0	15	9	1	0			Reports a diagnostic		yes		
+0x142c630b0	15	9	2	0			Reports a diagnostic; SMB upload handler: builds transfer requests, validates packet lengths and advances protocol states		yes		
+0x142c630c0	86	25	1	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	curl: cf_socket_close handler that closes the connection's socket		yes		
+0x142c63120	34	17	1	0			Descriptor initializer: clamp source length to 0x80, copy bytes to +0x18 and initialize the +0xa0 state		yes		
+0x142c63150	24	17	2	0			'recv from buffer' handler		yes		
+0x142c63260	50	19	2	0			'cf_socket_close(%qd)' handler; curl: cf_socket_close handler that closes the connection's socket		yes		
+0x142c644e0	116	19	1	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine			yes		
+0x142c64b60	47	16	2	1			curl SASL: mechanism selection: LOGIN/PLAIN/CRAM-MD5/DIGEST-MD5/GSSAPI/OAUTHBEARER/XOAUTH2/EXTERNAL; curl: Unsupported SASL authentication mechanism		yes		
+0x142c64f10	120	28	2	2		variadic formatting wrapper: uses a printf callback and returns null when the callback flags failure	curl SASL: mechanism selection: LOGIN/PLAIN/CRAM-MD5/DIGEST-MD5/GSSAPI/OAUTHBEARER/XOAUTH2/EXTERNAL; curl: Unsupported SASL authentication mechanism		yes		
+0x142c64f90	86	22	2	2		variadic formatting wrapper: uses a printf callback and returns null when the callback flags failure	curl SASL: mechanism selection: LOGIN/PLAIN/CRAM-MD5/DIGEST-MD5/GSSAPI/OAUTHBEARER/XOAUTH2/EXTERNAL; curl: Unsupported SASL authentication mechanism		yes		
+0x142c657e0	102	22	1	0			Runs the stack cookie check		yes		
+0x142c671a0	50	15	1	1		'insufficient memory' handler	Client-data telemetry request builder: compresses JSON and packages client and session data for the API route		yes		
+0x142c671e0	46	16	1	2		Reset hash-head array and match counters; load level-indexed search parameters	'insufficient memory' handler		yes		
+0x142c67a60	115	31	6	2		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks	Deflate stream processor: emits gzip framing and assigns buffer error or stream error on failures; LZ77 tokenizer: emits literals or greedy length-distance matches and updates hash chains and symbol frequencies; Lazy LZ77 tokenization using hash chains, preferring the previous match and tallying literals or length/distance pairs		yes		
+0x142c67d70	38	14	1	0			Deflate stream processor: emits gzip framing and assigns buffer error or stream error on failures		yes		
+0x142c67e40	11	10	2	1		thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	'insufficient memory' handler		yes		
+0x142c67e50	8	9	1	0	1.2.8		'Error while processing content unencoding: %s' reports a diagnostic		yes	yes	
+0x142c67e60	37	13	1	0			DEFLATE stream decoder: resumes zlib/gzip block states and checks output trailers		yes		
+0x142c69610	86	18	4	0			zlib: Error while processing content unencoding: %s		yes		
+0x142c69760	16	10	1	1			zlib: Error while processing content unencoding: %s		yes		
+0x142c69770	34	18	1	1					yes		
+0x142c69850	119	33	1	0					yes		
+0x142c69cb0	13	15	4	1			DEFLATE stream decoder: resumes zlib/gzip block states and checks output trailers; Deflate stream processor: emits gzip framing and assigns buffer error or stream error on failures; read_buf		yes		
+0x142c6a320	104	23	1	1					yes		
+0x142c6a4b0	25	21	1	0					yes		
+0x142c6a4d0	89	31	2	0					yes		
+0x142c6ad50	119	36	1	0					yes		
+0x142c6afe0	123	37	1	1					yes		
+0x142c6c492	121	18	34	1					yes		
+0x142c6c6a3	121	18	12	1					yes		
+0x142c6ce6c	47	14	3	0	bad exception		MSVC exception-pointer rethrow: copy the stored exception record and C++ object, then call RaiseException; Raises a C++ exception		yes	yes	
+0x142c6cefc	78	36	5	1					yes		
+0x142c6d144	124	46	1	2		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path			yes		
+0x142c6d1e4	71	14	0	2		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::bad_exception slot 0			yes
+0x142c6d564	9	12	3	0			MSVC _CopyExceptionObject: copies simple values or invokes the CatchableType copy constructor		yes		
+0x142c6d570	15	18	3	0			MSVC _CopyExceptionObject: copies simple values or invokes the CatchableType copy constructor		yes		
+0x142c6d750	37	26	6	0			exception callback dispatch: copy exception and +0x140 context into shared storage, invoke virtual +8, return status; mutex-guarded exception_ptr store: rejects flag +0xd1 and dispatches virtual +0x28 with the held lock; mutex-guarded update: locks +0x60, checks byte +0x101, updates +0x50 and dispatches vtable +0x28		yes		
+0x142c6d778	44	13	2	2					yes		
+0x142c6d7a4	10	11	9	0			0x118-byte object factory: initializes reference count 1, state 2 at +0x68 and -1 at +0xb0		yes		
+0x142c6d7b0	127	30	4	4		Exception pointer initializer: preserves the record code, sets flag bit 0 and copies at most fifteen parameters; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure			yes		
+0x142c6d830	7	10	12	1			Deleting destructor: +0x50 tagged-string cleanup, conditional +0x68 unregister, optional 0x118-byte free; mutex-guarded exception_ptr store: rejects flag +0xd1 and dispatches virtual +0x28 with the held lock; mutex-guarded update: locks +0x60, checks byte +0x101, updates +0x50 and dispatches vtable +0x28		yes		
+0x142c6d9bc	24	12	5	1			'L[VIDEO] Failed to start Bink thread' reports through the event bus; D3D12: event fanout; console option parser: sets the --nosound, --no-nv and --no-device-recovery flags in the settings block		yes		
+0x142c6d9dc	101	30	2	3			Raises the invalid-parameter failure		yes		
+0x142c6da4c	12	11	2	0			Factory for a 0x160-byte ref-counted object: base ctor, 5-slot vtable, shared_ptr at +0x150, sets flag +0x102		yes		
+0x142c6da58	80	29	1	2		throws the vector length error after building the standard length-error object			yes		
+0x142c6daac	36	19	1	2					yes		
+0x142c6dad4	109	25	1	4		MSVC _Mtx_lock: invokes the CRT mutex-lock backend without a timeout; counted lock release: decrements the count at +0x4c and unlocks at +0x10 when it reaches zero; indexed error throw helper: select table-driven error data, construct an exception, and throw it			yes		
+0x142c6db44	62	28	2	1			Host-counted callback wrapper with module-release registration and context dispatch		yes		
+0x142c6db84	33	13	3	1			Destroys a _Threadpool_chore: closes its threadpool work handle and frees the 0x28-byte block		yes		
+0x142c6dba8	55	24	1	3			Concurrency::details::_Schedule_chore: creates the chore's threadpool work and submits it via _Reschedule_chore		yes		
+0x142c6e174	21	10	27	1			Clears +0x59 and increments +0x5c under lock before waiting for and closing handle +0x30; Clears shared pair +0x10/+0x18 and decrements the owner's +0x140 counter under its +0x148 lock; File-group directory walk: FindFirstFileExW over a directory, record each file, recurse into subdirectories		yes		
+0x142c6e18c	11	11	21	0			0x118-byte object factory: initializes reference count 1, state 2 at +0x68 and -1 at +0xb0; Allocates aligned memory; Bink video source opener: opens file or stream inputs, replaces owned handles and logs open failures		yes		
+0x142c6e198	21	10	4	1			0x130-byte context teardown: sets byte +0, increments +0xa8 under mutex and frees +0x118 storage; Raises a C++ exception		yes		
+0x142c6e280	66	23	26	3			Counted-lock accessor: locks +0x30, drains the +0x80 queue through vtable +0x20, and returns the +0x10 member; Holds +0x60 counted lock, sets +0x102 and requests virtual slot 4 once, then waits for +0xfc; Holds +0x68 counted lock, sets +0x10a and requests virtual slot 4 once, then waits for +0x104		yes		
+0x142c6e2c4	25	12	1	1					yes		
+0x142c6e2e0	44	15	1	1					yes		
+0x142c6e30c	59	14	2	1			MSVC CRT mutex-lock backend: handles SRW locking, thread ownership, recursion and an optional absolute timeout; Runs the stack cookie check		yes		
+0x142c6e410	47	18	6	1			Copies memory		yes		
+0x142c6f880	121	51	1	0			Piecewise cubic polynomial range: evaluates endpoints and in-interval derivative roots for minimum and maximum		yes		
+0x142c6fd00	121	51	1	0			Piecewise cubic polynomial range: evaluates endpoints and in-interval derivative roots for minimum and maximum		yes		
+0x142c701a8	67	26	7	1					yes		
+0x142c70228	59	25	7	1					yes		
+0x142c70444	21	12	1	0			throws the vector length error after building the standard length-error object		yes		
+0x142c704a8	100	25	1	2		MSVC CRT: regex error message stringifier for the error_type code; __std_exception_copy			yes		
+0x142c7050c	66	14	0	2		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::bad_function_call slot 0; std::bad_typeid slot 0; std::__non_rtti_object slot 0			yes
+0x142c70550	66	14	0	2		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::regex_error slot 0			yes
+0x142c70660	31	13	23	2		throws a C++ exception: fills the exception record and raises it through RaiseException	':Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday' frees the CRT block; 'bad locale name' frees the CRT block; Adds an inclusive u16 range using a lazy bitmap, individual values, or stored endpoint pairs		yes		
+0x142c706a0	34	13	41	2		throws a C++ exception: fills the exception record and raises it through RaiseException	'exit_after_defeat'/'fadein_sanctum' handler; 'invalid stof argument' attaches the object to the table cache; 'invalid stof argument' raises the invalid-parameter failure		yes		
+0x142c7070c	33	13	7	2		throws a C++ exception: fills the exception record and raises it through RaiseException	16-bit regex node matcher with captures, backreferences, lookarounds and complexity/recursion limits; Wide regex node interpreter: handles line and word assertions, capture boundaries, backreferences and recursion limits; regex node-chain matcher: evaluates anchors, lookahead, capture boundaries, backreferences and repetition		yes		

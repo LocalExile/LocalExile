@@ -69,7 +69,7 @@ row with 85 (6112-6114 have both; 6120-6123 only the 85 row).
 | 6111 `AtlasBulletHell` | `shaper_bullet_hell` | `ShaperBulletHell` | 5000 ms | the ring of `ShaperBulletHellProjectile` (row 223: 375 units/s, radius 3): the same cold 5,639 – 8,459 a hit, `projectiles_nova`, `number_of_additional_projectiles` **11** (so twelve in the ring, as the server flies them), 25 % cold penetration |
 | 6090 `AtlasBossPortalWarp` | `shaper_open_portal` | `ShaperOpenPortal` | 2000 ms | `base_skill_effect_duration` **25 000 ms** (the portal stands for 25 s) |
 | 6092 `AtlasBossTeleportPlayer` | `shaper_banish_player` | `ShaperBanishPlayer` | 1000 ms | empty stat set: the mechanic has no numbers in the tables |
-| 3429 `ShaperSummonFragment` | `summon_specific_monsters_on_self` | `SummonSpecificMonsters` | 1000 ms | 1 monster (2 at the 85 tier), radius +120 %, `summoned_monsters_are_minions`, `monster_no_drops_or_experience` |
+| 3429 `ShaperSummonFragment` | `summon_specific_monsters_on_self` | `SummonSpecificMonsters` | 1000 ms | summon count 1 (2 at PlayerLevelReq 85), radius +120 %, `summoned_monsters_are_minions`, `monster_no_drops_or_experience`; target variety not established (SSM Id 194 has no MonsterVarietiesKey) |
 | 3571 `SSMStandaloneShaperAnomaly` | `summon_specific_monsters_on_self` | `SummonSpecificMonsters` | 1000 ms | the standalone variant's summon |
 | 3684 `SSMShaperGauntletMiniboss` | `summon_specific_monsters_on_target` | `SummonSpecificMonsters` | 1000 ms | the gauntlet's summon, on the target |
 | 6112-6114 `AtlasBulletHellUberPhase1..3` | `shaper_bullet_hell` | `ShaperBulletHell` | 5000 ms | the three Uber bullet-hell phases |
@@ -100,9 +100,7 @@ on the player (`base_fire/cold/lightning_damage_taken_per_minute`), the same num
 | Dance | `portal_hold` | | Teleport | `teleport` |
 | Run / Idle / TakeHit / Block / Death | `run` / `idle` / `flinch` / `flinch` / `death` | | | |
 
-Every clip has a `_nohood` twin, because the object type switches the actor to the **NoHood** stance at half health
-(`ChangeToStance2 = "removehood"`). The rig (`Art/Models/Monsters/TheShaper/TheShaperBody/rig.amd`, 61 clips) gives the
-lengths and the contact keyframes that decide when a cast lands:
+The `.act` pool has a `stance NoHood` block with 20 mappings, and the 61-clip rig has 21 hooded/NoHood pairs. **Nineteen clips have no twin**, including the death and dialogue clips; `Death` maps to the same `death` clip in both stances. `TheShaper.ot` plays `removehood` at the half-health dialogue state, but contains no explicit stance-switch command, so the exact runtime stance transition is not established by that `.ot` alone. The rig (`Art/Models/Monsters/TheShaper/TheShaperBody/rig.amd`) gives the natural clip lengths and contact keyframes:
 
 | clip | length | contact | | clip | length | contact |
 |---|---|---|---|---|---|---|
@@ -178,107 +176,56 @@ rendering disabled on every transition).
 - The `.act` also carries `movement_speed 337.5` — the actor's movement speed in the action set, which is **not** the
   variety's `MovementSpeed` (20).
 
-## What the server models today, and what is still open
+## What the client data says, what the Gateway models, and what remains open
 
-Modelled: the melee, the Celestial Beam, the accelerating projectiles, the flicker slam, the retreat (the `teleport`
-clip and the `instant_teleport` art) and the three phase-typed intermissions behind the immunity shield at the
-75/50/25 % thresholds. Each skill is played as the skill's own action (0x1ab), so the client animates the boss
-and draws the skill's art; the server adds what only it knows — where the hit lands and how much it takes. The rig's
-contact keyframes say when and where that is:
+These are three separate evidence layers. The GGPK object type describes a 13-state presentation contract, the Wiki describes the encounter's player-facing phase sequence, and the local Gateway has its own current reconstruction.
 
-**The thresholds are three different phases, not three copies of one.** `LifePhaseGate.Completed` says which
-threshold closed, and the fight plays a different intermission for each:
+**The client/Wiki phase sequence has two banishment transitions.** `TheShaper.ot` labels state 3 and state 8 `Fighting / Banishing`, states 4 and 9 `Waiting`, and state 13 only `Fighting`. The same object type plays `ShaperHalfHealthA/B` at states 5/7 and `ShaperQuarterHealthA/B` at 10/12. Poewiki describes the player and Zana being sent to the passageway at 50% and 25%, where the player defeats The Uncreated and The Unshaped. It describes no 75% threshold event. Monster Portal and Bullet Hell are skills, not separate threshold choices. [read-in-build: `TheShaper.ot`, `NPCTextAudio` rows 1337–1341; wiki: The Shaper]
 
-| threshold | phase | what happens |
-|---|---|---|
-| 75 % | portal | his own portal (`AtlasBossPortalWarp`, 6090 — the row keeps it open for **25 s**) at the rim of the arena on the far side of the player, opened by the rig's `portal_open` clip (44, 1500 ms) and held by `portal_hold` (42, a 533 ms loop); one summon through it every **5 s**, five in all |
-| 50 % / 25 % | banishment | the aura under him is the shield, he plays the rig's `banish` (14, 1333 ms), and the player is thrown into **one of his memories** (a `MapEndlessLedge2_*` area of the Path of Endurance, in his own `EndGameAtlasShaper*` sky) where an old boss waits: killing it opens the way back, and a 240 s timer is only the backstop |
-| on return | barrage | the shield drops and the bullet-hell barrage below runs: the chant and its waves are the greeting for a player who has just been dragged back |
+**The current LocalExile Gateway behaves differently.** `AtlasBosses.Phases()` assigns `[75, 50, 25]`, and `ShaperFight.Intermission()` does not branch on `LifePhaseGate.Completed` or `NextPercent`. All three gates currently use the same local intermission: immunity buff and shield art, teleport to the arena centre, then three Bullet Hell waves. This documents the present server implementation, not the native Shaper fight. The implementation and line-by-line comparison are in `artifacts/shaper-report/server-impl.md`.
 
-The summon is the skill's own: `ShaperSummonFragment` (3429) carries `alternate_minion` 194, which
-`SummonedSpecificMonsters` resolves to variety **5664** (`GuardianOfLunarisGloomElemental`, "Roaming Gloom"). The
-banishment is held in `Modules/Core/Game/Monster/ShaperBanish.cs` on the connection, not in the fight, because the
-player's connection outlives the area change; the arena only keeps its shield up and waits, and a trip whose area is
-unknown falls back to the barrage instead of stranding the player.
+The local fight currently plays Melee, Beam, a single Volley action, Flicker Slam, and Retreat. It does not implement the client table's Portal (6090), Banish Player (6092), ShaperSummonFragment (3429), Uber-specific effects, or the 13-state `Transitionable` updates. Its three gate values and same-shaped intermissions should not be read as evidence for the original encounter.
 
-- **the Celestial Beam**: the ground it burns is a **wide straight band**, not a line and not a flare (checked
-  against the original by the player): the effect's art covers a strip roughly twenty cells wide, and walking out of
-  that width is how you live. The band runs from the Shaper to the point he aimed at and is pinned there (the beam
-  does not follow the player). The data gives the beam no width, so the twelve-cell half-width is our figure. The hit
-  is that rectangle: from his cell along the aim, **60 cells long** (the client clamps the ray to sixty, so a band
-  drawn past the aim is still lit and still has to hurt) and twelve cells either side, not a circle at the end of it
-  (reported 2026-11-18: standing far from him, inside the beam, took nothing). The
-  skill has no range stat of its own, so the server only casts it when the player is within thirty cells of the
-  Shaper (live 2026-11-14: a beam aimed at somebody who had just walked in at the area's entrance drew a line across
-  the whole map and killed everyone standing on it).
-- **the Celestial Beam**: the cast is the clip's own **2.5 s** — the rig's `beam_start` at its authored speed, which is
-  also the action's length — and the burn starts where the cast ends and runs the skill's own three seconds
-  (`base_skill_effect_duration` 3000 ms), because the ground under the effect (the effect rig's `zone_*` animations) is
-  part of the effect; its damage is the fire/cold/lightning degen of the stat set (15 884/s). One number sets all three
-  clocks. The action alone carries the clip: the Gateway used to name it again with a 0x1b2 `AnimationUpdate`, and that
-  made the client replay `beam_start`, so the charge looped (it looked longer than the server's clock) and the burn
-  landed in the middle of the still-playing charge (fixed 2026-11-18). The client draws the beam itself, and its effect
-  has to outlive the cast: the server sends the duration as the virtual `skill_effect_duration` (0x168) with the skill's
-  own numbers, or the client ends the effect with the cast (the same finding as the player's Spark: a skill whose
-  duration the Gateway does not send dies on its first tick, [11](../../docs/protocol/11-skills.md)). The effect's rig
-  (`Art/Models/Effects/monster_effects/AtlasofWorldsBoss/TheShaper/beam/rig.amd`) is `beam_start_01` (500 ms, the orb
-  growing) then the looping `beam_idle_01` (the ray) and `beam_end_01` (250 ms).
+**Summon target correction.** `alternate_minion` is resolved through `SummonedSpecificMonsters.Id` (confirmed by `SkillCatalog.LoadSummonedMonsters` and cross-checked against multiple known summons), not by `_row`. For `ShaperSummonFragment` (3429), value 194 resolves to SSM `_row 181`, whose `MonsterVarietiesKey` is NULL and whose `SummonEffect` is 1085 (`ShaperBulletHellTeleport`). The client tables therefore do not establish the summoned monster variety. For standalone effect 3571, value 541 resolves to SSM `_row 524` and `AnomalyStandalone` variety 5254. For Gauntlet effect 3684, value 688 resolves to SSM `_row 671`, also with no `MonsterVarietiesKey` and `SummonEffect` 1085. Targeted searches found no `GameObjectRegister` table in `client.db`, no `client_data_reader` row for `SummonedSpecificMonsters`, and no `GameObjectRegisterKey` definition in the indexed source/scripts; the actual variety pool therefore needs a missing registry definition or server/runtime evidence. [read-in-build: `GrantedEffectStatSets` rows 3438/3580/3693; `SummonedSpecificMonsters` rows 181/524/671; read from code: `SkillCatalog.LoadSummonedMonsters`]
+
+- **Beam hit geometry**：反编译确认 ShaperBeam 的 aim cell 在启动时固定，不持续跟踪玩家（`FUN_141a25890`）；技能 stat set 和 Projectiles 表没有 Beam 宽度 / 最大距离字段。旧的「60 格长 × 两侧 12 格宽」来自未附可复现运行时记录的历史观察，不能再写成客户端表值。当前 LocalExile `InsideBeam` 实际使用半径 7 格的胶囊判定，且没有 30 格施法距离门限（`ShaperFight.cs:129-138, 155-159`）。原始 hitbox 尺寸仍 `not-established`。
+- **Shaper Beam / Shaper's Ire**: `GrantedEffects 6093` has `CastTime=1000 ms` and the stat set has `base_skill_effect_duration=3000 ms`; the `TheShaperBody/rig.amd` action clip `beam_start` is naturally 2500 ms with `contact@2500`. These are distinct clocks. The separate beam-effect rig (`CelestialBeam/rig.ao`) has `beam_start` 375 ms, `beam_loopshoot` 958 ms loopnoint and `beam_end` 1958 ms. The clip names `beam_start_01`, `beam_idle_01`, and a 250 ms `beam_end_01` do not occur in this rig. `ShaperBeam` pins its aim cell at cast setup and only nudges it when aim equals the caster cell (`FUN_141a25890`); the exact live playback speed is not established by the table alone. The stat set's three DoT values total about 15,884/s. The current Gateway implementation starts its 3 s exposure immediately and uses a 7-cell capsule, which differs from the native action timing described above; see `artifacts/shaper-report/server-impl.md`.
 - **the accelerating projectiles**: three orbs, one per contact of the rig's `spellcast2` (433, 966 and 1533 ms of its
   2133 ms), each from the hand that throws it (the contacts' own positions in the rig). The client's tables hold only a
   pool's first contact, so the other two come from the rig.
-- **the flicker slam**: from 6 to 70 cells (below 6 the melee branch has already taken the turn, and the old lower bound
-  of 14 was unreachable behind the 13 cell melee band), the boss vanishes and reappears beside the player. The skill's
-  action is **two clips at their authored lengths** — the vanish (`teleportslam_disappear`, 1000 ms) and the arrival
-  (`teleportslam_appear`, 1500 ms) — so the motion is 2.5 s and the fist reaches the ground **1.8 s** in (the vanish,
-  then the arrival's own 800 ms contact); the hit is judged there, not at the arrival's first frame, which landed while
-  he was still in the air with his arms up. The ring is **centred on the cell the Shaper blinked to** and reaches as far
-  as the ring the client draws: the `teleport_slam` mesh's box is ±226.152 world units and a cell is 250/23 of those, so
-  the ring reaches **20.8 cells**, and the hit uses that same figure. A hit centred on the player's old cell, or 12
-  cells wide, left a player standing inside the ring he could see untouched (fixed 2026-11-18). He then stands over the
-  crack for **0.6 s** before the next skill; without that the arrival was still playing when the next action arrived and
-  the two clips overlapped. The damage is the monster's default hit with the skill's +200 % final skill damage (three
-  times the base hit).
-- **the bullet hell**: a nova of twelve around him, released on the rig's `bullethell` contact (332 ms of its 366 ms)
-  from his own centre, with the skill's own cold damage. The twelve are not one salvo: the client spreads M projectiles
-  over the skill's +992 ms window (83 ms apart, carried to the runtime as `SequentialDelay`), so a wave reads as an
-  expanding spiral rather than a ring that appears whole.
+- **Flicker Slam / Shaper's Devastation**: the client action pool provides `teleportslam_disappear` (1000 ms, contact@566) and `teleportslam_appear` (1500 ms, contact@800), with `.ao` vanish, appear and ground-slam effects. Stat set 6099 has `is_area_damage`, `active_skill_damage_+%_final=200` and `active_skill_attack_speed_+%_final=-50`, so the 84-tier table describes three times the default hit before other scaling. Static reverse of `ShaperTeleportSlam` shows a contact-event latch (`0x9b8d`, the hash of `contact`) and a square query gated by a stat-pair matrix; its absolute extent depends on runtime values and remains `not-established`. The current Gateway implementation differs: `distance > 14 && distance < 70`, landing search 4–10 cells, circular radius 9, damage scale ×1.4 (`ShaperFight.cs:161-164, 204-213`). Earlier live observations of a visible ring remain useful for describing the art, but they do not prove the native hitbox or its exact radius.
+- **Bullet Hell**: ordinary effect 6111 carries `projectiles_nova`, 11 additional projectiles (12 total) and cold damage 5,639–8,459 per projectile. The body rig has `bullethell_start` 3000 ms with `contact@2866`, followed by the looping `bullethell` clip with `contact@332`. Static reverse of `ShaperBulletHell` shows a metered emitter with countdown and distance accumulation, capped by an internal projectile count (`FUN_141babb20`); this is client action logic. The current Gateway emits its 12 projectiles in the same frame because it does not set `SequentialDelay` (`ShaperFight.cs:268-274`, `AtlasBosses.cs:315-316`). The earlier claim of an 83 ms Gateway delay is incorrect.
 
 Open, with what the data adds for each:
 
-0. **The client's thirteen states are still not driven.** The server uses the life thresholds for the three phases
-   above but never sets the entity's state, so the Shaper never speaks and never takes his hood off: the intro at 2,
-   the half-health `removehood` at 5 (rig index 46), the phase-2 dialogue at 7, the phase-3 dialogues at 10 and 12 and
-   the final state 13. The data says what each state obliges the server to do: enter 2 when the player arrives (the
-   client plays the intro line and starts a 7 s timer that fires `phase2_dialogue_hood`), leave it no earlier than
-   7 s later, and step into 5 at half health, 7 (index 38), 8 (phase-2 combat), 10/12 (indices 40 and 41) and 13.
-   Re-entering a state replays its line, so the server must not oscillate across a threshold. The client walks the
-   intermediate states one at a time and runs each one's event, so the server must step one state per message and
-   never jump (1 → 7 would skip `removehood`); the entity is created in state 1, never 0.
-1. **The fragment summon (3429)** is now played by the portal: `alternate_minion` 194 is `SummonedSpecificMonsters`
-   row 194, whose `MonsterVarietiesKey` is **5664** (`Metadata/Monsters/GuardianOfLunaris/GuardianOfLunarisGloomElemental`,
-   "Roaming Gloom") — an earlier note in this file said 194 resolved to a Phantom Occultist, which the table does not
-   support. The skill's own `summon_specific_monsters_radius_+%` (120) sets how far from him they appear; the fight
-   puts them on the portal itself, because the portal is where they come out.
-2. **The teleport of the player (6092)** — the banishment above: the rig's `banish` clip, and the destination is one
-   of the `MapEndlessLedge2_*` areas (the server picks it; the client does not carry that AI). `BanishAreas` lists the
-   level 84 ones; `WorldAreas` names the memory's boss for each, so the server places it from the table.
-3. **The portal warp (6090)** — the portal above: `portal_open` (1500 ms) opens it and `portal_hold` (533 ms loop) is
-   what he holds with, sent by the server as a 0x1b2 `AnimationUpdate` once the opening clip has run: the client's
-   contact pools carry no portal pool, so nothing else would hold it and he would freeze in the opening pose for the
-   twenty-five seconds. The effect's own stat keeps the portal standing for 25 s.
-4. **The Uber phases (6112-6114, 6115, 6802)** — the same bullet hell at the 85 tier and the Uber teleport; the Uber
-   Elder arena's Shaper does not have the fragment summon, the retreat or the player teleport.
+0. **Transitionable 未驱动，且服务端阈值与客户端状态结构不一致。** 本地 `AtlasBosses.Phases()` 给 Shaper `[75,50,25]`，三个档位进入同一个 `ShaperFight.Intermission()` 分支；`ShaperFight` 从未发送 `TransitionableUpdate`（协议 `0x2bc`），所以 `.ot` 的 intro、half-health / quarter-health 台词、`removehood` 和 fighting/waiting 状态没有被本地 fight 驱动。客户端 `.ot` 只呈现两组半血/四分之一血对话与两个 `Fighting / Banishing → Waiting` 循环；poewiki 对应 50% 和 25% 两次放逐。两套资料都没有支持「75% 门户阈值」的证据。客户端状态按顺序 1–13 定义，实际服务端该如何逐态同步仍待实现与验证。
+1. **The summon target for effect 3429 is not established by the client table.** `alternate_minion=194` indexes `SummonedSpecificMonsters.Id`; that row is `_row 181`, with `MonsterVarietiesKey=NULL` and `SummonEffect=1085` (`MiscAnimated ShaperBulletHellTeleport`, `release_projectile.ao`). It does **not** resolve to variety 5664; 5664 is reached only by incorrectly treating 194 as `_row`. By comparison, effect 3571 value 541 resolves by Id to `AnomalyStandalone` variety 5254. See `artifacts/shaper-report/kit-tables.md` §6.1–6.3.
+2. **The player banish (6092)**：`.act` uses the `banish` clip and the client action class does not compute an area or destination. Wiki describes the two passageway trips and their end bosses as The Uncreated / The Unshaped. `ShaperBanish.cs` in this checkout contains a candidate area pool, but the helper is not registered by `GameModule`, so it is not a running implementation.
+3. **The portal warp (6090)**：`.act` maps `LongOpen` to `portal_open` (1500 ms, contact@833) and `Dance` to `portal_hold` (533 ms loop). The collector preloads five `MiscObjects` spawners (`TheShaperMonsterSpawner1..5`); their `ZonePortal2` assets are separate objects. The local Gateway does not implement 6090 and does not send an `AnimationUpdate` for a held portal.
+4. **Uber data rows (6112–6115, 6802)**：6112–6114 are the level-85 Bullet Hell phases for the solo Uber Shaper; 6115 and 6802 belong to the Shaper in Uber Elder. `MonsterVarieties 5281` does not carry retreat 6089 or player banish 6092. The current local `IsShaper` mapping nevertheless shares the regular `ShaperEffects` array with 5281, an implementation discrepancy documented in `artifacts/shaper-report/server-impl.md`.
 
-Differences between the model's timings and the client's own, worth checking when the fight is fixed:
+Implementation differences to keep visible when extending the fight:
 
-- the bullet-hell cast clip is 3000 ms with the contact at 2866 ms, while the model fires its three novas 1.4 s apart;
-- the Shaper's own clip list has a `_nohood` twin for every clip, so a server that plays clips by index has to switch
-  to the twins once the hood is off at half health;
-- the skill records the client reads the duration from are the boss's own: `AtlasBosses.SkillsFor` sends each effect's
-  stats (`SkillCatalog.EffectStats`) as well as the swing's, so the client knows how long an effect stands;
-- after the half-health transition the actor is in the NoHood stance, so a server that plays clips by index has to use
-  the `_nohood` indices (18 → 19 for `beam_start`);
-- the Uber Shaper's own object type plays the shield-off art when the immunity buff ends.
+- The body `bullethell_start` clip is 3000 ms with contact@2866, followed by a looping `bullethell` clip. The static client action uses a metered emitter; current Gateway projectiles do not set `SequentialDelay` and are sent in the same frame.
+- The rig contains 21 `_nohood` pairs and 19 clips without twins. `Death` uses the same clip in both stances; `Teleport` is absent from the NoHood `.act` block. See `artifacts/shaper-report/anim-clips.md` §2.1.
+- `AtlasBosses.SkillsFor` sends effect stats along with a swing, so the client's skill record can supply duration data. The local fight still does not drive the `.ot` Transitionable state machine.
+- The client Beam action pins the aim cell and the stat set supplies a 3 s effect duration. The local Gateway starts the exposure immediately and tests a 7-cell capsule.
+- The client Slam stat is +200% final skill damage. The local Gateway uses damage ×1.4 and a 9-cell circle.
+- The `uber_shaper_immune_buff` off-art callback is in the Uber Elder Shaper object type. Avoid emitting the same shield-off effect twice for that specific entity.
+
+## Static reverse engineering updates (3.29.3c / build 327984)
+
+- The eight Shaper action names are registered by two static-init families into the shared `(HASH16, flag)` map. `FUN_141947300` computes HASH16 from the ActionType name with FNV-1a fold; the displayed registration thunks are not constructors. Constructor sizes and the full collector/vtable/tick evidence are in `artifacts/shaper-report/static-decomp.md`.
+- `ShaperBeam` (`FUN_141a25890`) writes its aim cell once and only nudges a degenerate aim that equals the caster cell. Its burn timer is stored at `+0x318`, with a burning flag at `+0x320`. `ShaperTeleportSlam` listens for contact event id `0x9b8d`, whose low 15 bits are the FNV-1a hash of `contact`; the absolute hit extent still depends on runtime values.
+- `ShaperOpenPortal` collector preloads five `MiscObjects` rows, 106–110 (`TheShaperMonsterSpawner1..5`). Their object types use the active `ZonePortal2` Kaom/Pit/CityStalker/Spider/Bandit portal assets. This proves five generator resources are loaded; it does **not** by itself establish a five-summon count or a monster roster. The client action has a 25 s lifetime timer. Local Gateway has not implemented effect 6090.
+- A structural candidate roster exists but has no table edge: `MonsterVarieties` 5295–5309 are 15 `ShaperMinion` variants (all `Name` prefixed `Shaped`, all carrying `MonsterNoDropsOrExperience` 6883) that split into exactly 5 thematic groups of 3 matching the five portal themes (Kaom / Rooster+Pitbull / CityStalker / Spider / Bandit). No `SummonedSpecificMonsters` row, pack, spawner or `WorldAreas` edge connects them to `TheShaperPortal1..5`, so this is `inferred-from-caller`, not an established roster. See `artifacts/shaper-report/portal-pool-followup.md`.
+- The client does load `Data/SummonedSpecificMonsters.dat`: `FUN_141c69860` requests that path. The `client_data_reader` index having zero rows for it is a vocabulary coverage gap, not evidence that the table is unread.
+- `SummonedSpecificMonsters.GameObjectRegisterKey` is a spawn-kind discriminator, established from all 677 rows with zero exceptions: `147` = spawn a monster entity (593 rows, every one carrying a non-null `MonsterVarietiesKey`; `key=147 AND MonsterVarietiesKey IS NULL` returns 0 in both directions) and every other value = spawn a non-monster object whose art is the row's `SummonEffect` (`MiscAnimated`). It is a code/server-side generator enum, not a shipped table: `client.db` has no `GameObjectRegister` table, the archive index has zero `*register*.dat`, and the binary has no such loader string. Full derivation and the key→effect table are in `artifacts/shaper-report/gameobject-register.md`.
+- Consequences for effects 3429 and 3684: both resolve to rows with `GameObjectRegisterKey=40`, `MonsterVarietiesKey=NULL` and `SummonEffect=1085` (`ShaperBulletHellTeleport`, `bullet_hell/release_projectile/release_projectile.ao`). Under the definition above they generate the Shaper's bullet-hell release/teleport effect object, **not a monster** — which is why no variety could ever be found there. Key 146 (`ShaperTeleportArrive`, `instant_teleport.ao`) belongs to the same Shaper effect family and corroborates the reading. The portal's actual monsters are therefore not specified by these two rows; `TheShaperPortal1..5` (`MiscObjects` 106–110, `server_only`) are generator/art resources only.
+- The banish action classes do not select an area or destination cell. `ShaperBanishZana` constructor loads `Metadata/NPC/Shaper` and `NPCTextAudio` id `ShaperBanishRandom` (row 1369); destination selection belongs to server-side area transfer logic.
+- Buff row 764 `shaper_immune` maps through `BuffVisuals` row 649 to `TheShaper/immune_buff/immune_buff2.epk`; row 1028 `uber_shaper_immune_buff` maps through visual row 823 to the Elder portal-action `shaper_shield.epk`. `TheShaperUber.ot` has the explicit `on_lose_uber_shaper_immune_buff` shield-off callback; `TheShaper.ot` has no matching Buffs hook, so the solo shield's exact visual binding remains not established.
+- `ShaperBanishZana` collector requests buff id `shaper_immune_large`, but that id is absent from this build's `BuffDefinitions`. This is a stale/missing lookup and must not be used as evidence for a live buff.
+- `SummonShaperApparition` (GrantedEffects 12580 / ActiveSkills 1879, `Summon Shaper Memory`) is not in `TheShaperBoss` variety 5276's GrantedEffectsKeys. Its description says it consumes Remembrance and summons a Shaper memory that uses one skill. The action class locates `WhisperingNebulaHeld.ao`; it creates/attaches `Metadata/MiscellaneousObjects/TheShaperApparition`, an invulnerable one-life object with `DiesAfterTime`. This is an item-style apparition skill; mapping it to the Wiki's Phase 3 / Uber Shaper clones is not established.
 
 ## Sources
 
@@ -288,9 +235,10 @@ Differences between the model's timings and the client's own, worth checking whe
   `object_types`);
 - metadata and rig: `Client/Content.ggpk` via `F:/LocalExile-RE-Database/scripts/re/ggdump` — the Shaper's `.ot`, `.ao`, `.act`, `.epk` and
   `Art/Models/Monsters/TheShaper/TheShaperBody/rig.amd`;
-- the full dumps (kit tables, animation pools, the archive inventory, every Shaper path in the archive) are in the
-  preparation bundle under `artifacts/shaper/` (`kit.md`, `assets.md`, `anim-rig.md`, `archive.md`,
-  `shaper-paths.txt`);
+- the earlier preparation bundle under `artifacts/shaper/` contains the first table and asset extracts. The current
+  integrated analysis is in `artifacts/shaper-report/` (`kit-tables.md`, `anim-clips.md`, `static-decomp.md`,
+  `wiki.md`, `server-impl.md`, plus machine-readable JSON and extracted GGPK text). The user-facing report is
+  [`Shaper_TheShaper_RE_Report.md`](../../../Shaper_TheShaper_RE_Report.md).
 - re-extracting from the archive (the prebuilt dumper; `dotnet run` cannot restore packages on this machine):
 
   ```bash

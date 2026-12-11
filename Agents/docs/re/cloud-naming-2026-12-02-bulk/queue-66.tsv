@@ -1,0 +1,2001 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslots	reachable	literal	slot
+0x142f1d0e8	41	13	0	1		Frees memory					
+0x142f1d120	12	34	0	0							
+0x142f1d12c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1d138	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1d150	12	34	0	0							
+0x142f1d15c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1d168	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1d174	16	61	0	0		container aggregate teardown: frees four raw arrays and destroys five embedded record vectors					
+0x142f1d184	12	15	0	0							
+0x142f1d190	41	13	0	1		ground fxgraph list ctor helper					
+0x142f1d1c0	12	11	0	0							
+0x142f1d1d0	12	34	0	0							
+0x142f1d1dc	12	34	0	0							
+0x142f1d1f0	12	25	0	0							
+0x142f1d1fc	12	14	0	0							
+0x142f1d208	12	21	0	0		ground fxgraph list ctor helper					
+0x142f1d214	12	22	0	0		Frees memory					
+0x142f1d220	12	21	0	0		ground fxgraph list ctor helper					
+0x142f1d230	12	37	0	0							
+0x142f1d23c	12	28	0	0		Two inline-buffer cleanup: frees external storage at +0x418 and +0, preserving inline +0x430 and +0x18					
+0x142f1d248	12	21	0	0		ground fxgraph list ctor helper					
+0x142f1d260	12	10	0	0							
+0x142f1d26c	16	37	0	0		Destroy 0x38-byte record vector: clean member +8, free aligned storage and zero vector pointers					
+0x142f1d27c	16	28	0	0		releases vector backing storage and clears its begin, end, and capacity pointers					
+0x142f1d290	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d29c	12	15	0	0							
+0x142f1d2a8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d2b4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1d2c0	12	11	0	0							
+0x142f1d2cc	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d300	12	18	0	0		D3D12 render device ctor helper					
+0x142f1d30c	12	15	0	0							
+0x142f1d318	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d344	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d350	12	15	0	0							
+0x142f1d35c	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d388	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d3b4	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f1d3c0	12	18	0	0		D3D12 render device ctor helper					
+0x142f1d3d0	47	13	0	1		Frees memory					
+0x142f1d3ff	47	13	0	1		Frees memory					
+0x142f1d42e	47	13	0	1		Frees memory					
+0x142f1d45d	47	13	0	1		Frees memory					
+0x142f1d490	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142f1d4ad	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d4c0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f1d4cc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1d4d8	12	15	0	0							
+0x142f1d4e4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1d4f0	12	15	0	0							
+0x142f1d4fc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1d508	12	15	0	0							
+0x142f1d514	12	15	0	0							
+0x142f1d520	12	15	0	0							
+0x142f1d52c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1d538	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142f1d544	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142f1d550	12	15	0	0							
+0x142f1d55c	41	13	0	1		D3D12 render device ctor helper					
+0x142f1d585	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d5ab	12	15	0	0							
+0x142f1d5c0	12	15	0	0							
+0x142f1d5cc	12	15	0	0							
+0x142f1d5d8	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d604	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d610	12	15	0	0							
+0x142f1d61c	12	15	0	0							
+0x142f1d628	12	18	0	0		D3D12 render device ctor helper					
+0x142f1d640	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142f1d64c	12	15	0	0							
+0x142f1d658	12	15	0	0							
+0x142f1d664	12	15	0	0							
+0x142f1d670	12	19	0	0							
+0x142f1d67c	12	15	0	0							
+0x142f1d688	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d6b4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d6c0	12	15	0	0							
+0x142f1d6cc	12	15	0	0							
+0x142f1d6d8	12	18	0	0		D3D12 render device ctor helper					
+0x142f1d6e4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d6f0	12	16	0	0							
+0x142f1d6fc	12	21	0	0		ground fxgraph list ctor helper					
+0x142f1d708	12	54	0	0		Teardown: frees external +0x9f8 storage, releases shared owner +0x9b0 and cleans nested ranges and +0 handle					
+0x142f1d714	12	54	0	0		Teardown: frees external +0x9f8 storage, releases shared owner +0x9b0 and cleans nested ranges and +0 handle					
+0x142f1d720	12	21	0	0		ground fxgraph list ctor helper					
+0x142f1d72c	12	54	0	0		Teardown: frees external +0x9f8 storage, releases shared owner +0x9b0 and cleans nested ranges and +0 handle					
+0x142f1d738	12	54	0	0		Teardown: frees external +0x9f8 storage, releases shared owner +0x9b0 and cleans nested ranges and +0 handle					
+0x142f1d750	12	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142f1d75c	12	29	0	0		container teardown: reverse-cleans 0x68-byte elements and frees storage unless inline at +0x18					
+0x142f1d770	12	16	0	0							
+0x142f1d77c	12	21	0	0		ground fxgraph list ctor helper					
+0x142f1d788	12	16	0	0							
+0x142f1d794	12	21	0	0		ground fxgraph list ctor helper					
+0x142f1d7a0	12	16	0	0							
+0x142f1d7ac	12	21	0	0		ground fxgraph list ctor helper					
+0x142f1d7b8	12	16	0	0							
+0x142f1d7c4	12	21	0	0		ground fxgraph list ctor helper					
+0x142f1d7d0	12	16	0	0							
+0x142f1d7dc	12	16	0	0							
+0x142f1d7f0	12	16	0	0							
+0x142f1d7fc	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142f1d832	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f1d83e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1d84a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1d860	12	21	0	0		ground fxgraph list ctor helper					
+0x142f1d86c	12	54	0	0		Teardown: frees external +0x9f8 storage, releases shared owner +0x9b0 and cleans nested ranges and +0 handle					
+0x142f1d878	12	54	0	0		Teardown: frees external +0x9f8 storage, releases shared owner +0x9b0 and cleans nested ranges and +0 handle					
+0x142f1d884	12	54	0	0		Teardown: frees external +0x9f8 storage, releases shared owner +0x9b0 and cleans nested ranges and +0 handle					
+0x142f1d890	12	54	0	0		Teardown: frees external +0x9f8 storage, releases shared owner +0x9b0 and cleans nested ranges and +0 handle					
+0x142f1d89c	12	16	0	0							
+0x142f1d8b0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1d8bc	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f1d8d0	12	15	0	0							
+0x142f1d8dc	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d908	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d914	12	15	0	0							
+0x142f1d920	12	18	0	0		D3D12 render device ctor helper					
+0x142f1d92c	12	15	0	0							
+0x142f1d938	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f1d944	12	15	0	0							
+0x142f1d950	12	16	0	0							
+0x142f1d95c	12	28	0	0							
+0x142f1d968	12	28	0	0							
+0x142f1d974	12	28	0	0							
+0x142f1d980	12	28	0	0							
+0x142f1d990	12	15	0	0							
+0x142f1d99c	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d9c8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1d9d4	12	15	0	0							
+0x142f1d9e0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142f1da00	12	18	0	0		D3D12 render device ctor helper					
+0x142f1da0c	12	15	0	0							
+0x142f1da18	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1da24	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f1da30	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1da5c	12	15	0	0							
+0x142f1da70	12	15	0	0							
+0x142f1da7c	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f1da88	12	15	0	0							
+0x142f1daa0	12	15	0	0							
+0x142f1daac	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1dad8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1dae4	12	15	0	0							
+0x142f1daf0	12	18	0	0		D3D12 render device ctor helper					
+0x142f1dafc	12	15	0	0							
+0x142f1db10	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1db40	12	15	0	0							
+0x142f1db4c	12	15	0	0							
+0x142f1db58	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1db70	12	15	0	0							
+0x142f1db7c	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1dba8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1dbb4	12	15	0	0							
+0x142f1dbc0	12	18	0	0		D3D12 render device ctor helper					
+0x142f1dbcc	12	15	0	0							
+0x142f1dbd8	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f1dbe4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1dbf0	12	15	0	0							
+0x142f1dbfc	12	15	0	0							
+0x142f1dc08	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1dc14	12	15	0	0							
+0x142f1dc20	12	15	0	0							
+0x142f1dc2c	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1dc58	12	15	0	0							
+0x142f1dc70	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1dc9c	12	15	0	0							
+0x142f1dcb0	12	26	0	0							
+0x142f1dcc0	12	11	0	0							
+0x142f1dcd0	12	21	0	0							
+0x142f1dcdc	12	15	0	0							
+0x142f1dce8	12	21	0	0							
+0x142f1dcf4	12	15	0	0							
+0x142f1dd00	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1dd2c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1dd40	12	15	0	0							
+0x142f1dd50	12	15	0	0							
+0x142f1dd5c	12	25	0	0							
+0x142f1dd68	12	15	0	0							
+0x142f1dd74	12	25	0	0							
+0x142f1dd80	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1dd8c	12	15	0	0							
+0x142f1dd98	12	25	0	0							
+0x142f1dda4	12	15	0	0							
+0x142f1ddb0	12	25	0	0							
+0x142f1ddbc	12	15	0	0							
+0x142f1ddc8	12	25	0	0							
+0x142f1ddd4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1dde0	12	18	0	0		Action dispatcher helper					
+0x142f1ddec	12	10	0	0							
+0x142f1ddf8	16	18	0	0							
+0x142f1de08	16	28	0	0							
+0x142f1de18	19	18	0	0							
+0x142f1de2b	19	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142f1de3e	19	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1de51	19	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1de64	19	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1de77	12	18	0	0		Action dispatcher helper					
+0x142f1de83	19	18	0	0		Action dispatcher helper					
+0x142f1de96	19	37	0	0		Destroy 0x38-byte record vector: destroy wide string +0x10, free aligned storage and zero pointers					
+0x142f1dea9	12	15	0	0							
+0x142f1deb5	12	25	0	0							
+0x142f1dec1	19	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142f1ded4	12	15	0	0							
+0x142f1dee0	12	25	0	0							
+0x142f1deec	19	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142f1deff	12	15	0	0							
+0x142f1df0b	12	25	0	0							
+0x142f1df17	19	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142f1df2a	12	15	0	0							
+0x142f1df36	12	25	0	0							
+0x142f1df42	19	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142f1df55	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1df61	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1df6d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1df79	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1df85	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1df91	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1df9d	12	22	0	0		cleanup: clears seven entry buffers and the wide string at +0x218					
+0x142f1dfa9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1dfb5	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x8					
+0x142f1dfc1	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1dfcd	12	15	0	0							
+0x142f1dfe0	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e00c	12	15	0	0							
+0x142f1e018	12	25	0	0							
+0x142f1e030	38	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e060	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f1e06c	12	15	0	0							
+0x142f1e078	12	25	0	0							
+0x142f1e090	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e09c	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e0c8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e0d4	12	15	0	0							
+0x142f1e0e0	29	9	0	0							
+0x142f1e0fe	29	9	0	0							
+0x142f1e120	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142f1e12c	12	15	0	0							
+0x142f1e138	12	25	0	0							
+0x142f1e144	12	15	0	0							
+0x142f1e150	12	25	0	0							
+0x142f1e15c	12	15	0	0							
+0x142f1e168	12	25	0	0							
+0x142f1e174	12	15	0	0							
+0x142f1e180	12	25	0	0							
+0x142f1e190	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142f1e19c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e1a8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e1b4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e1c0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e1cc	44	20	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e1f8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e204	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142f1e210	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e240	12	15	0	0							
+0x142f1e24c	12	15	0	0							
+0x142f1e258	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142f1e278	12	33	0	0							
+0x142f1e284	12	15	0	0							
+0x142f1e290	12	26	0	0		packed record removal helper					
+0x142f1e2a0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142f1e2c0	12	33	0	0							
+0x142f1e2cc	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142f1e2e9	12	33	0	0							
+0x142f1e300	12	15	0	0							
+0x142f1e310	12	26	0	0							
+0x142f1e31c	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f1e328	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e340	12	18	0	0		Action dispatcher helper					
+0x142f1e34c	12	18	0	0		Action dispatcher helper					
+0x142f1e358	12	11	0	0							
+0x142f1e364	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e390	12	18	0	0		Action dispatcher helper					
+0x142f1e39c	12	18	0	0		Action dispatcher helper					
+0x142f1e3a8	12	21	0	0							
+0x142f1e3b4	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142f1e3d4	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142f1e3f4	12	18	0	0		Action dispatcher helper					
+0x142f1e400	16	18	0	0		Action dispatcher helper					
+0x142f1e410	12	18	0	0		Action dispatcher helper					
+0x142f1e41c	12	17	0	0							
+0x142f1e430	12	54	0	0		Queue completion dispatcher: drains to a matching entry, reports a status callback and atomically sets state 2					
+0x142f1e440	12	18	0	0		Action dispatcher helper					
+0x142f1e44c	12	18	0	0		Action dispatcher helper					
+0x142f1e460	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142f1e47d	16	18	0	0		Action dispatcher helper					
+0x142f1e48d	16	18	0	0		Action dispatcher helper					
+0x142f1e49d	19	20	0	0							
+0x142f1e4b0	12	26	0	0							
+0x142f1e4bc	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142f1e4e0	12	18	0	0		D3D12 render device ctor helper					
+0x142f1e4ec	16	28	0	0							
+0x142f1e4fc	16	28	0	0							
+0x142f1e50c	16	37	0	0		0x20-stride vector destructor: cleans nested storage at element +8, frees storage and zeroes pointer triple					
+0x142f1e520	12	18	0	0		D3D12 render device ctor helper					
+0x142f1e6b4	12	28	0	0							
+0x142f1e6c0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e6cc	12	28	0	0							
+0x142f1e6d8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e6f0	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e720	12	44	0	0							
+0x142f1e750	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e760	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e770	12	34	0	0		0x50-stride vector teardown: destroy leading wide strings, free accounted storage and clear pointers					
+0x142f1e77c	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f1e78c	16	26	0	0							
+0x142f1e79c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e7a8	12	28	0	0							
+0x142f1e7b4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e7c0	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e7d0	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e7e0	16	26	0	0							
+0x142f1e880	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e88c	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e8b8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1e8c4	12	28	0	0							
+0x142f1e8d0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e8dc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e8e8	12	35	0	0							
+0x142f1e8f4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e900	12	18	0	0		Action dispatcher helper					
+0x142f1e90c	12	18	0	0		Action dispatcher helper					
+0x142f1e918	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e924	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e930	12	32	0	0							
+0x142f1e93c	12	18	0	0		Action dispatcher helper					
+0x142f1e948	12	18	0	0		Action dispatcher helper					
+0x142f1e954	12	18	0	0		Action dispatcher helper					
+0x142f1e960	12	13	0	0		throws a C++ exception helper					
+0x142f1e96c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e978	12	18	0	0		Action dispatcher helper					
+0x142f1e984	12	18	0	0		Action dispatcher helper					
+0x142f1e990	12	18	0	0		Action dispatcher helper					
+0x142f1e9a0	12	18	0	0		Action dispatcher helper					
+0x142f1e9ac	12	18	0	0		Action dispatcher helper					
+0x142f1e9b8	12	35	0	0							
+0x142f1e9c4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e9d0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e9dc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1e9e8	12	16	0	0							
+0x142f1e9f4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ea00	35	11	0	2		throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142f1ea24	12	13	0	0		throws a C++ exception helper					
+0x142f1ea30	12	18	0	0		Action dispatcher helper					
+0x142f1ea3c	12	18	0	0		Action dispatcher helper					
+0x142f1ea48	12	18	0	0		Action dispatcher helper					
+0x142f1ea54	12	18	0	0		Action dispatcher helper					
+0x142f1ea60	12	18	0	0		Action dispatcher helper					
+0x142f1ea6c	12	18	0	0		Action dispatcher helper					
+0x142f1ea80	12	18	0	0		Action dispatcher helper					
+0x142f1ea8c	12	18	0	0		Action dispatcher helper					
+0x142f1ea98	12	35	0	0							
+0x142f1eaa4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1eab0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1eabc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1eac8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ead4	35	11	0	2		throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142f1eaf8	12	18	0	0		Action dispatcher helper					
+0x142f1eb04	12	18	0	0		Action dispatcher helper					
+0x142f1eb10	12	18	0	0		Action dispatcher helper					
+0x142f1eb20	48	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142f1eb60	12	44	0	0							
+0x142f1eb6c	12	16	0	0							
+0x142f1eb80	12	44	0	0							
+0x142f1eb90	47	15	0	3		Destroys the wide string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142f1ebc0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f1ebcc	12	15	0	0							
+0x142f1ebe0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f1ebec	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f1ebf8	12	15	0	0							
+0x142f1ec04	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ec10	12	15	0	0							
+0x142f1ec20	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ec2c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ec40	12	15	0	0							
+0x142f1ec4c	12	15	0	0							
+0x142f1ec58	12	15	0	0							
+0x142f1ec64	12	15	0	0							
+0x142f1ec70	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ec7c	12	15	0	0							
+0x142f1ec88	12	15	0	0							
+0x142f1ec94	12	15	0	0							
+0x142f1eca0	12	15	0	0							
+0x142f1ecac	12	15	0	0							
+0x142f1ecb8	12	15	0	0							
+0x142f1ecc4	12	15	0	0							
+0x142f1ecd0	12	15	0	0							
+0x142f1ece0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1ecec	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1ecfc	41	13	0	1		Shader-fragment parser helper					
+0x142f1ed25	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ed31	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ed3d	12	15	0	0							
+0x142f1ed49	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ed55	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1ed7b	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1eda4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1edb0	12	15	0	0							
+0x142f1edbc	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1edf0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1edfc	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1ee0c	41	13	0	1		Shader-fragment parser helper					
+0x142f1ee35	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ee41	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ee4d	12	15	0	0							
+0x142f1ee59	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ee65	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1ee8e	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1eeb4	12	15	0	0							
+0x142f1eec0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1eecc	12	15	0	0							
+0x142f1eed8	46	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1ef06	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ef12	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1ef40	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ef4c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ef58	12	15	0	0							
+0x142f1ef64	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1ef98	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1efa4	12	18	0	0		D3D12 render device ctor helper					
+0x142f1efb0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1efbc	12	29	0	0							
+0x142f1efc8	12	15	0	0							
+0x142f1efd4	12	15	0	0							
+0x142f1efe0	12	15	0	0							
+0x142f1efec	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f01b	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f027	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f033	12	15	0	0							
+0x142f1f03f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f04b	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f07a	12	15	0	0							
+0x142f1f086	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f092	12	15	0	0							
+0x142f1f09e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f0aa	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f0de	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f0ea	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f0f6	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f102	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f10e	12	15	0	0							
+0x142f1f11a	12	15	0	0							
+0x142f1f126	12	15	0	0							
+0x142f1f132	12	15	0	0							
+0x142f1f13e	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f172	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f17e	12	15	0	0							
+0x142f1f18a	12	15	0	0							
+0x142f1f196	12	15	0	0							
+0x142f1f1a2	12	15	0	0							
+0x142f1f1ae	12	15	0	0							
+0x142f1f1ba	12	15	0	0							
+0x142f1f1c6	12	15	0	0							
+0x142f1f1d2	12	15	0	0							
+0x142f1f1de	12	15	0	0							
+0x142f1f1ea	12	15	0	0							
+0x142f1f1f6	12	15	0	0							
+0x142f1f202	12	15	0	0							
+0x142f1f20e	12	15	0	0							
+0x142f1f21a	12	15	0	0							
+0x142f1f226	12	15	0	0							
+0x142f1f232	12	15	0	0							
+0x142f1f23e	12	15	0	0							
+0x142f1f24a	12	15	0	0							
+0x142f1f256	12	15	0	0							
+0x142f1f262	12	15	0	0							
+0x142f1f26e	12	15	0	0							
+0x142f1f27a	12	15	0	0							
+0x142f1f286	12	15	0	0							
+0x142f1f292	12	15	0	0							
+0x142f1f29e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f2aa	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f2b6	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f2c2	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f2ce	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f2da	12	15	0	0							
+0x142f1f2e6	12	15	0	0							
+0x142f1f2f2	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f2fe	12	15	0	0							
+0x142f1f30a	12	15	0	0							
+0x142f1f316	12	15	0	0							
+0x142f1f322	12	15	0	0							
+0x142f1f32e	12	12	0	0		Shader-fragment parser helper					
+0x142f1f33a	12	15	0	0							
+0x142f1f346	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f352	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f35e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f36a	12	15	0	0							
+0x142f1f376	12	12	0	0		Shader-fragment parser helper					
+0x142f1f382	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f38e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f39a	12	15	0	0							
+0x142f1f3a6	12	12	0	0		Shader-fragment parser helper					
+0x142f1f3b2	12	15	0	0							
+0x142f1f3be	12	12	0	0		Shader-fragment parser helper					
+0x142f1f3ca	12	15	0	0							
+0x142f1f3d6	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f3e2	12	15	0	0							
+0x142f1f3ee	12	15	0	0							
+0x142f1f3fa	12	12	0	0		Shader-fragment parser helper					
+0x142f1f406	12	15	0	0							
+0x142f1f412	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f41e	12	15	0	0							
+0x142f1f42a	12	15	0	0							
+0x142f1f436	12	15	0	0							
+0x142f1f442	12	15	0	0							
+0x142f1f44e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f45a	12	15	0	0							
+0x142f1f466	12	15	0	0							
+0x142f1f472	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f47e	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f48a	12	28	0	0							
+0x142f1f496	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f4a2	12	15	0	0							
+0x142f1f4ae	12	15	0	0							
+0x142f1f4ba	12	15	0	0							
+0x142f1f4c6	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f4d2	12	15	0	0							
+0x142f1f4de	12	15	0	0							
+0x142f1f4ea	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f4f6	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f502	12	28	0	0							
+0x142f1f50e	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f51a	12	15	0	0							
+0x142f1f526	12	15	0	0							
+0x142f1f532	12	15	0	0							
+0x142f1f53e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f54a	12	15	0	0							
+0x142f1f556	12	15	0	0							
+0x142f1f562	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f56e	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f57a	12	15	0	0							
+0x142f1f586	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f592	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f59e	16	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f5ae	12	12	0	0		Shader-fragment parser helper					
+0x142f1f5ba	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f5c6	12	12	0	0		Shader-fragment parser helper					
+0x142f1f5d2	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f5de	12	28	0	0							
+0x142f1f5ea	12	28	0	0							
+0x142f1f5f6	12	28	0	0							
+0x142f1f602	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f60e	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f61a	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f626	12	15	0	0							
+0x142f1f640	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f64c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f658	12	15	0	0							
+0x142f1f664	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f698	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f6a4	12	18	0	0		D3D12 render device ctor helper					
+0x142f1f6b0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f6bc	12	29	0	0							
+0x142f1f6c8	12	15	0	0							
+0x142f1f6d4	12	15	0	0							
+0x142f1f6e0	12	15	0	0							
+0x142f1f6ec	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f71b	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f727	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f733	12	15	0	0							
+0x142f1f73f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f74b	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f77a	12	15	0	0							
+0x142f1f786	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f792	12	15	0	0							
+0x142f1f79e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1f7aa	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f7de	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f7ea	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f7f6	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f802	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f80e	12	15	0	0							
+0x142f1f81a	12	15	0	0							
+0x142f1f826	12	15	0	0							
+0x142f1f832	12	15	0	0							
+0x142f1f83e	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f872	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f87e	12	15	0	0							
+0x142f1f88a	12	15	0	0							
+0x142f1f896	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f8ca	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f8d6	12	15	0	0							
+0x142f1f8e2	12	15	0	0							
+0x142f1f8ee	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f922	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1f92e	12	15	0	0							
+0x142f1f93a	12	15	0	0							
+0x142f1f946	12	15	0	0							
+0x142f1f952	12	15	0	0							
+0x142f1f95e	12	15	0	0							
+0x142f1f96a	12	15	0	0							
+0x142f1f976	12	15	0	0							
+0x142f1f982	12	15	0	0							
+0x142f1f98e	12	15	0	0							
+0x142f1f99a	12	15	0	0							
+0x142f1f9a6	12	15	0	0							
+0x142f1f9b2	12	15	0	0							
+0x142f1f9be	12	15	0	0							
+0x142f1f9ca	12	15	0	0							
+0x142f1f9d6	12	15	0	0							
+0x142f1f9e2	12	15	0	0							
+0x142f1f9ee	12	15	0	0							
+0x142f1f9fa	12	15	0	0							
+0x142f1fa06	12	15	0	0							
+0x142f1fa12	12	15	0	0							
+0x142f1fa1e	12	15	0	0							
+0x142f1fa2a	12	15	0	0							
+0x142f1fa36	12	15	0	0							
+0x142f1fa42	12	15	0	0							
+0x142f1fa4e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1fa5a	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fa66	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1fa72	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fa7e	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fab2	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fabe	12	15	0	0							
+0x142f1faca	12	15	0	0							
+0x142f1fad6	12	15	0	0							
+0x142f1fae2	12	12	0	0		Shader-fragment parser helper					
+0x142f1faee	12	12	0	0		Shader-fragment parser helper					
+0x142f1fafa	12	15	0	0							
+0x142f1fb06	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fb12	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fb1e	12	15	0	0							
+0x142f1fb2a	12	15	0	0							
+0x142f1fb40	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1fb4c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1fb58	12	15	0	0							
+0x142f1fb64	46	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fb92	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fb9e	12	18	0	0		D3D12 render device ctor helper					
+0x142f1fbaa	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fbb6	12	29	0	0							
+0x142f1fbc2	12	15	0	0							
+0x142f1fbce	12	15	0	0							
+0x142f1fbda	12	15	0	0							
+0x142f1fbe6	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fc0f	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fc1b	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fc27	12	15	0	0							
+0x142f1fc33	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1fc3f	46	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fc6d	12	15	0	0							
+0x142f1fc79	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fc85	12	15	0	0							
+0x142f1fc91	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1fc9d	46	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fccb	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fcd7	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fce3	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fcef	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fcfb	12	15	0	0							
+0x142f1fd07	12	15	0	0							
+0x142f1fd13	12	15	0	0							
+0x142f1fd1f	12	15	0	0							
+0x142f1fd2b	46	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fd59	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fd65	12	15	0	0							
+0x142f1fd71	12	15	0	0							
+0x142f1fd7d	46	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fdab	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fdb7	12	15	0	0							
+0x142f1fdc3	12	15	0	0							
+0x142f1fdcf	46	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fdfd	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1fe09	12	15	0	0							
+0x142f1fe15	12	15	0	0							
+0x142f1fe21	12	15	0	0							
+0x142f1fe2d	12	15	0	0							
+0x142f1fe39	12	15	0	0							
+0x142f1fe45	12	15	0	0							
+0x142f1fe51	12	15	0	0							
+0x142f1fe5d	12	15	0	0							
+0x142f1fe69	12	15	0	0							
+0x142f1fe75	12	15	0	0							
+0x142f1fe81	12	15	0	0							
+0x142f1fe8d	12	15	0	0							
+0x142f1fe99	12	15	0	0							
+0x142f1fea5	12	15	0	0							
+0x142f1feb1	12	15	0	0							
+0x142f1febd	12	15	0	0							
+0x142f1fec9	12	15	0	0							
+0x142f1fed5	12	15	0	0							
+0x142f1fee1	46	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1ff0f	12	15	0	0							
+0x142f1ff1b	12	15	0	0							
+0x142f1ff27	12	15	0	0							
+0x142f1ff33	12	15	0	0							
+0x142f1ff3f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ff4b	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1ff57	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f1ff63	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1ff6f	46	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1ff9d	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f1ffa9	12	15	0	0							
+0x142f1ffb5	12	15	0	0							
+0x142f1ffc1	12	15	0	0							
+0x142f1ffcd	12	12	0	0		Shader-fragment parser helper					
+0x142f1ffd9	12	15	0	0							
+0x142f1ffe5	12	15	0	0							
+0x142f1fff1	12	15	0	0							
+0x142f1fffd	12	15	0	0							
+0x142f20009	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20015	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20021	12	15	0	0							
+0x142f2002d	12	12	0	0		Shader-fragment parser helper					
+0x142f20039	12	15	0	0							
+0x142f20045	12	15	0	0							
+0x142f20051	12	12	0	0		Shader-fragment parser helper					
+0x142f2005d	12	15	0	0							
+0x142f20069	12	15	0	0							
+0x142f20075	12	15	0	0							
+0x142f20081	12	15	0	0							
+0x142f2008d	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20099	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f200a5	12	15	0	0							
+0x142f200b1	12	15	0	0							
+0x142f200bd	12	15	0	0							
+0x142f200c9	12	15	0	0							
+0x142f200d5	12	15	0	0							
+0x142f200e1	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f200ed	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f200f9	12	15	0	0							
+0x142f20105	12	15	0	0							
+0x142f20111	12	15	0	0							
+0x142f2011d	12	15	0	0							
+0x142f20129	12	15	0	0							
+0x142f20135	12	15	0	0							
+0x142f20141	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2014d	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20159	12	15	0	0							
+0x142f20165	12	15	0	0							
+0x142f20171	12	15	0	0							
+0x142f2017d	12	15	0	0							
+0x142f20189	12	15	0	0							
+0x142f20195	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f201a1	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f201ad	12	15	0	0							
+0x142f201b9	12	15	0	0							
+0x142f201c5	12	15	0	0							
+0x142f201d1	12	15	0	0							
+0x142f201e0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f201ec	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f201f8	12	15	0	0							
+0x142f20204	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20238	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20244	12	18	0	0		D3D12 render device ctor helper					
+0x142f20250	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2025c	12	15	0	0							
+0x142f20268	12	15	0	0							
+0x142f20274	12	15	0	0							
+0x142f20280	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f202af	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f202bb	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f202c7	12	15	0	0							
+0x142f202d3	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f202df	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2030e	12	15	0	0							
+0x142f2031a	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20326	12	15	0	0							
+0x142f20332	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2033e	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20372	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2037e	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2038a	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20396	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f203a2	12	15	0	0							
+0x142f203ae	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f203ba	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f203c6	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f203fa	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20406	12	15	0	0							
+0x142f20412	12	12	0	0							
+0x142f2041e	12	15	0	0							
+0x142f2042a	12	15	0	0							
+0x142f20436	12	15	0	0							
+0x142f20442	12	15	0	0							
+0x142f2044e	12	15	0	0							
+0x142f2045a	12	15	0	0							
+0x142f20466	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2049a	12	15	0	0							
+0x142f204a6	12	15	0	0							
+0x142f204b2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f204be	12	15	0	0							
+0x142f204ca	12	15	0	0							
+0x142f204d6	12	15	0	0							
+0x142f204e2	12	15	0	0							
+0x142f204ee	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20522	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2052e	12	15	0	0							
+0x142f2053a	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20546	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20552	12	15	0	0							
+0x142f20560	12	17	0	0							
+0x142f2056c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20578	12	15	0	0							
+0x142f20590	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f205c0	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f205e9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f205f5	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2061e	38	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20650	12	28	0	0							
+0x142f2065c	12	15	0	0							
+0x142f20668	12	15	0	0							
+0x142f20674	12	15	0	0							
+0x142f20680	12	15	0	0							
+0x142f2068c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f206a0	12	24	0	0		Trade search result entry parser helper					
+0x142f206ac	12	15	0	0							
+0x142f206b8	12	21	0	0		ground fxgraph list ctor helper					
+0x142f206d0	12	17	0	0							
+0x142f206dc	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f206e8	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f206f4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20700	41	13	0	1		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f20730	12	23	0	0		Frees memory					
+0x142f2073c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20748	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20754	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20760	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f2076c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20778	12	15	0	0							
+0x142f20784	12	15	0	0							
+0x142f20790	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2079c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f207a8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f207b4	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f207c0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f207cc	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f207d8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f207e4	12	23	0	0		Frees memory					
+0x142f207f0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f207fc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20808	12	35	0	0							
+0x142f20814	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2083a	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20846	12	26	0	0							
+0x142f20852	12	15	0	0							
+0x142f2085e	12	23	0	0		Frees memory					
+0x142f2086a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20880	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2088c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20898	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f208a4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f208b0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f208bc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f208d0	12	17	0	0							
+0x142f208dc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f208f0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f208fc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20908	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20914	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20920	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2092c	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f20938	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20944	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20950	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2095c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f209cf	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20a3a	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20aa9	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20b14	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20b20	12	22	0	0							
+0x142f20b30	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f20b3c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20b50	12	24	0	0							
+0x142f20d6c	8	9	0	0							
+0x142f20d75	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20d81	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f20d8d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20d99	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20db0	12	15	0	0							
+0x142f20dbc	12	15	0	0							
+0x142f20dc8	12	15	0	0							
+0x142f20e31	12	24	0	0		Trade search result entry parser helper					
+0x142f20e3d	12	48	0	0		Destroys owned objects at +0x560/+0x558/+0x550 and frees non-inline +8 storage with allocation accounting					
+0x142f20e49	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20e55	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20e61	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20e6d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20e79	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20e85	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20e91	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20e9d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20ea9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20eb5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20ec1	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20ecd	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20ed9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20ee5	43	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20f10	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20f1c	43	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20f47	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20f53	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20f5f	43	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20f8a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20f96	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20fa2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20fae	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f20fd7	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f20fe3	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2100c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21018	46	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f21046	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21052	46	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f21080	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f21090	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2109c	12	15	0	0							
+0x142f210a8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f210b4	12	15	0	0							
+0x142f210c0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f210cc	12	15	0	0							
+0x142f210d8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f210e4	12	15	0	0							
+0x142f210f0	12	15	0	0							
+0x142f210fc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21108	12	15	0	0							
+0x142f21114	12	15	0	0							
+0x142f21120	12	15	0	0							
+0x142f2112c	12	15	0	0							
+0x142f21138	12	15	0	0							
+0x142f21144	12	15	0	0							
+0x142f21150	12	15	0	0							
+0x142f2115c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21168	12	15	0	0							
+0x142f21174	12	15	0	0							
+0x142f21180	12	15	0	0							
+0x142f2118c	12	15	0	0							
+0x142f21198	12	15	0	0							
+0x142f211a4	12	15	0	0							
+0x142f211b0	12	15	0	0							
+0x142f211bc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f211c8	12	15	0	0							
+0x142f211d4	12	15	0	0							
+0x142f211e0	12	15	0	0							
+0x142f211ec	12	15	0	0							
+0x142f211f8	12	15	0	0							
+0x142f21204	12	15	0	0							
+0x142f21210	12	15	0	0							
+0x142f2121c	12	15	0	0							
+0x142f21228	12	15	0	0							
+0x142f21234	12	15	0	0							
+0x142f21240	12	15	0	0							
+0x142f2124c	12	15	0	0							
+0x142f21258	12	15	0	0							
+0x142f21264	12	15	0	0							
+0x142f21270	12	15	0	0							
+0x142f2127c	12	15	0	0							
+0x142f21288	12	15	0	0							
+0x142f21294	12	15	0	0							
+0x142f212a0	12	15	0	0							
+0x142f212ac	12	15	0	0							
+0x142f212b8	12	15	0	0							
+0x142f212c4	12	15	0	0							
+0x142f212d0	12	15	0	0							
+0x142f212dc	12	15	0	0							
+0x142f212e8	12	15	0	0							
+0x142f212f4	12	15	0	0							
+0x142f21300	12	15	0	0							
+0x142f2130c	12	15	0	0							
+0x142f21318	12	15	0	0							
+0x142f21324	12	15	0	0							
+0x142f21330	12	15	0	0							
+0x142f2133c	12	15	0	0							
+0x142f21348	12	15	0	0							
+0x142f21354	12	15	0	0							
+0x142f21360	12	15	0	0							
+0x142f2136c	12	15	0	0							
+0x142f21378	12	15	0	0							
+0x142f21384	12	15	0	0							
+0x142f21390	12	15	0	0							
+0x142f2139c	12	15	0	0							
+0x142f213a8	12	15	0	0							
+0x142f213b4	12	15	0	0							
+0x142f213c0	12	15	0	0							
+0x142f213cc	12	15	0	0							
+0x142f213d8	12	15	0	0							
+0x142f213e4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f213f0	12	15	0	0							
+0x142f213fc	12	15	0	0							
+0x142f21408	12	15	0	0							
+0x142f21414	12	15	0	0							
+0x142f21420	12	15	0	0							
+0x142f2142c	12	15	0	0							
+0x142f21438	12	15	0	0							
+0x142f21444	12	15	0	0							
+0x142f21450	12	15	0	0							
+0x142f2145c	12	15	0	0							
+0x142f21468	12	15	0	0							
+0x142f21474	12	15	0	0							
+0x142f21480	12	15	0	0							
+0x142f2148c	12	15	0	0							
+0x142f21498	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f214a4	12	15	0	0							
+0x142f214b0	12	15	0	0							
+0x142f214bc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f214c8	12	15	0	0							
+0x142f214d4	12	15	0	0							
+0x142f214e0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f214ec	12	15	0	0							
+0x142f214f8	12	15	0	0							
+0x142f21504	12	15	0	0							
+0x142f21510	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2151c	12	15	0	0							
+0x142f21530	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f21540	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f21550	12	44	0	0							
+0x142f21560	12	44	0	0							
+0x142f21570	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2157c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21590	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2159c	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f215d0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f215dc	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f21610	12	32	0	0							
+0x142f2161c	12	28	0	0							
+0x142f21628	12	17	0	0		inline-buffer vector teardown for 0x110-byte elements helper					
+0x142f21634	12	16	0	0		Destroys the narrow string					
+0x142f21640	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2164c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f21658	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2167e	12	15	0	0							
+0x142f2168a	12	15	0	0							
+0x142f21696	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f216bc	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f216d0	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f216fc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f21710	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2173c	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f21770	41	13	0	1		Destroys the narrow string					
+0x142f21799	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f217bf	12	15	0	0							
+0x142f217cb	38	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f217f1	12	15	0	0							
+0x142f21800	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f2180c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21820	12	17	0	0							
+0x142f2182c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21838	12	24	0	0		Trade search result entry parser helper					
+0x142f21850	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f2185c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21868	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21874	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f218a0	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f218cc	12	15	0	0							
+0x142f218d8	12	15	0	0							
+0x142f218e4	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f21910	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2193c	12	15	0	0							
+0x142f21948	12	15	0	0							
+0x142f21954	12	30	0	0		optional wide-string destructor: cleans flagged strings and the +0xe0/+0x100/+0x120 group					
+0x142f21960	12	15	0	0							
+0x142f2196c	12	15	0	0							
+0x142f21978	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21984	12	15	0	0							
+0x142f21990	12	15	0	0							
+0x142f2199c	12	15	0	0							
+0x142f219a8	12	15	0	0							
+0x142f219b4	12	15	0	0							
+0x142f219c0	12	15	0	0							
+0x142f219cc	12	15	0	0							
+0x142f219d8	12	15	0	0							
+0x142f219e4	12	15	0	0							
+0x142f219f0	12	15	0	0							
+0x142f219fc	12	15	0	0							
+0x142f21a08	12	15	0	0							
+0x142f21a14	12	15	0	0							
+0x142f21a20	12	12	0	0							
+0x142f21a2c	12	15	0	0							
+0x142f21a38	12	15	0	0							
+0x142f21a44	12	15	0	0							
+0x142f21a50	12	15	0	0							
+0x142f21a5c	12	15	0	0							
+0x142f21a68	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21a78	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21a88	12	15	0	0							
+0x142f21aa0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21aac	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f21ae0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f21aec	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21af8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21b04	12	24	0	0		Trade search result entry parser helper					
+0x142f21b10	12	15	0	0							
+0x142f21b1c	12	15	0	0							
+0x142f21b28	12	15	0	0							
+0x142f21b34	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21b40	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21b4c	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f21b80	47	13	0	1		Frees non-inline buffers at +0x1120/+0xd40 and cleans embedded members +0x6b0/+0x20					
+0x142f21baf	12	15	0	0							
+0x142f21bc0	12	17	0	0							
+0x142f21bcc	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f21bd8	12	15	0	0							
+0x142f21be4	44	20	0	1		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f21c10	12	21	0	0		ground fxgraph list ctor helper					
+0x142f21c1c	12	21	0	0		ground fxgraph list ctor helper					
+0x142f21c28	12	26	0	0							
+0x142f21c34	12	26	0	0							
+0x142f21c40	12	15	0	0							
+0x142f21c4c	12	15	0	0							
+0x142f21c58	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f21c64	12	15	0	0							
+0x142f21c70	12	15	0	0							
+0x142f21c7c	12	15	0	0							
+0x142f21c88	12	15	0	0							
+0x142f21c94	12	15	0	0							
+0x142f21ca0	12	15	0	0							
+0x142f21cac	12	15	0	0							
+0x142f21cc0	12	17	0	0							
+0x142f21ccc	12	15	0	0							
+0x142f21cd8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21ce4	12	15	0	0							
+0x142f21cf0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21cfc	12	34	0	0							
+0x142f21d08	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21d14	12	15	0	0							
+0x142f21d20	12	15	0	0							
+0x142f21d2c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21d38	12	15	0	0							
+0x142f21d44	12	15	0	0							
+0x142f21d50	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21d5c	12	15	0	0							
+0x142f21d68	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21d74	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21d80	12	15	0	0							
+0x142f21d8c	12	15	0	0							
+0x142f21d98	12	15	0	0							
+0x142f21da4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21db0	12	15	0	0							
+0x142f21dbc	12	15	0	0							
+0x142f21dc8	12	15	0	0							
+0x142f21dd4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21de0	12	15	0	0							
+0x142f21dec	12	15	0	0							
+0x142f21df8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21e04	12	15	0	0							
+0x142f21e10	12	15	0	0							
+0x142f21e1c	12	35	0	0		0x38-byte vector cleanup: clean member +0x20 and wide string +0, free accounted store and zero pointers					
+0x142f21e28	12	15	0	0							
+0x142f21e40	41	13	0	1		frees nonnull +0x6c8/+0x6b0 storage, clears each vector triple, then tail-dispatches on +0x20					
+0x142f21e69	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f21e80	12	17	0	0							
+0x142f21e8c	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f21e98	12	15	0	0							
+0x142f21ea4	12	26	0	0							
+0x142f21eb0	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f21ebc	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f21ec8	12	15	0	0							
+0x142f21ed4	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142f21f0a	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f21f16	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21f22	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21f2e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21f3a	12	15	0	0							
+0x142f21f46	12	26	0	0							
+0x142f21f52	44	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21f7e	12	26	0	0							
+0x142f21f8a	44	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21fb6	12	26	0	0							
+0x142f21fc2	44	20	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f21ff0	16	21	0	0		ground fxgraph list ctor helper					
+0x142f22000	19	21	0	0		ground fxgraph list ctor helper					
+0x142f22013	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f22030	12	15	0	0							
+0x142f2203c	12	26	0	0							
+0x142f22048	12	21	0	0		ground fxgraph list ctor helper					
+0x142f22054	12	15	0	0							
+0x142f22060	12	29	0	0		inline-backed 0x338-byte-record array teardown: destroy backwards and free only external header-backed storage					
+0x142f22070	12	17	0	0							
+0x142f2207c	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f22088	12	15	0	0							
+0x142f22094	12	26	0	0							
+0x142f220a0	12	21	0	0		ground fxgraph list ctor helper					
+0x142f220ac	12	15	0	0							
+0x142f220b8	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142f220ee	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f220fa	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22106	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f22112	12	15	0	0							
+0x142f2211e	12	15	0	0							
+0x142f2212a	12	15	0	0							
+0x142f22136	12	15	0	0							
+0x142f22142	12	15	0	0							
+0x142f2214e	12	26	0	0							
+0x142f2215a	12	26	0	0							
+0x142f22166	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22172	12	24	0	0							
+0x142f22180	12	16	0	0							
+0x142f22190	41	13	0	1		ground fxgraph list ctor helper					
+0x142f221b9	12	15	0	0							
+0x142f221d0	41	13	0	1							
+0x142f221f9	12	15	0	0							
+0x142f22205	12	15	0	0							
+0x142f22220	12	17	0	0							
+0x142f2222c	12	15	0	0							
+0x142f22238	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22244	12	15	0	0							
+0x142f22250	12	15	0	0							
+0x142f2225c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22268	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f22274	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22280	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2228c	12	23	0	0							
+0x142f22298	12	15	0	0							
+0x142f222b0	12	28	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142f222bc	12	34	0	0		wide-string vector teardown: destroys each 0x20-byte string, frees storage, and zeroes begin/end/capacity					
+0x142f222c8	44	13	0	1							
+0x142f222f4	12	44	0	0							
+0x142f22300	12	33	0	0		0x58-byte row vector destructor: destroys wide strings at +8/+0x28, frees tracked storage and clears pointers					
+0x142f2230c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22318	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f22324	12	15	0	0							
+0x142f22330	12	15	0	0							
+0x142f2233c	12	15	0	0							
+0x142f22348	12	15	0	0							
+0x142f22354	12	15	0	0							
+0x142f22360	12	15	0	0							
+0x142f2236c	12	15	0	0							
+0x142f22380	12	17	0	0							
+0x142f2238c	12	15	0	0							
+0x142f22398	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f223a4	12	15	0	0							
+0x142f223b0	12	15	0	0							
+0x142f223bc	12	15	0	0							
+0x142f223c8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f223d4	12	15	0	0							
+0x142f223e0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f223ec	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f223f8	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f22404	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22410	12	15	0	0							
+0x142f22420	47	13	0	1		Frees memory					
+0x142f2244f	12	15	0	0							
+0x142f2245b	12	15	0	0							
+0x142f22467	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22473	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f2247f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2248b	12	15	0	0							
+0x142f22497	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f224a3	12	15	0	0							
+0x142f224af	12	15	0	0							
+0x142f224bb	12	15	0	0							
+0x142f224c7	12	15	0	0							
+0x142f224d3	12	15	0	0							
+0x142f224df	12	15	0	0							
+0x142f224eb	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142f22521	16	23	0	0							
+0x142f22531	12	25	0	0							
+0x142f2253d	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f22549	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22555	12	15	0	0							
+0x142f22561	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2256d	12	15	0	0							
+0x142f22579	12	15	0	0							
+0x142f22590	12	17	0	0							
+0x142f2259c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f225a8	12	15	0	0							
+0x142f225b4	12	15	0	0							
+0x142f225c0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f225cc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f225d8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f225e4	12	15	0	0							
+0x142f225f0	12	11	0	0		Frees memory					
+0x142f225fc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22608	12	15	0	0							
+0x142f22614	12	11	0	0		Frees memory					
+0x142f22620	41	13	0	1							
+0x142f22649	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22655	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f22661	12	15	0	0							
+0x142f2266d	12	15	0	0							
+0x142f22679	12	15	0	0							
+0x142f22685	12	15	0	0							
+0x142f22691	12	15	0	0							
+0x142f2269d	12	15	0	0							
+0x142f226b0	12	17	0	0							
+0x142f226bc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f226c8	12	15	0	0							
+0x142f226d4	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f226e0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f226ec	12	33	0	0							
+0x142f226f8	12	33	0	0							
+0x142f22704	12	15	0	0							
+0x142f22710	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f2271c	47	13	0	1							
+0x142f2274b	12	33	0	0							
+0x142f22757	12	33	0	0							
+0x142f22763	12	15	0	0							
+0x142f22770	12	26	0	0							
+0x142f2277c	12	26	0	0							
+0x142f22788	12	23	0	0							
+0x142f22794	12	23	0	0							
+0x142f227a0	12	23	0	0							
+0x142f227ac	12	12	0	0		Destroys the wide string					
+0x142f227b8	12	28	0	0							
+0x142f227c4	12	34	0	0							
+0x142f227d0	12	22	0	0							
+0x142f227dc	12	22	0	0							
+0x142f227e8	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f227f4	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f22800	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f2280c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22818	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f22824	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f22830	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f2283c	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f22848	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f22854	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22860	12	12	0	0							
+0x142f2286c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22878	12	22	0	0							
+0x142f22884	12	28	0	0							
+0x142f22890	12	17	0	0							
+0x142f2289c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f228b0	41	13	0	1		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f228e0	41	13	0	1		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f22909	12	21	0	0		ground fxgraph list ctor helper					
+0x142f22920	34	11	0	2		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142f22950	12	17	0	0							
+0x142f2295c	12	15	0	0							
+0x142f22968	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22974	12	15	0	0							
+0x142f22980	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22990	12	17	0	0							
+0x142f2299c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f229a8	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f229b4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f229c0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f229cc	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x8					
+0x142f229d8	12	15	0	0							
+0x142f229e4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f229f0	12	15	0	0							
+0x142f22a00	12	17	0	0							
+0x142f22a0c	12	15	0	0							
+0x142f22a18	12	11	0	0							
+0x142f22a24	12	15	0	0							
+0x142f22a30	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22a3c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22a48	12	15	0	0							
+0x142f22a54	12	15	0	0							
+0x142f22a60	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22a6c	12	10	0	0							
+0x142f22a78	12	15	0	0							
+0x142f22a84	12	15	0	0							
+0x142f22a90	12	15	0	0							
+0x142f22a9c	12	15	0	0							
+0x142f22aa8	12	15	0	0							
+0x142f22ab4	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x8					
+0x142f22ac0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f22acc	12	15	0	0							
+0x142f22ae0	12	17	0	0							
+0x142f22aec	29	9	0	0							
+0x142f22b10	12	17	0	0							
+0x142f22b1c	12	26	0	0							
+0x142f22b28	12	26	0	0							
+0x142f22b34	12	16	0	0							
+0x142f22b40	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22b4c	12	26	0	0							
+0x142f22b58	12	26	0	0							
+0x142f22b64	12	16	0	0							
+0x142f22b70	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22b7c	12	26	0	0							
+0x142f22b88	12	26	0	0							
+0x142f22b94	12	16	0	0							
+0x142f22ba0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22bac	12	26	0	0							
+0x142f22bb8	12	26	0	0							
+0x142f22bc4	12	16	0	0							
+0x142f22bd0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22bdc	12	26	0	0							
+0x142f22be8	12	26	0	0							
+0x142f22bf4	12	16	0	0							
+0x142f22c00	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22c0c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22c18	12	15	0	0							
+0x142f22c24	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22c30	12	15	0	0							
+0x142f22c3c	12	16	0	0							
+0x142f22c48	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22c54	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22c60	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22c6c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22c78	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22c84	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22c90	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22c9c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22ca8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22cb4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22cc0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22ccc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22cd8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22ce4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22cf0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22cfc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22d08	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22d14	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22d20	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22d2c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22d38	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22d44	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22d50	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22d60	12	15	0	0							
+0x142f22d6c	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22d95	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22dbe	41	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22de7	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22df3	41	13	0	1		Destroys the wide string					
+0x142f22e1c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22e28	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22e34	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22e40	41	13	0	1		Destroys the wide string					
+0x142f22e69	41	13	0	1		Destroys the wide string					
+0x142f22e92	12	34	0	0							
+0x142f22ea0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22eac	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22eb8	62	20	0	4		shows or hides the element helper; throws a C++ exception helper; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142f22f89	12	15	0	0							
+0x142f22fa0	12	17	0	0							
+0x142f22fac	12	15	0	0							
+0x142f22fb8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f22fc4	12	15	0	0							
+0x142f22fd0	12	15	0	0							
+0x142f22fdc	12	15	0	0							
+0x142f22fe8	12	34	0	0		0xc0-stride array cleanup: visits each element, frees backing storage and clears three pointers					
+0x142f22ff4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23000	12	15	0	0							
+0x142f2300c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f23018	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23024	12	15	0	0							
+0x142f23030	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2303c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23048	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23054	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23060	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2306c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23078	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23084	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23090	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2309c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f230a8	12	35	0	0		0x38-byte vector cleanup: clean member +0x20 and wide string +0, free accounted store and zero pointers					
+0x142f230b4	12	15	0	0							
+0x142f230c0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f230cc	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f230e0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f230ec	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f230f8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23104	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23110	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23120	12	38	0	0							
+0x142f23130	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2315c	16	21	0	0		ground fxgraph list ctor helper					
+0x142f2316c	12	50	0	0							
+0x142f23180	12	28	0	0							
+0x142f2318c	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f231b8	16	21	0	0		ground fxgraph list ctor helper					
+0x142f231c8	12	50	0	0							
+0x142f231d4	12	24	0	0							
+0x142f231e0	16	21	0	0		ground fxgraph list ctor helper					
+0x142f231f0	12	50	0	0							
+0x142f231fc	12	38	0	0							
+0x142f23210	12	18	0	0		D3D12 render device ctor helper					
+0x142f2321c	12	18	0	0		D3D12 render device ctor helper					
+0x142f23230	12	17	0	0							
+0x142f2323c	12	15	0	0							
+0x142f23248	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23254	16	21	0	0		ground fxgraph list ctor helper					
+0x142f23264	12	50	0	0							
+0x142f23270	12	15	0	0							
+0x142f2327c	73	20	0	3		Effect metadata parser helper; terrain-generation error reporter helper; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142f232c6	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f232d2	93	23	0	3		TGM mesh table row apply helper; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length					
+0x142f23330	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2333c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23348	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23360	12	17	0	0							
+0x142f2336c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23378	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23384	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23390	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2339c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f233a8	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f233b4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f233c0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f233cc	12	15	0	0							
+0x142f233d8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f233e4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f233f0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f233fc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23408	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23414	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23420	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2342c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23438	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23444	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23450	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2345c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23468	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23474	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23480	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2348c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23498	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f234a4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f234b0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f234bc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f234c8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f234d4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f234e0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f234ec	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f234f8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23504	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23510	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2351c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23528	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23534	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23540	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2354c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23558	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23564	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23570	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2357c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23588	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23594	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f235a0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f235ac	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f235b8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f235c4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f235d0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f235dc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f235e8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f235f4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23600	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2360c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23618	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23624	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23630	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2363c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23648	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23654	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23660	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2366c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23678	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2371a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23726	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23732	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2373e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2374a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23756	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23762	12	35	0	0							
+0x142f23804	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23810	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2381c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23828	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23834	12	35	0	0							
+0x142f238d6	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f238e2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f238ee	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f238fa	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23910	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23920	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23930	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23940	12	17	0	0							
+0x142f2394c	12	15	0	0							
+0x142f23958	12	14	0	0							
+0x142f23964	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23970	12	15	0	0							
+0x142f2397c	12	15	0	0							
+0x142f23988	12	15	0	0							
+0x142f23994	12	15	0	0							
+0x142f239a0	12	15	0	0							
+0x142f239ac	12	11	0	0							
+0x142f239b8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f239c4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f239d0	12	15	0	0							
+0x142f239dc	12	15	0	0							
+0x142f239e8	12	15	0	0							
+0x142f239f4	12	24	0	0							
+0x142f23a00	16	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23a10	12	26	0	0							
+0x142f23a1c	12	15	0	0							
+0x142f23a28	12	15	0	0							
+0x142f23a34	12	15	0	0							
+0x142f23a40	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23a4c	12	15	0	0							
+0x142f23a58	12	15	0	0							
+0x142f23a64	12	15	0	0							
+0x142f23a70	12	15	0	0							
+0x142f23a7c	12	15	0	0							
+0x142f23a88	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23a94	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23aa0	12	15	0	0							
+0x142f23aac	12	15	0	0							
+0x142f23ab8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23ac4	12	15	0	0							
+0x142f23ad0	12	15	0	0							
+0x142f23adc	12	15	0	0							
+0x142f23af0	12	17	0	0							
+0x142f23afc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23b08	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23b14	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23b20	12	11	0	0							
+0x142f23b2c	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f23b38	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23c79	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f23c85	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23ca0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23cac	12	15	0	0							
+0x142f23cb8	47	13	0	1		Destroys the wide string					
+0x142f23ce7	12	15	0	0							
+0x142f23cf3	12	15	0	0							
+0x142f23cff	12	15	0	0							
+0x142f23d0b	12	15	0	0							
+0x142f23d17	12	15	0	0							
+0x142f23d23	12	15	0	0							
+0x142f23d2f	12	15	0	0							
+0x142f23d3b	12	15	0	0							
+0x142f23d47	12	15	0	0							
+0x142f23d53	12	15	0	0							
+0x142f23d60	12	32	0	0		0x30-stride vector teardown: destroys wide strings +0x8, updates allocation accounting, frees and clears storage					
+0x142f23d6c	12	15	0	0							
+0x142f23d78	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x8					
+0x142f23d84	12	15	0	0							
+0x142f23d90	12	15	0	0							
+0x142f23d9c	12	15	0	0							
+0x142f23da8	12	15	0	0							
+0x142f23dc0	12	24	0	0							
+0x142f23dcc	12	15	0	0							
+0x142f23dd8	12	15	0	0							
+0x142f23de4	12	15	0	0							
+0x142f23df0	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142f23dfc	12	15	0	0							
+0x142f23e08	12	34	0	0							
+0x142f23e14	12	15	0	0							
+0x142f23e20	12	15	0	0							
+0x142f23e2c	12	15	0	0							
+0x142f23e38	12	15	0	0							
+0x142f23e44	12	15	0	0							
+0x142f23e50	12	15	0	0							
+0x142f23e5c	12	15	0	0							
+0x142f23e68	12	15	0	0							
+0x142f23e74	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23e80	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f23e8c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f23e98	12	15	0	0							
+0x142f23ea4	12	15	0	0							
+0x142f23eb0	12	12	0	0		Destroys the wide string					
+0x142f23ebc	12	34	0	0		0x28-byte wide-string array teardown: destroys each string, frees storage and clears the descriptor					
+0x142f23ec8	12	15	0	0							
+0x142f23ed4	12	15	0	0							
+0x142f23ee0	12	28	0	0							
+0x142f23eec	12	15	0	0							
+0x142f23ef8	12	15	0	0							
+0x142f23f04	12	15	0	0							
+0x142f23f10	12	15	0	0							
+0x142f23f1c	12	15	0	0							
+0x142f23f28	12	15	0	0							
+0x142f23f34	12	32	0	0		0x30-stride vector teardown: destroys wide strings +0x8, updates allocation accounting, frees and clears storage					
+0x142f23f40	12	32	0	0		0x30-stride vector teardown: destroys wide strings +0x8, updates allocation accounting, frees and clears storage					
+0x142f23f4c	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x8					
+0x142f23f58	12	15	0	0							
+0x142f23f64	12	15	0	0							
+0x142f23f70	12	15	0	0							
+0x142f23f7c	12	15	0	0							
+0x142f23f88	12	22	0	0							
+0x142f23f94	12	28	0	0							
+0x142f23fa0	12	12	0	0		Destroys the wide string					
+0x142f23fac	12	34	0	0		vector cleanup: destroy three wide strings in each 0x90-byte entry, free tracked storage and reset					
+0x142f23fb8	12	15	0	0							
+0x142f23fc4	12	12	0	0		Parses versioned room data and dispatches parsed records to callbacks helper					
+0x142f23fd0	12	15	0	0							
+0x142f23fdc	12	15	0	0							
+0x142f23fe8	12	15	0	0							
+0x142f23ff4	12	15	0	0							
+0x142f24000	12	15	0	0							
+0x142f2400c	12	15	0	0							
+0x142f24018	12	15	0	0							
+0x142f24024	12	15	0	0							
+0x142f24030	12	15	0	0							
+0x142f2403c	12	15	0	0							
+0x142f24048	12	15	0	0							
+0x142f24054	12	15	0	0							
+0x142f24060	12	15	0	0							
+0x142f2406c	12	15	0	0							
+0x142f24078	12	15	0	0							
+0x142f24084	12	15	0	0							
+0x142f24090	12	15	0	0							
+0x142f2409c	12	15	0	0							
+0x142f240a8	12	15	0	0							
+0x142f240b4	12	15	0	0							
+0x142f240c0	12	15	0	0							
+0x142f240cc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f240d8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f240e4	12	15	0	0							
+0x142f240f0	12	15	0	0							
+0x142f240fc	12	33	0	0		0x58-byte record vector destructor: destroys wide strings +0x38/+0x18 and releases aligned storage					
+0x142f24108	12	15	0	0							
+0x142f24114	12	11	0	0							
+0x142f24120	12	15	0	0							
+0x142f2412c	12	15	0	0							
+0x142f24138	12	15	0	0							
+0x142f24144	12	15	0	0							
+0x142f24150	12	15	0	0							
+0x142f2415c	12	15	0	0							
+0x142f24168	12	15	0	0							
+0x142f24174	12	15	0	0							
+0x142f24180	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2418c	12	15	0	0							
+0x142f24198	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f241a4	12	15	0	0							
+0x142f241b0	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142f241e6	16	23	0	0							
+0x142f241f6	12	25	0	0							
+0x142f24202	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f2420e	12	12	0	0							
+0x142f2421a	12	15	0	0							
+0x142f24226	12	15	0	0							
+0x142f24232	12	15	0	0							
+0x142f2423e	12	15	0	0							
+0x142f2424a	12	15	0	0							
+0x142f24256	12	15	0	0							
+0x142f24262	12	12	0	0							
+0x142f2426e	12	15	0	0							
+0x142f2427a	12	15	0	0							
+0x142f24286	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24292	12	15	0	0							
+0x142f242a0	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f242b0	50	15	0	3		Destroys the wide string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142f242f0	47	15	0	3		Destroys the wide string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142f24320	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24330	12	17	0	0							
+0x142f2433c	12	15	0	0							
+0x142f24348	12	14	0	0							
+0x142f24354	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24360	12	15	0	0							
+0x142f2436c	12	15	0	0							
+0x142f24378	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24384	12	15	0	0							
+0x142f24390	12	15	0	0							
+0x142f2439c	12	11	0	0							
+0x142f243a8	12	15	0	0							
+0x142f243b4	12	15	0	0							
+0x142f243c0	12	24	0	0							
+0x142f243cc	12	15	0	0							
+0x142f243d8	12	15	0	0							
+0x142f243e4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f243f0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f243fc	12	15	0	0							
+0x142f24410	12	17	0	0							
+0x142f2441c	12	15	0	0							
+0x142f24428	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24434	12	15	0	0							
+0x142f24440	12	15	0	0							
+0x142f2444c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24458	12	11	0	0							
+0x142f24464	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24470	12	15	0	0							
+0x142f2447c	12	15	0	0							
+0x142f24488	12	15	0	0							
+0x142f24494	12	15	0	0							
+0x142f244a0	12	22	0	0							
+0x142f244ac	12	15	0	0							
+0x142f244c0	12	32	0	0		0x38-stride vector teardown: destroys wide strings at element +0x10, frees storage, clears header					
+0x142f244cc	12	32	0	0		0x38-stride vector teardown: destroys wide strings at element +0x10, frees storage, clears header					
+0x142f244d8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f244e4	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f244f0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f244fc	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142f24508	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f24514	12	15	0	0							
+0x142f24520	12	15	0	0							
+0x142f2452c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f245c3	12	15	0	0							
+0x142f245d0	12	17	0	0							
+0x142f245dc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f245e8	12	15	0	0							
+0x142f245f4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24600	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2460c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24618	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f24624	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24630	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f2463c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24648	12	15	0	0							
+0x142f24654	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142f24660	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2466c	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f24678	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24690	50	15	0	3		Destroys the wide string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142f246d0	12	17	0	0							
+0x142f246dc	12	15	0	0							
+0x142f246e8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f246f4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24700	12	36	0	0		Destroy vector of 0x48-byte records containing wide strings at +0x28 and +0x8					
+0x142f2470c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24718	12	11	0	0							
+0x142f24724	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f24730	12	17	0	0							
+0x142f2473c	12	15	0	0							
+0x142f24748	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24754	12	15	0	0							
+0x142f24760	12	15	0	0							
+0x142f2476c	12	15	0	0							
+0x142f24778	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24784	12	15	0	0							
+0x142f24790	12	29	0	0		Destroys the wide string					
+0x142f2479c	12	15	0	0							
+0x142f247a8	12	29	0	0		Destroys the wide string					
+0x142f247b4	12	29	0	0		Destroys the wide string					
+0x142f247c0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f247cc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f247d8	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f247e4	12	15	0	0							
+0x142f247f0	12	15	0	0							
+0x142f247fc	12	29	0	0		Destroys the wide string					
+0x142f24808	12	15	0	0							
+0x142f24814	12	29	0	0		Destroys the wide string					
+0x142f24820	12	29	0	0		Destroys the wide string					
+0x142f24830	12	15	0	0							
+0x142f2483c	12	15	0	0							
+0x142f24848	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24854	12	15	0	0							
+0x142f24860	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2486c	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f24878	12	15	0	0							
+0x142f24884	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24890	12	15	0	0							
+0x142f2489c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f248a8	12	15	0	0							
+0x142f248b4	12	15	0	0							
+0x142f248c0	12	17	0	0							
+0x142f248cc	12	15	0	0							
+0x142f248d8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f248e4	12	15	0	0							
+0x142f248f0	12	15	0	0							
+0x142f248fc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24908	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24914	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24920	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f2492c	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f24938	12	15	0	0							
+0x142f24944	12	15	0	0							
+0x142f24950	12	15	0	0							
+0x142f2495c	12	15	0	0							
+0x142f24970	12	17	0	0							
+0x142f2497c	12	15	0	0							
+0x142f24988	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24994	12	15	0	0							
+0x142f249a0	12	15	0	0							
+0x142f249ac	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f249b8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f249c4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f249d0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f249dc	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142f249e8	12	15	0	0							
+0x142f249f4	12	15	0	0							
+0x142f24a00	12	15	0	0							
+0x142f24a0c	12	15	0	0							
+0x142f24a20	12	26	0	0		object teardown helper					
+0x142f24a30	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142f24a3c	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24a70	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24a7c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24a88	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24a94	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24aa0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24aac	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24ab8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24ac4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24ad0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24adc	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24ae8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24af4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24b00	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24b0c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24b18	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24b24	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24b30	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24b3c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24b48	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24b54	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24b60	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24b6c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24b78	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24b84	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24b90	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24b9c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24ba8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24bb4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24bc0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24bcc	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24bd8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24be4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24bf0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24bfc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24c08	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24c14	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24c20	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24c2c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24c38	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24c44	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24c50	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24c5c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24c68	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24c74	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24c80	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24c8c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24c98	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24ca4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24cb0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24cbc	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24cc8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24cd4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24ce0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24cec	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24cf8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24d04	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24d10	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24d1c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24d28	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24d34	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24d40	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24d4c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24d58	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24d64	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24d70	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24d7c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24d88	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24d94	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24da0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24dac	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24db8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24dc4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24dd0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24ddc	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24de8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24df4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24e00	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24e0c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24e18	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24e24	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24e30	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24e3c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24e48	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24e54	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24e60	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24e6c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24e78	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24e84	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24e90	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24e9c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24ea8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24eb4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24ec0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24ecc	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24ed8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24ee4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24ef0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24efc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24f08	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24f14	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24f20	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24f2c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24f38	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24f44	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24f50	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24f5c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24f68	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24f74	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24f80	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24f8c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24f98	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24fa4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24fb0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24fbc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24fc8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24fd4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24fe0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24fec	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f24ff8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f25004	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f25010	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2501c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f25028	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f25034	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f25040	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2504c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f25058	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f25064	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f25070	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f2507c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f25088	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f25094	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f250a0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f250ac	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f250b8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f250c4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f250d0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f250dc	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f250e8	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f250f4	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142f25100	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					

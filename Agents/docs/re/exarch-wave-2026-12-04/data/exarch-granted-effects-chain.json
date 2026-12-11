@@ -1,0 +1,479 @@
+{
+ "source": "F:/local exile/data/client.db",
+ "read_on": "2026-12-04",
+ "note": "GrantedEffects -> Animation (slot name) -> ActiveSkills -> ActionTypes chain, rows read for the Searing Exarch. All values verbatim.",
+ "rows": [
+  {
+   "GrantedEffects": {
+    "_row": 4561,
+    "Id": "MMSAtlasInvadersCleansingFodder1",
+    "CastTime": 1066,
+    "ActiveSkill": 536,
+    "Animation": 20
+   },
+   "Animation": {
+    "_row": 20,
+    "Id": "SpellProjectile"
+   },
+   "ActiveSkills": {
+    "_row": 536,
+    "Id": "monster_mortar",
+    "ActionType": 312
+   },
+   "ActionTypes": {
+    "_row": 312,
+    "Id": "MonsterMortar",
+    "HASH16": 35572
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 4563,
+    "Id": "MMSCleansingBossBugBarrage",
+    "CastTime": 1000,
+    "ActiveSkill": 536,
+    "Animation": null
+   },
+   "ActiveSkills": {
+    "_row": 536,
+    "Id": "monster_mortar",
+    "ActionType": 312
+   },
+   "ActionTypes": {
+    "_row": 312,
+    "Id": "MonsterMortar",
+    "HASH16": 35572
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 7372,
+    "Id": "GACleansingBossDashSlash",
+    "CastTime": 1000,
+    "ActiveSkill": 1241,
+    "Animation": null
+   },
+   "ActiveSkills": {
+    "_row": 1241,
+    "Id": "geometry_attack",
+    "ActionType": 806
+   },
+   "ActionTypes": {
+    "_row": 806,
+    "Id": "GeometryAttack",
+    "HASH16": 55741
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 7378,
+    "Id": "GAAtlasInvadersCleansingFodder2Slam",
+    "CastTime": 1000,
+    "ActiveSkill": 1241,
+    "Animation": null
+   },
+   "ActiveSkills": {
+    "_row": 1241,
+    "Id": "geometry_attack",
+    "ActionType": 806
+   },
+   "ActionTypes": {
+    "_row": 806,
+    "Id": "GeometryAttack",
+    "HASH16": 55741
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 7384,
+    "Id": "GAAtlasInvadersCleansingFodder2SlamBig",
+    "CastTime": 1000,
+    "ActiveSkill": 1241,
+    "Animation": null
+   },
+   "ActiveSkills": {
+    "_row": 1241,
+    "Id": "geometry_attack",
+    "ActionType": 806
+   },
+   "ActionTypes": {
+    "_row": 806,
+    "Id": "GeometryAttack",
+    "HASH16": 55741
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 7385,
+    "Id": "GAAtlasInvadersCleansingFodder2SlamBigUber",
+    "CastTime": 1000,
+    "ActiveSkill": 1241,
+    "Animation": null
+   },
+   "ActiveSkills": {
+    "_row": 1241,
+    "Id": "geometry_attack",
+    "ActionType": 806
+   },
+   "ActionTypes": {
+    "_row": 806,
+    "Id": "GeometryAttack",
+    "HASH16": 55741
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 7396,
+    "Id": "GSCleansingBossLanternExplosion",
+    "CastTime": 1000,
+    "ActiveSkill": 1242,
+    "Animation": null
+   },
+   "ActiveSkills": {
+    "_row": 1242,
+    "Id": "geometry_spell",
+    "ActionType": 807
+   },
+   "ActionTypes": {
+    "_row": 807,
+    "Id": "GeometrySpell",
+    "HASH16": 52470
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 7397,
+    "Id": "GSCleansingBossLanternExplosionUber",
+    "CastTime": 1000,
+    "ActiveSkill": 1242,
+    "Animation": null
+   },
+   "ActiveSkills": {
+    "_row": 1242,
+    "Id": "geometry_spell",
+    "ActionType": 807
+   },
+   "ActionTypes": {
+    "_row": 807,
+    "Id": "GeometrySpell",
+    "HASH16": 52470
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 8250,
+    "Id": "EASCleansingBossBugBarrage",
+    "CastTime": 4000,
+    "ActiveSkill": 1130,
+    "Animation": 24
+   },
+   "Animation": {
+    "_row": 24,
+    "Id": "SpellProjectileFire"
+   },
+   "ActiveSkills": {
+    "_row": 1130,
+    "Id": "empty_action_spell",
+    "ActionType": 732
+   },
+   "ActionTypes": {
+    "_row": 732,
+    "Id": "EmptyActionSpell",
+    "HASH16": 18594
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 8251,
+    "Id": "EASCleansingBossMurderLantern",
+    "CastTime": 6000,
+    "ActiveSkill": 1130,
+    "Animation": 32
+   },
+   "Animation": {
+    "_row": 32,
+    "Id": "SpellAreaOfEffectFire"
+   },
+   "ActiveSkills": {
+    "_row": 1130,
+    "Id": "empty_action_spell",
+    "ActionType": 732
+   },
+   "ActionTypes": {
+    "_row": 732,
+    "Id": "EmptyActionSpell",
+    "HASH16": 18594
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 10553,
+    "Id": "DTTCleansingBossDashSlash",
+    "CastTime": 1333,
+    "ActiveSkill": 1477,
+    "Animation": 86
+   },
+   "Animation": {
+    "_row": 86,
+    "Id": "DodgeForward"
+   },
+   "ActiveSkills": {
+    "_row": 1477,
+    "Id": "dash_to_target",
+    "ActionType": 975
+   },
+   "ActionTypes": {
+    "_row": 975,
+    "Id": "DashToTarget",
+    "HASH16": 9978
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 12177,
+    "Id": "CleansingFireWall",
+    "CastTime": 2200,
+    "ActiveSkill": 1788,
+    "Animation": null
+   },
+   "ActiveSkills": {
+    "_row": 1788,
+    "Id": "cleansing_fire_wall",
+    "ActionType": 1148
+   },
+   "ActionTypes": {
+    "_row": 1148,
+    "Id": "CleansingFireWall",
+    "HASH16": 56418
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 12178,
+    "Id": "CleansingFireWall2",
+    "CastTime": 2200,
+    "ActiveSkill": 1788,
+    "Animation": null
+   },
+   "ActiveSkills": {
+    "_row": 1788,
+    "Id": "cleansing_fire_wall",
+    "ActionType": 1148
+   },
+   "ActionTypes": {
+    "_row": 1148,
+    "Id": "CleansingFireWall",
+    "HASH16": 56418
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 12179,
+    "Id": "CleansingFireWall3",
+    "CastTime": 2200,
+    "ActiveSkill": 1788,
+    "Animation": null
+   },
+   "ActiveSkills": {
+    "_row": 1788,
+    "Id": "cleansing_fire_wall",
+    "ActionType": 1148
+   },
+   "ActionTypes": {
+    "_row": 1148,
+    "Id": "CleansingFireWall",
+    "HASH16": 56418
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 12180,
+    "Id": "CleansingFireWall4",
+    "CastTime": 2200,
+    "ActiveSkill": 1788,
+    "Animation": null
+   },
+   "ActiveSkills": {
+    "_row": 1788,
+    "Id": "cleansing_fire_wall",
+    "ActionType": 1148
+   },
+   "ActionTypes": {
+    "_row": 1148,
+    "Id": "CleansingFireWall",
+    "HASH16": 56418
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 12181,
+    "Id": "CleansingFireWall5",
+    "CastTime": 2200,
+    "ActiveSkill": 1788,
+    "Animation": null
+   },
+   "ActiveSkills": {
+    "_row": 1788,
+    "Id": "cleansing_fire_wall",
+    "ActionType": 1148
+   },
+   "ActionTypes": {
+    "_row": 1148,
+    "Id": "CleansingFireWall",
+    "HASH16": 56418
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 12182,
+    "Id": "SummonMovingFlameWall",
+    "CastTime": 2500,
+    "ActiveSkill": 1789,
+    "Animation": 28
+   },
+   "Animation": {
+    "_row": 28,
+    "Id": "SpellProjectileUpwardFire"
+   },
+   "ActiveSkills": {
+    "_row": 1789,
+    "Id": "summon_moving_flame_wall",
+    "ActionType": 1149
+   },
+   "ActionTypes": {
+    "_row": 1149,
+    "Id": "SummonMovingFlameWall",
+    "HASH16": 8899
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 12183,
+    "Id": "PushMovingFlameWall",
+    "CastTime": 2000,
+    "ActiveSkill": 1790,
+    "Animation": 29
+   },
+   "Animation": {
+    "_row": 29,
+    "Id": "SpellProjectileUpwardCold"
+   },
+   "ActiveSkills": {
+    "_row": 1790,
+    "Id": "push_moving_flame_wall",
+    "ActionType": 1150
+   },
+   "ActionTypes": {
+    "_row": 1150,
+    "Id": "PushMovingFlameWall",
+    "HASH16": 57221
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 12188,
+    "Id": "GSCleansingPhantasmExplode",
+    "CastTime": 1000,
+    "ActiveSkill": 1242,
+    "Animation": 22
+   },
+   "Animation": {
+    "_row": 22,
+    "Id": "SpellAreaOfEffect"
+   },
+   "ActiveSkills": {
+    "_row": 1242,
+    "Id": "geometry_spell",
+    "ActionType": 807
+   },
+   "ActionTypes": {
+    "_row": 807,
+    "Id": "GeometrySpell",
+    "HASH16": 52470
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 12189,
+    "Id": "GSCleansingPhantasmPossessedNova",
+    "CastTime": 1000,
+    "ActiveSkill": 1242,
+    "Animation": null
+   },
+   "ActiveSkills": {
+    "_row": 1242,
+    "Id": "geometry_spell",
+    "ActionType": 807
+   },
+   "ActionTypes": {
+    "_row": 807,
+    "Id": "GeometrySpell",
+    "HASH16": 52470
+   }
+  },
+  {
+   "GrantedEffects": {
+    "_row": 12190,
+    "Id": "GTCleansingPhantasmPossessedNova",
+    "CastTime": 1000,
+    "ActiveSkill": 1449,
+    "Animation": 22
+   },
+   "Animation": {
+    "_row": 22,
+    "Id": "SpellAreaOfEffect"
+   },
+   "ActiveSkills": {
+    "_row": 1449,
+    "Id": "geometry_trigger",
+    "ActionType": 959
+   },
+   "ActionTypes": {
+    "_row": 959,
+    "Id": "GeometryTrigger",
+    "HASH16": 10221
+   }
+  }
+ ],
+ "MonsterVarieties_9588": {
+  "_row": 9588,
+  "Id": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss",
+  "Name": "The Searing Exarch",
+  "Stance": "stance2",
+  "ACTFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss.act\"]",
+  "AOFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss.ao\"]",
+  "BaseMonsterTypeIndex": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss"
+ },
+ "monster_stances_47": {
+  "_row": 47,
+  "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss.act",
+  "amd": "Art/Models/MONSTERS/TheCleansingFireBoss/rig.amd",
+  "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss.ao"
+ },
+ "monster_stance_clips_47": [
+  {
+   "_row": 9025,
+   "pool": "ChargeStart",
+   "ord": 0,
+   "animation": "teleport_start_01",
+   "contact": 917,
+   "length": 2000
+  },
+  {
+   "_row": 9026,
+   "pool": "SpellAreaOfEffectFire",
+   "ord": 0,
+   "animation": "lantern_01",
+   "contact": 5112,
+   "length": 6000
+  },
+  {
+   "_row": 9027,
+   "pool": "SpellProjectileFire",
+   "ord": 0,
+   "animation": "bug_barrage_01",
+   "contact": 1500,
+   "length": 4000
+  }
+ ]
+}

@@ -203,8 +203,43 @@ These are suggestions that have worked well, for people and agents alike; use yo
 - **State starts over.** A reload starts the module's state over; static fields and catalogs of the Gateway keep theirs.
   While the game module reloads its old rules keep running until the new ones replace them; the other modules' hooks
   are absent between their unload and load.
-- **Tests while it runs.** The running Gateway holds its `bin\` folder; build and test elsewhere, for example
-  `dotnet test tests/GameServer.Gateway.Tests --artifacts-path C:\Temp\lx` (Troubleshooting in GettingStarted).
+- **Boss-skill iteration.** For changes confined to `Modules/Core/Game`, run
+  `scripts/dev/boss_iterate.ps1 -Boss shaper` (or `elder`, `uber-elder`, `sirus`). It builds only `Game.csproj`, waits for
+  a fresh `[modules] loaded Game` line, and then invokes `boss_test.py` to capture a real-client run and report. It does
+  not restart Gateway; if the build/reload fails or times out, it stops before the fight. Use `-Stay` to observe the
+  current area instead of moving to the boss arena, and `-Out` to choose the report folder. Add `-ReloadOnly` to verify
+  the new module without controlling the client. A module reload resets its state and retains old code versions in
+  memory, so use a Gateway restart after a long batch if memory matters. Changes to `src/` still require
+  `live.ps1 -Only Gateway`; this helper is not for them.
+- **Continuous boss iteration.** `scripts/dev/boss_watch.ps1 -Boss shaper` watches `Modules/Core/Game` source and
+  metadata files, debounces save bursts, then builds and verifies the reload without controlling the client. It keeps
+  watching after build/reload errors and retries on the next source edit. Add `-RunTest` to opt in to controlling the
+  client and running a full `boss_test.py` capture after each successful reload; only use that mode with a client
+  dedicated to the loop. It also watches `Config/boss-tuning.json`: profile-only changes need no build. With
+  `-RunTest -CaptureOnTune` and a new explicit `test.id` request, a Shaper profile edit captures a forced test cast
+  without rebuilding. Source plus profile edits still build/reload first. `-DebounceSeconds` changes the quiet period;
+  Ctrl+C stops the watcher. It never restarts Gateway.
+- **Boss visual calibration.** Copy `Config/boss-tuning.example.json` to the ignored local file
+  `Config/boss-tuning.json`. Shaper's beam and Flicker Slam read validated parameters on each cast, so profile-only edits
+  take effect without rebuilding. For example, `python scripts/dev/boss_tune.py --skill beam --sweep aimAngleOffsetDegrees=-10,0,10 --capture`
+  runs separate captures at each angle. Offline profile generation is the default. Capture mode drives the selected
+  client, returns it to the Shaper arena between variants, and stores each
+  `profile.json`, `report.md`, frame sequence, and contact sheet under a unique `logs/boss-tuning/<run>/` folder.
+  The tool writes a unique one-shot `test.id`/`test.skill`, waits for the Shaper fight to consume it, then restores the
+  original tuning file. Use a dedicated test client. Add `--stay` only if that client is already in the Shaper arena.
+  Keep `boss_watch.ps1 -RunTest` off while the sweep is running to avoid duplicate captures. `-CaptureOnTune` for the
+  watcher also requires an explicit new `test.id` request. The sweep exposes action/effect duration, contact fraction,
+  beam angle/distance and endpoint offsets, slam landing angle/distance and impact offsets, and registered animation
+  effect selection. Offsets use area grid cells. Angle is in the X/Y grid plane relative to the beam-to-target or
+  player-to-boss vector. The animation override must already be registered on the spawned actor. These are calibration
+  controls and candidate values, not verified canonical values. The running Gateway and a dedicated client must be
+  prepared before capture mode.
+- **Calibration status.** `dotnet build Modules/Core/Game/Game.csproj` succeeds and the offline tuner tests pass. Gateway passes 1354 tests, with
+  one unrelated fixture mismatch in `ProjectileAnimationDataTests` (`AbyssPinnacleSoulercoaster` expected flight index 0,
+  loaded data reports index 1). Core passes 568/568 and Data passes 47/47. Real-client visual captures remain unverified.
+  Do not treat the config sweep output alone as visual acceptance.
+- **Tests while it runs.** The running Gateway holds its `bin\\` folder; build and test elsewhere, for example
+  `dotnet test tests/GameServer.Gateway.Tests --artifacts-path C:\\Temp\\lx` (Troubleshooting in GettingStarted).
 
 ## What a good run looks like
 

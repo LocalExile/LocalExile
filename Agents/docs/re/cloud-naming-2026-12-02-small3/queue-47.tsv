@@ -1,0 +1,241 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslot	table
+0x142d5f2c0	219	58	0	0					
+0x142d5f4e0	220	55	1	0					
+0x142d5f5c0	276	51	2	0					
+0x142d5f9c0	140	28	4	1					
+0x142d60240	498	104	3	7		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks	'StartFontMetrics' handler		
+0x142d607b0	136	36	4	1			'StartFontMetrics' handler		
+0x142d609d0	316	68	1	1					
+0x142d60b10	338	68	2	1					
+0x142d60d30	199	63	4	0					
+0x142d60e50	256	51	3	2					
+0x142d60f50	169	37	2	0					
+0x142d61000	145	43	1	0					
+0x142d610a0	505	76	1	4		callback-backed 32-byte array growth: rounds capacity to an even count, zero-fills new slots and refreshes +0xa0	Type 1 charstring interpreter: builds glyph outlines with fixed-point operands, hints and subroutines		
+0x142d612a0	284	84	1	1			'Delta' handler		
+0x142d61720	220	53	0	0					
+0x142d618a0	300	72	1	0					
+0x142d623c0	133	24	1	2					
+0x142d62750	159	37	0	1					
+0x142d627f0	284	51	0	4		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d62910	158	25	0	1					
+0x142d629b0	147	24	0	1					
+0x142d62a50	130	26	4	1		buffer-tail zero fill: on success clears added elements from old count to new count	Merge two indexed bitsets: OR into the lower index, remove the higher index and compact 0x18-byte records		
+0x142d62ae0	185	35	3	1		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d62d90	257	59	1	1		Merge two indexed bitsets: OR into the lower index, remove the higher index and compact 0x18-byte records			
+0x142d62ea0	241	54	1	2					
+0x142d62fa0	501	93	1	1		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d631a0	355	85	1	1					
+0x142d63310	311	94	1	0					
+0x142d63450	258	51	2	0			Scale and pixel-fit 0x28-byte stems, align linked centers, and mark flag 8		
+0x142d63830	154	42	1	1		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d638d0	136	20	1	2					
+0x142d63960	305	95	1	0					
+0x142d63aa0	448	74	1	1					
+0x142d63c70	232	38	1	1					
+0x142d63d60	299	59	1	0					
+0x142d63e90	392	68	1	3					
+0x142d64890	184	57	1	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d64cc0	254	81	1	0					
+0x142d65380	388	77	1	3		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d65510	150	37	1	0					
+0x142d655b0	234	62	1	0					
+0x142d65740	379	67	0	3		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d65930	414	76	0	3		MSVC __chkstk: probes each stack page down to the requested allocation without moving the caller stack pointer; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d65e30	382	100	2	0					
+0x142d661f0	398	76	1	3		Decompose a tagged outline contour into line, conic and cubic segments with implied conic midpoints			
+0x142d670a0	168	48	4	0					
+0x142d67150	342	88	1	1					
+0x142d672b0	480	95	0	0					
+0x142d67490	135	25	0	0					
+0x142d67520	148	51	1	0					
+0x142d675c0	484	85	1	3			Decompose a tagged outline contour into line, conic and cubic segments with implied conic midpoints		
+0x142d677b0	427	96	1	2					
+0x142d67960	263	54	3	0					
+0x142d67a70	420	70	1	1					
+0x142d67c20	372	55	1	2		scanline profile rasterizer: sorts left/right edges, emits spans and handles narrow-pixel dropouts			
+0x142d67e00	180	37	0	0					
+0x142d67ec0	429	87	0	0					
+0x142d680c0	252	53	0	0					
+0x142d681d0	194	46	0	0					
+0x142d682a0	240	60	0	1		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d685d0	407	73	0	3		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d69650	153	38	0	1		bounded byte reader: reads at offset by callback or memory, updates +0xc and returns 0x55 for a short read			
+0x142d696f0	328	57	0	7		Read big-endian indexed range payload with optional eight-byte metrics expanded to words			
+0x142d69890	319	64	1	1					
+0x142d69a40	333	45	0	1					
+0x142d69b90	169	37	0	1					
+0x142d69c40	454	63	0	5		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d69e10	183	32	0	1					
+0x142d69f70	161	31	0	1					
+0x142d6a390	322	49	0	4		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d6a530	145	38	0	0					
+0x142d6a6c0	398	80	0	1					
+0x142d6ac50	336	82	1	2					
+0x142d6ada0	506	72	0	1					
+0x142d6b4d0	487	87	0	1		cmap format-4 glyph lookup: binary-searches big-endian segments and applies delta/range-offset mapping			
+0x142d6b970	229	32	0	1					
+0x142d6bb70	194	49	0	0					
+0x142d6bca0	181	33	0	1					
+0x142d6c7e0	287	48	0	0					
+0x142d6c900	389	70	0	0					
+0x142d6caa0	256	47	0	0					
+0x142d6d960	391	82	0	0					
+0x142d6dd70	267	35	0	1					
+0x142d6deb0	206	34	0	3					
+0x142d6e030	214	36	0	3					
+0x142d6e110	420	94	1	4		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d6e600	260	51	1	4		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d6e710	171	38	2	4					
+0x142d6ea10	416	92	2	1					
+0x142d6ebb0	306	57	2	0					
+0x142d6ecf0	394	84	2	1					
+0x142d6ee80	278	48	2	0					
+0x142d6efa0	155	33	3	0					
+0x142d6f040	156	33	3	0					
+0x142d6f1a0	140	33	3	0					
+0x142d6f230	309	52	1	1		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d6f370	264	59	1	1		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d6f950	233	59	2	1			cmap format-4 glyph lookup: binary-searches big-endian segments and applies delta/range-offset mapping		
+0x142d6fa40	321	61	2	0			cmap format-4 glyph lookup: binary-searches big-endian segments and applies delta/range-offset mapping		
+0x142d70320	159	39	0	1		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d703c0	182	43	1	1		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d70480	226	71	1	1		replaces +0x78 with a zero-filled owned buffer; status 6 for negative size, 0x40 on allocation failure			
+0x142d70570	365	57	1	1					
+0x142d70bd0	472	93	0	0					
+0x142d70db0	404	57	1	1		Read big-endian indexed range payload with optional eight-byte metrics expanded to words			
+0x142d71b40	197	42	0	2					
+0x142d722a0	226	60	1	0			Clipped rectangle processor: splits vertical bands and bisects failed bands before reducing the band height		
+0x142d72770	138	30	1	3		Decompose tagged font outlines into move, line, conic and cubic callbacks with shift and delta	Clipped rectangle processor: splits vertical bands and bisects failed bands before reducing the band height		
+0x142d72800	155	42	3	1					
+0x142d728a0	340	68	1	0					
+0x142d72a00	415	99	1	1					
+0x142d72ba0	481	93	1	2					
+0x142d731c0	207	40	2	1					
+0x142d73290	203	38	1	0					
+0x142d73360	321	58	1	1			Clipped rectangle processor: splits vertical bands and bisects failed bands before reducing the band height		
+0x142d73ab0	226	38	0	1					
+0x142d73ba0	347	73	0	2					
+0x142d73d00	211	37	0	1					
+0x142d73e90	165	50	0	0					
+0x142d73f40	200	29	1	2			bitmap font face initializer: reads family, spacing and size/resolution properties and builds charset mappings		
+0x142d74480	168	36	2	0			FreeType BDF: property line parser: COMMENT, DEFAULT_CHAR, FONT_ASCENT, FONT_DESCENT and SPACING; font glyph line parser: STARTCHAR, ENCODING, width and bounding-box fields, BITMAP hex rows and ENDCHAR		
+0x142d74530	185	34	2	0			BDF font header line parser: validates field order, reads font metrics, and dispatches property or glyph parsing; font glyph line parser: STARTCHAR, ENCODING, width and bounding-box fields, BITMAP hex rows and ENDCHAR		
+0x142d745f0	134	26	3	0			BDF font header line parser: validates field order, reads font metrics, and dispatches property or glyph parsing; FreeType BDF: property line parser: COMMENT, DEFAULT_CHAR, FONT_ASCENT, FONT_DESCENT and SPACING; font glyph line parser: STARTCHAR, ENCODING, width and bounding-box fields, BITMAP hex rows and ENDCHAR		
+0x142d74680	140	23	2	0			BDF font header line parser: validates field order, reads font metrics, and dispatches property or glyph parsing; font glyph line parser: STARTCHAR, ENCODING, width and bounding-box fields, BITMAP hex rows and ENDCHAR		
+0x142d74710	338	80	1	1			FreeType BDF: properties block parser: ENDPROPERTIES and _XFREE86_GLYPH_RANGES with font ascent/descent		
+0x142d74870	153	34	1	1		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d74910	167	42	3	0			BDF font header line parser: validates field order, reads font metrics, and dispatches property or glyph parsing; FreeType BDF: properties block parser: ENDPROPERTIES and _XFREE86_GLYPH_RANGES with font ascent/descent; font glyph line parser: STARTCHAR, ENCODING, width and bounding-box fields, BITMAP hex rows and ENDCHAR		
+0x142d76540	332	66	1	4		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks	BDF font header line parser: validates field order, reads font metrics, and dispatches property or glyph parsing		
+0x142d77100	194	36	1	4					
+0x142d77270	454	80	1	7		zlib: need dictionary			
+0x142d77440	447	81	1	9		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			
+0x142d77600	362	77	0	0					
+0x142d77790	354	77	2	5					
+0x142d77900	128	31	2	1					
+0x142d77a40	189	39	1	2		Refills the internal 0x1000-byte input buffer through a callback or memory copy, returning 0x55 on exhaustion; zlib: need dictionary			
+0x142d77b00	199	35	1	3	1.1.4				
+0x142d77bd0	197	32	2	4		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142d77d10	221	53	1	2		Refills the internal 0x1000-byte input buffer through a callback or memory copy, returning 0x55 on exhaustion; zlib: need dictionary			
+0x142d78890	303	53	1	4					
+0x142d789c0	181	37	3	0					
+0x142d79490	142	30	3	0					
+0x142d79520	213	41	2	0					
+0x142d79e20	433	63	1	1	empty distance tree with lengths; incomplete distance tree; incomplete literal/length tree; oversubscribed distance tree	Huffman decode-table builder: sorts symbols by code length and fills 8-byte entries, capped at 0x5a0	Resumable DEFLATE inflate state machine: mode dispatch over stored, fixed and dynamic block arms and window flush		
+0x142d79fe0	295	54	1	5		Stream state initializer: checks signature bytes 31 and 157, then clears 0xd8 bytes at +0x18; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			
+0x142d7a760	328	71	2	1					
+0x142d7ac20	166	32	2	1		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d7b3e0	133	15	1	1					
+0x142d7b468	286	41	6	2			Unary float operator dispatcher: absolute value, logarithms, sine, square root, rounding and fractional part		
+0x142d7bab0	167	24	1	1					
+0x142d7e3b8	379	111	1	0			MSVC runtime dynamic cast: searches RTTI inheritance and adjusts the result or raises bad-cast failure		
+0x142d7e534	312	95	1	0			MSVC runtime dynamic cast: searches RTTI inheritance and adjusts the result or raises bad-cast failure		
+0x142d7ec68	490	65	9	3	asinf		Airborne render motion update: derives a parabolic jump arc from leave_ground/hit_ground times; Unary float operator dispatcher: absolute value, logarithms, sine, square root, rounding and fractional part		
+0x142d7f24c	492	62	24	2			'aux_drone_attach' animation selector resolver; Beam position updater: resolves JntBnd_Beam while rebuilding the two endpoint descriptors; Builds the float pair		
+0x142d80150	290	37	1	0			'Ccoshf' handler		
+0x142d80274	176	42	4	1			Component-gated object update and stat-driven cached float threshold refresh; Refresh +0x43c from stat 0x1daa and select mode 0x0f or 0x2c from the component type; hit-result wrapper: consumes local hits, updates current-rage progress and marks failed continuation		
+0x142d815f0	399	66	1	2					
+0x142d8500c	290	37	1	0			'Csinhf' handler		
+0x142d85130	201	23	4	2			Piecewise cubic polynomial range: evaluates endpoints and in-interval derivative roots for minimum and maximum; Point-handle updater: samples rotated offsets and maintains handles using numbered aux_trailpt names; Sample statistics dump writer: writes samples, highest, lowest, average and stddev lines		
+0x142d851fc	159	23	82	2	sqrtf		'etadata/Monsters/Kaom/ArenaMiddle' resolves the animation property; Action motion setup: divide terrain-aware 3D distance by indexed-record float +0xc; Advance and drop 0x78-byte elements, rebuild each 4x4 transform, then publish nearest distance as a keyed variable		
+0x142d85ba0	510	84	2	0			Double-precision cosine with pi/2 range reduction, quadrant sign correction, and SSE2/FMA paths; Double-precision sine: half-pi range reduction, quadrant-selected polynomials and SSE2/FMA paths		
+0x142d85db0	306	20	0	0					
+0x142d85ef0	483	85	3	0			Compute cosine with range reduction and polynomial approximations; Double-precision cosine with pi/2 range reduction, quadrant sign correction, and SSE2/FMA paths; Double-precision sine: half-pi range reduction, quadrant-selected polynomials and SSE2/FMA paths		
+0x142d86194	162	21	2	1					
+0x142d86238	137	21	3	1					
+0x142d862f0	323	60	1	0			Compute cosine with range reduction and polynomial approximations		
+0x142d86440	138	34	1	1					
+0x142d864d0	292	52	1	2			Double-precision pow(x,y): x raised to y, with SSE2 and FMA paths and exceptional-value handling		
+0x142d865f4	336	54	1	2			Scalar float power function (powf) with negative-base parity checks and SSE/FMA evaluation paths		
+0x142d86750	387	96	1	0			CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant		
+0x142d86940	144	74	2	0					
+0x142d869e0	235	37	1	1					
+0x142d87540	144	129	48	0			'invalid stof argument' raises the invalid-parameter failure; 'requested' reports a diagnostic; Builds each animation's record: copies its 0x108 data and 0x60 tracks, derives the 15-bit name hash and path hash key		
+0x142d88c0a	236	28	0	12	Command Line format error:	'Usage:' handler; Byte string prepend-and-move helper: inserts terminated text at the front and moves the result to the output; MSVC ostream insertion of a NUL-terminated narrow string, with width, fill, alignment and stream-state checks; constructs a Unicode multibyte string from a wide string, preserving empty input			
+0x142de4ef9	423	58	0	10	Failed to load texture handle for '{}', exception: {}	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142de53c3	429	63	0	12	Exception parsing payment packages: {}	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e024fb	421	59	0	10	Failed to load item blob file '{}'. Exception: {}	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e03779	433	66	0	10		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e03b79	433	66	0	10		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e04388	439	63	0	11		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC std::string assign from counted bytes: reuses storage or grows geometrically and appends a NUL; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures			
+0x142e04630	435	61	0	11		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC std::string assign from counted bytes: reuses storage or grows geometrically and appends a NUL; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures			
+0x142e04a50	435	61	0	11		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC std::string assign from counted bytes: reuses storage or grows geometrically and appends a NUL; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures			
+0x142e04c70	435	61	0	11		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC std::string assign from counted bytes: reuses storage or grows geometrically and appends a NUL; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures			
+0x142e04e54	447	63	0	11		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC std::string assign from counted bytes: reuses storage or grows geometrically and appends a NUL; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures			
+0x142e05264	436	63	0	11		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC std::string assign from counted bytes: reuses storage or grows geometrically and appends a NUL; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures			
+0x142e070f4	504	67	0	14		CRT current time: convert system file time to Unix seconds and optionally store the result; ClientStrings getter (`dst`, row), the only way a tooltip caption is fetched; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures			
+0x142e131d9	185	30	0	5					
+0x142e1a226	237	34	0	13	[VULKAN] Transfer Submit Transfer:	MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream insertion from wstring: select inline or heap text and forward its counted length; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer; MSVC wide stringstream str getter: extracts text from the embedded stringbuf at +0x18 into the output string			
+0x142e1a680	258	33	0	10	[VULKAN] Transfer Wait:	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e1d42f	275	36	0	10	[VULKAN] CreateTexture:	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e1d5e2	275	36	0	10	[VULKAN] Staging CreateTexture:	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e1d800	360	43	0	12	[VULKAN] Failed to load texture [; ] (Error:	CRT current time: convert system file time to Unix seconds and optionally store the result; Fixed narrow string value copy: take the 0x108-byte payload at +8 through two empty-string appends; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures			
+0x142e1f0fb	284	37	0	10	[VULKAN] BufferVulkan:	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e1f25c	284	37	0	10	[VULKAN] Staging BufferVulkan:	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e1fea0	461	81	0	11	[D3D12] Failed to load texture [; ] (Error:	CRT current time: convert system file time to Unix seconds and optionally store the result; D3D12 zero-texture initialization: create a unit-size resource and upload a single zero dword; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures			
+0x142e207b0	451	68	0	14	Failed to load texture [; ] (Error:	CRT current time: convert system file time to Unix seconds and optionally store the result; CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state			
+0x142e2220c	128	23	0	4	[COMPILER PS4] [	MSVC ostream insertion of a NUL-terminated narrow string, with width, fill, alignment and stream-state checks; throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x142e2262c	128	23	0	4	[COMPILER PS5] [	MSVC ostream insertion of a NUL-terminated narrow string, with width, fill, alignment and stream-state checks; throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x142e23a64	138	23	0	9		throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x142e244e0	359	37	0	11	[RENDER] Failed to start device; [RENDER] Falling back to DirectX11	CRT current time: convert system file time to Unix seconds and optionally store the result; D3D12: [RENDER] Starting device:; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e255f1	409	55	0	12	: 1432225d0 unicode [SHADER] Failed to generate text for	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e25f6c	212	24	0	9	[SHADER] Code Generation error:	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream insertion from byte text: widen characters, apply padding, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e26088	478	82	0	14	[SHADER] Failed to load shader (error:	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide ostream insertion from byte text: widen characters, apply padding, and propagate stream failures			
+0x142e264c0	262	33	0	10	[SHADER] Failed to load precompiled shader	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e26bb0	187	19	0	8	SoundBank Global Index File does not exist.	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer; MSVC wide stringbuf text extraction: copy the active output or input range into a new wide string			
+0x142e2961c	178	19	0	8	[TEXTURE] Error: Failed to parse texture header	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer; MSVC wide stringbuf text extraction: copy the active output or input range into a new wide string			
+0x142e33d0c	364	48	0	11	[COMPILE ERROR]:	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e34ac0	217	26	0	9	Failed to open included file during shader hash calculation:	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream insertion from byte text: widen characters, apply padding, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e38b11	270	32	0	10	Failed to load gpu particles emitter	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e38cec	253	28	0	10	Failed to load cpu particles emitter	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream insertion from wstring: select inline or heap text and forward its counted length; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e3a984	309	40	0	11	[WIND SYSTEM]	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142e6e3ba	184	27	0	11		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream insertion from wstring: select inline or heap text and forward its counted length; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer; MSVC wide stringstream str getter: extracts text from the embedded stringbuf at +0x18 into the output string			
+0x142e6e740	456	68	0	6	tile = ; tile = (blank)	MSVC wide string append: copy counted text at the old end or delegate to the growth path; MSVC wide string move assignment: release old heap storage, steal the source state, and empty the source; constructs a wide string from Unicode multibyte text, returning empty for null or empty input; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state			
+0x142e95704	443	72	0	10		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142eb7cf8	191	28	0	11	Error:	MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream insertion from byte text: widen characters, apply padding, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer; MSVC wide stringstream str getter: extracts text from the embedded stringbuf at +0x18 into the output string			
+0x142ebcff0	478	62	0	12	or executing GEAL on {}: {}	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures			
+0x142ecf470	200	41	0	11		return the leading pointer-sized field of the supplied object; returns the qword stored at +0x8; throws a C++ exception: fills the exception record and raises it through RaiseException; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path			
+0x142ee2028	187	26	0	10		HeistObjective reader; integer-pair wide formatter: writes the two u32 fields as a parenthesized comma-separated pair; throws a C++ exception: fills the exception record and raises it through RaiseException; thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state			
+0x142ee4b2c	237	26	0	11	Failed to deserialise character visual items for character	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream insertion from byte text: widen characters, apply padding, and propagate stream failures; MSVC wide ostream integer insertion: uses the locale numeric facet and propagates stream failures			
+0x142eedf90	250	34	0	15	attempting to add ; bytes	MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream insertion from wstring: select inline or heap text and forward its counted length; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer; MSVC wide stringstream str getter: extracts text from the embedded stringbuf at +0x18 into the output string			
+0x142eef340	128	24	0	4		construct byte string view from a null-terminated string: store pointer and measured length; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state			
+0x142eefce8	214	23	0	9	Failed to generate stat description.	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream insertion from byte text: widen characters, apply padding, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142f0acc4	198	38	0	10	Most recent stat description:	appends the wide string to the builder at +0x68 and returns this; drop an intrusive reference and clear the secondary pointer field; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x142f14a6c	166	29	0	7	but the stored data did not match; Expected a bitset of size	appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address			
+0x142f173a0	178	21	0	8		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream insertion from byte text: widen characters, apply padding, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142f17ecc	292	37	0	12	Failed to authenticate with patching server:	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream insertion from wstring: select inline or heap text and forward its counted length; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142f18d02	438	53	0	9		atexit registration: registers the handler and returns 0 on success or -1 on failure; red-black tree range constructor for 16-byte payloads in 0x30-byte nodes; thread-safe static init footer: bumps the epoch, publishes it to the guard, releases the lock and wakes the waiters; thread-safe static init header: takes the lock, marks the guard in progress or waits for the other thread			
+0x142f23684	149	27	0	6	Failed to parse environment number:	constructs a wide string from Unicode multibyte text, returning empty for null or empty input; error object constructor: installs the error vtable and moves the message string into the object; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length			
+0x142f2376e	149	27	0	6	TileMaterialOverrides failed to parse bound:	constructs a wide string from Unicode multibyte text, returning empty for null or empty input; error object constructor: installs the error vtable and moves the message string into the object; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length			
+0x142f23840	149	27	0	6	UniqueMeshOverrideSet failed to parse bound:	constructs a wide string from Unicode multibyte text, returning empty for null or empty input; error object constructor: installs the error vtable and moves the message string into the object; throws a C++ exception: fills the exception record and raises it through RaiseException; wide-string view adapter: selects inline or heap storage and returns its pointer and length			
+0x142f23b44	308	40	0	11	, reason: 1436610e0 unicode Could not load room	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures			
+0x142f24538	138	26	0	6	Failed to parse clear radius:	error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; throws a C++ exception: fills the exception record and raises it through RaiseException; wide string insertion into an embedded ostream, returning the outer wrapper			
+0x142f392c6	187	21	0	8		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream insertion from byte text: widen characters, apply padding, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142f3b05d	169	48	0	4		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; empty `ret` (no-op slot)	Frees the CRT block		
+0x142f3c38c	167	31	0	2					
+0x142f3c434	181	33	0	2					
+0x142f3c4ea	131	30	0	2					
+0x142f3c5c1	133	26	0	4					
+0x142f3c676	144	28	0	4					
+0x142f41df0	294	59	0	4		clears entries via virtual +8/+0 calls, nulls linked +8 fields and resets the entry buffer to inline storage; packed record removal: destroy an entry, rebase tracked pointers, and compact the remaining buffer			
+0x142f45970	148	46	0	2		Aligned allocation free: recovers the raw pointer before the aligned address and releases it through the CRT heap; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine			

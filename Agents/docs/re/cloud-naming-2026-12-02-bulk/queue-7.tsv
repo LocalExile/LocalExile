@@ -1,0 +1,2001 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslots	reachable	literal	slot
+0x140d20b60	26	14	0	0							
+0x140d24370	95	38	0	1		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x140d243d0	105	20	0	3		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x140d244c0	95	38	0	1		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x140d24600	32	11	0	2		Destroys a 0xd8-byte element vector, frees its capacity-sized allocation and zeros its three pointers; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x140d247d0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d24800	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d24830	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d24860	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d24890	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d267e0	32	16	0	0							
+0x140d26810	11	10	0	1		C→S 0x0019 sender: the swapped id alone; 610 bytes					
+0x140d26820	22	11	0	0							
+0x140d26850	14	10	0	0							
+0x140d26870	109	25	0	4		0xe8-element vector teardown: range helper, checked large-block storage free, then clears three pointers; C→S 0x0040 sender: id then one counted wide string; gate optional marker 0xaf by a quest flag and two thresholds below 25 helper; wstring copy constructor: keeps up to 7 characters inline, otherwise allocates twice the length plus a terminator					
+0x140d268e0	71	26	0	0							
+0x140d26930	49	12	0	1		wstring copy constructor: keeps up to 7 characters inline, otherwise allocates twice the length plus a terminator					
+0x140d26a10	19	11	0	1		Tests the tree ancestry					
+0x140d26a30	22	15	0	0							
+0x140d26a60	35	18	0	0							
+0x140d26a90	22	11	0	0							
+0x140d26ac0	22	11	0	0							
+0x140d26af0	62	20	0	3		Tests the tree ancestry; gate optional marker 0xaf by a quest flag and two thresholds below 25 helper; login connection dropped: login `+0xde8` (0 none, 2 handshake, 3 logged in) back to 0					
+0x140d26b30	22	11	0	0							
+0x140d26b60	9	10	0	1		Toggles the element's visibility					
+0x140d26b70	77	18	0	2		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; wstring copy constructor: keeps up to 7 characters inline, otherwise allocates twice the length plus a terminator					
+0x140d26be0	14	10	0	0							
+0x140d26d00	14	10	0	0							
+0x140d26d30	14	10	0	0							
+0x140d26d50	50	20	0	2		gate optional marker 0xaf by a quest flag and two thresholds below 25 helper; login connection dropped: login `+0xde8` (0 none, 2 handshake, 3 logged in) back to 0					
+0x140d26d90	14	10	0	0							
+0x140d26dc0	14	10	0	0							
+0x140d26de0	21	13	0	2		gate optional marker 0xaf by a quest flag and two thresholds below 25 helper; login connection dropped: login `+0xde8` (0 none, 2 handshake, 3 logged in) back to 0					
+0x140d26e00	14	10	0	0							
+0x140d26f50	14	10	0	0							
+0x140d26f60	31	15	0	1		login 0x002c Epic-login sender: gated on a live object handle and the +0xde8 dword before it builds the request body					
+0x140d26f80	50	20	0	2		gate optional marker 0xaf by a quest flag and two thresholds below 25 helper; login connection dropped: login `+0xde8` (0 none, 2 handshake, 3 logged in) back to 0					
+0x140d27290	57	14	0	1		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x140d272d0	8	9	0	0							
+0x140d272e0	14	10	0	0							
+0x140d272f0	8	9	0	0							
+0x140d27300	14	10	0	0							
+0x140d27310	9	10	0	1		Fetches a caption					
+0x140d27320	20	11	0	1		Builds the named descriptor					
+0x140d27350	9	10	0	1		Fetches a caption					
+0x140d27360	22	15	0	0							
+0x140d27750	9	28	0	0		inline-capacity record array cleanup: invoke element cleanup in reverse and free owned overflow storage					
+0x140d27760	9	28	0	0		inline-capacity record array cleanup: invoke element cleanup in reverse and free owned overflow storage					
+0x140d27770	55	18	0	3		Destroys the array elements; thunk to free: finds the heap that owns the block and hands it back to that heap's free path; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x140d27860	17	10	0	1							
+0x140d27880	17	10	0	1							
+0x140d29250	9	10	0	1		Migration row text builder: joins the migration notice, Char and All strings into a marked-up wide string					
+0x140d29260	18	10	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140d29280	8	10	0	0							
+0x140d29290	14	10	0	0							
+0x140d292a0	8	10	0	0							
+0x140d292b0	14	10	0	0							
+0x140d292c0	8	10	0	0							
+0x140d292d0	14	10	0	0							
+0x140d292e0	8	10	0	0							
+0x140d292f0	14	10	0	0							
+0x140d29300	86	22	0	1		uses the ActiveSettings table (10 calls)					
+0x140d29360	11	10	0	1		UI vertical alignment update: clamps the scaled hierarchical y offset to at most zero and reapplies placement mode 2					
+0x140d29370	8	10	0	0							
+0x140d29380	14	10	0	0							
+0x140d29390	8	10	0	0							
+0x140d293a0	14	10	0	0							
+0x140d293b0	8	10	0	0							
+0x140d293c0	14	10	0	0							
+0x140d293d0	8	10	0	0							
+0x140d293e0	14	10	0	0							
+0x140d293f0	8	10	0	0							
+0x140d29400	14	10	0	0							
+0x140d29410	8	10	0	0							
+0x140d29420	14	10	0	0							
+0x140d29430	66	18	0	1		Tests the tree ancestry					
+0x140d29480	9	10	0	1							
+0x140d29490	91	25	0	2		Fetches a caption; Hotcool distribution predicate: true for cached mode 2 or 3 with thread-safe initialization					
+0x140d294f0	9	10	0	1							
+0x140d29500	31	17	0	1		Hotcool distribution predicate: true for cached mode 2 or 3 with thread-safe initialization					
+0x140d29710	9	10	0	1		Toggles the element's visibility					
+0x140d29930	55	10	0	1							
+0x140d29970	9	10	0	1		uses the ActiveSettings table (7 calls)					
+0x140d29980	9	10	0	1		UI child-change handler: propagate layout, invoke the virtual hook and synchronize linked element ordering					
+0x140d29990	57	16	0	2		destructor: releases shared controls at +0x80/+0x68 and wide strings at +0x20/+0; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d299d0	9	10	0	1		Toggles the element's visibility					
+0x140d299e0	9	10	0	1		Raises the invalid-parameter failure					
+0x140d299f0	9	10	0	1							
+0x140d29a00	23	13	0	1							
+0x140d29a20	9	10	0	1							
+0x140d29a90	20	44	0	0		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d2a450	13	32	0	0		0xe8-element vector teardown: range helper, checked large-block storage free, then clears three pointers					
+0x140d2b160	110	26	0	4		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18; Frees memory; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d2b604	12	10	0	1		Frees memory					
+0x140d2b610	12	10	0	1		Frees memory					
+0x140d2b61c	12	10	0	1		Frees memory					
+0x140d2b740	19	10	0	1		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x140d2b760	52	13	0	2		owned state destructor: clears four entry buffers, three wide strings, a UI asset, and allocated subobjects; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d2b7a0	89	28	0	2		owned state destructor: clears four entry buffers, three wide strings, a UI asset, and allocated subobjects; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d2c0d0	52	13	0	2		owned state destructor: clears four entry buffers, three wide strings, a UI asset, and allocated subobjects; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d2c110	99	21	0	2		'Click' reads the ClientStrings row; CRT current time: convert system file time to Unix seconds and optionally store the result					
+0x140d2ca20	29	12	0	0							
+0x140d2ca40	40	14	0	1		CRT current time: convert system file time to Unix seconds and optionally store the result					
+0x140d34510	35	11	0	2		owned state destructor helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d35f80	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d35fb0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d35fe0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d36420	14	10	0	0							
+0x140d36440	62	20	0	1		Weapon-tag predicate: compares a table pointer with the Characters row +0xec field and +0xa4 array					
+0x140d36650	14	10	0	0							
+0x140d36670	11	10	0	1		SkillGem character compatibility predicate: compares resolved type with Characters row pointers at +0xbc and +0xdc					
+0x140d36680	14	10	0	0							
+0x140d366a0	52	20	0	1		SkillGem character compatibility predicate: compares resolved type with Characters row pointers at +0xbc and +0xdc					
+0x140d366e0	14	10	0	0							
+0x140d36700	54	20	0	2		SkillGem character compatibility predicate: compares resolved type with Characters row pointers at +0xbc and +0xdc; Widget event handler helper					
+0x140d36740	14	10	0	0							
+0x140d36820	14	10	0	0							
+0x140d36840	14	10	0	0							
+0x140d36860	54	20	0	2		Weapon-tag predicate: compares a table pointer with the Characters row +0xec field and +0xa4 array; Widget event handler helper					
+0x140d368a0	14	10	0	0							
+0x140d368c0	11	10	0	1		tests whether a SkillGem matches either of two character-linked gem rows					
+0x140d368d0	14	10	0	0							
+0x140d368f0	52	20	0	1		tests whether a SkillGem matches either of two character-linked gem rows					
+0x140d36930	14	10	0	0							
+0x140d36950	54	20	0	2		Widget event handler helper; tests whether a SkillGem matches either of two character-linked gem rows					
+0x140d36990	14	10	0	0							
+0x140d373a0	121	28	0	4		its "Player" component; tests the +0x1b8 flag set at a cached table row's zero-based ordinal, using row stride 0xc; uses the QuestFlags table (6 calls); world's first local entity					
+0x140d38f50	52	13	0	2		owned state destructor: clears four entry buffers, three wide strings, a UI asset, and allocated subobjects; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d39540	121	28	0	4		its "Player" component; tests the +0x1b8 flag set at a cached table row's zero-based ordinal, using row stride 0xc; uses the QuestFlags table (6 calls); world's first local entity					
+0x140d395c0	97	24	0	2		flush / send (cipher slot 1); send message (vtable slot 1 on the stream)					
+0x140d39ec0	121	19	0	6		Chat panel destructor helper; Detaches the callback; MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet; owned state destructor: clears four entry buffers, three wide strings, a UI asset, and allocated subobjects					
+0x140d3a970	40	10	0	0							
+0x140d3a9a0	123	27	0	3		MSVC STL vectorized find over pointer-sized elements with a scalar tail; owned state destructor: clears four entry buffers, three wide strings, a UI asset, and allocated subobjects; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d3b6a0	121	28	0	4		its "Player" component; tests the +0x1b8 flag set at a cached table row's zero-based ordinal, using row stride 0xc; uses the QuestFlags table (6 calls); world's first local entity					
+0x140d3ba00	16	12	0	0							
+0x140d3baa0	39	456	0	0		Passive-point tutorial hint element: picks the tip pair, substitutes the bound key and repositions the labels					
+0x140d3cf70	121	28	0	4		its "Player" component; tests the +0x1b8 flag set at a cached table row's zero-based ordinal, using row stride 0xc; uses the QuestFlags table (6 calls); world's first local entity					
+0x140d3d100	19	10	0	1		virtual-record dispatcher: invokes slot 3 with the argument while maintaining a linked active cursor					
+0x140d3e9a0	121	28	0	4		its "Player" component; tests the +0x1b8 flag set at a cached table row's zero-based ordinal, using row stride 0xc; uses the QuestFlags table (6 calls); world's first local entity					
+0x140d3f130	123	27	0	3		MSVC STL vectorized find over pointer-sized elements with a scalar tail; owned state destructor: clears four entry buffers, three wide strings, a UI asset, and allocated subobjects; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d3f810	105	27	0	2		tests the +0x1b8 flag set at a cached table row's zero-based ordinal, using row stride 0xc; uses the QuestFlags table (6 calls)					
+0x140d3f880	44	95	0	0		Fetches a caption					
+0x140d3f8b0	16	11	0	0							
+0x140d3fae0	101	29	0	3		Chat panel destructor helper; owned state destructor: clears four entry buffers, three wide strings, a UI asset, and allocated subobjects; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d40380	121	28	0	4		its "Player" component; tests the +0x1b8 flag set at a cached table row's zero-based ordinal, using row stride 0xc; uses the QuestFlags table (6 calls); world's first local entity					
+0x140d408c0	73	20	0	2		picks its header text and measures the live screen rect to place it helper; virtual-record dispatcher: invokes slot 3 with the argument while maintaining a linked active cursor					
+0x140d40e00	16	10	0	0							
+0x140d41070	121	28	0	4		its "Player" component; tests the +0x1b8 flag set at a cached table row's zero-based ordinal, using row stride 0xc; uses the QuestFlags table (6 calls); world's first local entity					
+0x140d41c00	14	10	0	0							
+0x140d41c20	14	10	0	0							
+0x140d41c30	12	10	0	1		0x360-byte scalar deleting destructor: clear a tracked +0x328 link, free it, then tear down the base					
+0x140d41c3c	12	10	0	1		scalar deleting destructor: unlink and free 0x10-byte token at +0x328, tear down and free 0x348-byte object					
+0x140d41c50	16	10	0	0							
+0x140d41d20	122	30	0	3		owned state destructor: clears four entry buffers, three wide strings, a UI asset, and allocated subobjects; removes the observer node that names this object and this callback from the list at +0xc8; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d42d20	121	28	0	4		its "Player" component; tests the +0x1b8 flag set at a cached table row's zero-based ordinal, using row stride 0xc; uses the QuestFlags table (6 calls); world's first local entity					
+0x140d43110	39	350	0	0		Skill tooltip element that picks its header text and measures the live screen rect to place it					
+0x140d43e20	121	28	0	4		its "Player" component; tests the +0x1b8 flag set at a cached table row's zero-based ordinal, using row stride 0xc; uses the QuestFlags table (6 calls); world's first local entity					
+0x140d47220	9	10	0	1		Frees memory					
+0x140d47950	12	10	0	1		dispatches a packed callback list using a tracked cursor that tolerates mutation during calls					
+0x140d481e0	46	15	0	3		0x78-byte linked-node cleanup: destroy callable at +0x30 and wide string at +0x10, then free each node; MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d483d0	66	14	0	2		clears entries via virtual +8/+0 calls, nulls linked +8 fields and resets the entry buffer to inline storage; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d484f0	19	42	0	0		clears entries via virtual +8/+0 calls, nulls linked +8 fields and resets the entry buffer to inline storage					
+0x140d48510	66	14	0	2		clears entries via virtual +8/+0 calls, nulls linked +8 fields and resets the entry buffer to inline storage; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d48560	66	18	0	0							
+0x140d485b0	66	18	0	0							
+0x140d48600	66	17	0	0							
+0x140d48650	66	17	0	0							
+0x140d486a0	56	26	0	0							
+0x140d48a90	38	21	0	0							
+0x140d48b70	8	9	0	0							
+0x140d48eb0	125	22	0	3		Chat panel destructor helper; clears entries via virtual +8/+0 calls, nulls linked +8 fields and resets the entry buffer to inline storage; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d49040	42	17	0	0							
+0x140d49310	78	15	0	3		Chat panel destructor helper; clears entries via virtual +8/+0 calls, nulls linked +8 fields and resets the entry buffer to inline storage; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d49360	120	30	0	1		drop held item helper					
+0x140d493e0	91	29	0	1		drop held item helper					
+0x140d494d0	66	14	0	2		clears entries via virtual +8/+0 calls, nulls linked +8 fields and resets the entry buffer to inline storage; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d49520	67	18	0	1		Linked-object identifier check: compare masked IDs, then fall back to the local rectangle query					
+0x140d4ae70	102	39	0	1							
+0x140d4b2d0	89	28	0	2		owned state destructor: clears four entry buffers, three wide strings, a UI asset, and allocated subobjects; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d4ba40	31	13	0	0							
+0x140d4c030	35	11	0	2		0x78-byte linked-node cleanup: destroy callable at +0x30 and wide string at +0x10, then free each node; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d51310	21	10	0	0							
+0x140d51330	22	11	0	0							
+0x140d51360	11	9	0	0							
+0x140d51370	14	10	0	0							
+0x140d51390	14	10	0	0							
+0x140d513a0	108	22	0	2		removes the observer node that names this object and this callback from the list at +0xc8; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d51410	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d51aa0	114	25	0	2		Raises the invalid-parameter failure; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140d51b40	126	26	0	2		Raises the invalid-parameter failure; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140d51be0	104	24	0	2		Raises the invalid-parameter failure; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140d51d30	101	23	0	3		Raises the invalid-parameter failure; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table					
+0x140d51e80	126	26	0	2		Raises the invalid-parameter failure; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140d529d0	123	26	0	2		Raises the invalid-parameter failure; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140d52a60	119	25	0	2		thunk to free: finds the heap that owns the block and hands it back to that heap's free path; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x140d52af0	107	24	0	2		Raises the invalid-parameter failure; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140d52c10	12	10	0	1		Scalar deleting destructor: unregisters +0xb0 observer and frees +0xa8 node; optional 0xc0-byte object free					
+0x140d52f80	12	10	0	1		uses the TalkingPetAudioEvents table (5 calls)					
+0x140d52f90	12	10	0	1		drop held item: 0x29 outside town, Keep / Destroy popup in town					
+0x140d52fa0	35	12	0	0							
+0x140d52fd0	56	22	0	0							
+0x140d53010	57	17	0	0							
+0x140d53050	42	14	0	0							
+0x140d538e0	42	11	0	2		0x68-byte tree-node teardown: recurses through +0x10, destroys vector +0x40 and wide string +0x20; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d53910	14	29	0	0		packed record removal helper					
+0x140d53da0	44	19	0	1		Allocates aligned memory					
+0x140d54950	60	14	0	1		dispatches a packed callback list using a tracked cursor that tolerates mutation during calls					
+0x140d54990	60	14	0	1		dispatches a packed callback list using a tracked cursor that tolerates mutation during calls					
+0x140d549d0	17	12	0	0							
+0x140d55130	23	10	0	1							
+0x140d56270	107	27	0	2		return a selected pointer field after releasing temporary shared ownership					
+0x140d562e0	71	19	0	2		Writes a drawing pass bracketed by opcodes 10 and 11, with a four-rectangle outline around node +0x208; return a selected pointer field after releasing temporary shared ownership					
+0x140d563e0	71	16	0	1		Minimap resource setup: loads 'Art/2DArt/minimap/player.dds' into +0x238/+0x240					
+0x140d56430	60	16	0	1		Clear eleven shared-pointer members and release two saved handle pairs in the same object					
+0x140d57080	14	10	0	0							
+0x140d58340	12	10	0	1		wide-string ring-buffer append: grows when full, allocates a 0x20-byte slot if empty, copies the string					
+0x140d58a60	30	19	0	0							
+0x140d5b960	8	9	0	0							
+0x140d5ba80	115	25	0	3		flush / send (cipher slot 1); return a selected pointer field after releasing temporary shared ownership; send message (vtable slot 1 on the stream)					
+0x140d5bb00	90	19	0	0							
+0x140d5c8a0	48	17	0	0							
+0x140d5d2d0	72	15	0	2		Camera rig update: accumulates the eased look interpolation from dt and the period at +0x4dc, reads active camera; world's first local entity					
+0x140d5df20	27	10	0	0							
+0x140d5e800	39	15	0	2		pointer-ring destructor: destroys string-rich 0xb0-byte records, frees all blocks and releases the pointer map; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d5ea50	21	16	0	0							
+0x140d5ea70	46	17	0	2		Removes the packed record; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d5eaa0	46	17	0	2		Unregisters paired callbacks, queues resource keys under a lock, and releases owned storage; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d5ee20	15	12	0	0							
+0x140d604c0	70	16	0	2		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d60520	81	18	0	0							
+0x140d60580	32	16	0	0							
+0x140d605a0	84	22	0	2		resolves an action index below 0x45 through the 0x38-byte action table and looks its name up in the ACTION_KEYS map; uses the BindableVirtualKeys table (16 calls)					
+0x140d60600	37	15	0	0							
+0x140d60720	27	18	0	0							
+0x140d60740	9	10	0	1		state-zero flag update: sets bit 1 at +0x88a when the supplied entry equals the cached base, otherwise clears the byte					
+0x140d60850	66	15	0	0							
+0x140d608a0	102	30	0	2		object cleanup: clears +0x38..+0x78, releases +0xe0 owner and +0x28 handle, then destroys the leading string; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140d60910	86	18	0	2		Refreshes the table-cache stamp; Unregisters an actor from the manager's target, registry and callback tables, then detaches it from its parent					
+0x140d60980	9	10	0	1							
+0x140d60990	22	15	0	0							
+0x140d609b0	34	15	0	0							
+0x140d612e0	79	16	0	3		Corner-map scalar deleting destructor helper; std::vector<std::wstring> destructor: destroys 0x20-byte strings, frees storage, and clears the pointer triple; wide-string vector teardown: destroys each 0x20-byte string, frees storage, and zeroes begin/end/capacity					
+0x140d61470	12	10	0	1		Frees memory					
+0x140d6147c	12	10	0	1		Frees memory					
+0x140d61488	12	10	0	1		Frees memory					
+0x140d61494	9	12	0	0							
+0x140d61600	8	9	0	0							
+0x140d61610	8	9	0	0							
+0x140d61620	8	9	0	0							
+0x140d61630	8	9	0	0							
+0x140d61640	8	9	0	0							
+0x140d61650	17	10	0	1		'SanctumLeagueRelicAltarOpen' plays a sound					
+0x140d61670	10	10	0	1		Places the UI element					
+0x140d61680	12	10	0	1		Gate message 0x02ca send on selection type 2 and list entry id 0x00ab, then finalize the selection					
+0x140d61690	8	9	0	0							
+0x140d616a0	8	9	0	0							
+0x140d616b0	8	9	0	0							
+0x140d616c0	8	9	0	0							
+0x140d616d0	8	9	0	0							
+0x140d616e0	8	9	0	0							
+0x140d616f0	8	9	0	0							
+0x140d61700	8	9	0	0							
+0x140d61710	8	9	0	0							
+0x140d61720	8	9	0	0							
+0x140d61730	8	9	0	0							
+0x140d61740	8	9	0	0							
+0x140d61750	8	9	0	0							
+0x140d61770	8	9	0	0							
+0x140d61780	8	9	0	0							
+0x140d61790	8	9	0	0							
+0x140d617a0	8	9	0	0							
+0x140d617b0	8	9	0	0							
+0x140d617c0	41	17	0	0							
+0x140d617f0	8	9	0	0							
+0x140d61800	8	9	0	0							
+0x140d61810	8	9	0	0							
+0x140d61820	8	10	0	0							
+0x140d61830	14	10	0	1		'SanctumLeagueRelicAltarOpen' plays a sound					
+0x140d61900	17	15	0	0							
+0x140d619c0	37	17	0	0							
+0x140d61be0	26	18	0	0							
+0x140d61c00	43	17	0	0							
+0x140d61c30	50	19	0	0							
+0x140d629c0	11	29	0	0		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x140d629d0	31	11	0	2		containing bytes from this offset 0x2a8 and linked-object offset 0x4e2 helper; pointer-vector cleanup: calls slot 1 with flag 1 for each element, frees storage and clears three pointers					
+0x140d6a340	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d6a9b0	23	15	0	0							
+0x140d6ae30	8	9	0	0							
+0x140d6ae40	21	12	0	0							
+0x140d6b020	39	16	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140d6b470	17	12	0	0							
+0x140d6b490	92	17	0	2		Runs the UI target transition; UI target transition: validate eligibility, cache prior bounds, invoke transition hooks, and signal change					
+0x140d6b4f0	43	17	0	0							
+0x140d6b520	8	9	0	0							
+0x140d6b530	39	20	0	1		MSVC wide string assignment: copy counted text, grow geometrically when needed, and append a terminator					
+0x140d6b560	8	10	0	0							
+0x140d6b570	19	10	0	1		Looks the component up by interned key					
+0x140d747b0	35	15	0	1		Toggles the element's visibility					
+0x140d76e50	20	13	0	0							
+0x140d77800	24	15	0	0							
+0x140d77820	24	15	0	0							
+0x140d77840	24	15	0	0							
+0x140d77860	24	15	0	0							
+0x140d77880	24	15	0	0							
+0x140d778a0	8	9	0	0							
+0x140d778b0	45	10	0	1		`0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`					
+0x140d77ba0	19	12	0	0							
+0x140d77c50	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d77c60	78	19	0	3		Hides visible child controls except an exclusion list and hides an empty parent; clears the +0xb40 UI panel child list and hides that panel; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140d77ed0	91	24	0	0							
+0x140d77f30	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140d78310	31	22	0	0							
+0x140d78400	21	12	0	0							
+0x140d787f0	121	29	0	0							
+0x140d78970	15	9	0	0							
+0x140d78c20	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d79110	24	15	0	0							
+0x140d79130	19	12	0	0							
+0x140d79150	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d79180	71	22	0	2		`0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`; test fixed quest flag while requiring secondary object byte +0xd7 clear					
+0x140d791d0	123	29	0	4		Hides visible child controls except an exclusion list and hides an empty parent; `0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`; test fixed quest flag while requiring secondary object byte +0xd7 clear; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d79250	7	10	0	1		UI event dispatcher helper					
+0x140d79d20	83	13	0	2		Crypto++: ClientStrings getter; `0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`					
+0x140d79d80	71	13	0	1		`0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`					
+0x140d7a0c0	112	27	0	0							
+0x140d7a130	19	12	0	0							
+0x140d7a150	48	16	0	0							
+0x140d7a180	48	16	0	0							
+0x140d7a1b0	31	22	0	0							
+0x140d7a510	80	17	0	1		UI event dispatcher helper					
+0x140d7a690	106	20	0	3		Shader: toggles the element's visibility; UI update: hides +0x700 and forwards an empty payload when +0x310 is visible, then checks +0xa28 ancestry; `0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`					
+0x140d7a9f0	14	10	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140d7ac70	17	25	0	0							
+0x140d7ac90	8	9	0	0							
+0x140d7aca0	12	10	0	1		0x880-byte row flag setter by nested +0x88 id; shows container when any populated row remains flagged					
+0x140d7acb0	8	9	0	0							
+0x140d7acc0	53	11	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140d7ad00	8	9	0	0							
+0x140d7adb0	44	19	0	2		Fetches a caption; QuestFlags membership test gated by attached +0x14e byte and nonnull +0xc810 state					
+0x140d7b5d0	110	15	0	1		Updates passive skill point counts and unconfirmed allocation or refund notices					
+0x140d7b640	110	15	0	1		Updates passive skill point counts and unconfirmed allocation or refund notices					
+0x140d7b6b0	119	18	0	1		Updates passive skill point counts and unconfirmed allocation or refund notices					
+0x140d7c230	63	19	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c270	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c2a0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c2d0	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c2e0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c310	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c340	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c370	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c3a0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c3d0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c400	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c430	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c440	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c450	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c460	51	18	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c4a0	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c4b0	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d7c4c0	8	9	0	0							
+0x140d7c4d0	15	9	0	0							
+0x140d7c4e0	27	16	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140d7c500	17	37	0	0		forwards a copied wide string through +0x2c8/+0x298 slot +0x10, then sets dirty bit 11 at +0x1e8					
+0x140d7c7d0	67	17	0	3		Toggles the element's visibility; UI hide handler: hides the supplied element and updates cached byte +0x485 with change notification					
+0x140d7d700	106	20	0	3		Shader: toggles the element's visibility; UI update: hides +0x700 and forwards an empty payload when +0x310 is visible, then checks +0xa28 ancestry; `0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`					
+0x140d7d9e0	86	24	0	0							
+0x140d7e060	114	19	0	1		`0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`					
+0x140d7e170	12	10	0	1		uses the LabyrinthSectionLayout table (5 calls)					
+0x140d7e180	84	27	0	2		Tests the tree ancestry; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table					
+0x140d7e520	92	19	0	2		countdown tick helper; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140d7e580	86	24	0	0							
+0x140d819c0	87	15	0	2		Console party-invite notification panel: PartyInvite account icon, inviter banner, Invites title and PlayerInvited sound; uses the Notifications table (7 calls)					
+0x140d82b90	77	23	0	3		ClientStrings getter (`dst`, row), the only way a tooltip caption is fetched; uses the Notifications table (7 calls)					
+0x140d83890	81	25	0	2		Build a row-defined UI title panel with three optional image elements; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x140d83a20	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d83d50	17	78	0	0							
+0x140d83d70	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140d84560	100	23	0	3		'SkillGem' table index lookup through a component's refreshed table cache; Build console gem ready to level popup with title, glow, and level; uses the Notifications table (7 calls)					
+0x140d87ba0	24	15	0	0							
+0x140d87bc0	24	15	0	0							
+0x140d87be0	24	15	0	0							
+0x140d87c00	24	15	0	0							
+0x140d87c20	21	12	0	0							
+0x140d87c40	21	12	0	0							
+0x140d87c60	108	22	0	3		Kalguur village runesmithing: open handler (70 lines); `0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d88280	74	18	0	4		Allocates aligned memory; UI hide handler: hides the supplied element and updates cached byte +0x485 with change notification; bytes to ff ff 1f, then hide or select UI panels using ancestry tests helper; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d88510	25	13	0	1		UI hide handler: hides the supplied element and updates cached byte +0x485 with change notification					
+0x140d88900	24	15	0	0							
+0x140d88920	24	15	0	0							
+0x140d88c00	27	12	0	0							
+0x140d88f50	92	22	0	3		Hides visible child controls except an exclusion list and hides an empty parent; UI hide handler: hides the supplied element and updates cached byte +0x485 with change notification; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d88fb0	24	15	0	0							
+0x140d89160	100	23	0	4		Tests the tree ancestry; UI hide handler: hides the supplied element and updates cached byte +0x485 with change notification; bytes to ff ff 1f, then hide or select UI panels using ancestry tests helper; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d89470	92	22	0	3		Hides visible child controls except an exclusion list and hides an empty parent; UI hide handler: hides the supplied element and updates cached byte +0x485 with change notification; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d894d0	24	15	0	0							
+0x140d897f0	109	21	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d89a20	17	46	0	0		Child visibility update: cache two mode bytes, dispatch by child type, and notify the +0x220 interface					
+0x140d89a40	34	16	0	0							
+0x140d89f60	50	12	0	1		`0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`					
+0x140d8a240	97	18	0	2		Hides visible child controls except an exclusion list and hides an empty parent; `0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`					
+0x140d8a2b0	17	151	0	0		uses the ClientStrings2 table (15 calls)					
+0x140d8adb0	40	18	0	2		tree ancestry predicate: validate flags and branch membership while walking parents to the context root; uses the CurrencyItems table (30 calls) helper					
+0x140d8ae70	14	11	0	0							
+0x140d8ae80	14	11	0	0							
+0x140d8ae90	48	17	0	1		Action dispatcher: gates action IDs and selects UI or interaction handlers from a 64-entry table					
+0x140d8af80	121	20	0	3		C→S branch: emit empty 0x0085 or zero-payload 0x00b1 according to two child visibility bits; Hides visible child controls except an exclusion list and hides an empty parent; `0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`					
+0x140d8b000	17	38	0	0		Visible child float setter: writes +0x2c0 and sets +0x2cc when parent +0x2d1 is clear					
+0x140d8b020	17	54	0	0							
+0x140d8b8d0	29	11	0	2		C→S branch: emit empty 0x0085 or zero-payload 0x00b1 according to two child visibility bits					
+0x140d8bfd0	104	19	0	2		Fetches a caption; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table					
+0x140d8c040	92	19	0	2		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140d8c0a0	80	18	0	2		Necropolis grave open: sets label text 0x1c4b or 0x1bfd by +0x350, flags +0x360, plays NecropolisLeague_GraveOpen once; `0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`					
+0x140d8c180	80	18	0	2		Necropolis tome open: fills the +0x2e8/+0x2f0 labels from stat descriptions, then plays NecropolisLeague_TomeOpen; `0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`					
+0x140d8c320	103	34	0	0							
+0x140d8cc00	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d8cc30	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d8d080	87	23	0	1		test fixed quest flag while requiring secondary object byte +0xd7 clear					
+0x140d8d440	21	12	0	0							
+0x140d8d840	20	12	0	0							
+0x140d8d860	40	16	0	2		Map complete banner: creates the AchievementCompleteDisplay element with MapCompleteBackground texture; wstring copy constructor: keeps up to 7 characters inline, otherwise allocates twice the length plus a terminator					
+0x140d8e070	8	9	0	0							
+0x140d8e0a0	12	10	0	1		uses the BestiaryRecipes table (10 calls)					
+0x140d8e0b0	12	10	0	1		Bestiary recipe-unlocked row builder: 0x70-byte list entry edx, RecipeUnlockedBgXbox background, TickboxLarge/TickLarge					
+0x140d8e230	71	21	0	0							
+0x140d8e280	23	13	0	1		Toggles the element's visibility					
+0x140d8e2a0	24	15	0	0							
+0x140d8e2c0	24	15	0	0							
+0x140d90840	22	13	0	0							
+0x140d90860	51	20	0	0							
+0x140d927f0	115	26	0	4		UI container ctor: builds the child-control bank at +0x2b0 through +0x490 under +0x498; uses the Notifications table (7 calls); wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state; wstring copy constructor: keeps up to 7 characters inline, otherwise allocates twice the length plus a terminator					
+0x140d92f60	37	13	0	1		Removes the packed record					
+0x140d93b30	63	23	0	1		Heist vault pass reward row refresh: rebuilds the icon and label rows and plays the VaultPassOpen sound					
+0x140d93b70	121	26	0	4		Places the UI element; UI ctor with Royale KillTrackerLine art: alternates line images and builds an icon and two text elements; UI element arena placement: maps an element size to its fixed offset inside the UI context block; UI manager: returns the shared manager, running its one-time initialization behind a thread guard first					
+0x140d93e30	91	24	0	0							
+0x140d93e90	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140d93eb0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d94020	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d94050	8	9	0	0							
+0x140d94060	37	12	0	1		map-device variant fanout: passes check result and input value to non-null entries in two vectors					
+0x140d945e0	24	15	0	0							
+0x140d94710	76	21	0	3		UI update: hides +0x700 and forwards an empty payload when +0x310 is visible, then checks +0xa28 ancestry; `0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d94870	66	13	0	2		UI update: hides +0x700 and forwards an empty payload when +0x310 is visible, then checks +0xa28 ancestry; `0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`					
+0x140d94c40	59	17	0	2		callback detachment: find the matching context and function in packed records and remove it; uses the Dances table (59 calls)					
+0x140d94c80	80	22	0	1		Raises the invalid-parameter failure					
+0x140d94cd0	42	14	0	1		callback detachment: find the matching context and function in packed records and remove it					
+0x140d94d00	65	18	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d94e00	31	22	0	0							
+0x140d94e20	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d94e50	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d94e80	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d94eb0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d94ee0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d94f10	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d94f40	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d94f70	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d94fa0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d94fd0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95000	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95030	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95060	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95090	31	22	0	0							
+0x140d950b0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d950e0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95110	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95140	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d951a0	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d951b0	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d951c0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d951f0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95220	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95250	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95280	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d952b0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d952e0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95310	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95340	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95350	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95360	67	18	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d953b0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d953e0	58	18	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95420	58	18	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95460	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d95490	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d954c0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d960c0	44	17	0	0							
+0x140d96740	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d96890	51	18	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d968d0	90	20	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d96930	8	10	0	0							
+0x140d96940	39	17	0	0							
+0x140d96970	31	22	0	0							
+0x140d96990	31	22	0	0							
+0x140d969b0	31	22	0	0							
+0x140d969d0	31	22	0	0							
+0x140d969f0	31	22	0	0							
+0x140d96a10	31	22	0	0							
+0x140d96a30	31	22	0	0							
+0x140d96a50	31	22	0	0							
+0x140d96a70	31	22	0	0							
+0x140d96a90	31	22	0	0							
+0x140d96ab0	31	22	0	0							
+0x140d96ad0	31	22	0	0							
+0x140d96af0	31	22	0	0							
+0x140d96b10	31	22	0	0							
+0x140d96b30	31	22	0	0							
+0x140d96b50	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d96fc0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d96ff0	77	25	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d97040	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d97070	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d97150	104	21	0	3		UI hide handler: hides the supplied element and updates cached byte +0x485 with change notification; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d971c0	34	17	0	0							
+0x140d971f0	24	15	0	0							
+0x140d97210	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d972d0	61	16	0	2		Action dispatcher: gates action IDs and selects UI or interaction handlers from a 64-entry table					
+0x140d97910	90	23	0	3		Hides visible child controls except an exclusion list and hides an empty parent; bytes to ff ff 1f, then hide or select UI panels using ancestry tests helper; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d97970	21	12	0	0							
+0x140d97990	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d97ae0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d97b40	97	19	0	3		Release six inline-or-heap callback wrappers and free two accounted vector buffers; Toggles the element's visibility; copy constructor: copies dword and byte vectors and clones six inline polymorphic fields					
+0x140d97bb0	97	19	0	3		Release six inline-or-heap callback wrappers and free two accounted vector buffers; Toggles the element's visibility; copy constructor: copies dword and byte vectors and clones six inline polymorphic fields					
+0x140d97c20	58	16	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140d97d20	15	9	0	0							
+0x140d97d30	15	9	0	0							
+0x140d97d40	15	9	0	0							
+0x140d98650	122	25	0	2		Core::OpenVirtualKeyboard: logs mode, default text and title, then calls the keyboard service with the length limit; Shader: updates the callback binding					
+0x140d986d0	116	21	0	2		Core::OpenVirtualKeyboard: logs mode, default text and title, then calls the keyboard service with the length limit; Shader: updates the callback binding					
+0x140d98750	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140d987d0	70	21	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d98820	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d98850	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d98880	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d988b0	65	20	0	2		For kind-2 stash, tests bit 0 of the selected 0x68-byte record at +0x3e; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140d98900	116	18	0	3		Stash panel selector helper; `0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table					
+0x140d98980	116	18	0	3		Stash panel selector helper; `0x140774d20(container, window, 0, 1, 1, 0)`. `[read-in-build]`; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table					
+0x140d98a00	102	18	0	1		uses the EssenceStashTabLayout table (8 calls) helper					
+0x140d98a70	12	10	0	1		Tab request selector: tries the type-0x10 linked entry, then the lowest +0x38 key among type-0x16 rows					
+0x140da61a0	87	12	0	0							
+0x140da6200	99	31	0	0							
+0x140da6270	111	32	0	0							
+0x140da62e0	72	21	0	1		wstring copy constructor: keeps up to 7 characters inline, otherwise allocates twice the length plus a terminator					
+0x140da6330	92	22	0	2		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state; wstring copy constructor: keeps up to 7 characters inline, otherwise allocates twice the length plus a terminator					
+0x140da6480	57	15	0	1		containing bytes from this offset 0x2a8 and linked-object offset 0x4e2 helper					
+0x140da64c0	61	18	0	0							
+0x140da6500	71	22	0	0							
+0x140da6550	77	28	0	0							
+0x140da8c90	14	10	0	0							
+0x140da8cb0	77	22	0	3		flush / send (cipher slot 1); return a selected pointer field after releasing temporary shared ownership; send message (vtable slot 1 on the stream)					
+0x140da8d00	14	10	0	0							
+0x140da8d20	23	14	0	1		uses the CurrencyItems table (9 calls)					
+0x140da8d40	22	11	0	0							
+0x140da8d70	92	26	0	2		flush / send (cipher slot 1); send message (vtable slot 1 on the stream)					
+0x140da8dd0	22	15	0	0							
+0x140da8e00	78	20	0	2		C→S lockstep 0x0195 (release), also 0x0199; C→S use a skill: lockstep 0x018e (dx, dy) / 0x018f (object) when the network mode `+0x984` is 2, else 0x25 / 0x24					
+0x140da8e50	22	15	0	0							
+0x140da8e80	123	25	0	3		flush / send (cipher slot 1); send message (vtable slot 1 on the stream); shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140da8f00	22	11	0	0							
+0x140da8f30	75	19	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140da8f80	22	15	0	0							
+0x140da8fb0	32	17	0	1		C→S 0x0213 sender: builds and sends 0x0213, then flushes					
+0x140da8fd0	77	18	0	2		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; wstring copy constructor: keeps up to 7 characters inline, otherwise allocates twice the length plus a terminator					
+0x140da9030	87	23	0	2		flush / send (cipher slot 1); send message (vtable slot 1 on the stream)					
+0x140da9090	22	11	0	0							
+0x140da90c0	92	25	0	2		flush / send (cipher slot 1); send message (vtable slot 1 on the stream)					
+0x140da9120	22	11	0	0							
+0x140da9140	95	24	0	0							
+0x140da91a0	21	12	0	0							
+0x140da91d0	113	32	0	1		sends message 0x2ca: builds it with the 0x2ca writer, fills the payload from vtable slot 0x10 and flushes					
+0x140da9250	22	11	0	0							
+0x140da9270	9	10	0	1		UI update: hides +0x700 and forwards an empty payload when +0x310 is visible, then checks +0xa28 ancestry					
+0x140da9280	49	19	0	0							
+0x140da9480	55	14	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140da94c0	55	14	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140da9c60	50	81	0	0		detach UI watched target: clear a dependent active target, remove its callback, save prior and clear +0x278					
+0x140da9e90	22	11	0	0							
+0x140da9f50	22	11	0	0							
+0x140daa070	22	11	0	0							
+0x140daa2c0	9	10	0	1							
+0x140daa2d0	9	10	0	1							
+0x140daa380	123	31	0	1		shows or hides the element helper					
+0x140daa400	18	10	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140daa500	36	20	0	0							
+0x140daa630	9	10	0	1							
+0x140daa640	9	10	0	1		Tests the tree ancestry					
+0x140daa650	119	21	0	2		alignment placement: offsets the element against its parent, storing rounded x at +0x150 and y at +0x154					
+0x140daa6d0	34	61	0	1		Places the UI element; Toggles the element's visibility					
+0x140daa700	62	16	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140daa9e0	99	26	0	3		Reset three context bytes to ff ff 1f, then hide or select UI panels using ancestry tests; bytes to ff ff 1f, then hide or select UI panels using ancestry tests helper; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dab030	53	17	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dab240	83	19	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dab2a0	23	11	0	1		UI hide handler: hides the supplied element and updates cached byte +0x485 with change notification					
+0x140dab2c0	124	23	0	3		Refreshes the table-cache stamp; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; wstring assign from a wide literal: keeps up to 7 characters inline, otherwise allocates and copies					
+0x140dab340	109	23	0	3		flush / send (cipher slot 1); send message (vtable slot 1 on the stream); shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dab3b0	105	26	0	0							
+0x140dab420	9	10	0	1							
+0x140dab4c0	62	16	0	0							
+0x140dab500	96	24	0	1		UI indexed selection: hides prior entries, selects a 16-byte target, activates it, and enables its visibility flag					
+0x140dab600	120	24	0	1		select a mode-specific global or unit scale pair and optionally multiply by the object scale					
+0x140dab740	116	31	0	0							
+0x140dab8c0	97	23	0	1							
+0x140dabd90	9	12	0	0							
+0x140dabda8	9	12	0	0							
+0x140dabdb4	9	12	0	0							
+0x140dabdc0	9	12	0	0							
+0x140dabdcc	9	12	0	0							
+0x140dabdd8	9	12	0	0							
+0x140dabde4	9	12	0	0							
+0x140dabdf0	9	12	0	0							
+0x140dabdfc	9	12	0	0							
+0x140dabe08	12	10	0	1		Frees memory					
+0x140dabe14	9	12	0	0							
+0x140dabe20	9	12	0	0							
+0x140dabe2c	9	12	0	0							
+0x140dabe38	9	12	0	0							
+0x140dabe44	9	12	0	0							
+0x140dabe50	9	12	0	0							
+0x140dabe5c	9	12	0	0							
+0x140dabe68	9	12	0	0							
+0x140dabe74	9	12	0	0							
+0x140dabe80	9	12	0	0							
+0x140dabe8c	9	12	0	0							
+0x140dabe98	9	12	0	0							
+0x140dabea4	9	12	0	0							
+0x140dabeb0	9	12	0	0							
+0x140dabebc	9	12	0	0							
+0x140dabec8	9	12	0	0							
+0x140dabed4	9	12	0	0							
+0x140dabee0	9	12	0	0							
+0x140dabeec	9	12	0	0							
+0x140dabef8	9	12	0	0							
+0x140dabf04	9	12	0	0							
+0x140dabf10	9	12	0	0							
+0x140dabf1c	9	12	0	0							
+0x140dabf28	9	12	0	0							
+0x140dabf34	9	12	0	0							
+0x140dabf40	9	12	0	0							
+0x140dabf4c	9	12	0	0							
+0x140dabf58	9	12	0	0							
+0x140dabf64	12	10	0	1		Frees memory					
+0x140dabf70	9	12	0	0							
+0x140dabf7c	9	12	0	0							
+0x140dabf88	9	12	0	0							
+0x140dabf94	9	12	0	0							
+0x140dabfa0	9	12	0	0							
+0x140dabfac	9	12	0	0							
+0x140dabfb8	9	12	0	0							
+0x140dabfc4	9	12	0	0							
+0x140dabfd0	9	12	0	0							
+0x140dabfdc	9	12	0	0							
+0x140dabfe8	9	12	0	0							
+0x140dabff4	9	12	0	0							
+0x140dac000	9	12	0	0							
+0x140dac00c	9	12	0	0							
+0x140dac018	12	10	0	1		Frees memory					
+0x140dac024	9	12	0	0							
+0x140dac030	12	10	0	1		Frees memory					
+0x140dac03c	9	12	0	0							
+0x140dac048	9	12	0	0							
+0x140dac054	9	12	0	0							
+0x140dac070	49	10	0	0							
+0x140dac0b0	8	9	0	0							
+0x140dac0c0	8	9	0	0							
+0x140dac0d0	8	9	0	0							
+0x140dac0e0	8	9	0	0							
+0x140dac0f0	41	17	0	0							
+0x140dac1d0	12	10	0	1		Gate message 0x02ca send on selection type 2 and list entry id 0x00ab, then finalize the selection					
+0x140dac1e0	8	9	0	0							
+0x140dac1f0	8	9	0	0							
+0x140dac200	8	9	0	0							
+0x140dac210	8	9	0	0							
+0x140dac220	8	9	0	0							
+0x140dac230	8	9	0	0							
+0x140dac240	8	9	0	0							
+0x140dac250	8	9	0	0							
+0x140dac260	8	9	0	0							
+0x140dac270	8	9	0	0							
+0x140dac280	8	9	0	0							
+0x140dac290	8	9	0	0							
+0x140dac2a0	8	9	0	0							
+0x140dac2b0	8	9	0	0							
+0x140dac2c0	8	9	0	0							
+0x140dac2d0	8	9	0	0							
+0x140dac2e0	8	9	0	0							
+0x140dac2f0	8	9	0	0							
+0x140dac300	8	9	0	0							
+0x140dac310	10	10	0	1		Toggles the element's visibility					
+0x140dac320	14	10	0	1		'SanctumLeagueRelicAltarOpen' plays a sound					
+0x140dac330	17	10	0	1		'SanctumLeagueRelicAltarOpen' plays a sound					
+0x140dac420	12	9	0	0							
+0x140dac430	12	9	0	0							
+0x140dac440	8	9	0	0							
+0x140dac450	8	9	0	0							
+0x140db7670	17	12	0	0							
+0x140db77c0	92	42	0	0							
+0x140db7820	8	9	0	0							
+0x140db7950	21	12	0	0							
+0x140db7b00	39	16	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140db7e20	63	16	0	1		tests whether the pointer is one of the two tracked objects at +0x608 and +0x610					
+0x140db80f0	17	12	0	0							
+0x140db8110	92	17	0	2		Runs the UI target transition; UI target transition: validate eligibility, cache prior bounds, invoke transition hooks, and signal change					
+0x140db8170	17	12	0	0							
+0x140db8190	8	9	0	0							
+0x140db81a0	39	20	0	1		MSVC wide string assignment: copy counted text, grow geometrically when needed, and append a terminator					
+0x140db81d0	8	10	0	0							
+0x140db81e0	77	20	0	1		C→S 0x0070 sender: gates on UI state and positive component +0x1a8, sends a dword argument and flushes					
+0x140dc3ad0	19	12	0	0							
+0x140dc3af0	65	24	0	1		Toggles the element's visibility					
+0x140dc3d90	24	15	0	0							
+0x140dc3db0	24	15	0	0							
+0x140dc3dd0	24	15	0	0							
+0x140dc3df0	24	15	0	0							
+0x140dc3e10	33	17	0	1		UI cleanup helper					
+0x140dc3ea0	24	15	0	0							
+0x140dc3ec0	24	15	0	0							
+0x140dc3ee0	24	15	0	0							
+0x140dc3f00	24	15	0	0							
+0x140dc3f20	24	15	0	0							
+0x140dc3f40	12	10	0	1		panel helper: bit 11 at +0x1e8 selects virtual callback +0x68, otherwise invokes show/hide panel					
+0x140dc3f50	12	10	0	1		panel helper: bit 11 at +0x1e8 selects virtual callback +0x68, otherwise invokes show/hide panel					
+0x140dc42f0	118	34	0	1		Player refresh pass helper					
+0x140dc5720	32	14	0	1		show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140dc58c0	68	25	0	3		Crypto++: shows or hides the element; show / hide a panel (a second 0x7b kind 1 would close the stash); tests whether the pointer is one of the two tracked objects at +0x608 and +0x610					
+0x140dc5a50	96	26	0	2		Crypto++: shows or hides the element; show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140dc5ab0	67	23	0	3		show / hide a panel (a second 0x7b kind 1 would close the stash); tests whether the pointer is one of the two tracked objects at +0x608 and +0x610; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc5b00	67	23	0	3		show / hide a panel (a second 0x7b kind 1 would close the stash); tests whether the pointer is one of the two tracked objects at +0x608 and +0x610; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc5fa0	19	12	0	0							
+0x140dc5fc0	25	103	0	0		Tests the tree ancestry					
+0x140dc6100	12	10	0	1		panel helper: bit 11 at +0x1e8 selects virtual callback +0x68, otherwise invokes show/hide panel					
+0x140dc61b0	34	17	0	0							
+0x140dc61e0	24	15	0	0							
+0x140dc6200	31	22	0	0							
+0x140dc6220	92	27	0	2		panel helper: bit 11 at +0x1e8 selects virtual callback +0x68, otherwise invokes show/hide panel; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc6280	55	93	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dc62c0	75	23	0	2		show / hide a panel (a second 0x7b kind 1 would close the stash); test fixed quest flag while requiring secondary object byte +0xd7 clear					
+0x140dc6310	82	20	0	3		panel helper: bit 11 at +0x1e8 selects virtual callback +0x68, otherwise invokes show/hide panel; test fixed quest flag while requiring secondary object byte +0xd7 clear; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc6370	12	10	0	1		panel helper: bit 11 at +0x1e8 selects virtual callback +0x68, otherwise invokes show/hide panel					
+0x140dc6410	86	25	0	3		Widget event handler helper; return a selected pointer field after releasing temporary shared ownership; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dc6470	86	25	0	3		Widget event handler helper; return a selected pointer field after releasing temporary shared ownership; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dc66d0	123	27	0	1		UI cleanup helper					
+0x140dc6750	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dc6770	17	37	0	0		forwards a copied wide string through +0x2c8/+0x298 slot +0x10, then sets dirty bit 11 at +0x1e8					
+0x140dc6790	19	12	0	0							
+0x140dc67b0	31	22	0	0							
+0x140dc67d0	48	16	0	0							
+0x140dc6800	48	16	0	0							
+0x140dc6830	31	22	0	0							
+0x140dc6850	25	13	0	1		UI cleanup helper					
+0x140dc6870	19	12	0	0							
+0x140dc6890	19	12	0	0							
+0x140dc68b0	40	18	0	2		cache getters of StashTabAffinities + StashTabAffinityId (28 calls) helper; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc68e0	31	22	0	0							
+0x140dc73a0	14	10	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dc7530	127	24	0	3		Shader: toggles the element's visibility; show / hide a panel (a second 0x7b kind 1 would close the stash); tests whether the pointer is one of the two tracked objects at +0x608 and +0x610					
+0x140dc75b0	19	12	0	0							
+0x140dc75d0	17	25	0	0							
+0x140dc75f0	12	10	0	1		0x880-byte row flag setter by nested +0x88 id; shows container when any populated row remains flagged					
+0x140dc7600	8	9	0	0							
+0x140dc76d0	8	9	0	0							
+0x140dc76e0	8	9	0	0							
+0x140dc76f0	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc81d0	110	15	0	1		Update point-count labels and changes note from two counts and six text cases					
+0x140dc8240	110	15	0	1		Update point-count labels and changes note from two counts and six text cases					
+0x140dc82b0	119	18	0	1		Update point-count labels and changes note from two counts and six text cases					
+0x140dc9260	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9290	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc92c0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc92f0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9320	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9350	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9380	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc93b0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc93e0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9410	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9440	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9470	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc94a0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc94d0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9500	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9530	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9560	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9590	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc95c0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc95f0	31	22	0	0							
+0x140dc9610	31	22	0	0							
+0x140dc9630	31	22	0	0							
+0x140dc9650	31	22	0	0							
+0x140dc9670	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc96a0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc96d0	31	22	0	0							
+0x140dc96f0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9720	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9750	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9780	65	19	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc97d0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9800	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9830	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9860	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9890	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc98c0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9950	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9960	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9970	60	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc99b0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc99e0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9a10	72	27	0	0							
+0x140dc9a60	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9af0	39	17	0	0							
+0x140dc9b50	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9b80	31	22	0	0							
+0x140dc9cf0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9d80	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9db0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9de0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9e10	24	15	0	0							
+0x140dc9e30	24	15	0	0							
+0x140dc9e50	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9e80	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9eb0	104	27	0	0							
+0x140dc9f20	46	23	0	0							
+0x140dc9f50	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dc9f80	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dcb190	77	23	0	1		show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140dcb1e0	78	20	0	2		Shader: toggles the element's visibility; show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140dcb3c0	106	33	0	1		Descendancy UI builder: creates child panels and callbacks, sets visibility and submits DescendancyShow audio					
+0x140dcb6d0	25	113	0	0		Crypto++: ClientStrings getter					
+0x140dcb6f0	12	10	0	1		uses the LabyrinthSectionLayout table (5 calls)					
+0x140dcb700	79	26	0	3		show / hide a panel (a second 0x7b kind 1 would close the stash); test fixed quest flag while requiring secondary object byte +0xd7 clear; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dcb900	52	21	0	2		Crypto++: shows or hides the element; show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140dcb940	120	34	0	4		Crypto++: shows or hides the element; Grows the byte buffer; Reaches the state stack; show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140dcbcc0	126	19	0	2		Atlas map slot open: refreshes the map panel binding and plays the MapSlotOpen sound					
+0x140dcbd40	52	16	0	2		tree ancestry predicate: validate flags and branch membership while walking parents to the context root; uses the AdvancedSkillsTutorial table (6 calls)					
+0x140dcbd80	51	18	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dcc510	91	24	0	0							
+0x140dcc570	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dcc590	114	20	0	3		Appends 0x28-byte polymorphic buffer entry: stores argument 2, copies 16-byte payload and zeros trailing qword; Removes the packed record					
+0x140dcc6d0	91	24	0	0							
+0x140dcc730	91	24	0	0							
+0x140dcc790	17	38	0	0		Visible child float setter: writes +0x2c0 and sets +0x2cc when parent +0x2d1 is clear					
+0x140dcc7b0	17	54	0	0							
+0x140dcc910	24	15	0	0							
+0x140dccb20	79	20	0	2		Shader: toggles the element's visibility; show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140dccb70	79	20	0	2		Shader: toggles the element's visibility; show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140dccce0	92	19	0	2		countdown tick helper; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dccd40	86	24	0	0							
+0x140dd1d10	102	27	0	3		0x320-byte UI element factory: consumes wide text, attaches the supplied child in slot 1 and returns ownership; ClientStrings getter (`dst`, row), the only way a tooltip caption is fetched; uses the Notifications table (7 calls)					
+0x140dd3070	91	37	0	1		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x140dd3350	63	23	0	1		Heist vault pass reward row refresh: rebuilds the icon and label rows and plays the VaultPassOpen sound					
+0x140dd3690	12	10	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dd4760	19	12	0	0							
+0x140dd4780	12	10	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dd7200	74	20	0	3		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dd7250	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dd7370	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dd8430	120	37	0	2		UI cleanup helper; conditional panel toggle: dispatches an existing-state callback or sets panel visibility and notifies dependents					
+0x140dd8870	21	12	0	0							
+0x140dd8df0	108	23	0	3		0x320-byte UI element factory: consumes wide text, attaches the supplied child in slot 1 and returns ownership; UI element factory: constructs a 0x320-byte wrapper from moved wide text and attaches an optional child; wstring copy constructor: keeps up to 7 characters inline, otherwise allocates twice the length plus a terminator					
+0x140dd8e60	20	12	0	0							
+0x140dd8e80	57	18	0	2		Kalguur village runesmithing: open handler (70 lines); tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dd8f60	33	16	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dd8f90	62	20	0	1		wstring copy constructor: keeps up to 7 characters inline, otherwise allocates twice the length plus a terminator					
+0x140dd9340	23	14	0	1		Shader: toggles the element's visibility					
+0x140dd9660	71	21	0	0							
+0x140dd9850	114	24	0	3		Toggles the element's visibility; incursion state refresh: a six-entry pair column of the per-colour table picks a linked button, sets the count label; tests whether the pointer is one of the two tracked objects at +0x608 and +0x610					
+0x140dd98d0	64	15	0	1		Fetches a caption					
+0x140dd9910	25	133	0	0		'Art/2DArt/UIImages/InGame/CraftingWindow/Incursion/SacrificeBench_3' fetches a caption					
+0x140dd9930	109	24	0	2		Clears a live weak UI target and its +0x308 registration node, then refreshes visibility; Grows the byte buffer					
+0x140dd99a0	7	10	0	1		DelveOwner quest-gated UI route: selects child +0x860 for area type 0x1b without the flag, else +0x858					
+0x140dd9ac0	54	16	0	2		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dd9b00	46	16	0	2		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dd9d70	77	26	0	3		Crypto++: shows or hides the element; Toggles the element's visibility; show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140dd9e60	82	26	0	3		BYO crafting panel refresh: requests Data/BYOCrafting.dat, looks up rows and builds one item frame per row; Crypto++: shows or hides the element; show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140dd9ec0	17	90	0	0		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dd9ee0	8	9	0	0							
+0x140dd9ef0	8	9	0	0							
+0x140dda110	106	27	0	1		Close visible child panels and return whether any close path ran					
+0x140dda180	47	18	0	2		Close visible child panels and return whether any close path ran; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dda1e0	44	14	0	2		refreshes the component's table-cache stamp at +0xe8 or +0xf0 and returns the field at +0x28; thread restart: waits and closes the old handle, sets the worker byte and creates a replacement thread					
+0x140dda450	44	14	0	2		refreshes the component's table-cache stamp at +0xe8 or +0xf0 and returns the field at +0x28; thread restart: waits and closes the old handle, sets the worker byte and creates a replacement thread					
+0x140dda520	20	13	0	1		uses the Hideouts table (6 calls)					
+0x140dda540	121	26	0	4		Places the UI element; UI ctor with Royale KillTrackerLine art: alternates line images and builds an icon and two text elements; UI element arena placement: maps an element size to its fixed offset inside the UI context block; UI manager: returns the shared manager, running its one-time initialization behind a thread guard first					
+0x140dda5c0	91	24	0	0							
+0x140ddaf00	34	16	0	1		tests whether the pointer is one of the two tracked objects at +0x608 and +0x610					
+0x140ddaf30	24	15	0	0							
+0x140ddaf50	38	20	0	2		Returns the thread-safe singleton; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140ddaf80	17	99	0	0		Places the UI element					
+0x140ddafa0	79	22	0	2		thread-safe options registry singleton: initialize synchronization, containers, keys, and exit cleanup; uses the Notifications table (7 calls)					
+0x140ddaff0	8	10	0	0							
+0x140ddb000	95	23	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140ddb060	59	17	0	2		callback detachment: find the matching context and function in packed records and remove it; uses the Dances table (59 calls)					
+0x140ddb0a0	80	22	0	1		Raises the invalid-parameter failure					
+0x140ddb0f0	42	14	0	1		callback detachment: find the matching context and function in packed records and remove it					
+0x140ddb120	58	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddbac0	26	16	0	1		loads the in-game shop page and reports 'Failed to load the shop. Last error: ' with the browser error when it fails					
+0x140ddbae0	22	13	0	0							
+0x140ddbb00	51	20	0	0							
+0x140ddbd20	54	19	0	2		Ritual open: sets +0x360 slot 0x50 from the +0x3d0 test, shows the panel, sizes three children and plays RitualOpen; shows or hides the element helper					
+0x140ddbd60	55	13	0	2		Close visible child panels and return whether any close path ran; Ultimatum encounter start: plays the UltimatumEncounterUIStart sound and reveals the encounter panel					
+0x140ddbda0	91	24	0	0							
+0x140ddbf30	122	83	0	1		Binds the observer; Mode reset: clears active byte, handles panel kinds 0x74/0xab and notifies the optional owner					
+0x140ddc120	37	16	0	1		show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140ddc150	86	27	0	3		show / hide a panel (a second 0x7b kind 1 would close the stash); tests whether the pointer is one of the two tracked objects at +0x608 and +0x610; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddc420	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140ddc4c0	78	22	0	3		shows or hides the element helper; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddc510	24	15	0	0							
+0x140ddc530	24	15	0	0							
+0x140ddc600	127	26	0	4		Lake device UI update: resolves an inventory item and passes its device state to the panel refresh; component lookup by interned key: resolve registry index and return the component or null; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddc680	58	20	0	2		LakeLeague crafting open: stores the id at +0x364 and the flag at +0x368, then plays LakeLeagueCraftingOpenTone; show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140ddc6c0	20	12	0	0							
+0x140ddc940	51	18	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddc980	24	15	0	0							
+0x140ddc9a0	71	25	0	2		show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140ddc9f0	126	37	0	4		show / hide a panel (a second 0x7b kind 1 would close the stash); tests whether the pointer is one of the two tracked objects at +0x608 and +0x610; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddcce0	51	18	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddcd20	24	15	0	0							
+0x140ddcd40	57	20	0	1		sanctum: uses the SanctumFloors table (32 calls)					
+0x140ddcd80	99	26	0	3		sanctum: uses the SanctumFloors table (32 calls); shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddcdf0	49	17	0	2		Close visible child panels and return whether any close path ran; Sanctum run end: looks up the SanctumFloors row, hides the two run-end labels, plays 'SanctumLeagueEndRun'					
+0x140ddce30	51	18	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddcf20	51	18	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddcf60	17	46	0	0		Child visibility update: cache two mode bytes, dispatch by child type, and notify the +0x220 interface					
+0x140ddcf80	27	15	0	0							
+0x140ddd1e0	108	25	0	1		Crucible combining-screen mode setter: selects normal or Uber instructions and updates child state					
+0x140ddd250	108	25	0	1		Window title update: writes the Title text into the title_bar.title_label child and rebinds its observers					
+0x140ddd2c0	103	34	0	0							
+0x140ddd330	108	25	0	1							
+0x140ddd3a0	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140ddd3c0	17	175	0	0		Ancestral matches panel: fills the match selection rows from the entry vector and plays AncestralMatchesUIAppear					
+0x140ddd3e0	51	18	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddd420	110	19	0	3		Toggles the element's visibility; uses the AncestralTrialTribes table (14 calls)					
+0x140ddd490	51	18	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddd4d0	25	48	0	0		labyrinth divine font menu: opens the font menu and plays 'LabyrinthDivineFontMenu'					
+0x140ddd4f0	52	13	0	2		Close visible child panels and return whether any close path ran; Fetches a caption					
+0x140ddd530	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140ddd550	8	9	0	0							
+0x140ddd560	17	54	0	0		Necropolis grave open: sets label text 0x1c4b or 0x1bfd by +0x350, flags +0x360, plays NecropolisLeague_GraveOpen once					
+0x140ddd580	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140ddd5a0	57	13	0	2		Close visible child panels and return whether any close path ran; Necropolis tome open: fills the +0x2e8/+0x2f0 labels from stat descriptions, then plays NecropolisLeague_TomeOpen					
+0x140ddd5e0	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140ddd690	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140ddd6b0	49	14	0	2		Close visible child panels and return whether any close path ran; SettlersLeague_Worker_MenuOpen: calls the +0x398 hook, sets +0x3a8 to 0x101, sets bit 11 and plays the open sound					
+0x140ddd6f0	49	17	0	2		Close visible child panels and return whether any close path ran; SettlersLeague_TownMapOpen: fills the job list from Data/VillageJobs.dat, sets +0x520 and bit 11, plays the open sound					
+0x140ddd730	80	23	0	4		Close visible child panels and return whether any close path ran; SettlersLeague_TownMapOpen: fills the job list from Data/VillageJobs.dat, sets +0x520 and bit 11, plays the open sound; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddd780	61	18	0	3		Close visible child panels and return whether any close path ran; Destroys the array elements; Settlers shipping menu open: flags +0x3b4/+0x3b7, 1.0f at +0x3bc, plays SettlersLeague_Shipping_MenuOpen once					
+0x140ddd7c0	61	15	0	3		Close visible child panels and return whether any close path ran; Destroys the array elements; SettlersLeague_MiningOpen: sets +0x308 to 1/1, plays the open sound, then sets bit 11 and the +0x328 shown flag					
+0x140ddd800	69	14	0	3		Close visible child panels and return whether any close path ran; Destroys the array elements; SettlersLeague_FarmPlotOpen: stores the plot id in +0x320, plays the open sound, then sets bit 11 and +0x32f					
+0x140ddd850	61	15	0	3		Close visible child panels and return whether any close path ran; Destroys the array elements; SettlersLeague_SmeltingOpen: sets +0x308 to 0x101 and bit 11, plays the open sound, sets +0x328 to 1					
+0x140ddd890	116	26	0	5		Close visible child panels and return whether any close path ran; Crypto++: shows or hides the element; Destroys the array elements; SettlersLeague_DisenchantingOpen: resets the +0x320/+0x324 selection, plays the open sound and sets bit 11 and +0x338					
+0x140ddd990	32	15	0	0							
+0x140ddda60	17	53	0	0		Settlers worker window open: applies idle-worker filtering, plays the open sound and sets visibility					
+0x140ddddc0	47	18	0	2		Close visible child panels and return whether any close path ran; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddddf0	47	18	0	2		Close visible child panels and return whether any close path ran; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddde20	51	18	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddde60	90	20	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dddec0	100	28	0	1		shows or hides the element helper					
+0x140dddfe0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dde010	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dde040	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dde070	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dde0a0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dde0d0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dde100	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dde130	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dde190	97	19	0	3		Release six inline-or-heap callback wrappers and free two accounted vector buffers; Toggles the element's visibility; copy constructor: copies dword and byte vectors and clones six inline polymorphic fields					
+0x140dde200	97	19	0	3		Release six inline-or-heap callback wrappers and free two accounted vector buffers; Toggles the element's visibility; copy constructor: copies dword and byte vectors and clones six inline polymorphic fields					
+0x140dde270	58	16	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dde2b0	84	30	0	2		show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140dde310	55	18	0	2		tests whether the pointer is one of the two tracked objects at +0x608 and +0x610; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dde350	91	24	0	0							
+0x140dde3b0	91	24	0	0							
+0x140dde410	51	18	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dde450	91	24	0	0							
+0x140dde4b0	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dde610	75	22	0	3		Close visible child panels and return whether any close path ran; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dde660	17	151	0	0		uses the ClientStrings2 table (15 calls)					
+0x140dde680	84	30	0	2		show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140dde6e0	55	18	0	2		tests whether the pointer is one of the two tracked objects at +0x608 and +0x610; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140dde7b0	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dde8f0	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dde910	124	28	0	1		DeepwaterPlugin lookup (0x28 when missing, no null check)					
+0x140dde990	51	18	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddea80	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddeab0	102	33	0	1		conditional shared-handle transfer: tests object +0x8c against state byte +0xd7 and releases any unconsumed handle					
+0x140ddeb20	104	22	0	1		UI refresh: copies state into +0x5c0 and gates auxiliary visibility on panel flags and a predicate					
+0x140ddee50	17	43	0	0		Clear +0x318 entries, resolve panel data, hide three children and show the owner when data is present					
+0x140ddf4b0	122	25	0	2		Core::OpenVirtualKeyboard: logs mode, default text and title, then calls the keyboard service with the length limit; Shader: updates the callback binding					
+0x140ddf530	116	21	0	2		Core::OpenVirtualKeyboard: logs mode, default text and title, then calls the keyboard service with the length limit; Shader: updates the callback binding					
+0x140ddf5b0	20	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140ddf630	58	18	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddf670	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddf6a0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddf6d0	39	17	0	1		tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddf700	65	20	0	2		For kind-2 stash, tests bit 0 of the selected 0x68-byte record at +0x3e; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140ddf750	32	14	0	1		show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140ddf770	32	14	0	1		show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140ddf790	12	10	0	1		Tab request selector: tries the type-0x10 linked entry, then the lowest +0x38 key among type-0x16 rows					
+0x140de9e20	14	10	0	0							
+0x140de9e40	14	10	0	0							
+0x140de9e60	118	27	0	3		Shader: toggles the element's visibility; dense hash map find for an eight-byte key: returns the bucket iterator or the end pair; show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140de9ee0	22	11	0	0							
+0x140de9f10	32	17	0	1		C→S 0x0213 sender: builds and sends 0x0213, then flushes					
+0x140de9f30	77	18	0	2		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; wstring copy constructor: keeps up to 7 characters inline, otherwise allocates twice the length plus a terminator					
+0x140de9f90	9	10	0	1		Foreground keyboard update: arrow-key vector and keypad +/- value clamped to 0..10					
+0x140de9fa0	22	11	0	0							
+0x140de9fd0	92	26	0	2		flush / send (cipher slot 1); send message (vtable slot 1 on the stream)					
+0x140dea030	22	15	0	0							
+0x140dea060	95	17	0	2		Binds the observer; C→S use a skill: lockstep 0x018e (dx, dy) / 0x018f (object) when the network mode `+0x984` is 2, else 0x25 / 0x24					
+0x140dea0c0	22	15	0	0							
+0x140dea0f0	123	25	0	3		flush / send (cipher slot 1); send message (vtable slot 1 on the stream); shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dea170	22	11	0	0							
+0x140dea1a0	75	19	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dea1f0	22	15	0	0							
+0x140dea220	14	10	0	0							
+0x140dea240	14	10	0	0							
+0x140dea260	14	10	0	0							
+0x140dea280	14	10	0	0							
+0x140dea2a0	16	10	0	1		tests whether the pointer is one of the two tracked objects at +0x608 and +0x610					
+0x140dea2b0	22	15	0	0							
+0x140dea2e0	18	11	0	1		Crypto++: shows or hides the element					
+0x140dea300	32	16	0	0							
+0x140dea3c0	30	18	0	0							
+0x140dea480	30	18	0	0							
+0x140dea4a0	125	29	0	1		Close visible child panels and return whether any close path ran					
+0x140dea520	21	12	0	0							
+0x140dea550	113	32	0	1		sends message 0x2ca: builds it with the 0x2ca writer, fills the payload from vtable slot 0x10 and flushes					
+0x140dea5d0	22	11	0	0							
+0x140dea5f0	23	13	0	1		Drive +0x660 child's bit 11: invoke virtual +0x68 when set; gate, set, and notify when clear					
+0x140dea610	23	13	0	1		Query-0x529b-gated +0x668 activation: sets flag bit 11 or dispatches an existing-state callback					
+0x140dea630	23	13	0	1		conditional panel toggle: dispatches an existing-state callback or sets panel visibility and notifies dependents					
+0x140dea650	118	32	0	1		Player refresh pass helper					
+0x140dea6d0	9	10	0	1		UI child placement: sets mode 3 and vertical offset to virtual +0x78 result plus 206 or 6					
+0x140dea6e0	104	21	0	2		MSVC STL vectorized find over pointer-sized elements with a scalar tail; pointer-vector reorder: moves a matching pointer to the requested index and synchronizes or dirties its mirror					
+0x140dea750	114	25	0	1		pointer-vector reorder: moves a matching pointer to the requested index and synchronizes or dirties its mirror					
+0x140dea8a0	82	23	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dea900	55	14	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140dea940	55	14	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140dead70	22	11	0	0							
+0x140deada0	26	16	0	1		Settlers worker window open: applies idle-worker filtering, plays the open sound and sets visibility					
+0x140deadc0	22	11	0	0							
+0x140deaea0	22	11	0	0							
+0x140deb060	9	10	0	1		Reads the hierarchical position					
+0x140deb070	69	21	0	1		Runs the UI target transition					
+0x140deb0c0	21	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140deb0e0	32	11	0	2		Places the UI element; UI refresh: copies state into +0x5c0 and gates auxiliary visibility on panel flags and a predicate					
+0x140deb1b0	9	10	0	1							
+0x140deb1c0	18	10	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140deb1e0	18	10	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140deb310	106	23	0	4		flush / send (cipher slot 1); return a selected pointer field after releasing temporary shared ownership; send message (vtable slot 1 on the stream); shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140deb380	60	24	0	1		Toggles the element's visibility					
+0x140deb3c0	9	10	0	1		Query-0x529b-gated +0x668 activation: sets flag bit 11 or dispatches an existing-state callback					
+0x140deb3d0	100	27	0	1		nullable wide-string adapter: transfers a temporary to virtual slot +0x3d0					
+0x140deb550	81	25	0	4		Close visible child panels and return whether any close path ran; SettlersLeague_TownMapOpen: fills the job list from Data/VillageJobs.dat, sets +0x520 and bit 11, plays the open sound; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140deb6e0	80	22	0	2		flush / send (cipher slot 1); send message (vtable slot 1 on the stream)					
+0x140deb730	86	22	0	2		Refreshes the table-cache stamp; wstring assign from a wide literal: keeps up to 7 characters inline, otherwise allocates and copies					
+0x140deb790	104	21	0	3		flush / send (cipher slot 1); send message (vtable slot 1 on the stream); shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140deb800	104	21	0	3		flush / send (cipher slot 1); send message (vtable slot 1 on the stream); shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140deb870	9	10	0	1		Toggles the element's visibility					
+0x140deb980	9	10	0	1		Toggles the element's visibility					
+0x140deb990	125	36	0	3		Crypto++: shows or hides the element; show / hide a panel (a second 0x7b kind 1 would close the stash); tests whether the pointer is one of the two tracked objects at +0x608 and +0x610					
+0x140debaa0	117	22	0	1		tests whether the pointer is one of the two tracked objects at +0x608 and +0x610					
+0x140debb20	9	10	0	1		Crypto++: shows or hides the element					
+0x140dec1f0	111	26	0	0							
+0x140dec380	90	24	0	1		tests whether the pointer is one of the two tracked objects at +0x608 and +0x610					
+0x140dec620	117	30	0	1		tests whether the pointer is one of the two tracked objects at +0x608 and +0x610					
+0x140dec850	9	10	0	1		Toggles the element's visibility					
+0x140dec860	9	10	0	1		Skills panel focus pass: keeps the +0xbf8 element while hiding or toggling competing panels					
+0x140dec870	9	10	0	1		When child +0x878 is visible, hide sibling panels and retain it in the bound-element visibility pass					
+0x140dec880	58	13	0	2		Crypto++: shows or hides the element; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140deca70	9	10	0	1		Toggles the element's visibility					
+0x140deca80	9	10	0	1		Toggles the element's visibility					
+0x140deca90	9	10	0	1		UI cleanup: invokes active child handlers and hides visible auxiliary panels					
+0x140decb30	46	17	0	1		tests whether the pointer is one of the two tracked objects at +0x608 and +0x610					
+0x140decbf0	68	20	0	1		tests whether the pointer is one of the two tracked objects at +0x608 and +0x610					
+0x140dece10	86	24	0	1		Runs the UI target transition					
+0x140ded060	108	32	0	3		Crypto++: shows or hides the element; show / hide a panel (a second 0x7b kind 1 would close the stash); tests whether the pointer is one of the two tracked objects at +0x608 and +0x610					
+0x140ded0d0	108	32	0	3		Crypto++: shows or hides the element; show / hide a panel (a second 0x7b kind 1 would close the stash); tests whether the pointer is one of the two tracked objects at +0x608 and +0x610					
+0x140ded5e0	108	32	0	3		Crypto++: shows or hides the element; show / hide a panel (a second 0x7b kind 1 would close the stash); tests whether the pointer is one of the two tracked objects at +0x608 and +0x610					
+0x140ded7b0	103	22	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140ded820	103	22	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140ded890	36	20	0	0							
+0x140ded8c0	50	18	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; tree ancestry predicate: validate flags and branch membership while walking parents to the context root					
+0x140deda40	9	10	0	1		Toggles the element's visibility					
+0x140dedf60	124	23	0	3		Refreshes the table-cache stamp; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; wstring assign from a wide literal: keeps up to 7 characters inline, otherwise allocates and copies					
+0x140dedfe0	109	23	0	3		flush / send (cipher slot 1); send message (vtable slot 1 on the stream); shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dee050	105	26	0	0							
+0x140dee1d0	9	10	0	1		child UI state update: selects flag +0x315 and vertical alignment mode three using type 0x72 entries					
+0x140dee320	115	23	0	0							
+0x140dee4c0	96	24	0	1		UI indexed selection: hides prior entries, selects a 16-byte target, activates it, and enables its visibility flag					
+0x140dee620	16	11	0	1		panel helper: bit 11 at +0x1e8 selects virtual callback +0x68, otherwise invokes show/hide panel					
+0x140dee630	85	24	0	2		Crypto++: shows or hides the element; show / hide a panel (a second 0x7b kind 1 would close the stash)					
+0x140dee8e0	37	13	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dee910	18	10	0	1		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dee930	79	18	0	2		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides					
+0x140dee980	78	18	0	1		alignment pair setter: recomputes placement after updates to +0x158/+0x15c or +0x160/+0x164					
+0x140dee9d0	50	17	0	1		pointer-vector reorder: moves a matching pointer to the requested index and synchronizes or dirties its mirror					
+0x140deeab0	9	10	0	1		'Art/2DArt/UIImages/InGame/MainLeft' builds the UI sprite					
+0x140deeac0	22	11	0	0							
+0x140deec34	12	10	0	1		Frees memory					
+0x140deec40	9	12	0	0							
+0x140deec4c	12	10	0	1		Frees memory					
+0x140deec58	9	12	0	0							
+0x140deed40	85	20	0	4		0x200-byte owner destruction: clears two 0x38-byte groups and three entry buffers before freeing; 0x4d68-byte object destroy helper helper; pointer-vector teardown: reverse virtual slot-1 deletion and release of storage outside the +0x18 inline buffer; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140def5f0	46	15	0	3		D3D12 helper; MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140def850	35	11	0	2		D3D12 helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140defb50	19	27	0	0		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x140defb70	66	14	0	2		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140df03b0	105	18	0	3		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140df4290	13	39	0	0		0x40-byte string-pair vector destructor: destroys narrow strings at +0x20 and +0, frees and clears storage					
+0x140df42a0	13	39	0	0		Destroy 0x48-byte record vector with narrow strings at +0x28/+0x8; free and zero backing storage					
+0x140df4bf0	59	17	0	1		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x140df4c30	60	17	0	1		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x140df4c70	53	13	0	2		Destroy vector of 0x28-byte records: destroy wide string +8, free buffer and zero range; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140df4cb0	8	10	0	0							
+0x140df4cc0	9	10	0	1		worker vector cleanup: waits and closes handles, deletes marked files, then destroys each 0x180-byte state					
+0x140df4cd0	53	23	0	0							
+0x140df4d10	15	10	0	1		constructs a polymorphic container at +8 by copying 0x28-byte records with a qword and wide string					
+0x140df5000	51	16	0	1		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x140df50b0	13	38	0	0		Destroy vector of 0x28-byte records: destroy wide string +8, free buffer and zero range					
+0x140df53f0	45	13	0	1		CRT signal: install or query a handler using global or per-thread action tables					
+0x140df5420	20	12	0	0							
+0x140df5440	20	12	0	0							
+0x140df5460	76	20	0	2		Shader helper					
+0x140df591f	56	13	0	0							
+0x140df59f7	5	9	0	0							
+0x140df6620	11	69	0	0		Remove a u32 from the locked value list by replacing it with the last entry, then recompute the unsigned maximum					
+0x140df9550	66	14	0	2		Vulkan result-name map helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140dfad40	77	15	0	1		__std_exception_copy					
+0x140dfad90	30	19	0	0							
+0x140dfadb0	83	24	0	3		0x20-stride vector destructor: cleans nested storage at element +8, frees storage and zeroes pointer triple; releases a contiguous array's storage and clears its pointer header, checking large-allocation alignment; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140dfb420	53	21	0	1		flush / send (cipher slot 1)					
+0x140dfb490	52	13	0	2		Vulkan result-name map helper; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x140dfb510	15	15	0	0							
+0x140dfb520	85	16	0	3		Vulkan result-name map helper; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140dfba70	85	16	0	3		Vulkan result-name map helper; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140dfbad0	61	13	0	1		Copies a string					
+0x140dfbb10	33	11	0	1		Copies a string					
+0x140dfbbe0	68	17	0	0							
+0x140dfbc30	57	16	0	0							
+0x140dfbc70	27	12	0	0							
+0x140dfbcf0	7	12	0	0							
+0x140dfbd00	10	10	0	0							
+0x140dfbd10	58	17	0	0							
+0x140dfbd50	12	12	0	0							
+0x140dfbda0	61	17	0	0							
+0x140dfbde0	54	13	0	0							
+0x140dfbe20	69	14	0	0							
+0x140dfbe70	72	14	0	0							
+0x140dfbf00	19	12	0	0							
+0x140dfbf20	10	12	0	0							
+0x140dfc0a0	28	12	0	0							
+0x140dfc0c0	28	12	0	0							
+0x140dfc0f0	30	12	0	0							
+0x140dfc110	30	12	0	0							
+0x140dfc1b0	7	12	0	0							
+0x140dfc1c0	14	13	0	0							
+0x140dfc1d0	9	9	0	0							
+0x140dfc1e0	10	10	0	0							
+0x140dfc670	52	13	0	2		Raises a C++ exception; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140dfc6b0	21	18	0	0							
+0x140dfc6d0	47	25	0	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x140dfc700	99	28	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140dfc7d0	28	16	0	1		Crypto++: FilterWithBufferedInput					
+0x140dfc7f0	28	16	0	1		Crypto++: FilterWithBufferedInput					
+0x140dfc810	5	9	0	0							
+0x140dfc820	10	12	0	0							
+0x140dfc830	10	12	0	0							
+0x140dfc880	37	24	0	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x140dfcab0	38	11	0	0							
+0x140dfcae0	65	18	0	1		scalar deleting destructor helper					
+0x140dfcb30	22	11	0	0							
+0x140dfcbc0	37	24	0	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x140dfcf70	42	20	0	0							
+0x140dfd740	76	32	0	0							
+0x140dfd790	41	25	0	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x140dfd7c0	58	24	0	0							
+0x140dfd800	55	24	0	0							
+0x140dfd840	58	24	0	0							
+0x140dfdae0	55	19	0	2		constructor: initializes nested objects, then allocates and clears +0x68 storage; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140dfdb20	33	10	0	1		Shader: frees aligned memory					
+0x140dfdb50	29	10	0	1		copy-construct owned qword storage after trimming source trailing zeros; preserve +0x28 metadata					
+0x140dfdb70	101	22	0	1		Unsigned qword-array comparator: trim high zero words and order by length, then by highest differing word					
+0x140dfdbe0	8	9	0	0							
+0x140dfdbf0	10	12	0	0							
+0x140dfdc00	8	9	0	0							
+0x140dfde90	127	32	0	4		Aligned allocation free: recovers the raw pointer before the aligned address and releases it through the CRT heap; Assigns a qword-array value after sizing from nonzero source limbs, then copies its +0x28 dword; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; Shader: frees aligned memory					
+0x140dfdf10	64	17	0	0							
+0x140dfdf50	52	13	0	2		D3D12: frees aligned memory; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140dfe040	55	19	0	2		Copy constructor: duplicates the +0xf0 array as eight-byte entries counted by +0xe8; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140dfe230	89	15	0	1		Radix-tree key iterator: counts matching low bits then re-descends a two-tree range yielding node value pairs					
+0x140dfe290	65	14	0	1		Allocates aligned memory					
+0x140dfe2e0	52	13	0	2		D3D12: frees aligned memory; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140dfe400	123	33	0	4		Aligned allocation free: recovers the raw pointer before the aligned address and releases it through the CRT heap; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; Shader: frees aligned memory; copy-construct owned qword storage after trimming source trailing zeros; preserve +0x28 metadata					
+0x140dfe480	123	33	0	4		Aligned allocation free: recovers the raw pointer before the aligned address and releases it through the CRT heap; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; Shader: frees aligned memory; copy-construct owned qword storage after trimming source trailing zeros; preserve +0x28 metadata					
+0x140dfe500	27	10	0	0							
+0x140dfe520	24	10	0	0							
+0x140dfe580	7	12	0	0							
+0x140dfe610	109	18	0	0							
+0x140dfe790	73	16	0	1		Frees the CRT block					
+0x140dfe8e0	54	17	0	0							
+0x140dfe920	31	10	0	0							
+0x140dfe940	31	10	0	0							
+0x140dfe960	14	12	0	0							
+0x140dfe970	88	23	0	2		initialize sixteen global function pointers with fixed implementation entry points					
+0x140dfe9d0	10	12	0	0							
+0x140dfe9e0	87	20	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140dfea40	19	27	0	0		MSVC scalar vector storage cleanup: free the allocation and clear the pointer triplet					
+0x140dfea60	66	14	0	2		MSVC scalar vector storage cleanup: free the allocation and clear the pointer triplet; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140dfeab0	31	11	0	0							
+0x140dfead0	76	22	0	2		ASN.1 BER SubjectPublicKeyInfo decoder helper					
+0x140dfeb20	83	16	0	0							
+0x140dfebc0	71	38	0	0		Aligned allocation free helper					
+0x140dfed20	50	29	0	2		Aligned allocation free: recovers the raw pointer before the aligned address and releases it through the CRT heap; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x140dff010	113	22	0	1		Unsigned qword-array comparator: trim high zero words and order by length, then by highest differing word					
+0x140dff280	4	9	0	0							
+0x140dff450	11	10	0	0							
+0x140dff460	11	12	0	0							
+0x140dff470	48	14	0	0							
+0x140dff4a0	11	12	0	0							
+0x140dff4b0	11	12	0	0							
+0x140dff4c0	11	12	0	0							
+0x140dff4d0	11	12	0	0							
+0x140dff4e0	11	12	0	0							
+0x140dff4f0	11	12	0	0							
+0x140dff500	11	12	0	0							
+0x140dff510	11	12	0	0							
+0x140dff520	11	12	0	0							
+0x140dff530	11	12	0	0							
+0x140dff540	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140dff570	15	41	0	0		zero it, then call an object's +0x50 slot with a stack descriptor helper					
+0x140dff620	62	14	0	2		thunk to free: finds the heap that owns the block and hands it back to that heap's free path; zero it, then call an object's +0x50 slot with a stack descriptor helper					
+0x140dff6e0	46	24	0	0							
+0x140dff710	46	24	0	0							
+0x140dff820	29	12	0	1		Vulkan result-name map helper					
+0x140dff840	30	10	0	1		copy-construct owned qword storage after trimming source trailing zeros; preserve +0x28 metadata					
+0x140dff860	9	10	0	1		ASN.1 nested-SEQUENCE decoder: checks a byte-vector identifier and passes OCTET STRING data to virtual +0x38					
+0x140dff870	9	10	0	1		Frees the CRT block					
+0x140dff880	12	10	0	1		ASN.1 nested-SEQUENCE decoder: checks a byte-vector identifier and passes OCTET STRING data to virtual +0x38					
+0x140dff890	12	10	0	1		Frees the CRT block					
+0x140dffa30	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140dffaf0	52	13	0	2		D3D12: frees aligned memory; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e00330	31	11	0	1		D3D12: frees aligned memory					
+0x140e00350	35	11	0	1		D3D12: frees aligned memory					
+0x140e005d0	38	11	0	1		D3D12: frees aligned memory					
+0x140e00930	82	36	0	0							
+0x140e00990	118	39	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e01cc0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e02380	66	14	0	2		owned 0x1a0-byte object disposal: resets four tables and cleans subobjects at +0xd0 and +0 before free; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e023d0	15	12	0	0							
+0x140e023e0	18	12	0	0							
+0x140e02400	45	19	0	2		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140e02440	12	11	0	0							
+0x140e02470	26	10	0	1		DSA/SHA-1 algorithm-name builder: prefixes SHA-1 with DSA/ and moves the narrow string into the result					
+0x140e02cd0	27	15	0	0							
+0x140e02cf0	19	15	0	1		throws CryptoPP::NotImplemented('PK_MessageEncodingMethod: this signature scheme does not support message recovery')					
+0x140e02d10	115	20	0	0							
+0x140e02e30	15	12	0	0							
+0x140e02e50	45	19	0	2		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140e02e80	27	12	0	0							
+0x140e02ea0	27	12	0	0							
+0x140e02ec0	26	10	0	1		D3D12: raises the invalid-parameter failure					
+0x140e02ee0	24	12	0	0							
+0x140e02f00	12	12	0	0							
+0x140e02f20	26	12	0	0							
+0x140e02f40	26	12	0	0							
+0x140e02f60	26	10	0	1		Byte-string composer: prefixes helper-generated text with RSA/					
+0x140e02f80	24	12	0	0							
+0x140e02fa0	24	12	0	0							
+0x140e031a0	48	50	0	0		Frees aligned memory					
+0x140e03220	39	15	0	0							
+0x140e032e0	39	19	0	1		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140e033f0	29	15	0	0							
+0x140e03410	29	15	0	0							
+0x140e03430	29	15	0	0							
+0x140e03530	19	27	0	0							
+0x140e03720	32	9	0	0							
+0x140e03a40	32	15	0	0							
+0x140e03a60	34	15	0	1		Aligned allocation free helper					
+0x140e03a90	32	15	0	0							
+0x140e03ab0	10	12	0	0							
+0x140e03ac0	38	15	0	0							
+0x140e04080	22	12	0	0							
+0x140e040a0	22	12	0	0							
+0x140e040c0	23	10	0	1		Shader: frees memory					
+0x140e040e0	84	14	0	1							
+0x140e041e0	117	19	0	0							
+0x140e04260	97	21	0	0							
+0x140e042d0	79	21	0	0							
+0x140e04a60	28	14	0	1		Aligned allocation free helper					
+0x140e04b60	9	9	0	0							
+0x140e04c90	12	12	0	0							
+0x140e04ca0	12	12	0	0							
+0x140e04d40	114	12	0	1		Constructor helper					
+0x140e04dc0	105	17	0	0							
+0x140e04e30	87	19	0	0							
+0x140e04e90	70	19	0	0							
+0x140e05150	12	12	0	0							
+0x140e05160	12	12	0	0							
+0x140e05170	12	12	0	0							
+0x140e05180	12	12	0	0							
+0x140e05190	8	9	0	0							
+0x140e051a0	119	20	0	0							
+0x140e05220	12	10	0	1		SHA-512-family block compression transform with eight-word state feed-forward					
+0x140e05240	96	21	0	3		bounded buffer copy: copies source bytes or zero-fills when the requested count exceeds capacity; inline qword-array copy initializer: copies +0x90/+0x98 and uses inline storage through 0x10 entries; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140e052a0	68	17	0	0							
+0x140e052f0	119	20	0	0							
+0x140e05370	96	21	0	3		bounded buffer copy: copies source bytes or zero-fills when the requested count exceeds capacity; inline qword-array copy initializer: copies +0x90/+0x98 and uses inline storage through 0x10 entries; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140e053d0	68	17	0	0							
+0x140e05430	8	9	0	0							
+0x140e05440	29	16	0	0							
+0x140e05460	88	20	0	3		SHA-256 block compression: 64 rounds over 16 input words with feed-forward into the eight-word state; SHA-256 compression using SHA-NI: processes complete 64-byte blocks with selectable word byte order					
+0x140e054c0	104	23	0	3		inline buffer copy: +0x48/+0x50 metadata, +0x58 data, at most 16 four-byte elements; inline buffer copy: +0x50/+0x58 metadata, +0x60 data, at most 16 four-byte elements; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140e05530	68	17	0	0							
+0x140e05580	8	9	0	0							
+0x140e05590	42	17	0	0							
+0x140e055c0	88	20	0	3		SHA-1 block compression transform with in-place five-word state accumulation; SHA-NI SHA-1 compression of complete 64-byte blocks with selectable input byte order and in-place state					
+0x140e05620	104	23	0	2		inline buffer copy: +0x48/+0x50 metadata, +0x58 data, at most 16 four-byte elements; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140e05690	56	16	0	0							
+0x140e056d0	7	12	0	0							
+0x140e056e0	36	17	0	0							
+0x140e05710	12	10	0	0							
+0x140e057c0	11	10	0	0							
+0x140e057d0	29	15	0	0							
+0x140e057f0	21	15	0	1		throws CryptoPP::NotImplemented('PK_MessageEncodingMethod: this signature scheme does not support message recovery')					
+0x140e05810	50	19	0	0							
+0x140e058e0	125	35	0	3		Aligned allocation free helper; Aligned allocation free: recovers the raw pointer before the aligned address and releases it through the CRT heap; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x140e05a30	41	15	0	0							
+0x140e05a60	60	19	0	0							
+0x140e05aa0	60	19	0	0							
+0x140e05ae0	14	12	0	0							
+0x140e05af0	52	10	0	0							
+0x140e05b30	31	10	0	0							
+0x140e05b50	14	12	0	0							
+0x140e05b60	38	13	0	1		Assigns a qword-array value after sizing from nonzero source limbs, then copies its +0x28 dword					
+0x140e05b90	14	12	0	0							
+0x140e05ba0	14	12	0	0							
+0x140e05bb0	35	13	0	1		Assigns a qword-array value after sizing from nonzero source limbs, then copies its +0x28 dword					
+0x140e05be0	11	12	0	0							
+0x140e05bf0	11	12	0	0							
+0x140e05c00	11	12	0	0							
+0x140e05c10	38	24	0	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x140e05c40	39	24	0	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x140e05c70	12	12	0	0							
+0x140e05c80	12	12	0	0							
+0x140e05c90	59	20	0	0							
+0x140e05d10	70	13	0	1							
+0x140e05d60	95	15	0	0							
+0x140e05f30	31	13	0	2		CryptoPP exception factory: builds the 55-char 'BufferedTransformation: this object doesn't allow input' exception; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e05f50	124	31	0	2		Adjust narrow string capacity while retaining contents, with geometric growth and heap to inline shrink; MSVC std::string counted insertion: checks position, shifts the suffix and handles a source inside the same string					
+0x140e05fd0	99	23	0	3		Buffered object constructor helper; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e06110	37	10	0	0							
+0x140e06140	91	15	0	2		Copies qwords +0x8/+0x10, allocates a +0x18 buffer and copies source bytes with null and capacity checks					
+0x140e06280	54	12	0	1							
+0x140e06380	55	12	0	1							
+0x140e064f0	50	29	0	2		Aligned allocation free: recovers the raw pointer before the aligned address and releases it through the CRT heap; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine					
+0x140e06530	4	10	0	0							
+0x140e06540	31	13	0	2		CryptoPP exception factory: builds the 55-char 'BufferedTransformation: this object doesn't allow input' exception; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e06d40	66	14	0	2		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e06d90	82	36	0	0							
+0x140e06df0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e070e0	52	13	0	2		Frees aligned memory; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e07120	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e07220	118	39	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e07430	97	28	0	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; Raises a C++ exception; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e0781f	34	13	0	2		exception factory: builds the 'CryptoPP: invalid group element' exception (field +0x18 = 4) for the caller to throw; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e07e10	89	16	0	3		atexit registration: registers the handler and returns 0 on success or -1 on failure; thread-safe static init footer: bumps the epoch, publishes it to the guard, releases the lock and wakes the waiters; thread-safe static init header: takes the lock, marks the guard in progress or waits for the other thread					
+0x140e083a0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e08730	28	15	0	0							
+0x140e090e4	57	17	0	3		'', trying to retrieve '' raises the invalid-parameter failure; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e09325	57	17	0	3		'', trying to retrieve '' raises the invalid-parameter failure; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e09c80	52	16	0	0							
+0x140e09cc0	56	12	0	1							
+0x140e0a00e	57	17	0	3		'', trying to retrieve '' raises the invalid-parameter failure; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e0a1d0	13	31	0	0		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x140e0a364	9	10	0	1		Frees memory					
+0x140e0a370	12	10	0	1							
+0x140e0a37c	9	10	0	1		Frees memory					
+0x140e0a388	9	10	0	1		Frees memory					
+0x140e0a394	9	10	0	1		Frees memory					
+0x140e0a3a0	9	10	0	1		Frees memory					
+0x140e0a3ac	9	10	0	0							
+0x140e0a3b8	19	13	0	0							
+0x140e0a3cc	12	10	0	1							
+0x140e0a3d8	19	10	0	1		Frees memory					
+0x140e0a3ec	9	10	0	1		Frees memory					
+0x140e0a3f8	9	10	0	1		Frees memory					
+0x140e0a404	12	12	0	0							
+0x140e0a410	9	10	0	1		Frees memory					
+0x140e0a41c	12	10	0	1		CryptoPP DSA public-key ThisObject serialization: emits the type tag or assigns matching typed state					
+0x140e0a428	19	10	0	1		Frees memory					
+0x140e0a43c	9	10	0	1		scalar deleting destructor: zero byte buffers +0x68/+0x48, destroy +0x18, and free 0x80 bytes on bit 0					
+0x140e0a448	9	10	0	1		Frees memory					
+0x140e0a454	9	10	0	0							
+0x140e0a460	9	10	0	1		Frees memory					
+0x140e0a46c	12	10	0	1		Frees memory					
+0x140e0a478	9	12	0	0							
+0x140e0a484	9	10	0	1		Frees memory					
+0x140e0a490	9	10	0	1							
+0x140e0a49c	19	10	0	1		Frees aligned memory					
+0x140e0a4b0	9	10	0	1		Frees memory					
+0x140e0a4bc	9	10	0	1		Frees memory					
+0x140e0a4c8	12	10	0	1		return true					
+0x140e0a4d4	9	10	0	1		Frees memory					
+0x140e0a4e0	9	12	0	0							
+0x140e0a4ec	9	10	0	1		Frees memory					
+0x140e0a4f8	19	10	0	1		Frees memory					
+0x140e0a50c	19	13	0	0							
+0x140e0a520	9	10	0	1		Frees memory					
+0x140e0a52c	9	10	0	1		Frees memory					
+0x140e0a538	19	10	0	1							
+0x140e0a54c	9	10	0	1		Frees memory					
+0x140e0a558	9	10	0	1		Frees memory					
+0x140e0a564	9	10	0	1		Frees memory					
+0x140e0a570	12	12	0	0							
+0x140e0a57c	12	10	0	1		Serialize or validate ThisObject metadata and assign the matching typed value					
+0x140e0a588	19	10	0	1		Crypto++: 'Modulus' parameter matcher: compares the key name and writes the modulus					
+0x140e0a59c	19	10	0	1		Frees memory					
+0x140e0a5b0	12	10	0	1							
+0x140e0a5bc	12	10	0	1		Frees memory					
+0x140e0a5c8	9	12	0	0							
+0x140e0a5d4	9	10	0	1		Frees memory					
+0x140e0a5e0	9	10	0	1		Frees memory					
+0x140e0a5ec	19	10	0	1		Frees memory					
+0x140e0a600	19	10	0	1							
+0x140e0a614	9	10	0	1		Frees memory					
+0x140e0a620	9	10	0	1		0xd0-byte clone factory: duplicates the byte buffer and inline metadata, returning the interface at +8					
+0x140e0a62c	9	10	0	1		Frees memory					
+0x140e0a638	12	10	0	1		Frees memory					
+0x140e0a644	9	10	0	1		Frees memory					
+0x140e0a650	9	10	0	1		Frees memory					
+0x140e0a65c	9	10	0	1							
+0x140e0a668	9	10	0	1		Frees memory					
+0x140e0a674	19	13	0	0							
+0x140e0a688	19	10	0	1							
+0x140e0a69c	9	12	0	0							
+0x140e0a6a8	19	10	0	1							
+0x140e0a6bc	12	10	0	1							
+0x140e0a6c8	9	10	0	1		Frees memory					
+0x140e0a6d4	19	10	0	1		Frees memory					
+0x140e0a6e8	19	10	0	1		return true					
+0x140e0a6fc	19	13	0	0							
+0x140e0a710	9	10	0	1		D3D12: frees memory					
+0x140e0a71c	12	10	0	1							
+0x140e0a728	12	10	0	1		Frees memory					
+0x140e0a734	9	10	0	1		Destroys the narrow string					
+0x140e0baf0	46	17	0	1		__std_type_info_compare					
+0x140e0c6a0	85	16	0	3		Vulkan result-name map helper; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e0c700	52	13	0	2		Vulkan result-name map helper; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x140e0d270	117	23	0	4		Base component lookup through the component-name index; returns null for a missing or invalid index; Refreshes the table-cache stamp helper; Render inventory item state rectangles and colored grid-cell borders helper; look up the Mods component on an entity					
+0x140e0d2f0	102	30	0	3		Refreshes the table-cache stamp helper; pointer-keyed index lookup: return selected pointer-array object +0x68 or sentinel 0x68 on miss; refreshes the component's table-cache stamp at +0xe8 or +0xf0 and returns the field at +0x28					
+0x140e0d360	14	51	0	0		Refreshes the table-cache stamp helper					
+0x140e0d370	92	28	0	2		Refreshes the table-cache stamp helper; refreshes the component's table-cache stamp at +0xe8 or +0xf0 and returns the field at +0x28					
+0x140e0d570	38	13	0	2		Base component lookup through the component-name index; returns null for a missing or invalid index; Refreshes the table-cache stamp helper					
+0x140e0d7e0	87	20	0	3		Refreshes the table-cache stamp helper; look up the Mods component on an entity; one-time wide-text handoff: copy linked terminated text, invoke the member helper, and set the ready flag					
+0x140e0d840	29	13	0	2		Flask slot update helper; Refreshes the table-cache stamp helper					
+0x140e0d860	71	21	0	3		Refreshes the table-cache stamp helper; drop held item helper					
+0x140e0d950	35	13	0	2		Base component lookup through the component-name index; returns null for a missing or invalid index; Refreshes the table-cache stamp helper					
+0x140e0d980	35	13	0	2		Base component lookup through the component-name index; returns null for a missing or invalid index; Refreshes the table-cache stamp helper					
+0x140e0d9b0	121	27	0	3		Refreshes the table-cache stamp helper; look up the Mods component on an entity; one-time wide-text handoff: copy linked terminated text, invoke the member helper, and set the ready flag					
+0x140e0da30	37	13	0	2		Base component lookup through the component-name index; returns null for a missing or invalid index; Refreshes the table-cache stamp helper					
+0x140e0da60	37	13	0	2		Base component lookup through the component-name index; returns null for a missing or invalid index; Refreshes the table-cache stamp helper					
+0x140e0da90	39	13	0	2		Base component lookup through the component-name index; returns null for a missing or invalid index; Refreshes the table-cache stamp helper					
+0x140e0dac0	121	26	0	5		Refreshes the table-cache stamp helper; chat message formatter and panel dispatcher helper; invokes a stored standard function callback once, clearing the stored callable before invocation; look up the Mods component on an entity					
+0x140e0db40	121	26	0	5		Refreshes the table-cache stamp helper; chat message formatter and panel dispatcher helper; invokes a stored standard function callback once, clearing the stored callable before invocation; look up the Mods component on an entity					
+0x140e0dbc0	80	18	0	2		Refreshes the table-cache stamp helper; look up the Mods component on an entity					
+0x140e0dc10	54	17	0	2		Refreshes the table-cache stamp helper; look up the Mods component on an entity					
+0x140e0dc50	123	27	0	5		Refreshes the table-cache stamp helper; Shared stash withdrawal click handler helper; calls the cache getters of AtlasExiles + ElderGuardians (44 calls) helper; chat message formatter and panel dispatcher helper					
+0x140e0dcd0	61	17	0	2		Refreshes the table-cache stamp helper; look up the Mods component on an entity					
+0x140e0dd10	61	17	0	2		Refreshes the table-cache stamp helper; look up the Mods component on an entity					
+0x140e0dd50	64	21	0	3		Refreshes the table-cache stamp helper; Shared stash withdrawal click handler helper; calls the cache getters of AtlasExiles + ElderGuardians (44 calls) helper					
+0x140e0dd90	61	17	0	2		Refreshes the table-cache stamp helper; look up the Mods component on an entity					
+0x140e0ddd0	96	23	0	4		Refreshes the table-cache stamp helper; Shared stash withdrawal click handler helper; chat message formatter and panel dispatcher helper					
+0x140e0de30	53	17	0	2		Item interaction hint list helper; Refreshes the table-cache stamp helper					
+0x140e0de70	41	16	0	2		'SkillGem' table index lookup through a component's refreshed table cache; Refreshes the table-cache stamp helper					
+0x140e0dea0	95	22	0	3		Refreshes the table-cache stamp helper; look up the Mods component on an entity; one-time wide-text handoff: copy linked terminated text, invoke the member helper, and set the ready flag					
+0x140e0df00	61	17	0	2		Refreshes the table-cache stamp helper; look up the Mods component on an entity					
+0x140e0df40	65	17	0	2		Base component lookup through the component-name index; returns null for a missing or invalid index; Refreshes the table-cache stamp helper					
+0x140e0e100	123	27	0	5		Refreshes the table-cache stamp helper; Shared stash withdrawal click handler helper; chat message formatter and panel dispatcher helper; tests two fixed tags at +0x265 of each +0x28 pointee in a 0x38-byte entry range					
+0x140e0e180	123	27	0	5		Refreshes the table-cache stamp helper; Shared stash withdrawal click handler helper; calls the cache getters of AtlasExiles + ElderGuardians (44 calls) helper; chat message formatter and panel dispatcher helper					
+0x140e0e550	60	17	0	2		Refreshes the table-cache stamp helper; console inventory item panel helper					
+0x140e0e590	101	25	0	4		Refreshes the table-cache stamp helper; look up the Mods component on an entity; one-time wide-text handoff: copy linked terminated text, invoke the member helper, and set the ready flag; paired map-value extraction: scan 0x38-byte entries of types 0x1c/0x1d and map row keys at +0x265					
+0x140e0e600	101	24	0	4		Refreshes the table-cache stamp helper; look up the Mods component on an entity; one-time wide-text handoff: copy linked terminated text, invoke the member helper, and set the ready flag; paired map-value extraction: scan 0x38-byte entries of types 0x1c/0x1d and map row keys at +0x265					
+0x140e0e930	99	22	0	4		invokes a stored standard function callback once, clearing the stored callable before invocation; look up the Mods component on an entity; one-time wide-text handoff: copy linked terminated text, invoke the member helper, and set the ready flag					
+0x140e0e9a0	90	21	0	3		look up the Mods component on an entity; one-time wide-text handoff: copy linked terminated text, invoke the member helper, and set the ready flag					
+0x140e0ec70	58	17	0	2		'SkillGem' table index lookup through a component's refreshed table cache; Refreshes the table-cache stamp helper					
+0x140e0ef60	36	14	0	2		Localized exception constructor: formats a text id with one wide-string argument and stores its UTF-8 message; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e0efc0	99	16	0	2		__std_exception_copy; string copy constructor: copies inline up to 15 bytes or allocates rounded heap storage for longer strings					
+0x140e0f030	107	28	0	3		MSVC vector reallocate-and-insert for four-byte elements, with geometric capacity growth; MSVC vectorized find of a 32-bit value: AVX2 or SSE2 blocks followed by a scalar tail; Nonnegative decimal integer parser: validates wide text and throws dedicated sign and character errors					
+0x140e0f170	39	10	0	1		D3D12: thread-safe static init header					
+0x140e0f1a0	27	12	0	1		Opens the thread-safe static init					
+0x140e0f1c0	27	12	0	1		Opens the thread-safe static init					
+0x140e0f380	39	10	0	1		D3D12: thread-safe static init header					
+0x140e10699	58	27	0	1		wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x140e106d3	92	27	0	2		Frees memory; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x140e1072f	122	30	0	3		CRT invalid parameter no-information failure followed by Watson termination; thunk to free: finds the heap that owns the block and hands it back to that heap's free path; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state	Item filter Import directive handler: validates the path and Optional flag, resolves the file, reports import errors				
+0x140e107a4	126	31	0	3		localized text 0x19af formatter: copy one input wide-string span into the argument list; std::vector<std::wstring> destructor: destroys 0x20-byte strings, frees storage, and clears the pointer triple; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state	Item filter Import directive handler: validates the path and Optional flag, resolves the file, reports import errors				
+0x140e10840	14	471	0	0		Item filter Import directive handler: validates the path and Optional flag, resolves the file, reports import errors					
+0x140e10850	31	11	0	2		0x20-stride vector destructor: cleans scalar vectors at element +8, frees storage and zeroes pointer triple; std::vector<std::wstring> destructor: destroys 0x20-byte strings, frees storage, and clears the pointer triple					
+0x140e110d0	14	10	0	0							
+0x140e110f0	14	10	0	0							
+0x140e11100	14	10	0	0							
+0x140e11570	11	201	0	0		Raises the invalid-parameter failure					
+0x140e11c80	11	306	0	0		uses the MinimapIcons table (35 calls)					
+0x140e128e0	11	557	0	0		Item filter CustomAlertSound handler: checks the sound path exists and reads a volume, 100 by default and capped at 300					
+0x140e12d30	11	207	0	0		Fetches a caption					
+0x140e12e30	19	11	0	1		Item-filter argument parser: reports Too many arguments when another wide token remains					
+0x140e1395f	34	13	0	2		initializes an object with processed ClientStrings text 0x19b4; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e13993	94	24	0	5		Kalguur village helper; Raises the invalid-parameter failure; return the leading pointer-sized field of the supplied object; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e157f0	43	14	0	2		0x20-stride vector destructor: cleans scalar vectors at element +8, frees storage and zeroes pointer triple; std::vector<std::wstring> destructor: destroys 0x20-byte strings, frees storage, and clears the pointer triple					
+0x140e15820	90	21	0	0							
+0x140e15880	47	15	0	2		MSVC ios base destruction helper: honor stream references and release the locale wrapper; Saved Build JSON exporter helper					
+0x140e1d240	91	24	0	2		0x38-byte record vector destructor: destroys wide strings and +0x20 vector storage, then clears header; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e1d390	90	21	0	2		Grows the qword vector; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table					
+0x140e1fa30	31	15	0	1		Append a kind-1 0x28-byte record with a context dword and UTF-8 converted from a counted wide span					
+0x140e1fa50	22	15	0	0							
+0x140e1fa80	31	15	0	1		Append a kind-2 0x28-byte record with a context dword and UTF-8 converted from a counted wide span					
+0x140e1faa2	20	16	0	0							
+0x140e21880	119	27	0	5		0x18-byte entry array teardown: releases referenced handles and clears its descriptor; Frees memory; PassiveTreeExpansionSkills table loader helper; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e219a0	110	26	0	4		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18; Frees memory; GemTags table loader helper; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e21ab0	110	26	0	4		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18; Frees memory; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e21b20	12	10	0	1		Frees memory					
+0x140e21c3d	24	9	0	0							
+0x140e26c30	19	13	0	0							
+0x140e26db0	20	44	0	0		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e27280	66	14	0	2		Vulkan result-name map helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e27350	93	17	0	1		__std_exception_copy					
+0x140e273b0	61	49	0	0		free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e27ec0	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140e27ef0	31	13	0	0							
+0x140e27f10	48	19	0	1		pointer-vector teardown: reverse virtual slot-1 deletion and release of storage outside the +0x18 inline buffer					
+0x140e281e0	12	10	0	1							
+0x140e28370	114	18	0	4		Destroy 0x50-byte record vector with narrow strings at +0x28/+0x8; free and zero backing storage; EOS store offer query completion helper; clears entries via virtual +8/+0 calls, nulls linked +8 fields and resets the entry buffer to inline storage; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e2acb0	91	21	0	3		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; thunk to free: finds the heap that owns the block and hands it back to that heap's free path; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x140e2bdf0	75	15	0	3		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; std::vector<std::wstring> destructor: destroys 0x20-byte strings, frees storage, and clears the pointer triple; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e2c365	121	22	0	5		Game command-line argument builder helper; MSVC wide ostream integer insertion helper					
+0x140e2fb28	82	18	0	5		Byte string append-and-move helper: appends terminated text to the second argument and moves it into the output; Byte string prepend-and-move helper: inserts terminated text at the front and moves the result to the output; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e30ea0	9	9	0	0		empty `ret` (no-op slot)					
+0x140e30ec0	16	12	0	0							
+0x140e322c5	35	13	0	2		std::runtime_error constructor: copies an owning message with __std_exception_copy; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e322e8	35	13	0	2		std::runtime_error constructor: copies an owning message with __std_exception_copy; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e3247b	19	14	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x140e339d0	56	18	0	2		shuts down and destroys four thread groups then frees their backing allocations; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e33a80	52	13	0	4		Reverse-drain ring entries through virtual +0x20, free all aligned slots, and release the ring allocation; empty `ret` (no-op slot); narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; owned-state vector cleanup: destroy each entry, free storage and clear three pointers					
+0x140e33ac0	34	27	0	0							
+0x140e34286	11	10	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x140e34f6c	18	14	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x140e35250	16	14	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x140e35410	44	20	0	1		throws the vector length error after building the standard length-error object					
+0x140e35440	111	25	0	1		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140e354c0	31	15	0	1		Reports through the event bus					
+0x140e354e0	103	24	0	1		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140e35560	9	10	0	1		Run queued callbacks, decrement completion counters, and propagate wakeups until no work remains					
+0x140e35570	32	16	0	0							
+0x140e355c0	14	10	0	0							
+0x140e35b60	43	15	0	2		throws the vector length error after building the standard length-error object					
+0x140e35b90	111	25	0	1		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140e35c00	17	10	0	1							
+0x140e36270	52	13	0	2		allocator tracker destructor: unlinks it and logs "[MEMORY] Warning: leaks in allocator '<name>'" when +0x10 is nonzero; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e36aa0	108	27	0	1		aligned allocation: takes the per-thread heap and the size and hands them to the aligned allocator					
+0x140e37931	35	13	0	2		std::runtime_error constructor: copies an owning message with __std_exception_copy; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e37f34	86	22	0	6		Byte string append-and-move helper: appends terminated text to the second argument and moves it into the output; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; Trade search result entry parser helper; std::runtime_error constructor: copies an owning message with __std_exception_copy					
+0x140e3812c	105	23	0	7		Byte string append-and-move helper: appends terminated text to the second argument and moves it into the output; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; Trade search result entry parser helper; return the leading pointer-sized field of the supplied object					
+0x140e38258	10	11	0	0							
+0x140e38262	17	11	0	0							
+0x140e382ac	10	11	0	0							
+0x140e382b6	17	11	0	0							
+0x140e38a80	35	11	0	2		MSVC scalar vector storage cleanup: free the allocation and clear the pointer triplet; thread-safe singleton accessor helper					
+0x140e39370	99	24	0	1		CRT invalid parameter helper					
+0x140e3aa20	69	21	0	0							
+0x140e3ab53	100	50	0	0							
+0x140e3ce00	8	10	0	0							
+0x140e3cec0	14	10	0	0							
+0x140e3ced0	8	10	0	0							
+0x140e3cee0	14	10	0	0							
+0x140e3cef0	8	10	0	0							
+0x140e3cfb0	14	10	0	0							
+0x140e3cfc0	8	10	0	0							
+0x140e3cfd0	55	14	0	1		wstring assign from a wide literal: keeps up to 7 characters inline, otherwise allocates and copies					
+0x140e3d010	14	10	0	0							
+0x140e3d020	8	10	0	0							
+0x140e3d030	55	14	0	1		wstring assign from a wide literal: keeps up to 7 characters inline, otherwise allocates and copies					
+0x140e3d070	14	10	0	0							
+0x140e3d080	8	10	0	0							
+0x140e3d090	55	14	0	1		wstring assign from a wide literal: keeps up to 7 characters inline, otherwise allocates and copies					
+0x140e3d0d0	14	10	0	0							
+0x140e3d0e0	8	10	0	0							
+0x140e3d0f0	55	14	0	1		wstring assign from a wide literal: keeps up to 7 characters inline, otherwise allocates and copies					
+0x140e3d130	14	10	0	0							
+0x140e3d140	8	10	0	0							
+0x140e3d150	55	14	0	1		wstring assign from a wide literal: keeps up to 7 characters inline, otherwise allocates and copies					
+0x140e3d190	14	10	0	0							
+0x140e3d1a0	8	10	0	0							
+0x140e3d1b0	88	23	0	1		Wide string push_back: appends one UTF-16 character, grows capacity when full, and preserves a terminator					
+0x140e3d210	14	10	0	0							
+0x140e3ec6c	11	10	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x140e3f7f0	17	10	0	1							
+0x140e4029b	100	30	0	6		appends the wide string to the builder at +0x68 and returns this; error object constructor: installs the error vtable and moves the message string into the object; error wrapper constructor: copy source wide text, initialize the error base, and install its own vtable; initialize an empty pointer pair and return its address					
+0x140e40bb0	41	13	0	2		iostream failure handling: on a null +0x8 helper result sets failbit and throws masked ios_base failure					
+0x140e41e50	12	32	0	0		aligned allocation helper					
+0x140e41e60	105	22	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table					
+0x140e420c0	21	16	0	0							
+0x140e479f0	35	11	0	2		Frees memory; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e47e00	79	20	0	3		0x48-stride vector teardown: range cleanup, checked aligned free and pointer-triple reset; MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e47e50	20	44	0	0		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e48310	99	25	0	2		Invokes callbacks for a fetched item, retrying when its +0x64 reference count drops to zero; throws the vector length error after building the standard length-error object					
+0x140e48380	22	11	0	0							
+0x140e483b0	68	26	0	2		Invokes callbacks for a fetched item, retrying when its +0x64 reference count drops to zero; throws the vector length error after building the standard length-error object					
+0x140e48400	111	25	0	1		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140e48790	12	25	0	0		MSVC STL helper					
+0x140e49b10	15	10	0	1							
+0x140e4c039	126	27	0	10		MSVC STL helper; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer; MSVC wide stringstream str getter: extracts text from the embedded stringbuf at +0x18 into the output string					
+0x140e4c3f0	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140e4ffad	43	18	0	2		?_Throw_parallelism_resources_exhausted@std@@YAXXZ helper; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e52d61	95	22	0	6		Byte string append-and-move helper: appends terminated text to the second argument and moves it into the output; Byte string prepend-and-move helper: inserts terminated text at the front and moves the result to the output; throws a C++ exception helper; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e52dc0	95	22	0	6		Byte string append-and-move helper: appends terminated text to the second argument and moves it into the output; Byte string prepend-and-move helper: inserts terminated text at the front and moves the result to the output; throws a C++ exception helper; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e57440	50	23	0	1		[DOWNLOAD] cache GC: if the Download directory exists, runs the cache pass inside a timed scope					
+0x140e57480	9	10	0	1		Frees memory					
+0x140e57c70	9	9	0	0		empty `ret` (no-op slot)					
+0x140e57c80	40	18	0	0							
+0x140e57cd0	9	24	0	0		block and frees its header-aligned allocation with accounting helper					
+0x140e57ce0	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140e57d10	56	18	0	2		destroys a nested allocator block and frees its header-aligned allocation with accounting; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e57db0	34	11	0	2		allocator tracker destructor: unlinks it and logs "[MEMORY] Warning: leaks in allocator '<name>'" when +0x10 is nonzero; block and frees its header-aligned allocation with accounting helper					
+0x140e57de0	31	11	0	2		Allocator cleanup: frees header-backed blocks in vector +0x38, releases its storage and destroys the tracker; Frees memory					
+0x140e581b0	46	17	0	2		Frees memory; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e581e0	46	17	0	2		aggregate destructor: frees accounted vectors +0x110/+0xf8/+0xd8 and destroys eight 0x18-byte elements; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e58800	18	11	0	0							
+0x140e58820	75	24	0	0							
+0x140e58900	18	11	0	0							
+0x140e58920	73	24	0	0							
+0x140e58c40	52	13	0	2		Allocator cleanup: frees header-backed blocks in vector +0x38, releases its storage and destroys the tracker; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e58c80	52	13	0	2		allocator tracker destructor: unlinks it and logs "[MEMORY] Warning: leaks in allocator '<name>'" when +0x10 is nonzero; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e59030	52	13	0	2		allocator tracker destructor: unlinks it and logs "[MEMORY] Warning: leaks in allocator '<name>'" when +0x10 is nonzero; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e59250	70	17	0	0							
+0x140e5ae70	19	43	0	0		free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e5b520	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e5b550	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e5b580	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e5e1f0	53	19	0	1		Walk eligible shared entries with an optional cached 32-or-64 item limit					
+0x140e5e400	57	17	0	0							
+0x140e5e440	58	25	0	0							
+0x140e5e490	51	21	0	2		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x140e5e4d0	22	11	0	0							
+0x140e5e500	52	20	0	2		Allocates aligned memory; Copies a wide path, stores its last-access FILETIME, and records a path-derived value					
+0x140e5e540	22	11	0	0							
+0x140e5e570	9	10	0	1		Raises the invalid-parameter failure					
+0x140e5e580	22	11	0	0							
+0x140e5e5b0	88	24	0	1		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks					
+0x140e5e610	22	11	0	0							
+0x140e5e640	9	10	0	1		Allocates aligned memory					
+0x140e5e650	32	16	0	0							
+0x140e60ba0	45	17	0	0							
+0x140e640a8	35	13	0	2		std::runtime_error constructor: copies an owning message with __std_exception_copy; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e6896f	1	20	0	0							
+0x140e696a0	57	16	0	1		Reports through the event bus					
+0x140e6b260	108	27	0	0							
+0x140e6b4e0	93	27	0	2							
+0x140e6b5f0	121	23	0	3							
+0x140e6b670	22	11	0	0							
+0x140e6b6a0	51	14	0	1							
+0x140e6b6e0	22	11	0	0							
+0x140e6b710	21	13	0	2		Shader: reaches the table cache; static initializer: zeroes the 0x110-byte global block, sets 1.0 floats and the 0xffff sentinel, registers atexit					
+0x140e6b730	14	10	0	0							
+0x140e6b800	22	11	0	0							
+0x140e6b8c0	21	11	0	0							
+0x140e6b8e0	11	10	0	0							
+0x140e6b8f0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e6bb30	52	13	0	2		Returns the thread-safe singleton; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e6c0e0	94	22	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e6c140	60	19	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e6c180	28	16	0	0							
+0x140e6d810	113	23	0	0							
+0x140e6db10	52	14	0	2		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e6dd60	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e6e280	17	12	0	0							
+0x140e6ed70	60	19	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e6edb0	28	16	0	0							
+0x140e6f1e0	60	19	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e6f220	28	16	0	0							
+0x140e6f7f0	52	13	0	2		Destructor: release shared owners +0x198/+0x1a8/+0x1b8, free non-inline +0x120 storage and restore base table; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e70b40	86	20	0	2		destroy 0x18-stride rows by freeing pointer +0x10 in reverse; free backing unless inline at +0x18; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e71ca0	60	19	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e71ce0	28	16	0	0							
+0x140e721d0	60	19	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e72210	28	16	0	0							
+0x140e72470	13	43	0	0		free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e72750	4	15	0	0							
+0x140e75e00	23	13	0	0							
+0x140e763d0	6	9	0	0							
+0x140e76610	62	20	0	0							
+0x140e767d0	118	23	0	1							
+0x140e76850	125	24	0	2		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table					
+0x140e768d0	52	26	0	0							
+0x140e77100	14	11	0	0							
+0x140e78db0	9	34	0	0		thread-safe singleton accessor helper					
+0x140e7a48c	1	13	0	0							
+0x140e7ddd0	10	64	0	0		Vulkan: reports through the event bus					
+0x140e84fc0	10	61	0	0		Reports through the event bus					
+0x140e8a990	51	16	0	1		thread-safe singleton accessor helper					
+0x140e8ab50	8	12	0	0							
+0x140e8ab60	8	9	0	0							
+0x140e8abf0	114	24	0	1							
+0x140e8b3f0	85	35	0	0							
+0x140e8b450	49	12	0	0							
+0x140e8b520	23	17	0	0							
+0x140e8b540	24	12	0	0							
+0x140e8b560	11	9	0	0							
+0x140e8c350	24	12	0	1		[D3D12] ResizeBuffers wrapper: stores w/h at +0x9c/+0xa0, calls swap-chain ResizeBuffers via vtable +0x68 and logs it					
+0x140e8ca50	78	34	0	0							
+0x140e8cc60	7	9	0	0							
+0x140e8cc70	7	9	0	0							
+0x140e8cc80	53	17	0	0							
+0x140e8e230	8	9	0	0							
+0x140e8e240	29	10	0	1		Convert Vulkan result codes into symbolic narrow strings					
+0x140e8e2b0	19	15	0	0							
+0x140e8e320	20	15	0	0		Vulkan result-name map helper					
+0x140e905a0	44	12	0	1		event fanout helper					
+0x140e90640	14	10	0	0							
+0x140e90650	7	9	0	0							
+0x140e90660	7	9	0	0							
+0x140e90670	7	9	0	0							
+0x140e90680	23	17	0	0							
+0x140e906a0	8	9	0	0							
+0x140e906b0	11	9	0	0							
+0x140e90c9e	15	12	0	1		Raises a C++ exception					
+0x140e90cad	15	12	0	1		Raises a C++ exception					
+0x140e90db0	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140e9208a	15	12	0	1		Raises a C++ exception					
+0x140e92115	109	20	0	3		MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; Reports through the event bus; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e92569	103	20	0	3		MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; Reports through the event bus; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e92a40	36	15	0	1		Recreates the Vulkan swapchain and its render target and presentation semaphores					
+0x140e92e30	31	12	0	0							
+0x140e92e4f	31	12	0	0							
+0x140e92fdd	2	23	0	0							
+0x140e92ff0	20	12	0	0							
+0x140e9350a	15	12	0	1		Raises a C++ exception					
+0x140e93712	15	12	0	1		Raises a C++ exception					
+0x140e93b14	9	10	0	1		Frees memory					
+0x140e93b20	9	15	0	0							
+0x140e94ad0	52	14	0	0							
+0x140e950d0	16	13	0	1		Fills memory					
+0x140e950e0	12	12	0	1		Fills memory					
+0x140e9609f	33	13	0	2		std::runtime_error constructor: copies an owning message with __std_exception_copy; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e96948	11	10	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x140e96a20	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e97050	57	17	0	0							
+0x140e97090	61	23	0	0							
+0x140e97cb2	53	16	0	3		MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; reports an unrecognised exception through the event bus; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e97d90	52	13	0	2		D3D12: thread-safe singleton accessor; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e97dd0	73	11	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140e97e80	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140e98070	125	16	0	1		Swap-chain resize: client/monitor-sized ResizeBuffers at vtable +0x68, failure logs 'Failed to resize swap chain'					
+0x140e980f0	12	9	0	0							
+0x140e981d0	83	14	0	2							
+0x140e983c0	11	9	0	0							
+0x140e983d0	122	25	0	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x140e98450	44	12	0	2		wait for qword +0x140 to reach zero while holding mutex +0x148					
+0x140e98480	12	10	0	1							
+0x140e987d0	82	15	0	1							
+0x140e98d10	73	24	0	1		Murmur hash of a byte range helper					
+0x140e98d70	68	23	0	1		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator					
+0x140e99d30	71	15	0	3		Returns the thread-safe singleton; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140e99d80	107	29	0	0							
+0x140e99e50	123	22	0	3							
+0x140e9bb10	23	15	0	0							
+0x140e9e207	49	15	0	3		MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; Reports through the event bus; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140e9ef30	39	12	0	3		GPU queue synchronization helper					
+0x140e9f1d0	8	9	0	0							
+0x140e9f1e0	11	9	0	0							
+0x140e9f1f0	16	9	0	0							
+0x140e9fa70	74	14	0	1		tracked byte-buffer grower, tag 0x0011: preserves live length and uses double capacity plus the supplied extra					
+0x140ea0460	27	11	0	2		GPU queue synchronization: signals optional +0x308, waits on +0x300, then signals +0x300 for final handling					
+0x140ea05e0	32	15	0	0							
+0x140ea0b20	13	52	0	0		Owned-object destructor: releases 0x20-byte entries and the +0xe8 object, then frees its accounted allocation					
+0x140ea0b30	13	34	0	0		Destructor frees header-backed +0x1280 storage unless inline at +0x1298, then frees the object itself					
+0x140ea0c20	13	42	0	0		deletes an object after freeing its +0x9f0 buffer, releasing its +0x9c0 interface and cleaning its +0x8 member					
+0x140ea0c90	80	22	0	2		Header-list disposer: cleans each node's +0x38 chain and +0x10 object, then frees the nodes and header; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ea0ce0	47	17	0	2		D3D12 render device ctor helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ea0e80	84	23	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ea1c80	36	16	0	0							
+0x140ea1d40	93	24	0	2		free: finds the heap that owns the block and hands it back to that heap's free path; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x140ea24a0	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140ea2550	9	35	0	0		Frees header-aligned linked blocks after nulling the tail link, then releases the chain header					
+0x140ea2b80	60	19	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ea2f60	60	19	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ead2d0	77	11	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140ead320	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140ead350	109	21	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140eae370	126	29	0	3		Vulkan helper; qword-vector fill: reuse the current range or replace it with an aligned allocation of the requested size					
+0x140eae3f0	32	11	0	2		Container cleanup: frees the +0x18 buffer and chain nodes with three 0x20-byte fields, then the +8 owner; vector destructor with per-entry callback and tracked allocation release					
+0x140eae410	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140eae4e0	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140eaf340	8	9	0	0							
+0x140eaf350	86	27	0	3		D3D12 diagnostic builder helper					
+0x140eaf5a0	46	18	0	0							
+0x140eb0450	52	13	0	2		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140eb0490	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140eb04c0	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140eb04f0	91	24	0	2		destroy 0x20-byte narrow-string vector, free accounted backing and reset pointer triple; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140eb3997	11	9	0	0							
+0x140eb44ef	40	16	0	1		ground fxgraph list ctor helper					
+0x140eb4540	101	23	0	2		Vulkan: [VULKAN] ReinitSwapChain; Vulkan: waits on one fence with vk::Device::waitForFences					
+0x140eb60a0	11	9	0	0							
+0x140eb60b0	16	9	0	0							
+0x140eb6730	29	13	0	1		Vulkan: waits for the device to go idle with vk::Device::waitIdle before the swapchain is rebuilt					
+0x140eb6840	8	9	0	0							
+0x140eb68e0	102	27	0	3		CRT invalid parameter no-information failure followed by Watson termination; descriptor set build helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140eb6ab0	102	27	0	3		CRT invalid parameter no-information failure followed by Watson termination; Vulkan helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140eb6c90	56	15	0	0							
+0x140eb6da0	13	33	0	0		owner cleanup: invokes callbacks at +0x270, +0x248 and +0x258 for nonnull handles, then frees its aligned block					
+0x140eb6ed0	47	17	0	2		Vulkan render device constructor helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140eb6f00	13	37	0	0		destroys the +0x2d0 critical section, invokes two +0x2b0 callbacks, and frees adjusted object storage					
+0x140eb7180	56	15	0	0							
+0x140eb7230	54	17	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140eb7b98	11	10	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x140eba030	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ebb820	112	25	0	2		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ebcf70	8	10	0	0							
+0x140ebd050	57	17	0	0							
+0x140ebd090	61	23	0	0							
+0x140ebd0d0	11	10	0	0							
+0x140ebd0e0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ebd1e0	66	14	0	2		Frees memory; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ebd310	66	14	0	2		Frees memory; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ebd5f0	60	19	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ebd8a0	52	13	0	2		three-buffer teardown helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ebda00	26	14	0	0							
+0x140ebda20	12	9	0	0							
+0x140ebda30	8	9	0	0							
+0x140ebda40	7	9	0	0							
+0x140ebda50	8	9	0	0							
+0x140ebe5a0	88	32	0	0							
+0x140ebf747	48	15	0	3		MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; Reports through the event bus; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140ec1a30	52	13	0	2		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ec1a70	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140ec1ea0	8	9	0	0							
+0x140ec3260	59	14	0	2		D3D12: frees memory; Frees memory					
+0x140ec32a0	85	28	0	0							
+0x140ec3420	12	11	0	1		D3D12: frees memory					
+0x140ec47d0	44	13	0	0							
+0x140ec4800	58	13	0	0							
+0x140ec4840	20	15	0	0							
+0x140ec4a40	116	30	0	0							
+0x140ec53d0	79	22	0	2		Destructor frees +0x118 storage, cleans containers at +0xd8/+0x98 and releases the leading object via virtual +0x10; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ec6d90	73	20	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ec6de0	51	15	0	0							
+0x140ec6e20	8	9	0	0							
+0x140ec7250	60	19	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ec7bd0	31	11	0	2		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18; MSVC STL helper					
+0x140ec9740	123	24	0	1							
+0x140ec9df0	41	13	0	2		Linked-block allocator: 0x40000-byte payload blocks with an 8-byte length header per request					
+0x140eca090	52	20	0	1		Linked-block allocator: 0x40000-byte payload blocks with an 8-byte length header per request					
+0x140ecb240	78	17	0	1		Linked-block allocator: 0x40000-byte payload blocks with an 8-byte length header per request					
+0x140ecb290	85	19	0	1		Linked-block allocator: 0x40000-byte payload blocks with an 8-byte length header per request					
+0x140ecb2f0	71	16	0	1		Linked-block allocator: 0x40000-byte payload blocks with an 8-byte length header per request					
+0x140ecbd70	50	16	0	1		frees and zeroes three accounted buffer triples at +0x30, +0x18 and +0					
+0x140ecc110	12	9	0	0							
+0x140ecc120	8	9	0	0							
+0x140ecc130	50	21	0	0							
+0x140ecc170	50	22	0	0							
+0x140ecc1b0	59	19	0	0							
+0x140ecc1f0	60	19	0	0							
+0x140ecd6e0	119	22	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ecdef0	86	20	0	2		32-byte-record inline-vector cleanup: calls table +0x288 for live records, then frees external storage; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ed1870	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140ed18a0	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140ed2280	108	27	0	0							
+0x140ed26f0	80	17	0	0							
+0x140ed2ae0	8	10	0	0							
+0x140ed2af0	49	15	0	1							
+0x140ed4080	63	14	0	0							
+0x140ed40c0	71	14	0	0							
+0x140ed4110	55	14	0	0							
+0x140ed4c20	23	12	0	0							
+0x140ed4d00	40	12	0	0							
+0x140ed4d30	79	22	0	2		aligned allocation helper; free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140edf6c0	86	20	0	2		Scalar deleting destructor helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140edf720	54	17	0	1		Scalar deleting destructor helper					
+0x140edfb10	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140edfb40	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140edfb70	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140edfba0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140edfc40	28	16	0	0							
+0x140edfc60	60	19	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140edfca0	12	9	0	0							
+0x140ee0020	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ee01a0	52	17	0	0							
+0x140ee02d0	102	13	0	0							
+0x140ee08b0	102	13	0	0							
+0x140ee0a10	52	17	0	0							
+0x140ee0b40	102	13	0	0							
+0x140ee0e80	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ee0fb0	117	28	0	0							
+0x140ee12a0	70	11	0	0							
+0x140ee1470	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ee1f50	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140ee38d0	9	26	0	0		MSVC STL helper					
+0x140ee3ef0	9	26	0	0		MSVC STL helper					
+0x140ee5bc0	60	21	0	0							
+0x140ee6400	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ee6ec0	11	10	0	0							
+0x140ee6ed0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ee7010	8	9	0	0							
+0x140ee7020	9	10	0	1		DXGI adapter enumerator: logs 'Enumerated adapter: ' and appends ' (#%d)' when adapter names collide					
+0x140ee7bc0	109	34	0	2							
+0x140ee83e0	53	21	0	1		display list refresher: formats adapter and monitor names with '{} - {}' and hexadecimal IDs					
+0x140ee8420	67	24	0	1		display list refresher: formats adapter and monitor names with '{} - {}' and hexadecimal IDs					
+0x140ee8470	109	30	0	1		display list refresher: formats adapter and monitor names with '{} - {}' and hexadecimal IDs					
+0x140ee8e50	19	43	0	0		free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ee9bc0	28	16	0	0							
+0x140ee9be0	60	19	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ee9c20	96	21	0	2		Destroys the array elements; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140ee9c80	17	35	0	0							
+0x140ee9ca0	12	10	0	1							
+0x140eea130	33	10	0	1		MSVC array destructor iterator: invoke the supplied destructor on elements in reverse order					
+0x140eea160	17	10	0	1							
+0x140eea32c	12	10	0	1		scalar deleting destructor: releases three 0x10-byte descriptors at +0x240, optionally frees the 0x278-byte object					
+0x140eea340	12	10	0	1		DXGI: 'Failed to Map' reports through the event bus					
+0x140eea350	12	10	0	1							
+0x140eea464	12	10	0	1		scalar deleting destructor: finalizes +0x1a0 object and +0x118 base, then conditionally frees 0x1a8 bytes					
+0x140eea470	96	21	0	2		releases a contiguous array's storage and clears its pointer header, checking large-allocation alignment; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140eea4d0	11	10	0	0							
+0x140eeada0	115	19	0	1							
+0x140ef1080	97	31	0	1							
+0x140ef10f0	106	31	0	1							
+0x140ef1340	114	35	0	1							
+0x140efe180	16	10	0	1		BC6H signed/unsigned block decoder to sixteen float RGBA texels					
+0x140efe190	16	10	0	1		BC6H signed/unsigned block decoder to sixteen float RGBA texels					
+0x140efe1a0	10	10	0	1							
+0x140efe1b0	10	10	0	1							
+0x140efeff4	31	39	0	0							
+0x140eff4e0	31	39	0	0							
+0x140f060e0	25	18	0	0							
+0x140f0dcd0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140f0dd90	28	16	0	0							
+0x140f0ddb0	60	19	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140f0ddf0	28	16	0	0							
+0x140f0de10	60	19	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140f0de50	28	16	0	0							
+0x140f0de70	60	19	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140f0deb0	12	10	0	1		DXGI: 'Failed to Map' reports through the event bus					
+0x140f0dec0	12	10	0	1							
+0x140f0e500	52	13	0	2		scalar deleting destructor helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140f0e940	35	13	0	2		std::runtime_error constructor: copies an owning message with __std_exception_copy; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x140f0f464	12	10	0	1		Frees memory					
+0x140f0f470	12	10	0	1		Frees memory					
+0x140f0f47c	12	10	0	1		Frees memory					
+0x140f11420	84	26	0	2		event fanout helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140f12260	25	10	0	0							
+0x140f12430	30	12	0	1		DescriptorSetD3D12 free: index from pointer offset, erases debug map entry, frees range; 'Free non-allocated descriptor'					
+0x140f12810	36	12	0	1		DescriptorSetD3D12 free: index from pointer offset, erases debug map entry, frees range; 'Free non-allocated descriptor'					
+0x140f176b0	11	10	0	0							
+0x140f176c0	8	9	0	0							
+0x140f176d0	12	9	0	0							
+0x140f17c00	102	20	0	0							
+0x140f17f20	52	13	0	2		Destructor: frees non-inline +0x128 storage and releases ownership at +0x120 and +0x110; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140f18030	52	17	0	0							
+0x140f18070	86	13	0	1							
+0x140f184b0	52	17	0	0							
+0x140f184f0	102	15	0	1							
+0x140f185f0	82	12	0	1							
+0x140f18740	77	14	0	1							
+0x140f18820	74	14	0	1							
+0x140f18930	124	27	0	1		tracked byte-buffer grower, tag 0x0011: preserves live length and uses double capacity plus the supplied extra					
+0x140f18b60	127	27	0	1		tracked byte-buffer grower, tag 0x0011: preserves live length and uses double capacity plus the supplied extra					
+0x140f1a5b8	11	10	0	1		indexed error throw helper: select table-driven error data, construct an exception, and throw it					
+0x140f1a890	8	10	0	0							
+0x140f1a8a0	57	17	0	0							
+0x140f1a8e0	61	23	0	0							
+0x140f1d960	13	23	0	0		counted lock release: decrements the count at +0x4c and unlocks at +0x10 when it reaches zero					
+0x140f1d970	16	15	0	0							
+0x140f1eda0	21	12	0	0							
+0x140f1edc0	5	9	0	0							
+0x140f1edd0	85	16	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140f1f2a0	52	24	0	0							
+0x140f1f2e0	8	9	0	0							
+0x140f1f2f0	45	15	0	1							
+0x140f1f800	65	16	0	1		Resizes a 0x20-byte-element buffer with minimum eight capacity and 1.5-times geometric growth					
+0x140f1f850	21	12	0	1							
+0x140f1f870	27	13	0	1							
+0x140f1f890	58	16	0	0							
+0x140f208d0	8	9	0	0							
+0x140f208e0	16	9	0	0							
+0x140f208f0	15	10	0	0							
+0x140f20900	4	9	0	0							
+0x140f20cc0	23	12	0	0							
+0x140f21980	41	19	0	0							
+0x140f219b0	34	19	0	0							
+0x140f219e0	23	15	0	0							
+0x140f21a00	5	9	0	0							
+0x140f21a10	5	10	0	0							
+0x140f21a20	60	16	0	0							
+0x140f225c0	65	16	0	1							
+0x140f22610	9	21	0	0		FireNovaOnKill action constructor helper					
+0x140f23ed0	52	13	0	2		Scalar deleting destructor helper; thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140f24d10	59	20	0	0							
+0x140f24d50	13	17	0	0							
+0x140f24d60	35	22	0	0							
+0x140f24fc0	33	12	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x140f24ff0	58	16	0	0							
+0x140f25610	78	20	0	0							
+0x140f256d0	31	10	0	1		tracked aligned allocator: add a power-of-two prefix, store a 16-byte header and return the payload					

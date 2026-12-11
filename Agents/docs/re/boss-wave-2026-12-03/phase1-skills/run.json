@@ -1,0 +1,11 @@
+{
+ "binary_sha256": "f98b0d4dbdb4a7a19859fa210eea4012e6ed5a7e7046fed94db3e7ecc947c060",
+ "text_sha256": "ba8ebaaebcff04e758d80e517c1906d605ebaa01fe5a6582c74d7b81b08df8bb",
+ "build": "3.29.3c (build 327984, by code section)",
+ "image_base_preferred": "0x140000000",
+ "pdata_entries": 148967,
+ "pdata_chained": 44271,
+ "pdata_roots": 104696,
+ "started_utc": "2026-12-03T01:20:00Z",
+ "note": "Phase 1 of the boss wave (monster skills / GrantedEffects). Read with scripts/re/naming/evidence.py and scripts/re/re_db_decomp.py over data/decomp.db; the client tables came from F:/local exile/data/client.db. Addresses are VAs at the preferred base."
+}

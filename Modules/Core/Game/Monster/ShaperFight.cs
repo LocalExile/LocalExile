@@ -39,6 +39,7 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
     // during Bullet Hell and Shaper fight dialogue.
     uint zanaId, zanaBubbleFx;
     bool zanaSpawned, halfSpoken, quarterSpoken;
+    string? consumedTuneTestId;
     (int X, int Y) zanaBubbleAt;
     bool zanaBubbleActive;
 
@@ -145,6 +146,15 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         var target = watchers.MinBy(p => Distance(pos, p.Walk.Position(now)))!;
         var playerAt = target.Walk.Position(now);
         double distance = Distance(pos, playerAt);
+        var test = BossSkillTuning.PendingTest;
+        if (test is not null && test.Id != consumedTuneTestId)
+        {
+            consumedTuneTestId = test.Id;
+            Console.WriteLine($"[boss-tuning] Shaper 0x{id:x} consuming one-shot skill {test.Skill}");
+            if (test.Skill == "beam") await Beam(target, playerAt, now, calibrationTest: true);
+            else await FlickerSlam(player, playerAt, now, calibrationTest: true);
+            return;
+        }
 
         if (distance <= Variety.AttackRange + 1 && now >= nextMelee)
         {
@@ -187,30 +197,67 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
     }
 
     /// <summary>Fixes the Celestial Beam's source and aim at cast time, then deals its typed degeneration along that line.</summary>
-    async Task Beam(Player player, (int X, int Y) at, double now)
+    async Task Beam(Player player, (int X, int Y) at, double now, bool calibrationTest = false)
     {
+        var tune = BossSkillTuning.Beam;
+        double seconds = tune.ActionSeconds ?? 3;
+        var origin = boss.Walk.Position(now);
+        beamStart = ((int)Math.Round(origin.X + tune.StartOffsetX), (int)Math.Round(origin.Y + tune.StartOffsetY));
+        double dx = at.X + tune.EndOffsetX - beamStart.X;
+        double dy = at.Y + tune.EndOffsetY - beamStart.Y;
+        double angle = Math.Atan2(dy, dx) + tune.AimAngleOffsetDegrees * Math.PI / 180;
+        double distance = Math.Max(1, Math.Sqrt(dx * dx + dy * dy) + tune.AimDistanceOffsetCells);
+        beamEnd = ((int)Math.Round(beamStart.X + Math.Cos(angle) * distance),
+            (int)Math.Round(beamStart.Y + Math.Sin(angle) * distance));
         beamDamage = AtlasBosses.DamageOverTime(player, AtlasBosses.CelestialBeamEffect, boss.Level);
-        beamStart = boss.Walk.Position(now);
-        beamEnd = at;
         beamExposure.Clear();
-        beamUntil = now + 3;
-        beamNextTick = now + 0.6;
-        SwingWith(player, Attack(player, AtlasBosses.CelestialBeamEffect) with { NoContact = true }, AtlasBosses.CelestialBeamEffect);
-        await Effect(player, beamEnd, AtlasBosses.CelestialBeamArt, 3.6, 1.6f);
+        beamUntil = now + seconds;
+        beamNextTick = now + Math.Min(0.6, seconds / 2);
+        int animationEffect = BossSkillTuning.AnimationEffect(boss, AtlasBosses.CelestialBeamEffect, tune.AnimationEffect);
+        var attack = Attack(player, AtlasBosses.CelestialBeamEffect);
+        var visual = animationEffect != AtlasBosses.CelestialBeamEffect ? Attack(player, animationEffect) : attack;
+        attack = visual with
+        {
+            Damage = attack.Damage,
+            NoContact = true,
+            Seconds = seconds,
+            AimCell = beamEnd,
+        };
+        SwingWith(player, attack, AtlasBosses.CelestialBeamEffect,
+            updateSkillRecord: tune.ActionSeconds is not null, traceTuning: calibrationTest);
+        await Effect(player, beamEnd, AtlasBosses.CelestialBeamArt, tune.EffectSeconds ?? seconds + 0.6, 1.6f,
+            rotation: (float)angle);
     }
 
     /// <summary>The flicker slam: the Shaper vanishes, reappears beside the player and slams the ground (a 9 unit area,
     /// its physical damage 1.4x the melee's).</summary>
-    async Task FlickerSlam(Player player, (int X, int Y) playerAt, double now)
+    async Task FlickerSlam(Player player, (int X, int Y) playerAt, double now, bool calibrationTest = false)
     {
+        var tune = BossSkillTuning.FlickerSlam;
         var pos = boss.Walk.Position(now);
-        await Effect(player, pos, AtlasBosses.FlickerSlamDisappearArt, 1.2);
-        var to = Landing(player, playerAt);
+        await Effect(player, pos, AtlasBosses.FlickerSlamDisappearArt, tune.DisappearSeconds);
+        var to = tune.LandingDistanceCells is not null || tune.LandingAngleOffsetDegrees is not null
+            ? Landing(player, playerAt, tune.LandingDistanceCells ?? 6, tune.LandingAngleOffsetDegrees ?? 0)
+            : Landing(player, playerAt);
         await Teleport(player, to, now);
-        await Effect(player, to, AtlasBosses.FlickerSlamAppearArt, 1.2);
+        await Effect(player, to, AtlasBosses.FlickerSlamAppearArt, tune.AppearSeconds);
         var slam = Attack(player, AtlasBosses.FlickerSlamEffect);
-        await Effect(player, boss.Walk.Position(now), AtlasBosses.FlickerSlamArt, 2.5);
-        SwingWith(player, slam with { Damage = slam.Damage.Scale(1.4) }, AtlasBosses.FlickerSlamEffect, area: true, radius: 9);
+        int animationEffect = BossSkillTuning.AnimationEffect(boss, AtlasBosses.FlickerSlamEffect, tune.AnimationEffect);
+        var slamVisual = animationEffect != AtlasBosses.FlickerSlamEffect ? Attack(player, animationEffect) : slam;
+        slam = slamVisual with
+        {
+            Damage = slam.Damage,
+            Seconds = tune.ActionSeconds ?? slam.Seconds,
+            Release = tune.ContactFraction is double contact
+                ? new MonsterRelease("ShaperFlickerSlamCalibration", contact, null, false)
+                : slam.Release,
+            AimCell = player.Layout.Near(((int)Math.Round(to.X + tune.ImpactOffsetX), (int)Math.Round(to.Y + tune.ImpactOffsetY))),
+        };
+        var impact = slam.AimCell!.Value;
+        await Effect(player, impact, AtlasBosses.FlickerSlamArt, tune.ImpactEffectSeconds);
+        SwingWith(player, slam with { Damage = slam.Damage.Scale(1.4) }, AtlasBosses.FlickerSlamEffect,
+            area: true, radius: tune.ImpactRadius, updateSkillRecord: tune.ActionSeconds is not null,
+            traceTuning: calibrationTest);
     }
 
     /// <summary>The retreat (6089): a short blink away from a player who got too close, the clip played at both ends.</summary>
@@ -225,7 +272,7 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         await Effect(player, to, AtlasBosses.ShaperTeleportArt, 1.2);
     }
 
-    // A walkable cell next to the player, the distance the flicker slam's clip covers.
+    // Keep the existing landing recipe when no tuning override is set.
     (int X, int Y) Landing(Player player, (int X, int Y) playerAt)
     {
         for (int radius = 4; radius <= 10; radius += 2)
@@ -234,6 +281,26 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
                 double angle = Math.Tau * step / 8;
                 int x = playerAt.X + (int)Math.Round(Math.Cos(angle) * radius);
                 int y = playerAt.Y + (int)Math.Round(Math.Sin(angle) * radius);
+                if (player.Layout.WalkableFor(x, y, 0)) return (x, y);
+            }
+        return player.Layout.Near((playerAt.X, playerAt.Y));
+    }
+
+    (int X, int Y) Landing(Player player, (int X, int Y) playerAt, double distanceCells, double angleOffsetDegrees)
+    {
+        double now = AreaTime(player);
+        var origin = boss.Walk.Position(now);
+        double angle = Math.Atan2(origin.Y - playerAt.Y, origin.X - playerAt.X) + angleOffsetDegrees * Math.PI / 180;
+        int preferredX = playerAt.X + (int)Math.Round(Math.Cos(angle) * distanceCells);
+        int preferredY = playerAt.Y + (int)Math.Round(Math.Sin(angle) * distanceCells);
+        var nearPreferred = player.Layout.Near((preferredX, preferredY));
+        if (player.Layout.WalkableFor(nearPreferred.X, nearPreferred.Y, 0)) return nearPreferred;
+        for (int radius = Math.Max(2, (int)Math.Round(distanceCells) - 2); radius <= distanceCells + 4; radius += 2)
+            for (int step = 0; step < 8; step++)
+            {
+                double candidate = angle + Math.Tau * step / 8;
+                int x = playerAt.X + (int)Math.Round(Math.Cos(candidate) * radius);
+                int y = playerAt.Y + (int)Math.Round(Math.Sin(candidate) * radius);
                 if (player.Layout.WalkableFor(x, y, 0)) return (x, y);
             }
         return player.Layout.Near((playerAt.X, playerAt.Y));

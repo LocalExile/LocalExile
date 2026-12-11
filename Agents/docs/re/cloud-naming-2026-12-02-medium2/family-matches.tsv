@@ -1,0 +1,811 @@
+va	name	literals	family_size	kind
+0x1400082b0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140008810	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14000c210	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14000e660	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140010280	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400123a0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140012c60	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140013390	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14001c620	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14001cde0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14001d4d0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14001dbc0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14001e2b0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14001ecc0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14001f3b0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14001faa0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140020190	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140020de0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400214d0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140021ee0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140022760	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140022e50	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400236d0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140024740	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140024e30	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140025740	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140026050	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140026740	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140026e30	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400276b0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140027da0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140028490	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140028ea0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140029590	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140029c80	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14002a690	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14002af10	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14002b790	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14002be80	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14002c890	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14002cf80	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14002db30	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14002e220	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14002eef0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140036030	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140036ee0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140037f90	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140038680	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140038be0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400399f0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14003a7e0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14003b130	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14003b9c0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14003c130	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14003c890	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14003cf80	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14003d800	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14003ddf0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14003e4e0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14003ed60	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140041e60	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400423c0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140042c40	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140043330	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140043a20	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140044670	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140044d60	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140045770	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140046080	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140046770	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140046ff0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400476e0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140047dd0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140048820	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400490a0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140049820	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140049f10	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14004a600	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14004ad80	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14004b470	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14004bd80	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14004c470	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14004cb60	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14004d250	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14004d7b0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14004e250	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14004e940	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14004f3e0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14004fad0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400501c0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400508b0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140050fa0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140051690	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140051c80	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400527b0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140052fc0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140053840	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140053f30	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140054620	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140054d10	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140055400	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140055af0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400561e0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400568d0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140057470	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140057b60	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140058250	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400587b0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400591e0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400598d0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140059fc0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14005a740	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14005ae30	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14005b520	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14005bc10	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14005c300	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14005cd10	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14005d400	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14005e0e0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14005e7d0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14005ef50	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14005f640	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400655e0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140065c60	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400676c0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140068170	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140068f50	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140069bd0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140081b10	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140082e00	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140083860	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140084270	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140085450	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400860a0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140086790	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140087010	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x140087850	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400880d0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400887c0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400891d0	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14008a810	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x1400e8b20	Aura target-flag name table initializer: 29 wstrings from AffectsSelf to AffectsFriendlyNPCs, plus atexit	29	7	literal
+0x14016fe70	uses the AzmeriWoodsDustType table (97 calls)	1	1	literal
+0x1401ad7e0	Format-argument writer: switches on the 15 way type byte at spec+0x10 and appends its value to the wide builder	1	1	literal
+0x1401e5b30	Charge display ctor: builds the Charges icon, a SmallSC label and a Black stack-count label under a 0x6b8 element	1	1	literal
+0x1401fbea0	Input text element constructor: builds a Normal-styled text label with a translucent highlight and four state lookups	1	1	literal
+0x140200870	HideoutDoodad input handler: routes mouse wheel, Page Up, Page Down and F, returning an AL handled flag	1	1	literal
+0x140204210	Widget event handler: doodad place/delete with hideout sounds, 0x2ca device sends, +0x89 toggle and weapon swap	1	1	literal
+0x140274520	Console Party-menu panel ctor: installs three PartyMenu background images, label 0x189c and a listener callback	3	1	literal
+0x140275d70	Party invite button ctor: builds the button plus character bar and wires their layout callbacks	1	1	literal
+0x140286a90	Item display tile ctor: builds name and artwork children, input callbacks and console borders	2	1	literal
+0x1402a3940	Gem level-up panel builder: assembles the label, art and menu-button children and attaches them to the parent	1	1	literal
+0x1402b13e0	UI container ctor: builds the child-control bank at +0x2b0 through +0x490 under +0x498	1	1	literal
+0x1402b40b0	UI container ctor: builds the child-control bank at +0x2b0 through +0x490 under +0x498	1	1	literal
+0x140301ab0	Currency stash slot constructor: select compact or centre artwork, set dimensions, and refresh occupied state	2	1	literal
+0x140343310	render a red or green inventory glow with eight corner and edge assets	5	1	literal
+0x140344050	render a red or green inventory glow with eight corner and edge assets	5	1	literal
+0x1403d0990	Passive skill screen connection-art setter: installs +0x4c0 into +0x4b0, stamps the panel colour, redraws connection art	1	1	literal
+0x1404371c0	Biome label dispatch: sends +0x728 text or No Biome with copied +0x5c8 text through +0x488 entries	1	1	literal
+0x14043bc90	Biome label dispatch: sends +0x728 text or No Biome with copied +0x5c8 text through +0x488 entries	1	1	literal
+0x140441ea0	uses the MonsterVarieties table (40 calls)	1	2	literal
+0x14048a4d0	Spawns a BaseItemTypes item name cell: name-index lookup, else a '<smaller>{}' formatted cell	1	1	literal
+0x1404931b0	UI text updater: formats ClientStrings 0x0f9b plus mode into the +0x3d0 child text interface	1	1	literal
+0x1404a9cb0	UI text updater: formats ClientStrings 0x0f9b plus mode into the +0x3d0 child text interface	1	1	literal
+0x1406210e0	Sanctum gold counter panel build: gold widget, GoldCounterInventory art, MarkupColours style, live gold label	2	1	literal
+0x140622480	uses the AncestralTrialFieldItems table (17 calls)	2	1	literal
+0x14064e4c0	console inventory item panel: creates six border sprites and lays out the 2x10 slot grid	5	1	literal
+0x140716f20	Hourglass map device slot hover refresh: picks per-elderring icon art and toggles the icon element on state change	3	1	literal
+0x1407207d0	Cosmetics mannequin weapon-slot row: one hand or off hand class selector and its 18 class labels	1	1	literal
+0x14073a520	Random audio-file dispatcher: samples a list index and forwards the selected wide path to virtual +0x1e0	1	1	literal
+0x1407427c0	Item display tile ctor: builds name and artwork children, input callbacks and console borders	2	1	literal
+0x140752590	NPCDialogueWindow setup (dialogue style; via `0x140720d10`)	2	1	literal
+0x140753a80	NPCDialogueWindow setup (dialogue style; via `0x140720d10`)	2	1	literal
+0x1407961f0	constructor: copies 16 bytes to +0x2f0 and invokes then clears argument 3's +0x38	1	1	literal
+0x1407b7530	deepwater implicit stat line text: 66-char path document lookup, 0x38-byte rows through vtable slot 2, <augmented>{...}	1	1	literal
+0x1407b8300	deepwater implicit stat line text: 66-char path document lookup, 0x38-byte rows through vtable slot 2, <augmented>{...}	1	1	literal
+0x14082b460	in mode 2, interns two UI image assets and passes their handles to the +0x3b0 object	1	1	literal
+0x140876e40	Stat description builder: interpolates 3-point per-level stat values into a stat set, sets <default>{...} texts	1	1	literal
+0x1408f5ee0	in mode 2, interns two UI image assets and passes their handles to the +0x3b0 object	1	1	literal
+0x140952010	Village shipping panel ctor: builds the shipping quantity slider, its small label and its input field	1	1	literal
+0x140a20afd	uses the MTXTypeGameSpecific table (20 calls)	1	1	literal
+0x140a342b0	Text choice panel constructor: filters entries into at most five indexed controls and adds a fixed action	2	1	literal
+0x140a38070	Spawns a BaseItemTypes item name cell: name-index lookup, else a '<smaller>{}' formatted cell	1	1	literal
+0x140a8e2a0	in mode 2, interns two UI image assets and passes their handles to the +0x3b0 object	1	1	literal
+0x140ad4420	u64-key unordered_map lookup: hashes eight bytes with FNV-1a, returns node +0x18 or throws on a missing key	1	1	literal
+0x140ae6230	SkillClear UI child builder: assigns its sprite, 90-by-90 size, callback and parent ordering	1	1	literal
+0x140b209c0	`win = *(hud+0x2e8)`, then call `0x1405149f0(win, &empty_vector, &zeroed_session)` and the	1	1	literal
+0x140b64770	constructor: copies 16 bytes to +0x2f0 and invokes then clears argument 3's +0x38	1	1	literal
+0x140b6cf90	Descendancy class panel refresh: sets info plate image, style name, text and sizes from the selected class	1	1	literal
+0x140b95fd0	deepwater implicit stat line text: 66-char path document lookup, 0x38-byte rows through vtable slot 2, <augmented>{...}	1	1	literal
+0x140ba3230	Console text list input handler: wheel steps of 1 or 10 play ConsoleScroll2, click ids reach children and keyboard	2	1	literal
+0x140ba6770	Spawns a BaseItemTypes item name cell: name-index lookup, else a '<smaller>{}' formatted cell	1	1	literal
+0x140bcb9d0	Labyrinth enchanting recipe row: constructs the element and sets description and title colour	1	1	literal
+0x140bf3570	uses the AzmeriWoodsDustType table (97 calls)	1	1	literal
+0x140bf4ee0	uses the AzmeriWoodsDustType table (97 calls)	1	1	literal
+0x140c1a110	Wide-text formatter: trim leading and trailing whitespace, concatenate views, and assign the output	1	1	literal
+0x140c38ca0	Trade result audio callback: play success or cancel sound for a nonzero result, then forward the result	2	1	literal
+0x140c6c1d0	deepwater implicit stat line text: 66-char path document lookup, 0x38-byte rows through vtable slot 2, <augmented>{...}	1	1	literal
+0x140c8af40	UI constructor: builds counted description rows in two modes and adds a controller prompt	2	1	literal
+0x140d3c660	Tutorial prompt node ctor: picks the first live hint row, formats its text with the pad glyph, anchors it to the stage	4	1	literal
+0x140d3df40	Tutorial prompt node ctor: picks the first live hint row, formats its text with the pad glyph, anchors it to the stage	4	1	literal
+0x140eca870	maps input 0, 1, 2, 3 to 1, 16, 32, INT_MAX and throws for other values	1	1	literal
+0x140ed1ca0	Vulkan command pool manager ctor: creates graphics and transfer pools and initializes three 0xc8-byte entries	1	1	literal
+0x140ee15f0	Pixel-buffer adapter: validate byte-aligned format and compute row and image byte strides	1	1	literal
+0x140ee19c0	Pixel-buffer adapter: validate byte-aligned format and compute row and image byte strides	1	1	literal
+0x140f2abe0	Vulkan unique-buffer batch build: allocates the buffers behind a staging string and keeps them on the render device	1	1	literal
+0x140f36ef0	Pixel-buffer adapter: validate byte-aligned format and compute row and image byte strides	1	1	literal
+0x140f4e4b0	Buffer processing adapter: acquires a GetBuffer interface or retains a fallback owner, forwards it and releases it	1	1	literal
+0x140f64e20	16-bit sample buffer down-converter: copies each high byte into allocated output	1	1	literal
+0x140f6a160	16-bit sample buffer down-converter: copies each high byte into allocated output	1	1	literal
+0x140f6c740	16-bit sample buffer down-converter: copies each high byte into allocated output	1	1	literal
+0x140f74570	Pixel-buffer adapter: validate byte-aligned format and compute row and image byte strides	1	1	literal
+0x140f75710	Pixel-buffer adapter: validate byte-aligned format and compute row and image byte strides	1	1	literal
+0x140f8c800	Shader .pssl name builder: Shaders/ prefix, VERTEX/PIXEL/COMPUTE/NULL label by index, FNV-1a hash of the source blob	1	1	literal
+0x140fa1eb0	Named fragment factory: allocate 0x2c0 bytes, copy its name and reject duplicates	1	1	literal
+0x140fa2660	dual descriptor append: stores the same id with five-byte and six-byte labels in two 40-byte record vectors	2	1	literal
+0x141004070	engine.version binary writer: emits version triplet 2, 9, 0 as three DWORDs	1	1	literal
+0x141051030	Validates tile mesh rows: checks normal material indices against materials and segments, reloads failed rows	2	1	literal
+0x14105bb20	Pixel-buffer adapter: validate byte-aligned format and compute row and image byte strides	1	1	literal
+0x1411077a0	shader pass input prep: registers the pass inputs and folds every SV_POSITION input name into the POSITION semantic	1	1	literal
+0x14112acb0	effect graph variant builder: folds per-record skill id keys into the parameters list, visitor list and version field	1	1	literal
+0x141153990	dx12 PSO cache registrar: keys a shader blob by the first hex char of its id and maps five modes onto a permit enum	2	1	literal
+0x141244520	Metadata/Effects/misc/flask_effects/phase_flask/phase.epk table request: asks the shared cache for this table	1	1	literal
+0x1412447c0	Metadata/Effects/misc/flask_effects/phase_flask/phase.epk table request: asks the shared cache for this table	1	1	literal
+0x141244b50	Metadata/Effects/misc/flask_effects/phase_flask/phase.epk table request: asks the shared cache for this table	1	1	literal
+0x141244df0	Metadata/Effects/misc/flask_effects/phase_flask/phase.epk table request: asks the shared cache for this table	1	1	literal
+0x1412450b0	Metadata/Effects/misc/flask_effects/phase_flask/phase.epk table request: asks the shared cache for this table	1	1	literal
+0x141245350	Metadata/Effects/misc/flask_effects/phase_flask/phase.epk table request: asks the shared cache for this table	1	1	literal
+0x1412e58b0	Elemental Hit projectile selector: passes art variation, element and arrow flag to the shared path selector	15	1	literal
+0x1412e7790	Tick +0x520/+0x548 float countdowns, dispatch expiry callbacks and remove the expired attachment	2	1	literal
+0x1412e7e50	Tick +0x520/+0x548 float countdowns, dispatch expiry callbacks and remove the expired attachment	2	1	literal
+0x1412e88d0	Tick +0x520/+0x548 float countdowns, dispatch expiry callbacks and remove the expired attachment	2	1	literal
+0x1412f0250	Metadata/Effects/misc/flask_effects/phase_flask/phase.epk table request: asks the shared cache for this table	1	1	literal
+0x1412f0510	Metadata/Effects/misc/flask_effects/phase_flask/phase.epk table request: asks the shared cache for this table	1	1	literal
+0x1412f07e0	Metadata/Effects/misc/flask_effects/phase_flask/phase.epk table request: asks the shared cache for this table	1	1	literal
+0x1412f1380	Metadata/Effects/misc/flask_effects/phase_flask/phase.epk table request: asks the shared cache for this table	1	1	literal
+0x1412f1630	Metadata/Effects/misc/flask_effects/phase_flask/phase.epk table request: asks the shared cache for this table	1	1	literal
+0x1412f8f60	Observed-target cleanup: resolves and plays beam_end on its Animated controller, then detaches +0x340	1	1	literal
+0x1412fa070	Observed-target cleanup: resolves and plays beam_end on its Animated controller, then detaches +0x340	1	1	literal
+0x14130c690	Looks up cold weakness aura entries for selector 2 or 3 and returns a retained table handle	1	1	literal
+0x1413419b0	Activate crucible channelling state and install its local-player keyed float entry	1	1	literal
+0x141348500	Metadata/Effects/misc/flask_effects/phase_flask/phase.epk table request: asks the shared cache for this table	1	1	literal
+0x141349e60	Animated entity spawn: client object for a Characters.dat row, render links, run_unarmed controller, attachments	2	1	literal
+0x1413560f0	Animated entity spawn: client object for a Characters.dat row, render links, run_unarmed controller, attachments	2	1	literal
+0x141360590	MTX chance-orb outcome effect refresh: rebuilds the +0x2a0/+0x28 effect objects and +0x30 effect_values list	1	1	literal
+0x141360e30	MTX chance-orb outcome effect refresh: rebuilds the +0x2a0/+0x28 effect objects and +0x30 effect_values list	1	1	literal
+0x141373670	Animated monster view: picks the L/R slash animation for its state, plays it and writes the update interval	2	1	literal
+0x1413b2d40	impact-particle resource collector: tests query 0x015d and appends a MiscAnimated handle	1	1	literal
+0x1413e3990	selects a property-dependent particle resource, resolves it and appends its retained handle	2	1	literal
+0x141433ac0	Randomized effect spawner: seeds TinyMT, draws up to 0x1f4 in-sector points, one client-side object each	2	1	literal
+0x14143ced0	Spell impact lookup: on metadata hit 0x15d builds the reave impact.pet effect, else the reave impact_pet particle	1	1	literal
+0x14147a880	Collect Flame Whip impact particles, selected animated resources and the fixed effect pack	2	1	literal
+0x1414b4790	impact-particle resource collector: tests query 0x015d and appends a MiscAnimated handle	1	1	literal
+0x1414b4e90	impact-particle resource collector: tests query 0x015d and appends a MiscAnimated handle	1	1	literal
+0x1414b53b0	impact-particle resource collector: tests query 0x015d and appends a MiscAnimated handle	1	1	literal
+0x1414b62a0	Resolve cached sword_chargeup_epk.epk handle, pass it to +0x260 target and clear +0x438	1	1	literal
+0x1414b64b0	Resolve cached sword_chargeup_epk.epk handle, pass it to +0x260 target and clear +0x438	1	1	literal
+0x1414da9a0	Malachai shield effect-pack reset: resolves the shared shield resource, submits mode zero, and clears +0x34a	1	1	literal
+0x1414dbb10	Play submerge from +0x348 and detach the +0x368 registry handle when +0x350 is set	1	1	literal
+0x141571fc0	Closeable frame ctor: eight Border2 border pieces into +0x228, a 0x328 content child and a three-state close button	1	1	literal
+0x141585f20	UI image draw parameter builder: centre_uv_image_size crop and noise_map	2	1	literal
+0x141598ff0	shop: uses the MTXTypeGameSpecific table (77 calls)	1	1	literal
+0x14160a390	effect-pack text getter: clamp index to last aura or normal entry, with an optional nonempty +0x71 override	2	1	literal
+0x141620580	hide_teleports handler: clears +0x31 and refreshes when the local Player has no matching entry	1	1	literal
+0x141636140	On-kill cosmetic effect dispatch gated by stats and rarity	1	1	literal
+0x14166e360	hide_teleports handler: clears +0x31 and refreshes when the local Player has no matching entry	1	1	literal
+0x14168f730	`InGameState::OnPlayerLevelUp` (vtable `0x1431f6458` +0x08): formats `"LevelUp" + level` and plays matching `CharacterAudioEvents` row	1	1	literal
+0x1416c5740	uses the ReminderText table (36 calls)	1	1	literal
+0x1416ca360	Rebuild item text panel with title, account-lock, currency and callback-generated sections	1	1	literal
+0x1416d09c0	Popup builder: applies item-title styling and stores pairs of text elements	1	1	literal
+0x1416e8c20	Ultimatum active-icon layout: one cell column per modifier row, panel sized from the widest cell	4	1	literal
+0x141723220	SleepableEffect holder ctor: four stream-field reads, two effect handles, epkFX_FadeTIME fade ratio	1	1	literal
+0x141736ac3	Animated component lifecycle stepper: rebinds components, samples normalized time on +0x1e, retires at deadlines	1	1	literal
+0x1417ae770	MTX chance-orb outcome effect refresh: rebuilds the +0x2a0/+0x28 effect objects and +0x30 effect_values list	1	1	literal
+0x1418115d0	BackendErrors cache-handle initializer: requests, retains and refreshes the table	1	1	literal
+0x141830b30	MTX chance-orb outcome effect refresh: rebuilds the +0x2a0/+0x28 effect objects and +0x30 effect_values list	1	1	literal
+0x141910150	set the SOUND audio_device_id property from a converted wide-string value	1	1	literal
+0x141945a20	uses the SkillArtVariations table (14 calls)	1	1	literal
+0x141b156e0	One-shot exploded state setter: finds the named state, sets its value to one when writable, and marks completion	1	1	literal
+0x141b15a90	One-shot exploded state setter: finds the named state, sets its value to one when writable, and marks completion	1	1	literal
+0x141b58830	Animation setup: submits selected playback parameters and computes stat-gated placement geometry	3	1	literal
+0x141b72680	Chooses SynthesisFlameshard versus Azurite projectile path sets from selector 0x15d	2	1	literal
+0x141b72b10	Chooses SynthesisFlameshard versus Azurite projectile path sets from selector 0x15d	2	1	literal
+0x141b9cf50	Play the explode_01 animation on the resolved animated controller	1	1	literal
+0x141bc1820	Find an active ArenaMiddle object and copy its packed position into +0x130	1	1	literal
+0x141bec200	Tests action speed and squared distance to the VastiriCentre object	1	1	literal
+0x141bf92e0	uses the MonsterVarieties table (40 calls)	1	2	literal
+0x141c46f60	Teleport marker placement: nearest TeleportMarkerSerialized entity in radius plus five ring markers at 2*pi/5 steps	1	1	literal
+0x141c54000	One-shot exploded state setter: finds the named state, sets its value to one when writable, and marks completion	1	1	literal
+0x141d162b0	ChaosElementalSpawner transition-state gate: requires Transitionable byte +0x120 at most 1 before tail dispatch	1	1	literal
+0x141d40c10	u64-key unordered_map lookup: hashes eight bytes with FNV-1a, returns node +0x18 or throws on a missing key	1	1	literal
+0x141d624b0	Item mod generation: open-prefix/suffix checks, stat sums, max-level cap and weighted pick over a bitset mask	2	1	literal
+0x141d62810	Item mod generation: open-prefix/suffix checks, stat sums, max-level cap and weighted pick over a bitset mask	2	1	literal
+0x141d62bf0	Item mod generation: open-prefix/suffix checks, stat sums, max-level cap and weighted pick over a bitset mask	2	1	literal
+0x141de9a80	code-block argument parser: accepts token 0x1b or 0x1d and throws on missing block or trailing tokens	1	1	literal
+0x141dec2d0	sets a keyed variable with read-only, lock, and serialisability checks and optional notification	3	1	literal
+0x141dfda00	code-block argument parser: accepts token 0x1b or 0x1d and throws on missing block or trailing tokens	1	1	literal
+0x141e12700	Doodad list parser: reads index, filename and weight rows into All and per-index vectors, then calls a callback	1	1	literal
+0x141e3ac10	uses the Strongboxes table (19 calls)	2	1	literal
+0x141e54660	Metadata/Effects/misc/flask_effects/phase_flask/phase.epk table request: asks the shared cache for this table	1	1	literal
+0x141e54bc0	Metadata/Effects/misc/flask_effects/phase_flask/phase.epk table request: asks the shared cache for this table	1	1	literal
+0x141e789b0	uses the Strongboxes table (19 calls)	2	1	literal
+0x141e9f2a0	Start an animation state on an animated object: resolves the state from Data/Animation.dat and links its controller	1	1	literal
+0x141efe330	u64-key unordered_map lookup: hashes eight bytes with FNV-1a, returns node +0x18 or throws on a missing key	1	1	literal
+0x141f6dbc0	MiscBeams beam spawn: picks a random frameupper bone, builds the art variation, and attaches the beam	1	1	literal
+0x142000500	Compute point just outside one of four rectangle sides using +0x20/+0x21 extents and supplied offset	1	1	literal
+0x142092db0	Numeric comparison argument parser: stores a 32-bit number and comparison code, defaulting plain numbers to equality	1	1	literal
+0x14209af30	hull-type expression constructor: maps case-folded Walk and Projectile arguments to byte values 0 and 1	2	1	literal
+0x1420acbc0	Validates that a tagged Game Object or Animated Object supplies the StateMachine shared component	1	1	literal
+0x1420b4920	Validates that a tagged Game Object or Animated Object supplies the StateMachine shared component	1	1	literal
+0x1420b4ba0	Validates that a tagged Game Object or Animated Object supplies the StateMachine shared component	1	1	literal
+0x1420b4e20	Validates that a tagged Game Object or Animated Object supplies the StateMachine shared component	1	1	literal
+0x1420b66a0	pipe-separated numeric list parser: appends 32-bit values and rejects a missing separator or trailing pipe	1	1	literal
+0x1420b6990	pipe-separated numeric list parser: appends 32-bit values and rejects a missing separator or trailing pipe	1	1	literal
+0x1422526a0	TalkingPetNPCAudio table loader: validates row storage and builds a composite lookup index	1	1	literal
+0x142285cd0	TalkingPetNPCAudio table loader: validates row storage and builds a composite lookup index	1	1	literal
+0x142296490	TalkingPetNPCAudio table loader: validates row storage and builds a composite lookup index	1	1	literal
+0x1422d8600	TalkingPetNPCAudio table loader: validates row storage and builds a composite lookup index	1	1	literal
+0x1422e1050	TalkingPetNPCAudio table loader: validates row storage and builds a composite lookup index	1	1	literal
+0x142467ff0	TalkingPetNPCAudio table loader: validates row storage and builds a composite lookup index	1	1	literal
+0x142954380	SleepableEffect holder ctor: four stream-field reads, two effect handles, epkFX_FadeTIME fade ratio	1	1	literal
+0x142d432c0	PostScript CharStrings dictionary parser: collects glyph names and numeric entries, moves .notdef to slot 0	1	1	literal
+0x142d46020	PostScript CharStrings dictionary parser: collects glyph names and numeric entries, moves .notdef to slot 0	1	1	literal
+0x142d58d40	PostScript CharStrings dictionary parser: collects glyph names and numeric entries, moves .notdef to slot 0	1	1	literal
+0x142d6cbb0	Initializes a 0x728-byte state, requires the postscript-cmaps service and installs callbacks at +0x700	1	1	literal
+0x140112640	Steam stats: sets the +0x10 map's achievement, calls StoreStats, logs "Unable to store steam stats " on failure	9	1	callee
+0x1401189e0	composes a three-row ClientStrings message around the supplied name and pushes the text to the UI panel	8	1	callee
+0x140132b40	stream constructor: initializes the embedded buffer at +8 and invokes it with mode 0x22	2	1	callee
+0x14014ae00	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x1401745b0	Prepare UI asset geometry with opacity color and an optional four-direction rotated overlay	5	1	callee
+0x140261990	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x140267170	merge 0x50-byte records by descending unsigned qword +0x20 then ascending signed dword +0x30	4	1	callee
+0x14027b3d0	Flag-gated UI asset rectangle draws using cached dimensions and position +0x740/+0x744	2	1	callee
+0x140290db0	update three-flag UI state, select ClientStrings captions and attach a 0x6b8-byte notice child	7	1	callee
+0x1402a1bc0	Blight boss minimap icon state: BlightBossDisabledMinimapIcon vs enabled icon by +0x298, then dirties bit 0xb	2	1	callee
+0x1402fd700	12-byte vector assignment: replace elements from the source, grow when needed, and update the destination end	2	1	callee
+0x1403208f0	UI rectangle layout: place four assets at +0x658..+0x688 around bounds centered at +0x6ec/+0x6f0	3	1	callee
+0x140367f40	wide-string vector grow: allocates larger storage, initializes new strings, and moves existing elements	3	1	callee
+0x14037f1e0	On a reveal-flag flip, tweens the two widgets at this+0x2a0/+0x2a8 toward alpha 1.0 or 0.0 from their 0..255 alpha byte	4	1	callee
+0x140389c50	24-byte vector growth: reallocates geometrically, zero-initializes new records, and moves existing ownership	4	1	callee
+0x1403f8d10	inventory binding setter: replaces the +0x38c inventory id and rebinds the +0x3a8 observer	5	1	callee
+0x1403f9ee0	Begin UI pointer capture on hit: set active state and replace the current capture owner	7	1	callee
+0x14040a570	Copy-construct a UI asset bundle containing repeated handle triples and six additional reference pairs	2	1	callee
+0x14042cb80	mode-2 target dispatcher: probes two lists, calls slot 0x438, and removes temporary callback bindings	4	1	callee
+0x1404384d0	Flag-gated UI asset rectangle draws using cached dimensions and position +0x740/+0x744	2	1	callee
+0x140438700	Flag-gated UI asset rectangle draws using cached dimensions and position +0x740/+0x744	2	1	callee
+0x14046dc80	8-by-8 UI child proximity collector: 600-unit center radius, visibility and parent-direction gates	3	1	callee
+0x140490d20	Sets +0x370 visibility from the OR of inventory predicates for selection indices 0x73 and 0x74	2	1	callee
+0x1404a29f0	8-by-8 UI child proximity collector: 600-unit center radius, visibility and parent-direction gates	3	1	callee
+0x1404a4750	Appends Take Item text for type 0x29 or Move Item text for types zero and 0x54 with ExpeditionSaga	7	1	callee
+0x140519230	UI key handler: flag bit 11 gates empty-string callbacks and target transitions	2	1	callee
+0x140594170	inventory binding setter: replaces the +0x38c inventory id and rebinds the +0x3a8 observer	5	1	callee
+0x1405dd5a0	UpdateWorldObjectDescriptionByGameObjectId: validates a game object, else logs the error; updates by the +0x88 id	8	1	callee
+0x140632b30	inventory binding setter: replaces the +0x38c inventory id and rebinds the +0x3a8 observer	5	1	callee
+0x1406503a0	Focused controller hint refresh: reset child +0x2c0 and add Button1 with ClientStrings row 0xad3	7	1	callee
+0x14065fc40	Sets +0x370 visibility from the OR of inventory predicates for selection indices 0x73 and 0x74	2	1	callee
+0x140674130	UI color-swatch renderer: draws palette squares with optional gray surrounds and black insets	3	1	callee
+0x1406829d0	inventory binding setter: replaces the +0x38c inventory id and rebinds the +0x3a8 observer	5	1	callee
+0x1406b42f0	UI indexed selection: hides prior entries, selects a 16-byte target, activates it, and enables its visibility flag	2	1	callee
+0x1406c2e40	UI input dispatcher: handles action codes 10 through 12 and forwards a Y-inverted float pair	3	1	callee
+0x1406cc980	Mob boss trader decoration: builds the HideoutTreasurer panel and its collapsed_state / MobBossTracker art swap	6	1	callee
+0x1406ce8c0	scoped opaque grayscale dispatch: child +0x2c8, payload +0x2a0; restores prior color	7	1	callee
+0x1406d0880	Arbiter of Divinity map icon: concatenates the prefix with IconDefault and IconHover and assigns both art slots	5	1	callee
+0x1406d16b0	scoped opaque grayscale dispatch: child +0x2c8, payload +0x2a0; restores prior color	7	1	callee
+0x1406eaed0	scoped opaque grayscale dispatch: child +0x2c8, payload +0x2a0; restores prior color	7	1	callee
+0x1406eeaf0	scoped opaque grayscale dispatch: child +0x2c8, payload +0x2a0; restores prior color	7	1	callee
+0x1406f3d70	scoped opaque grayscale dispatch: child +0x2c8, payload +0x2a0; restores prior color	7	1	callee
+0x1406f54e0	scoped opaque grayscale dispatch: child +0x2c8, payload +0x2a0; restores prior color	7	1	callee
+0x14072a550	C→S 0x0085 sender, preceded by the bit-11 chain predicate on the +0x8 instance: inline swapped u16 (2 bytes), flush	3	1	callee
+0x14072fe40	reverses a range of 0x60-byte records through move assignments and temporary resource cleanup	3	1	callee
+0x1407402f0	UI child-change handler: propagate layout, invoke the virtual hook and synchronize linked element ordering	2	1	callee
+0x140768b00	wide-string vector grow: allocates larger storage, initializes new strings, and moves existing elements	3	1	callee
+0x140777c00	initializes an aggregate from a wide literal and 16-byte value, with an empty second wstring and zero flag	2	1	callee
+0x1407a6980	Sets UI geometry from a resolved Atlas voidstone node and conditionally forwards a 12-byte input	4	1	callee
+0x1407d1110	linked-chain teardown: clears external head, cleans node members +0x88/+0x50/+0x18, frees accounted nodes	2	1	callee
+0x140809230	parent-relative float +0x154: recursive accumulation with optional +0x13c and scale conversion	2	1	callee
+0x1408191c0	Bestiary captured-monster row visibility: search text matches seven fields or attached vector, sets widget visibility	2	1	callee
+0x1408367c0	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x14084e330	Close-panel UI action update: remove the existing keyed entry and register Close when enabled	6	1	callee
+0x1408979a0	UI asset rectangle dispatcher: placement modes at +0x295 include centering and aspect-preserving fit	3	1	callee
+0x1408d3990	Stash navigation request handler: dispatches byte +1 (1 tabs / 2 select / 4 move) and sets the +0x328 done flag	9	1	callee
+0x140903680	Close-panel UI action update: remove the existing keyed entry and register Close when enabled	6	1	callee
+0x140920e10	appends a line per 0x20-byte entry: byte +0x1e, ClientStrings 0x1fe9, 4 counts through '{:d}<<TrackerSkullIcon*>>'	11	1	callee
+0x140941b90	UI input dispatcher: handles action codes 10 through 12 and forwards a Y-inverted float pair	3	1	callee
+0x14095c9b0	UI indexed selection: hides prior entries, selects a 16-byte target, activates it, and enables its visibility flag	2	1	callee
+0x14096a820	DWORD vector range constructor with adjacent duplicate removal	3	1	callee
+0x14096c140	Dense hash insertion finalizer: appends a 0x10-byte record, grows or shifts buckets and returns entry plus true	2	1	callee
+0x1409baef0	hide a subpanel, update owner flags, and show or reposition an alternate child after UI ancestry checks	3	1	callee
+0x1409be750	u32-key UI asset map erase: unlinks the 0x50-byte node, releases its asset and returns the next node	3	1	callee
+0x1409c5d90	24-byte vector growth: reallocates geometrically, zero-initializes new records, and moves existing ownership	4	1	callee
+0x1409c5fb0	24-byte vector growth: reallocates geometrically, zero-initializes new records, and moves existing ownership	4	1	callee
+0x1409ca000	0x28-byte vector reallocation: allocates aligned capacity and moves elements while clearing source handles	2	1	callee
+0x1409d5a60	UI anchor refresh: gathers a resolved view position and scale and forwards state through +0x510	3	1	callee
+0x140a0cf20	24-byte vector growth: reallocates geometrically, zero-initializes new records, and moves existing ownership	4	1	callee
+0x140a0e560	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x140a0ed70	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x140a73590	clamps selection +0x328 and shows child id 0x1382 only for the selected pointer-list entry	2	1	callee
+0x140a92e50	UI color-swatch renderer: draws palette squares with optional gray surrounds and black insets	3	1	callee
+0x140a98160	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x140aafc20	act-tab callback: selects the group and act child from a resolved row, then forwards the incoming value	2	1	callee
+0x140ab9a90	Forward a copy of the nonempty wide string at +0x380 to the object returned by virtual slot +0x490	3	1	callee
+0x140adf740	Close-panel UI action update: remove the existing keyed entry and register Close when enabled	6	1	callee
+0x140ae9670	Cyclone action constructor	2	1	callee
+0x140b05920	PriceItemDialog opener: selects an active-inventory item and passes a captured callback to setup	2	1	callee
+0x140b15960	UI control scalar deleting destructor: releases the +0x3d8 wide string and +0x3c0 backing buffer; size 0x400	8	1	callee
+0x140b26ae0	mode-two flask frame factory: allocates 0x658 bytes, saves an extra pointer at +0x650 and clears flag bit zero	3	1	callee
+0x140b2f4a0	mode-two flask frame factory: allocates 0x658 bytes, saves an extra pointer at +0x650 and clears flag bit zero	3	1	callee
+0x140b30260	mode-two flask frame factory: allocates 0x658 bytes, saves an extra pointer at +0x650 and clears flag bit zero	3	1	callee
+0x140b35f90	mode-two flask frame factory: allocates 0x658 bytes, saves an extra pointer at +0x650 and clears flag bit zero	3	1	callee
+0x140b4dfc0	Sets +0x370 visibility from the OR of inventory predicates for selection indices 0x73 and 0x74	2	1	callee
+0x140b5dbf0	mode-two flask frame factory: allocates 0x658 bytes, saves an extra pointer at +0x650 and clears flag bit zero	3	1	callee
+0x140bc4a40	One-shot UI asset update: loads runtime +0x2b8/+0x24 path and replaces +0x230 handle when different	3	1	callee
+0x140bdba20	UI asset rectangle dispatcher: placement modes at +0x295 include centering and aspect-preserving fit	3	1	callee
+0x140bde7a0	0x98-byte linked-node teardown: releases three wide strings and a wide-string-pair vector per node	3	1	callee
+0x140bdead0	destroys a vector of 0x28-byte entries, releases handles at +8, frees storage and clears its pointers	2	1	callee
+0x140c17e10	row builder for the 'Button' style: applies the wide label and the shared 'Size' entry	5	1	callee
+0x140c180d0	row builder for the 'Button' style: applies the wide label and the shared 'Size' entry	5	1	callee
+0x140c18350	row builder for the 'Button' style: applies the wide label and the shared 'Size' entry	5	1	callee
+0x140c185f0	row builder for the 'Button' style: applies the wide label and the shared 'Size' entry	5	1	callee
+0x140c18ec0	row builder for the 'Button' style: applies the wide label and the shared 'Size' entry	5	1	callee
+0x140c19e60	Wide-text formatter: trim leading and trailing whitespace, concatenate views, and assign the output	7	1	callee
+0x140cd4200	UI target transition dispatcher: four modes with eligibility and rectangle-overlap tests	4	1	callee
+0x140cf1ec0	Set horizontal alignment mode five and append a 0x18-byte callback to the element-key registry	3	1	callee
+0x140d01460	UI child-change handler: propagate layout, invoke the virtual hook and synchronize linked element ordering	2	1	callee
+0x140d11860	UI vertical alignment update: clamps the scaled hierarchical y offset to at most zero and reapplies placement mode 2	3	1	callee
+0x140d11c50	panel visibility coordinator: hides the prior panel, raises +0xa08 overlay and tracks the panel at +0xad0	3	1	callee
+0x140d25470	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x140d40470	Skill tooltip element that picks its header text and measures the live screen rect to place it	12	1	callee
+0x140d426a0	Skill tooltip element that picks its header text and measures the live screen rect to place it	12	1	callee
+0x140d4b700	Skill tooltip element that picks its header text and measures the live screen rect to place it	12	1	callee
+0x140d882d0	UI panel switch to +0x510: retains +0x508 visibility, resets +0x390, and refreshes alignment	5	1	callee
+0x140d95660	UI panel switch to +0x510: retains +0x508 visibility, resets +0x390, and refreshes alignment	5	1	callee
+0x140df3b50	stream constructor: initializes the embedded buffer at +8 and invokes it with mode 0x22	2	1	callee
+0x140df4530	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x140dffb30	Combine two qword arrays after trimming trailing zeros and reconcile the destination mode flag	3	1	callee
+0x140e04320	Nested state matcher: compares field lengths, nested values, and temporary sequence contents	5	1	callee
+0x140e09dc0	CryptoPP DSA public-key property query ctor: enumerates ValueNames or returns the type-checked ThisPointer	6	1	callee
+0x140e0aab0	Contact-data string builder: serializes email, postal-address, phone and opt-out fields	7	1	callee
+0x140e0ea00	Village map running eligibility: enforce tier limits and require permission for influenced or citadel maps	5	1	callee
+0x140e1e6c0	Grow a vector of 0x20-byte records and move-insert a qword with a nested pointer triplet	6	1	callee
+0x140e23770	Grows the 40-byte-element vector and default-constructs the new wstring slot, moving the elements into the bigger buffer	4	1	callee
+0x140e41460	DWORD vector range constructor with adjacent duplicate removal	3	1	callee
+0x140e52700	Builds the eight decorated ClientStrings rows for one CharacterPanelStats entry and hands each to the UI list builder	4	1	callee
+0x140e54190	Walk eligible shared entries with an optional cached 32-or-64 item limit	3	1	callee
+0x140e7ffb0	lazy device initialization: under exclusive lock +8, fills empty shared handle +0x1a8 from non-null input	2	1	callee
+0x140e99530	initializes an aggregate from a wide literal and 16-byte value, with an empty second wstring and zero flag	2	1	callee
+0x140ec2be0	releases a live 0x48-byte pool entry buffer, clears +0x40 and returns its index to the free list	2	1	callee
+0x140ee8e70	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x140f14c00	releases a live 0x48-byte pool entry buffer, clears +0x40 and returns its index to the free list	2	1	callee
+0x140f83250	wide-string vector grow: allocates larger storage, initializes new strings, and moves existing elements	3	1	callee
+0x140f949d0	Container cleanup: frees +0x18 pointer storage, destroys 0x100-byte linked nodes and frees sentinel	5	1	callee
+0x140f9eb30	0x28-byte narrow-string record vector reserve: aligned allocation, move existing strings and replace storage	3	1	callee
+0x140fffe20	wide-string vector grow: allocates larger storage, initializes new strings, and moves existing elements	3	1	callee
+0x1410146c0	wide-string vector grow: allocates larger storage, initializes new strings, and moves existing elements	3	1	callee
+0x14104fc80	conditional 4x4 perspective transform rebuild at +0x308 from positions, bounds and viewport factors	2	1	callee
+0x14105a160	wide-string vector grow: allocates larger storage, initializes new strings, and moves existing elements	3	1	callee
+0x14106cfa0	Dense hash insertion finalizer: appends a 0x10-byte record, grows or shifts buckets and returns entry plus true	2	1	callee
+0x14108ece0	Assemble reference-counted handles for two modes with flags 0xc, 0x4c, 0xf and 0x4f	4	1	callee
+0x141094da0	Assemble reference-counted handles for two modes with flags 0xc, 0x4c, 0xf and 0x4f	4	1	callee
+0x1410aa790	Fsr3Uniform/Fsr3BindingSet/Fsr3DescriptorSet key lookup: hashes object fields and resolves matching entries	2	1	callee
+0x1410aa9a0	Fsr3Uniform/Fsr3BindingSet/Fsr3DescriptorSet key lookup: hashes object fields and resolves matching entries	2	1	callee
+0x1410aabb0	Fsr3Uniform/Fsr3BindingSet/Fsr3DescriptorSet key lookup: hashes object fields and resolves matching entries	2	1	callee
+0x1410ab700	Fsr3Uniform/Fsr3BindingSet/Fsr3DescriptorSet key lookup: hashes object fields and resolves matching entries	2	1	callee
+0x1410abba0	Fsr3Uniform/Fsr3BindingSet/Fsr3DescriptorSet key lookup: hashes object fields and resolves matching entries	2	1	callee
+0x1410ac500	Fsr3Uniform/Fsr3BindingSet/Fsr3DescriptorSet key lookup: hashes object fields and resolves matching entries	2	1	callee
+0x1410bc2a0	byte-parameter pack builder: appends 8/4/8/4/1-byte payloads with keyed 0x18-byte descriptors	2	1	callee
+0x1410c6a00	Cut row rebase: matches each cut object against per-category keys and rewrites its ranges into three flat lists	2	1	callee
+0x1410d9740	Build seven transform matrices, including three inverse pairs, and copy position and basis vectors	2	1	callee
+0x1410e4db0	lazy device initialization: under exclusive lock +8, fills empty shared handle +0x1a8 from non-null input	2	1	callee
+0x1410e5000	lazy device initialization: under exclusive lock +8, fills empty shared handle +0x1a8 from non-null input	2	1	callee
+0x1410e8ba0	byte-parameter pack builder: appends 8/4/8/4/1-byte payloads with keyed 0x18-byte descriptors	2	1	callee
+0x1410f6e20	locked map get-or-create: returns a shared 48-byte payload, allocating a 64-byte reference-counted record on miss	3	1	callee
+0x1410fb2d0	Dense hash insertion finalizer: appends a 0x10-byte record, grows or shifts buckets and returns entry plus true	2	1	callee
+0x14110c420	InstanceData shader declaration emitter: generates the struct, CBUFFER array and per-instance accessors	2	1	callee
+0x141115e10	InstanceData shader declaration emitter: generates the struct, CBUFFER array and per-instance accessors	2	1	callee
+0x141116310	Shader input declaration emitter: generates conditional INPUT_COMMA_ macros and semantic declarations	6	1	callee
+0x141133990	DWORD vector range constructor with adjacent duplicate removal	3	1	callee
+0x14115d1b0	[ENTITY2] Regather Pass Types: regathers every pass type, resets each pass entry and destroys its old pass type	9	1	callee
+0x141175050	Resolve +0xeb10/+0xeb18 handles and build callbacks over spans capped at 0x10000 and 0x6666 entries	2	1	callee
+0x14118b640	reachability walk: visits every node reachable from one root through a temporary 64-slot hash set, then frees it	3	1	callee
+0x1411a7c80	postprocess resource initializer: creates 'VB PostProcess' and loads desaturation and blood/royale overlay assets	7	1	callee
+0x1411c4b00	Resource-state cleanup: clear 0x1b0 bytes and set qword +0x1b0 to 1	2	1	callee
+0x1411d0350	pointer/size buffer reset: frees old storage and allocates zero-filled storage for requested size	3	1	callee
+0x14120e470	0x30-byte element vector growth: constructs new tail, copies old elements and replaces storage	5	1	callee
+0x141227dc0	RSA private key loader: pulls Prime1, Prime2, PrivateExponent and the CRT fields out of a parameter map	7	1	callee
+0x14122ade0	Crypto++: RSA public key ASN.1 decode: reads Modulus and PublicExponent to build the key	6	1	callee
+0x14122cd50	CryptoPP Exception ctor: '<algorithm>: <length> is not a valid key length', error type 1	7	1	callee
+0x1412302f0	Effect palette run encoder: tokenises the 0x11e-dword and 0x1e-dword palettes and appends a counted field sequence	3	1	callee
+0x141260e10	EmpoweringHowl resource collector: requests buff 0x0329 resources and appends its AO handle	5	1	callee
+0x1412610e0	Animated render component ctor: seeds the animation time from the render frame scale and plays two random clips	13	1	callee
+0x14130bd50	Collect DelayedTriggerSkill object and area-effect resources selected by skill_art_variation	7	1	callee
+0x1413115e0	Target update gated by absent PetAi property: compute predicates and dispatch with current coordinates	4	1	callee
+0x1413391f0	Ranged-spell actor viewpoint resolver: 14-case view-state jump table picks the source point, then applies yaw	19	1	callee
+0x141345470	Observer-state copy constructor: rebinds 24-byte observer records and copies trailing state	4	1	callee
+0x14134b750	removes its callback from +0x348, then requests deletion or plays animation index zero	7	1	callee
+0x14134db30	Summon Storms resource collector: select Goatmen or standard art and append an indexed extra resource	6	1	callee
+0x141362480	collect ElementalStrikeHit and ElementalStrikeFireBlast resources alongside shared action resource sets	6	1	callee
+0x141394290	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x1413ae490	Summon Storms resource collector: select Goatmen or standard art and append an indexed extra resource	6	1	callee
+0x1413b9320	Collect DelayedTriggerSkill object and area-effect resources selected by skill_art_variation	7	1	callee
+0x1413ed960	projectile variation resource collector: appends LbBossSpiritMortarImpact or LbBossSpiritMortarImpactMap	6	1	callee
+0x14140f160	Summon Storms resource collector: select Goatmen or standard art and append an indexed extra resource	6	1	callee
+0x141423920	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141429030	One-shot end-animation trigger: latch +0x28 and play end when the tracked float reaches the cutoff	3	1	callee
+0x141464080	Copy construct an object with a deep-copied 16-byte record vector at +0x320 and cleared +0x350 state	4	1	callee
+0x141469500	Chaos-weakness resource collector: appends the cast effect and buff, plus a curse-zone effect when enabled	7	1	callee
+0x1414771c0	Chaos-weakness resource collector: appends the cast effect and buff, plus a curse-zone effect when enabled	7	1	callee
+0x141492730	spawns the BeamEffect Animated component and starts its 'Beam' state with an optional paired start/end resource	22	1	callee
+0x14149ece0	Beam effect spawner: accumulates a 7% length scale, builds the BeamEffect object and attaches its animation listeners	27	1	callee
+0x1414a0220	spatial grid query setup with radius bounds and optional angular-sector clipping	6	1	callee
+0x1414a18d0	Resource collector: append linked row 64, SpectralSpinningWeaponAttach and a keyed nested-name handle	9	1	callee
+0x1414a3240	Summon Storms resource collector: select Goatmen or standard art and append an indexed extra resource	6	1	callee
+0x1414ab780	removes its callback from +0x348, then requests deletion or plays animation index zero	7	1	callee
+0x1414c4cb0	collect ElementalStrikeHit and ElementalStrikeFireBlast resources alongside shared action resource sets	6	1	callee
+0x1414cc810	spawns the left and right weapon BeamEffect objects and plays their fuse_beam and fuse_beam_start animations	22	1	callee
+0x1414d6d30	Collect DelayedTriggerSkill object and area-effect resources selected by skill_art_variation	7	1	callee
+0x1414f27b0	prophecy raise-zombie resource collector: adds buff visual and conditional ZombieFallingSubmerge effect	9	1	callee
+0x1414fa100	Lazy cached dword vector copier: fills empty +0x100 cache, then returns a separately allocated copy	6	1	callee
+0x141543bb0	FMOD custom bank loader: prefixes FMOD/Desktop/ and supplies open, close, read and seek callbacks	3	1	callee
+0x14155a9d0	Allocate a 0x308-byte shared-object control block, construct its payload and initialize its weak self-reference	4	1	callee
+0x14157f3c0	Elder item effect ctor: sets up PShad_Elder, size/influence textures and TentacleWobbleDistortion.dds	8	1	callee
+0x1415846b0	default mask asset constructor: retains a packed handle and queries resource metadata and content	5	1	callee
+0x141590e60	Stable merge pass for 28-byte records ordered by signed +0x16 values in referenced table rows	2	1	callee
+0x141593d00	Stable merge pass for 28-byte records ordered by signed +0x16 values in referenced table rows	2	1	callee
+0x14159d240	Molten pool ctor: two vtables, loads Art/particles/monster_particles/League_Crucible/mb/lava_pool/molten_pool.fmt	8	1	callee
+0x1416161a0	Reallocates a 0x18-byte record vector, moves existing triples and zero-initializes appended records	4	1	callee
+0x14164ae50	Updates the matrix at +0x88 from sinusoidal orbit offsets, uniform scale and selected Z-rotation modes	7	1	callee
+0x141677540	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x1416c5b40	Wide-string batch transform: append each result and a two-code-unit separator to +0x1330	2	1	callee
+0x1416f01a0	object swap through a stack temporary: exchanges handle, vectors and three wide strings	4	1	callee
+0x1416f1740	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x14172afb0	inventory binding setter: replaces the +0x38c inventory id and rebinds the +0x3a8 observer	5	1	callee
+0x14172d330	0xa8-byte object constructor: set type 154, initialize two pointer tables and register the secondary interface	5	1	callee
+0x141750170	tagged mod-list reader: tag 1 reads a u32 at +0x170 and a byte-counted list of 0x38-byte mod records	3	1	callee
+0x141771f00	DivinationWindow::TurnInCardEffect RT render job: queues the effect's draw commands and the element rect	9	1	callee
+0x141799350	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x1417a0110	Flag-gated hit animation playback using hashed hit and a virtual float speed	8	1	callee
+0x1417b2ce0	Flag-gated hit animation playback using hashed hit and a virtual float speed	8	1	callee
+0x1417ce470	Wide-token and integer value constructor: strips quotes, owns a 0x30-byte payload and sets type tag 10	6	1	callee
+0x1417ceae0	Wide-token and integer value constructor: strips quotes, owns a 0x30-byte payload and sets type tag 10	6	1	callee
+0x1417e1bf0	ClientStrings dispatch: resolves a nonzero u16 text id and passes it with an empty wide string to slot +0xb60	4	1	callee
+0x1417f2590	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1417f2cb0	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1417f3870	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1417f3dc0	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1417f6780	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1417f75b0	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1417f8310	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1417f96f0	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1417fc8a0	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1417fd4f0	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1417fe090	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1417febc0	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1417ff2f0	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1417ff850	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1417ffda0	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x141800210	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x141800740	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x141800e40	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1418013a0	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x141801a60	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x141801fc0	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x141802410	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x14180b220	AnimatedRender dynamic-parameter command: resolve target, refresh cached arguments and reject an empty parameter name	8	1	callee
+0x14182a0e0	MTX Chance Orb Outcome Effect RT render: shader-state key with the 32-char name, cache lookup, 0xc/0x8/0xd commands	7	1	callee
+0x14183f6e0	annular-sector tessellator: splits an angular span into segments and queues two triangles per segment	4	1	callee
+0x141857c00	conditionally initialize owner-derived state at +0x90 and exhaust true then false processing modes	2	1	callee
+0x14185c010	dense hash map insert of a 4-byte key: FNV-1a hash, bucket probe, grow on overflow, returns {entry, inserted}	2	1	callee
+0x14185d170	dense hash map insert of a 4-byte key: FNV-1a hash, bucket probe, grow on overflow, returns {entry, inserted}	2	1	callee
+0x14185fd10	constructs a retained packed asset handle and resolved pointer from a nonempty wide path	6	2	callee
+0x141876340	border_position: keyword token 0x51 stores false and 0x52 true through vtable slot +0xb8, any other token is an error	6	1	callee
+0x1418766b0	border_position: keyword token 0x51 stores false and 0x52 true through vtable slot +0xb8, any other token is an error	6	1	callee
+0x1418769c0	border_position: keyword token 0x51 stores false and 0x52 true through vtable slot +0xb8, any other token is an error	6	1	callee
+0x141877a80	UI source_texture parser: reads a localized path and dispatches it through the selected asset loader	7	1	callee
+0x14187a1f0	UI parser: reads a localized value and submits the video_path property through virtual slot +0x38	8	1	callee
+0x14187a510	UI parser: reads a localized value and submits the video_path property through virtual slot +0x38	8	1	callee
+0x1418896d0	Grow a vector of 0x20-byte records and move-insert a qword with a nested pointer triplet	6	1	callee
+0x14189ad80	default mask asset constructor: retains a packed handle and queries resource metadata and content	5	1	callee
+0x1418c1790	Flag-gated UI asset rectangle draws using cached dimensions and position +0x740/+0x744	2	1	callee
+0x1418c9b20	UI object constructor: move asset into +0x2a0 and derive dimensions when the alternate asset is absent	5	1	callee
+0x1418f13a0	On a reveal-flag flip, tweens the two widgets at this+0x2a0/+0x2a8 toward alpha 1.0 or 0.0 from their 0..255 alpha byte	4	1	callee
+0x1418f3c90	Begin UI pointer capture on hit: set active state and replace the current capture owner	7	1	callee
+0x141909920	240-byte-element vector grow-and-insert: move the callable and payload, relocate ranges, and replace storage	5	1	callee
+0x14193e130	Animation row selector: picks index 0x71 or 0x4d by virtual predicates, otherwise delegates	2	1	callee
+0x1419631d0	query-driven action constructor: sets flags +0x360/+0x361 and resets trailing state	2	1	callee
+0x1419d7d20	spatial grid query setup with radius bounds and optional angular-sector clipping	6	1	callee
+0x141a048a0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141a1e2c0	animation reader: consume an index and two floats, play the indexed animation and apply the scalar state	8	1	callee
+0x141a232e0	spatial grid query setup with radius bounds and optional angular-sector clipping	6	1	callee
+0x141a26c80	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141a26ec0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141a40030	Cast-target resolver: scales stats 0xcc4/0xcc3 into a terrain-grid raycast and stores the hit cell at +0x130	20	1	callee
+0x141a41d70	Action motion setup: divide terrain-aware 3D distance by indexed-record float +0xc	6	1	callee
+0x141a46250	Region query dispatch: invokes slot +0x518 for collected entries, then +0x528 for the input point	5	1	callee
+0x141a51f50	square overlap test on four axes with relative-coordinate dispatch	5	3	callee
+0x141a65c30	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141a6cdc0	Walkability reaction: checks cell and line and requests action detachment while advancing +0x370	4	1	callee
+0x141a814a0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141aa1510	square overlap test on four axes with relative-coordinate dispatch	5	3	callee
+0x141aacac0	median-based three-way partition of 24-byte observer records by float field +0x10, returning equal-range bounds	2	1	callee
+0x141ab2000	Heading-based endpoint placement with terrain height and action motion setup	7	1	callee
+0x141ace1e0	Skill predicate: types 0x23 and 2, owner gates and either virtual key 0x0e96 or 0x5b2e	2	1	callee
+0x141ace7a0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141ad4030	candidate selector: filter self and blocked objects, compare per-ID score, squared distance and descending ID	2	1	callee
+0x141adc410	Target update gated by absent PetAi property: compute predicates and dispatch with current coordinates	4	1	callee
+0x141afa9f0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141b03520	candidate selector: filter self and blocked objects, compare per-ID score, squared distance and descending ID	2	1	callee
+0x141b08290	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141b0cb60	Spell filter: excludes Pact, Brand, Instant, totem, trap and mine skills, with a Vaal exception at +0x118	2	1	callee
+0x141b1e650	spatial grid query setup with radius bounds and optional angular-sector clipping	6	1	callee
+0x141b1f390	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141b3fca0	Local spell avoidance gate: hashes the +0x88 identity, invokes avoidance on a cache miss, and records accepted ids	3	1	callee
+0x141b42fe0	Corpse eligibility gate: tests usability and optional line clearance before selector 0x2d7 and a final predicate	5	1	callee
+0x141b5a590	Start animation from an action field with stat-scaled playback and an optional duration override	5	1	callee
+0x141b642b0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141b64510	Target hit callback: Transitionable and targetability filters, then consume a local hit after a clear-line test	8	1	callee
+0x141b77340	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141b7e7f0	Swaps observer-bearing records: exchanges targets, +8 handles, dwords +0x10/+0x14 and byte +0x18	3	1	callee
+0x141b89e20	Region query dispatch: invokes slot +0x518 for collected entries, then +0x528 for the input point	5	1	callee
+0x141b8c7c0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141b90f50	spatial grid query setup with radius bounds and optional angular-sector clipping	6	1	callee
+0x141b98d80	Target hit callback: Transitionable and targetability filters, then consume a local hit after a clear-line test	8	1	callee
+0x141ba2120	spell-avoidance candidate collector with is_trap_object and is_remote_mine exclusions	9	1	callee
+0x141bad8c0	Initialize a timed action, clear its target and submit a coordinate-centered rectangle to a spatial query	3	1	callee
+0x141bcff80	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141bdda80	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141be02a0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141be6430	Turning update: pop timed observer entries, dispatch virtual +0x4e8, and notify when the queue empties	3	1	callee
+0x141bf2530	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141bf27d0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141bf4450	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141bfe1e0	Filter candidate state and relation, reject query 0x3516, then dispatch after a false line test	7	1	callee
+0x141c09ca0	Movement action tick: turn toward target, update grid position, and sample path terrain	6	1	callee
+0x141c0c7e0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141c1d360	Melee splash stat rows: derives the for-splash finals and sets the damage-type restriction flags	5	1	callee
+0x141c1e030	Animation move-speed override: base speed/scale pair by .act path (DominusDemon, BanditsBoar, BrineKing)	3	1	callee
+0x141c21bf0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141c24a50	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141c27950	median-based three-way partition of 24-byte observer records by float field +0x10, returning equal-range bounds	2	1	callee
+0x141c31a20	Heading-based endpoint placement with terrain height and action motion setup	7	1	callee
+0x141c50670	square overlap test on four axes with relative-coordinate dispatch	5	3	callee
+0x141c5d7a0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141c64310	animation reader: consume an index and two floats, play the indexed animation and apply the scalar state	8	1	callee
+0x141c662b0	median-based three-way partition of 24-byte observer records by float field +0x10, returning equal-range bounds	2	1	callee
+0x141c665c0	median-based three-way partition of 24-byte observer records by float field +0x10, returning equal-range bounds	2	1	callee
+0x141c79200	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141c7b540	World-space direction dispatch: adds seeded angular spread within thirty degrees and advances +0x318	11	1	callee
+0x141c827f0	Grid-step action continuation: tests an interpolated segment and configures next action when the check returns false	4	1	callee
+0x141c85a20	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141c99750	Target segment setup: store direction at +0x338, offset the start by 8 cells and scan a 60-cell strip	5	1	callee
+0x141ca6bd0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141cbbba0	Region query dispatch: invokes slot +0x518 for collected entries, then +0x528 for the input point	5	1	callee
+0x141cc2970	Collect DelayedTriggerSkill object and area-effect resources selected by skill_art_variation	7	1	callee
+0x141cc8100	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141cd2180	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141cddbf0	Target hit callback: Transitionable and targetability filters, then consume a local hit after a clear-line test	8	1	callee
+0x141cde060	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141cdfbc0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141cece80	Walkability reaction: checks cell and line and requests action detachment while advancing +0x370	4	1	callee
+0x141cf0550	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141cf1dc0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141d021c0	BeamEffect factory: loads the Metadata/Effects/BeamEffect path and d_B_jntBnd bone name, then runs the create slot	26	1	callee
+0x141d0f4c0	Target hit callback: Transitionable and targetability filters, then consume a local hit after a clear-line test	8	1	callee
+0x141d0f930	Target hit callback: Transitionable and targetability filters, then consume a local hit after a clear-line test	8	1	callee
+0x141d10b50	Target hit callback: Transitionable and targetability filters, then consume a local hit after a clear-line test	8	1	callee
+0x141d3a440	object blink aim: minimum vector, size-aware extension, candidate trace before clamp	5	1	callee
+0x141d3b0d0	Reservoir-sample the four LunarisSpellBarrage MiscAnimated rows	3	1	callee
+0x141d41f40	Target segment setup: store direction at +0x338, offset the start by 8 cells and scan a 60-cell strip	5	1	callee
+0x141d49c90	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141d4a920	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141d4ab90	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	1	callee
+0x141d58510	Type mod text handler: parses add_type_mod/remove_type_mod with influence or noinfluence onto the entity Mods	11	1	callee
+0x141d87bb0	stamps objects' Hulls (`0x141d8ad70`): some types always, the others only while their TriggerableBlockage is blocked	3	1	callee
+0x141d93c00	wide-string append to the nested +0xb8 vector, using 0x20-byte elements	2	1	callee
+0x141d98590	Grow a vector of 0x20-byte records and move-insert a qword with a nested pointer triplet	6	1	callee
+0x141daaf10	path-hash derived constructor: clears flags at +0x298 and registers input wide-string keys	9	1	callee
+0x141dab140	path-hash derived constructor: clears flags at +0x298 and registers input wide-string keys	9	1	callee
+0x141ddbdb0	24-byte vector grow and value-initialize: allocates geometric capacity, moves old triples and installs storage	3	1	callee
+0x141ddcfa0	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x141e16920	conditional link label appender: require +0x30 and append when the range lookup returns its end	5	1	callee
+0x141e1aa50	Entity lifecycle events component: assigns on_added_to_world, on_delete, on_wake, on_sleep and post_generation handlers	5	1	callee
+0x141eb3ad0	map item quality bundle: one stat list, one value, scaled by `int [item+520] / 100`	2	1	callee
+0x141eb64d0	Destroy a vector of 0x28-byte handle records and allocate empty replacement storage with 1.5x growth	6	1	callee
+0x141eb6a60	nested-vector growth: allocate aligned storage, zero new 0x18-byte elements, move existing triples and adopt the buffer	4	1	callee
+0x141ee9b00	reallocating insert for 0x20-byte tagged records: moves the owned triple and grows capacity by three halves	4	1	callee
+0x141f1e820	24-byte vector growth: reallocates geometrically, zero-initializes new records, and moves existing ownership	4	1	callee
+0x141f1ea40	24-byte vector growth: reallocates geometrically, zero-initializes new records, and moves existing ownership	4	1	callee
+0x141f5c800	wide-string vector grow: allocates larger storage, initializes new strings, and moves existing elements	3	1	callee
+0x141faa030	read	3	1	callee
+0x141faf070	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x141fd33e0	24-byte vector growth: reallocates geometrically, zero-initializes new records, and moves existing ownership	4	1	callee
+0x141fdb230	rectangle-query predicate: builds bounds around +0x130 and tests whether the result vector is nonempty	3	1	callee
+0x141fdea50	Blob reader: fills +0x34/+0x30 and publishes upper-capped +0x30 as a floating keyed variable	4	1	callee
+0x141ff6260	Wide-name payload lookup: hashes UTF-16 bytes with FNV-1a and returns entry +0x30 or the +0x48 fallback	4	1	callee
+0x142000cc0	directional table-handle builder: retains a selected table and returns two indices with conditional reflection	3	1	callee
+0x142025180	component registration loop: maps each id to a byte, registers it and reports whether one produced a handle	2	1	callee
+0x1420306e0	table-backed lookup adapter: replicate one intrusive handle into four slots and duplicate the mode byte	4	1	callee
+0x1420309e0	table-backed lookup adapter: replicate one intrusive handle into four slots and duplicate the mode byte	4	1	callee
+0x142030ce0	table-backed lookup adapter: replicate one intrusive handle into four slots and duplicate the mode byte	4	1	callee
+0x142032190	table-backed lookup adapter: replicate one intrusive handle into four slots and duplicate the mode byte	4	1	callee
+0x1420324b0	table-backed lookup adapter: replicate one intrusive handle into four slots and duplicate the mode byte	4	1	callee
+0x14205fd50	Construct an effect-pack action from its first configured row id and dispatch it through Animated	6	1	callee
+0x14207e600	Construct a heap-backed callable holding a tagged argument and a default-true flag	5	1	callee
+0x14207eea0	Construct a heap-backed callable holding a tagged argument and a default-true flag	5	1	callee
+0x14207f4d0	Construct a heap-backed callable holding a tagged argument and a default-true flag	5	1	callee
+0x14207fd70	Construct a heap-backed callable holding a tagged argument and a default-true flag	5	1	callee
+0x142080fe0	Construct a heap-backed callable holding a tagged argument and a default-true flag	5	1	callee
+0x142081c10	Construct a heap-backed callable holding a tagged argument and a default-true flag	5	1	callee
+0x1420826f0	Construct a heap-backed callable holding a tagged argument and a default-true flag	5	1	callee
+0x142083090	Construct a heap-backed callable holding a tagged argument and a default-true flag	5	1	callee
+0x1420acfb0	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1420ad500	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1420ada90	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1420adef0	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1420ae400	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1420aedc0	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1420af2f0	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1420af870	Beam argument parser: 8 named slots (beam, from, to, animation, position, speed, from_bone, to_bone); 3-8 args	7	1	callee
+0x1420ce600	square overlap test on four axes with relative-coordinate dispatch	5	3	callee
+0x142115730	Returns the neighbour tile's grid slot index (row*3+col in its edge) or throws Neighbour does not exist	10	1	callee
+0x142118f00	directional table-handle builder: retains a selected table and returns two indices with conditional reflection	3	1	callee
+0x142126780	counted 0x68-byte record append: copies mode-selected fields and accumulates the count at +0x18	4	1	callee
+0x142126990	counted 0x68-byte record append: copies mode-selected fields and accumulates the count at +0x18	4	1	callee
+0x142130c40	appends intermediate 2D arc samples at 0x2000 angular steps; sets the context +0x8 changed flag	2	1	callee
+0x142134170	Grow a vector of 0x20-byte records and move-insert a qword with a nested pointer triplet	6	1	callee
+0x1421353f0	DWORD vector range constructor with adjacent duplicate removal	3	1	callee
+0x142136f50	Grow and zero-extend a 0x18-byte record vector while moving owner pointers at element +0x10	4	1	callee
+0x14213a7d0	Grow and zero-extend a 0x18-byte record vector while moving owner pointers at element +0x10	4	1	callee
+0x14217e110	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x14217e380	Reset and grow a vector of 0x30-byte records: destroy nested vectors, release handles and allocate empty storage	6	1	callee
+0x1421c57b0	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x1421c6550	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x1421c6a20	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x1421c6c50	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x1421c6e70	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x1421c7090	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x1421ea2f0	Append Effect Pack labels and names for each 0x150-byte record in the +0x18/+0x20 span	3	1	callee
+0x1421f1100	24-byte vector growth: reallocates geometrically, zero-initializes new records, and moves existing ownership	4	1	callee
+0x1421f3b30	Append Effect Pack labels and names for each 0x150-byte record in the +0x18/+0x20 span	3	1	callee
+0x142213b30	Returns the 'My Games\Path of Exile\OnlineFilters' path under the user's Documents folder and creates that directory	5	1	callee
+0x1422bc560	Load packed 0x1c-byte records, relocate their blob pointer and bind MiscAnimated row handles	3	1	callee
+0x1422bcd00	0x48-byte row relocation: rebases text and resolves four MiscAnimated row handles	4	1	callee
+0x142347590	0x48-byte row relocation: rebases text and resolves four MiscAnimated row handles	4	1	callee
+0x142354790	Load packed 0x1c-byte records, relocate their blob pointer and bind MiscAnimated row handles	3	1	callee
+0x142373c40	0x28-byte row fixup: resolves +4 BuffDefinitions and +0x18 MiscAnimated indices after copying two input spans	7	1	callee
+0x142385580	0x30-byte row fixup: relocate two blob offsets and resolve SoundEffects and zero-based ClientStrings references	6	1	callee
+0x1423ee0a0	QuestFlags and WorldAreas row fixup: rebases a pointer and resolves two retained handles in each 0x28-byte record	5	1	callee
+0x14241e620	game user-directory builder: appends My Games\Path of Exile under shell folder 5 and normalizes separators	4	1	callee
+0x142422610	Grows the 40-byte-element vector and default-constructs the new wstring slot, moving the elements into the bigger buffer	4	1	callee
+0x1424233a0	Grows the 40-byte-element vector and default-constructs the new wstring slot, moving the elements into the bigger buffer	4	1	callee
+0x142426b10	reallocate and insert one 0x80-byte record into a vector while preserving insertion position	3	1	callee
+0x142427ae0	Insert an iterator range of 0x28-byte wide-string and byte records into a vector	2	1	callee
+0x1424367a0	Grow and zero-extend a 0x18-byte record vector while moving owner pointers at element +0x10	4	1	callee
+0x1424392e0	ClientStrings table loader: reads 52-byte rows into two maps keyed by name and by dword	16	1	callee
+0x14243bce0	QuestFlags table loader: reads 12-byte rows into a name-keyed map and a dword-keyed map	15	1	callee
+0x142447b60	QuestType table loader: reads count + 0x18-byte rows into a row vector and a UTF-16 name-keyed map	16	1	callee
+0x142448020	GamepadThumbstick table loader: reads 16-byte rows into two name-keyed maps	17	1	callee
+0x1424a3600	Grow a vector of 0x20-byte records and move-insert a qword with a nested pointer triplet	6	1	callee
+0x1424aa5c0	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x1424c6620	the block: the start chain needs the selected device's **worker count** (`0x14176a070` cou	3	1	callee
+0x1424e5d70	Reset and grow a vector of 0x30-byte records: destroy nested vectors, release handles and allocate empty storage	6	1	callee
+0x14250e290	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x142967db0	wide-text descriptor adapter: copies settings to +0x88/+0x98 and selects the +0x38 fallback handle	4	1	callee
+0x1429a3200	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x1429a55b0	Queue completion dispatcher: drains to a matching entry, reports a status callback and atomically sets state 2	2	1	callee
+0x1429ae8d0	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x1429af6e0	Wide path construction: concatenates a base, a 22-character subpath and two single-character views	2	1	callee
+0x1429ecd40	inline-backed 0x338-byte-record array teardown: destroy backwards and free only external header-backed storage	2	1	callee
+0x142a14ea0	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x142a23400	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	1	callee
+0x142a307d0	GenericStoF shared factory: sets the SSS signature and retains the object in an owning pointer vector	6	1	callee
+0x142a309e0	GenericStoF shared factory: sets the SSS signature and retains the object in an owning pointer vector	6	1	callee
+0x142a647f0	ExprTk literal-operand folder: folds a constant right operand into a binary node or rebuilds the node by operator id	8	1	callee
+0x142a9f5f0	exprtk for-loop node output: evaluates condition, body and step, rejecting a loop without break or return	12	1	callee
+0x142abecb0	four-word version threshold check: select minimum 31.0.21912.14 or 32.0.11021.1011 from parsed text	4	1	callee
+0x142abefc0	four-word version threshold check: select minimum 31.0.21912.14 or 32.0.11021.1011 from parsed text	4	1	callee
+0x142abf2c0	four-word version threshold check: select minimum 31.0.21912.14 or 32.0.11021.1011 from parsed text	4	1	callee
+0x142abf5f0	buffer-text adapter: returns an empty string or a copy with the final byte removed	5	1	callee
+0x142abf920	buffer-text adapter: returns an empty string or a copy with the final byte removed	5	1	callee
+0x142af6170	ExprTk two-operand node synthesizer: folds constant operands into a value node, logs ERR281 when validation fails	13	1	callee
+0x142af6880	ExprTk two-operand node synthesizer: folds constant operands into a value node, logs ERR281 when validation fails	13	1	callee
+0x142af6f90	ExprTk two-operand node synthesizer: folds constant operands into a value node, logs ERR281 when validation fails	13	1	callee
+0x142af76b0	ExprTk two-operand node synthesizer: folds constant operands into a value node, logs ERR281 when validation fails	13	1	callee
+0x142af84f0	ExprTk two-operand node synthesizer: folds constant operands into a value node, logs ERR281 when validation fails	13	1	callee
+0x142b57000	exprtk swap_generic_node<float> factory: stores two operands and their ivariable<float> dynamic-cast results	2	1	callee
+0x142bbda90	construct a backend-specific device resource and return shared owning indirection	4	1	callee
+0x142bdf800	wide-string vector grow: allocates larger storage, initializes new strings, and moves existing elements	3	1	callee
+0x142be3bb0	MtxPrecursorPortalEffect art variation ctor: +0x34 = first list dword, reports Invalid art variation unless 0 or 1	9	1	callee
+0x142c151f0	connection reuse selector: logs Found bundle for host and enforces multiplex stream limits	2	1	callee
+0x142c2f810	curl IMAP: FETCH response parser: MAILINDEX, UIDVALIDITY, SECTION and PARTIAL fields	2	1	callee
+0x142c5c490	Acquires Schannel outbound credentials from certificate, protocol and cipher settings	7	1	callee
+0x142c73544	CRT narrow locale comparison: converts both byte strings to UTF-16 and forwards to CompareStringEx	4	1	callee
+0x142ca2a80	newlzf chunk preparation: decodes component arrays and 16-bit offsets with compressed-input and scratch bounds checks	3	1	callee
+0x142cd1bf0	u32-to-u32 unordered map find-or-insert: allocates 0x18-byte nodes with zero default values	2	1	callee
+0x142cebcfc	MSVC demangler: emits the type name for char8_t/char16_t/char32_t, __int128, __w64 and decltype(auto)	2	1	callee
+0x142cef928	mangled name decoder: turns operator codes into names prefixed with operator	2	1	callee
+0x142d09efc	Generic in-place quicksort with median-of-three partitioning and selection sort for partitions of at most eight elements	3	1	callee
+0x142d162b8	Path-name insertion: allocate a string and splice supplied text before the basename after the final slash	2	1	callee
+0x142d1ac04	CRT multibyte string comparison: convert both inputs to UTF-16 and compare with locale collation	4	1	callee
+0x142d35850	Font outline-glyph loader: applies fixed-point matrix, translation and size scaling, then fills bounding-box metrics	2	1	callee
+0x142d3df70	Font outline-glyph loader: applies fixed-point matrix, translation and size scaling, then fills bounding-box metrics	2	1	callee
+0x142d41020	Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays	2	1	callee
+0x142d43aa0	MZ font-resource loader for NE and i386 PE executables	2	1	callee
+0x142d449d0	Font outline-glyph loader: applies fixed-point matrix, translation and size scaling, then fills bounding-box metrics	2	1	callee
+0x142d46ee0	Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays	2	1	callee
+0x142d4a050	MZ font-resource loader for NE and i386 PE executables	2	1	callee
+0x142d52940	Font outline-glyph loader: applies fixed-point matrix, translation and size scaling, then fills bounding-box metrics	2	1	callee
+0x142d6e7c0	Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays	2	1	callee
+0x142d76df0	Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays	2	1	callee
+0x142e1c91b	Vulkan pipeline creation exception handler: log the CS label and exception text	10	1	callee

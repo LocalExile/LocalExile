@@ -1,0 +1,401 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslot	table
+0x142d113d8	142	43	1	3		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d114e0	129	22	2	4		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure			
+0x142d115a0	161	22	1	3			Wide locale expansion: C fast path, cached names and UTF-8 code-page fallback		
+0x142d11818	190	68	1	1					
+0x142d11dc0	161	55	1	6		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC CRT: eagerly loads the locale API set from AreFileApisANSI to LocaleNameToLCID			
+0x142d12640	501	114	1	7		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	Wide locale expansion: C fast path, cached names and UTF-8 code-page fallback		
+0x142d12880	136	27	1	3					
+0x142d1290c	242	42	1	5					
+0x142d12a00	142	25	1	3					
+0x142d12b38	471	105	1	2			CRT unlocked file-descriptor read with lookahead and UTF-16 console CRLF/control-Z translation		
+0x142d12fe4	281	51	3	6		CRT invalid-parameter handling without diagnostic information; CRT unlocked file-descriptor read with lookahead and UTF-16 console CRLF/control-Z translation; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d139d8	258	74	1	4		MSVC __chkstk: probes each stack page down to the requested allocation without moving the caller stack pointer; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d13adc	281	74	1	4		MSVC __chkstk: probes each stack page down to the requested allocation without moving the caller stack pointer; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d13bf8	368	85	1	5		MSVC __chkstk: probes each stack page down to the requested allocation without moving the caller stack pointer; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d13d68	152	42	2	2					
+0x142d13e00	293	43	5	4					
+0x142d14800	233	55	0	5		'UTF-8' handler; CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d1496c	152	42	4	2			'Can't get the size of %s' reports a diagnostic; Frees the CRT block		
+0x142d14a04	193	41	2	2					
+0x142d14ac8	152	42	1	2			CRT wide-path file open: decodes sharing options, calls CreateFileW, and fills the file-descriptor table		
+0x142d14b60	205	44	2	5					
+0x142d14c30	135	41	78	1			'unordered_map/set too long' allocates memory; 'unordered_map/set too long' handler; BuildGridPathWalkPoints		
+0x142d14d18	246	53	1	3					
+0x142d14e10	250	53	1	3					
+0x142d14f88	195	56	2	5					
+0x142d1504c	196	56	1	5					
+0x142d15238	205	42	4	2					
+0x142d15328	245	43	1	3		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d15488	210	45	37	8		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails	'utf8' handler; Wide locale expansion: C fast path, cached names and UTF-8 code-page fallback		
+0x142d1555c	161	37	1	6		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d15600	200	41	10	7		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails	CRT signal: install or query a handler using global or per-thread action tables; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback		
+0x142d156c8	190	43	2	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d157e8	237	58	1	3					
+0x142d158d8	264	66	1	2					
+0x142d15ad4	135	29	2	2		MSVC CRT: LCMapStringEx wrapper with the wide locale fallback			
+0x142d15c34	139	33	1	7		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d15cc0	145	41	1	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d15e04	234	63	1	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC CRT: InitializeCriticalSectionEx wrapper with a spin count			
+0x142d15f30	432	102	5	6		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	CRT narrow format conversion dispatcher with sign and radix prefixes, field padding and wide-text conversion; printf conversion dispatcher: emits sign/radix prefixes, space or zero padding, and narrow or wide text		
+0x142d160e0	159	42	2	2					
+0x142d1666c	252	29	2	3		Converts binary64 to a bounded decimal digit string with sign and decimal exponent; Decimal digit formatter: pads to precision, rounds digits, and adjusts the decimal position on carry	Path-name insertion: allocate a string and splice supplied text before the basename after the final slash		
+0x142d16768	480	86	2	5	e+000	memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142d1694c	213	32	1	3		Converts binary64 to a bounded decimal digit string with sign and decimal exponent; Decimal digit formatter: pads to precision, rounds digits, and adjusts the decimal position on carry; fixed-point digit formatting: inserts sign, locale decimal point and leading fractional zeroes			
+0x142d16b7c	338	50	1	4		Converts binary64 to a bounded decimal digit string with sign and decimal exponent; Decimal digit formatter: pads to precision, rounds digits, and adjusts the decimal position on carry; fixed-point digit formatting: inserts sign, locale decimal point and leading fractional zeroes			
+0x142d16cd0	278	59	1	1			Path-name insertion: allocate a string and splice supplied text before the basename after the final slash		
+0x142d170d0	376	63	6	3			wide printf conversion dispatcher: selects conversion type, prefixes sign/base and emits width padding; wide printf conversion emitter: dispatches type, writes sign/base prefix, and applies field padding		
+0x142d17248	163	55	1	2					
+0x142d172ec	152	42	1	2					
+0x142d173e4	200	66	4	4		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure; CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d174e8	422	102	0	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d17690	364	81	2	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d18504	177	31	1	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d185fc	241	42	1	8		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d186f0	262	43	1	8		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d18e8c	205	46	2	3					
+0x142d18f5c	302	53	3	0					
+0x142d19264	173	51	13	0			CRT multibyte string comparison: convert both inputs to UTF-16 and compare with locale collation		
+0x142d199d0	227	62	1	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d19ab8	237	62	1	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d19bb8	213	46	3	0					
+0x142d19cdc	179	57	5	4		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d1a208	500	83	1	3					
+0x142d1a400	224	44	1	5		MSVC CRT: AreFileApisANSI wrapper			
+0x142d1a8e8	269	58	1	6		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure; CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; Initialize CRT time-zone offsets, daylight state and narrow and wide names from Windows system settings; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d1aae8	264	59	8	3		CRT multibyte character classification: converts to UTF-16 and calls GetStringTypeW; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d1af24	150	24	4	2		CRT multibyte string comparison: convert both inputs to UTF-16 and compare with locale collation			
+0x142d1b074	162	34	1	3			wide-string conversion loop: count output bytes or fill a bounded buffer and advance the source pointer		
+0x142d1b118	162	53	3	2					
+0x142d1b1bc	456	79	1	1					
+0x142d1b3f4	156	46	1	2		'UTF-8' handler			
+0x142d1b490	156	46	1	2		'UTF-8' handler			
+0x142d1b570	418	84	2	1					
+0x142d1b714	315	64	1	2					
+0x142d1b9bc	213	54	2	6		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure			
+0x142d1bb78	179	54	1	5		Buffer detach: copies +0x18 bytes when +0x28 is clear, then restores saved pointer and length; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine			
+0x142d1bc60	165	46	2	3		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC CRT: InitializeCriticalSectionEx wrapper with a spin count			
+0x142d1bd58	168	46	2	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d1be28	191	42	1	4		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	CRT wide-path file open: decodes sharing options, calls CreateFileW, and fills the file-descriptor table		
+0x142d1bf10	318	60	1	6			CRT wide-path file open: decodes sharing options, calls CreateFileW, and fills the file-descriptor table		
+0x142d1c050	186	45	2	4		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	CRT wide-path file open: decodes sharing options, calls CreateFileW, and fills the file-descriptor table		
+0x142d1c3b8	170	51	1	7		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d1c464	152	42	1	2					
+0x142d1c4fc	403	90	1	8		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d1c690	387	99	1	7		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure; CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC CRT: GetLocaleInfoEx wrapper with the wide locale fallback; MSVC __chkstk: probes each stack page down to the requested allocation without moving the caller stack pointer			
+0x142d1c814	455	89	4	8		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC CRT: GetLocaleInfoEx wrapper with the wide locale fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word	CRT monetary locale initialization: query currency fields, normalize grouping and replace refcounted lconv		
+0x142d1cb8c	395	79	1	6		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure; CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d1cf5c	390	73	2	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC CRT _recalloc_base: checks count multiplication, reallocates, and zeroes newly added bytes			
+0x142d1d43c	289	67	1	7		MSVC CRT: AreFileApisANSI wrapper; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d1d560	462	120	1	6		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table			
+0x142d1d848	487	101	1	4		CRT multibyte character classification: converts to UTF-16 and calls GetStringTypeW; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d1dca0	183	47	2	4		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d1e144	270	51	1	5		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure; CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d1e3b0	148	36	1	1					
+0x142d1e48c	252	87	14	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	'utf8' handler; UCRT locale: reads the LC_COLLATE and LC_CTYPE category data for the current locale; Wide locale expansion: C fast path, cached names and UTF-8 code-page fallback		
+0x142d1e5a4	266	55	2	1		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails	CRT monetary locale initialization: query currency fields, normalize grouping and replace refcounted lconv		
+0x142d1f2a8	264	33	2	2		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d1f3b0	156	42	0	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d1f44c	260	91	2	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d1f590	139	63	3	1					
+0x142d1f61c	374	60	3	4		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d1f81c	168	65	3	1					
+0x142d1f99c	164	34	1	4		MSVC CRT: GetUserDefaultLocaleName wrapper with the LCID fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word	'utf8' handler		
+0x142d1fa44	207	55	1	1		MSVC CRT: EnumSystemLocalesEx wrapper	'utf8' handler		
+0x142d1fb14	152	47	1	1		MSVC CRT: EnumSystemLocalesEx wrapper	'utf8' handler		
+0x142d1fe98	233	46	0	6		MSVC CRT: GetLocaleInfoEx wrapper with the wide locale fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d1ff84	201	48	1	4	utf-8; utf8	MSVC CRT: GetLocaleInfoEx wrapper with the wide locale fallback	'utf8' handler		
+0x142d200b4	153	38	1	1			'utf8' handler		
+0x142d203b4	232	50	0	5		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d2049c	205	51	1	2					
+0x142d2056c	150	45	1	2					
+0x142d20850	264	51	0	6		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d209a8	174	43	1	4					
+0x142d20a58	171	48	2	2					
+0x142d20ed4	335	71	1	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d210c0	173	47	2	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d211d8	186	45	2	1					
+0x142d21294	295	49	6	7		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d213bc	307	50	10	7		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	'Ccoshf' handler; 'Csinhf' handler; 'acosf' handler		
+0x142d228e8	228	49	1	3			MSVC CRT: LCIDToLocaleName wrapper		
+0x142d229d0	168	39	1	1			MSVC CRT: LocaleNameToLCID wrapper		
+0x142d22b30	240	59	1	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d22c38	256	61	1	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d22d38	415	106	1	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC CRT: AreFileApisANSI wrapper			
+0x142d22fa4	226	45	2	0					
+0x142d230ec	313	82	1	0					
+0x142d2329c	152	40	1	2					
+0x142d23334	245	71	0	7		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d23450	215	42	2	0					
+0x142d23528	473	106	2	3		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d23704	379	95	1	11		Buffer detach: copies +0x18 bytes when +0x28 is clear, then restores saved pointer and length; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d23880	128	44	1	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d23930	148	40	1	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d239dc	212	64	1	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d23be4	190	30	1	4	CONOUT$				
+0x142d23dc4	194	42	2	1			Converts binary64 to a bounded decimal digit string with sign and decimal exponent; Raises the invalid-parameter failure		
+0x142d2443c	189	35	1	2		MSVC CRT: CompareStringEx wrapper with the wide locale fallback			
+0x142d2487c	137	25	1	2		CRT multibyte string comparison: convert both inputs to UTF-16 and compare with locale collation			
+0x142d249a4	467	159	0	2					
+0x142d24b9f	195	62	0	1					
+0x142d24d40	150	28	2	1					
+0x142d24df8	156	27	2	1			MSVC CRT: log10f entry point for the single-precision base-10 logarithm		
+0x142d252f0	138	27	2	1			'type42' handler		
+0x142d25610	284	59	8	3		buffer-tail zero fill: on success clears added elements from old count to new count; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure	FreeType Type1 style name: composes Regular, Italic or Bold Italic from the face style flags; FreeType: face constructor: assigns the Regular style name, resolves psaux/truetype modules and opens the face; PFR font face loader: validates header and index, then fills face flags, metrics and 16-byte fixed-size records		
+0x142d25730	129	35	39	1			Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams; Font outline-glyph loader: applies fixed-point matrix, translation and size scaling, then fills bounding-box metrics; Group nearby same-direction segments into edge rings and derive partner links and majority flags		
+0x142d257c0	226	52	5	1			'type42' handler; Font face opener: tries an explicit driver or the driver list, initializes the face and identity transform; FreeType font constructor: initializes the shared library, opens a face and sets font size		
+0x142d258b0	137	41	1	1					
+0x142d25b50	282	60	2	1			FreeType: face constructor: assigns the Regular style name, resolves psaux/truetype modules and opens the face		
+0x142d25c70	216	37	1	2					
+0x142d25d50	335	67	1	2		FreeType FT_Load_Glyph: load a glyph, apply hinting and transforms, and render when requested			
+0x142d26030	297	48	1	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d26280	370	102	4	0			TrueType glyph loader: simple and composite outlines, four phantom points and recursive components; Type 1 charstring interpreter: builds glyph outlines with fixed-point operands, hints and subroutines; coordinate bytecode decoder: expands indexed, absolute and delta pairs into tagged point runs		
+0x142d269e0	128	25	1	0					
+0x142d26a60	202	46	2	0					
+0x142d26b70	137	29	2	3					
+0x142d270f0	333	64	3	0					
+0x142d27240	170	32	1	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding	outline glyph hinting pipeline: invokes style callbacks and rounds advances and bounds to a 64-unit grid		
+0x142d272f0	323	47	1	1			initializes a CFF font face from OTTO/SFNT or raw CFF, normalizing matrices, metrics, names and charmaps		
+0x142d27440	242	52	40	1			Bytecode interpreter: dispatches stream opcodes into parser state updates; Font outline-glyph loader: applies fixed-point matrix, translation and size scaling, then fills bounding-box metrics; FreeType FT_Load_Glyph: load a glyph, apply hinting and transforms, and render when requested		
+0x142d27540	209	50	2	1			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d27850	307	63	2	2		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure	Font face opener: tries an explicit driver or the driver list, initializes the face and identity transform		
+0x142d28660	176	52	10	0			Font outline-glyph loader: applies fixed-point matrix, translation and size scaling, then fills bounding-box metrics; font glyph loader: bitmap fast path or outline metrics, with glyph-index remapping; outline glyph hinting pipeline: invokes style callbacks and rounds advances and bounds to a 64-unit grid		
+0x142d28710	377	89	2	2			XY outline emboldening: offsets contour points using horizontal and vertical strengths; prepare tagged 2D outline contours: scale points, link rings and classify incoming/outgoing directions		
+0x142d28890	174	30	7	1		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding	Font outline-glyph loader: applies fixed-point matrix, translation and size scaling, then fills bounding-box metrics; FreeType FT_Load_Glyph: load a glyph, apply hinting and transforms, and render when requested; font glyph loader: bitmap fast path or outline metrics, with glyph-index remapping		
+0x142d290a0	151	38	1	1			Register a named versioned descriptor: replace older entries, allocate and initialize state, enforce 32-entry limit		
+0x142d29140	272	71	1	0			FreeType FT_Load_Glyph: load a glyph, apply hinting and transforms, and render when requested		
+0x142d294c0	158	37	1	3					
+0x142d295e0	266	42	10	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding	FreeType pshinter glyph hinting		
+0x142d29760	164	30	7	1		FreeType tt-cmaps module class lookup	Lazily populate Thai character glyph-index cache by scanning available charmaps		
+0x142d29810	326	66	1	4		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	FreeType font constructor: initializes the shared library, opens a face and sets font size		
+0x142d29980	288	60	38	0			'Slant' handler; 'StartData' handler; Apply cvar variation deltas to 16-bit control values using 16.16 scaling		
+0x142d29cc0	303	77	3	1			Font face opener: tries an explicit driver or the driver list, initializes the face and identity transform		
+0x142d2a1d0	152	35	11	0			FreeType TrueType driver init; Initializes a 0x728-byte state, requires the postscript-cmaps service and installs callbacks at +0x700; Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays		
+0x142d2a270	152	35	8	0					
+0x142d2a310	141	35	1	0					
+0x142d2a3a0	143	35	18	0			CFF encoding loader: Standard/Expert tables and custom formats 0/1 with supplemental SID mappings; Initializes a 0x728-byte state, requires the postscript-cmaps service and installs callbacks at +0x700; PFR font face loader: validates header and index, then fills face flags, metrics and 16-byte fixed-size records		
+0x142d2a430	143	35	2	0					
+0x142d2a8e0	153	23	1	1			initializes a CFF font face from OTTO/SFNT or raw CFF, normalizing matrices, metrics, names and charmaps		
+0x142d2a980	477	78	1	3		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142d2ab60	385	49	3	4		'type1' handler; FreeType TrueType driver init			
+0x142d2b3d0	302	73	2	1					
+0x142d2b500	186	36	2	0					
+0x142d2b840	143	35	1	0					
+0x142d2b8d0	308	68	1	0			Register a named versioned descriptor: replace older entries, allocate and initialize state, enforce 32-entry limit		
+0x142d2ba50	188	41	2	0			prepare tagged 2D outline contours: scale points, link rings and classify incoming/outgoing directions		
+0x142d2bb10	327	42	1	0					
+0x142d2bc60	165	58	4	0					
+0x142d2bdc0	205	44	1	0			FreeType FT_Load_Glyph: load a glyph, apply hinting and transforms, and render when requested		
+0x142d2be90	244	48	3	1			allocate and zero an owner-linked entry, initialize it, and return its status		
+0x142d2bff0	176	41	1	0			FreeType FT_Load_Glyph: load a glyph, apply hinting and transforms, and render when requested		
+0x142d2c0a0	185	43	1	1			allocate and zero an owner-linked entry, initialize it, and return its status		
+0x142d2c870	190	49	2	1		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure	buffer-tail zero fill: on success clears added elements from old count to new count		
+0x142d2ca30	161	29	8	0			FreeType postscript-cmaps module lookup; FreeType postscript-font-name property getter; FreeType tt-cmaps property getter		
+0x142d2cb00	231	55	2	0			'type42' handler		
+0x142d2cd40	153	48	1	0					
+0x142d2cde0	238	75	1	0					
+0x142d2cf90	157	39	1	2		callback hash set growth: doubles the bucket count, rehashes the live entries and frees the old buckets			
+0x142d2d4d0	129	21	1	3			Font face opener: tries an explicit driver or the driver list, initializes the face and identity transform		
+0x142d2d590	466	98	1	3		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	Font face opener: tries an explicit driver or the driver list, initializes the face and identity transform		
+0x142d2d770	465	98	2	4	type1	bounded byte reader: reads at offset by callback or memory, updates +0xc and returns 0x55 for a short read; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	Font face opener: tries an explicit driver or the driver list, initializes the face and identity transform; FreeType TrueType driver init		
+0x142d2d950	297	63	3	2		Font face opener: tries an explicit driver or the driver list, initializes the face and identity transform	'type1' handler; FreeType TrueType driver init		
+0x142d2da80	455	103	3	3					
+0x142d2dc50	161	33	3	2					
+0x142d2e330	146	38	0	0					
+0x142d2e3d0	485	83	1	11		Group nearby same-direction segments into edge rings and derive partner links and majority flags; Linked-coordinate fitter: seeds anchors, fits paired 72-byte records and interpolates remaining positions; prepare tagged 2D outline contours: scale points, link rings and classify incoming/outgoing directions			
+0x142d2e5c0	167	43	0	0					
+0x142d2e760	144	34	0	1		prepare tagged 2D outline contours: scale points, link rings and classify incoming/outgoing directions			
+0x142d2ef20	416	100	1	1		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d2f0c0	243	84	1	0					
+0x142d2f1c0	436	125	2	0			Linked-coordinate fitter: seeds anchors, fits paired 72-byte records and interpolates remaining positions		
+0x142d2f830	342	74	1	1		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d2fd30	151	37	1	1					
+0x142d300e0	261	74	3	5		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			
+0x142d309e0	317	71	1	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d30e40	229	43	1	1					
+0x142d30f30	301	55	1	2		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			
+0x142d31060	187	35	3	3		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure	fontconfig property setter: dispatches fallback-script, default-script, increase-x-height and stem-darkening options		
+0x142d31120	255	79	1	0					
+0x142d31220	483	112	2	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d31720	233	43	3	1			scratch-state wrapper: clears 0x12a0-byte and 0x50-byte locals, invokes worker, cleans up, and returns status		
+0x142d31f80	207	39	2	1		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d32050	457	100	1	1			Linked-coordinate fitter: seeds anchors, fits paired 72-byte records and interpolates remaining positions		
+0x142d32220	321	73	1	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d32c40	434	74	1	1		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d33570	479	103	3	0					
+0x142d35040	380	59	1	3		outline glyph hinting pipeline: invokes style callbacks and rounds advances and bounds to a 64-unit grid	scratch-state wrapper: clears 0x12a0-byte and 0x50-byte locals, invokes worker, cleans up, and returns status		
+0x142d351c0	325	74	5	1			Delimited UTF-8 range builder: parses segments, reduces values to bounds, and emits records; Font alignment-zone initializer using script-selected glyph extrema and separate flat/round median heights		
+0x142d35da0	285	39	0	3					
+0x142d35f20	332	61	1	0			TrueType glyph loader: simple and composite outlines, four phantom points and recursive components		
+0x142d36070	449	102	1	7		'Slant' handler; Apply cvar variation deltas to 16-bit control values using 16.16 scaling; buffer-tail zero fill: on success clears added elements from old count to new count; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142d36a70	323	64	0	0					
+0x142d36c20	223	43	0	3					
+0x142d36df0	356	72	2	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d36f60	152	34	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d37060	139	27	4	2					
+0x142d370f0	159	29	0	1					
+0x142d37190	145	24	0	1					
+0x142d37290	163	30	0	0					
+0x142d37340	147	27	1	2		buffer-tail zero fill: on success clears added elements from old count to new count	Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays		
+0x142d373e0	192	32	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d374a0	250	44	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d375a0	232	48	1	1			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d37690	284	60	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d377b0	285	59	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d378d0	202	42	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d379a0	370	70	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d37ba0	132	31	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d37ca0	226	55	1	1			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d37d90	244	57	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d386d0	241	49	1	1			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d387d0	403	58	1	1		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding	Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d38970	163	34	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d38c60	336	50	1	1			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d390d0	311	43	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d39210	168	29	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d392c0	189	34	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d39380	134	28	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d39410	188	33	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d394d0	180	42	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d39590	185	29	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d39650	402	68	1	2			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d39a10	427	90	1	1			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d39bc0	426	96	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d39d70	444	88	1	1			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d39f30	141	38	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d39fc0	136	62	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d3a050	142	62	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d3a0e0	233	80	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d3a1d0	210	45	1	1			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d3a2b0	284	66	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d3a420	163	30	0	0					
+0x142d3a710	228	57	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		
+0x142d3a800	146	38	1	0					
+0x142d3a900	139	25	3	1			Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays		
+0x142d3b5e0	146	21	0	0					
+0x142d3bb10	370	61	1	4		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding	TrueType glyph loader: simple and composite outlines, four phantom points and recursive components		
+0x142d3d4f0	282	53	1	0			Copies memory		
+0x142d3dd90	466	85	1	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d3e1a0	248	62	2	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding	Apply cvar variation deltas to 16-bit control values using 16.16 scaling		
+0x142d3e2a0	498	82	1	6		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d3e760	311	75	2	4		buffer-tail zero fill: on success clears added elements from old count to new count	Apply cvar variation deltas to 16-bit control values using 16.16 scaling		
+0x142d3e8a0	340	88	2	3		buffer-tail zero fill: on success clears added elements from old count to new count	Apply cvar variation deltas to 16-bit control values using 16.16 scaling		
+0x142d3ea00	268	56	1	1		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d3f580	471	95	1	3		FreeType glyph-dict module lookup for the glyph dictionary; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d3f7f0	500	138	1	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	FreeType DFKaiSho-SB font family check		
+0x142d3fc20	218	41	1	1					
+0x142d3fd00	140	27	1	0			Font outline-glyph loader: applies fixed-point matrix, translation and size scaling, then fills bounding-box metrics		
+0x142d3fd90	299	52	2	5		Apply cvar variation deltas to 16-bit control values using 16.16 scaling; buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d3fec0	468	66	1	3		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d400a0	395	84	1	2					
+0x142d406d0	349	62	1	2			TrueType glyph loader: simple and composite outlines, four phantom points and recursive components		
+0x142d40830	168	38	1	1		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	TrueType glyph loader: simple and composite outlines, four phantom points and recursive components		
+0x142d408e0	131	26	3	1			Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays		
+0x142d40970	352	46	1	2		buffer-tail zero fill: on success clears added elements from old count to new count	Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays		
+0x142d40ad0	495	84	1	1					
+0x142d40f40	215	31	2	3			Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays		
+0x142d41330	413	59	1	3		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding; Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays			
+0x142d414d0	333	55	2	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d41620	363	65	1	1		Initialize context from an optional snapshot, grow zero-filled buffers, and reset three 64-byte state copies	Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays		
+0x142d41790	451	77	2	1		Initialize context from an optional snapshot, grow zero-filled buffers, and reset three 64-byte state copies			
+0x142d41960	152	40	1	4					
+0x142d41a10	410	87	0	3		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d424b0	193	48	0	1					
+0x142d427f0	332	66	0	2		Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d42980	310	65	0	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d43940	129	36	0	0					
+0x142d43d80	128	48	0	0					
+0x142d43e00	199	55	1	1		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d43ed0	374	97	0	3		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d44c10	141	43	0	0					
+0x142d44e30	396	73	0	5		Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142d45640	373	73	1	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	PostScript font face initializer: resolves services, derives family/style and metrics, and builds charmaps		
+0x142d457c0	363	88	2	1			PostScript CharStrings dictionary parser: collects glyph names and numeric entries, moves .notdef to slot 0		
+0x142d464f0	298	60	4	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	Font outline-glyph loader: applies fixed-point matrix, translation and size scaling, then fills bounding-box metrics		
+0x142d46880	214	44	1	6		memcmp: unsigned bytewise ordering of bounded memory ranges			
+0x142d46980	201	40	1	1			MZ font-resource loader for NE and i386 PE executables		
+0x142d46a50	186	42	1	0			MZ font-resource loader for NE and i386 PE executables		
+0x142d47180	248	40	1	2			PostScript CharStrings dictionary parser: collects glyph names and numeric entries, moves .notdef to slot 0		
+0x142d47280	188	36	0	1					
+0x142d47340	370	78	1	0			FreeType Type1: dictionary scanner: parses eexec, closefile, FontDirectory, CharStrings and Notice tokens		
+0x142d483f0	430	85	0	1		font glyph loader: bitmap fast path or outline metrics, with glyph-index remapping			
+0x142d48630	143	32	0	1					
+0x142d48c00	190	40	0	1					
+0x142d48fb0	237	43	0	2					
+0x142d490a0	357	97	0	3					
+0x142d49210	160	41	0	2					
+0x142d492b0	203	44	0	2					
+0x142d49380	223	47	1	4					
+0x142d49460	215	38	3	1		buffer-tail zero fill: on success clears added elements from old count to new count	Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams		
+0x142d49540	395	105	1	0			Builds scaled stem-edge map from MSB-first active-hint mask, including negative-width ghost stems		
+0x142d49c10	362	76	0	3					
+0x142d49d80	156	35	0	2					
+0x142d4ab40	374	49	1	5		Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams	MZ font-resource loader for NE and i386 PE executables		
+0x142d4acc0	240	69	1	1			Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams		
+0x142d4ae20	483	104	1	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d4b010	405	86	2	1		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d4b3c0	194	24	2	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d4b6a0	404	56	2	4		Builds scaled stem-edge map from MSB-first active-hint mask, including negative-width ghost stems	Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams		
+0x142d4b840	265	67	2	2		Builds scaled stem-edge map from MSB-first active-hint mask, including negative-width ghost stems	Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams		
+0x142d4b950	168	29	2	3		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d4c680	494	129	1	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding	Builds scaled stem-edge map from MSB-first active-hint mask, including negative-width ghost stems		
+0x142d4c870	208	43	2	1		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d4e9a0	237	65	1	0			Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams		
+0x142d4eb10	133	32	2	1					
+0x142d4eba0	199	47	3	0			Type 1 charstring interpreter: builds glyph outlines with fixed-point operands, hints and subroutines		
+0x142d4ec70	174	32	1	1			initializes a zeroed 0x3f8-byte context and selects the +0x3c4 limit from source parameters		
+0x142d4ed20	356	149	2	1		buffer-tail zero fill: on success clears added elements from old count to new count	CFF encoding loader: Standard/Expert tables and custom formats 0/1 with supplemental SID mappings		
+0x142d4f270	266	47	1	1			font glyph loader: bitmap fast path or outline metrics, with glyph-index remapping		
+0x142d4f7b0	186	45	2	0			font glyph loader: bitmap fast path or outline metrics, with glyph-index remapping		
+0x142d501f0	448	104	4	3			duplicate a helper-provided byte span with a terminator and conditional source cleanup; font glyph loader: bitmap fast path or outline metrics, with glyph-index remapping		
+0x142d50440	442	87	1	4		buffer-tail zero fill: on success clears added elements from old count to new count; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142d50640	371	84	2	7					
+0x142d507c0	472	71	3	5		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d509a0	446	109	1	1		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	FreeType pshinter memory pool and object allocation		
+0x142d50b60	205	42	1	3					
+0x142d50ca0	166	35	6	0					
+0x142d52130	212	55	1	0			initializes a CFF font face from OTTO/SFNT or raw CFF, normalizing matrices, metrics, names and charmaps		
+0x142d52210	202	55	1	0			initializes a CFF font face from OTTO/SFNT or raw CFF, normalizing matrices, metrics, names and charmaps		
+0x142d52770	457	61	0	1					
+0x142d52cc0	337	71	0	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d52e60	218	48	0	1		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d53250	410	91	1	4		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d537b0	204	42	1	0			FreeType CID font dictionary key parser for CIDFontName and CIDFontVersion		
+0x142d54480	238	41	0	1		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d54570	466	73	0	2		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			
+0x142d54810	185	43	0	0					
+0x142d55380	152	37	0	1					
+0x142d554f0	232	74	1	0					
+0x142d555e0	186	65	1	0					
+0x142d556a0	208	60	1	0			bounded big-endian record loader: parses header flags, typed extras and variable-width entries		
+0x142d55770	144	43	1	0			coordinate bytecode decoder: expands indexed, absolute and delta pairs into tagged point runs		
+0x142d55b50	477	87	2	7		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding; coordinate bytecode decoder: expands indexed, absolute and delta pairs into tagged point runs			
+0x142d56330	368	87	1	2			populate bitmap output and fixed-point metrics from a matching size record and indexed packed entry		
+0x142d56a20	320	68	1	0			populate bitmap output and fixed-point metrics from a matching size record and indexed packed entry		
+0x142d56b60	268	42	1	1					
+0x142d57610	162	43	0	1					
+0x142d57a40	413	50	0	2					
+0x142d57da0	343	52	0	2					
+0x142d57f50	291	63	0	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d590c0	146	32	1	1					
+0x142d59160	144	32	1	0			FreeType Type 42 font dictionary scanner		
+0x142d593d0	417	84	1	7		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure	PostScript CharStrings dictionary parser: collects glyph names and numeric entries, moves .notdef to slot 0		
+0x142d59a10	230	39	0	1					
+0x142d5a5a0	218	43	2	3			FreeType Type1 style name: composes Regular, Italic or Bold Italic from the face style flags; MZ font-resource loader for NE and i386 PE executables		
+0x142d5a6f0	160	51	0	0					
+0x142d5a790	392	58	1	2					
+0x142d5a920	410	74	0	5		Initialize a bitmap font face and fixed strike from family, size, resolution and charset properties			
+0x142d5ab10	215	36	0	1					
+0x142d5af30	171	45	3	0			Bitmap font style name builder: SLANT/WEIGHT_NAME/SETWIDTH_NAME/ADD_STYLE_NAME into Regular/Italic/Oblique; Initialize a bitmap font face and fixed strike from family, size, resolution and charset properties		
+0x142d5afe0	369	67	1	4			Initialize a bitmap font face and fixed strike from family, size, resolution and charset properties		
+0x142d5b6f0	155	34	2	1					
+0x142d5d7e0	209	34	0	2		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d5dc40	387	86	2	3					
+0x142d5ddd0	322	85	2	4					
+0x142d5eb40	332	69	0	3		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d5ecb0	153	33	0	2					
+0x142d5ee80	216	40	1	1			Initializes a 0x728-byte state, requires the postscript-cmaps service and installs callbacks at +0x700		
+0x142d5ef90	130	27	1	1			Type 1 charstring interpreter: builds glyph outlines with fixed-point operands, hints and subroutines		
+0x142d5f020	171	35	2	2			Type 1 charstring interpreter: builds glyph outlines with fixed-point operands, hints and subroutines		
+0x142d5f0d0	130	30	1	1					
+0x142d5f240	128	42	0	0					

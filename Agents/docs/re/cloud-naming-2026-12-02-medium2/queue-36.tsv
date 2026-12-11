@@ -1,0 +1,401 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslot	table
+0x142607940	1683	230	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142608d70	1696	230	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14260a180	1683	230	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14260b880	1696	230	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14260d230	1683	230	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14260e490	1696	230	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426112e0	3574	466	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426120e0	4938	692	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142614670	524	79	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142619180	1701	231	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142619830	581	96	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142619a80	1153	164	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142625660	4648	653	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14262b0e0	3022	400	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14262cb90	3559	466	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14262d980	4903	692	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14262ecb0	4903	692	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14262ffe0	3043	400	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142630bd0	570	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142630e10	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142631060	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426312b0	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142631500	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142631750	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426319a0	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142631bf0	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142631e40	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142632090	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426322e0	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142632530	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142632780	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426329d0	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142632c20	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142632e70	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426330c0	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142633310	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142633560	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426337b0	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142633a00	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142633c50	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142633ea0	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426340f0	581	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142635b20	6057	799	0	6		Indexed dword assignment: store the value and set its corresponding bit in a parallel bitset; f32 maximum pointer selector; second pointer on unordered comparison; integer percent to a fraction: divides the value by 100 and clamps it at zero; memoises the row id for an index: returns the cached entry, filling it through the row lookup and setting the bit			
+0x14263a1b0	602	96	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14263a410	602	96	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14263a670	602	96	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14263a8d0	602	96	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14263ab30	594	96	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14263ad90	594	96	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14263aff0	594	96	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14263b250	594	96	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142680660	1566	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142680c80	1566	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426812a0	1532	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426818a0	1532	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142681ea0	1529	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426824a0	1532	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142682aa0	1566	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426830c0	1566	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426836e0	1566	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142683d00	1566	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142684320	1532	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142684920	1532	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142684f20	1525	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142685520	1525	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142685b20	1560	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142686140	1560	222	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142690100	6111	797	0	6		Indexed dword assignment: store the value and set its corresponding bit in a parallel bitset; f32 maximum pointer selector; second pointer on unordered comparison; integer percent to a fraction: divides the value by 100 and clamps it at zero; memoises the row id for an index: returns the cached entry, filling it through the row lookup and setting the bit			
+0x1426918e0	6111	797	0	6		Indexed dword assignment: store the value and set its corresponding bit in a parallel bitset; f32 maximum pointer selector; second pointer on unordered comparison; integer percent to a fraction: divides the value by 100 and clamps it at zero; memoises the row id for an index: returns the cached entry, filling it through the row lookup and setting the bit			
+0x1426a0a80	6095	797	0	6		Indexed dword assignment: store the value and set its corresponding bit in a parallel bitset; f32 maximum pointer selector; second pointer on unordered comparison; integer percent to a fraction: divides the value by 100 and clamps it at zero; memoises the row id for an index: returns the cached entry, filling it through the row lookup and setting the bit			
+0x1426a2250	6095	797	0	6		Indexed dword assignment: store the value and set its corresponding bit in a parallel bitset; f32 maximum pointer selector; second pointer on unordered comparison; integer percent to a fraction: divides the value by 100 and clamps it at zero; memoises the row id for an index: returns the cached entry, filling it through the row lookup and setting the bit			
+0x1426c9870	1501	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426c9e50	1501	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ca430	1495	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426caa10	1495	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426caff0	1482	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426cb5c0	1482	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426cbb90	1485	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426cc160	1501	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426cc740	1501	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ccd20	1501	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426cd300	1495	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426cd8e0	1495	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426cdec0	1482	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ce490	1482	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426cea60	1485	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426cf030	1501	216	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426cf610	862	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426cf970	862	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426cfcd0	860	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d0030	860	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d0390	860	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d06f0	860	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d0a50	862	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d0db0	862	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d1110	862	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d1470	862	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d17d0	860	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d1b30	860	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d1e90	860	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d21f0	860	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d2550	862	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d28b0	862	133	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d2c10	709	105	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d4dd0	1665	227	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d5560	1493	226	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d5b40	518	74	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d5d50	1493	226	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d6330	708	105	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d7290	1282	177	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d77a0	758	110	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d7fb0	528	77	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d83c0	756	110	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d87c0	765	112	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d8ac0	756	110	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d8dc0	765	112	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d93e0	994	145	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d97d0	757	114	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d9ad0	757	114	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426d9dd0	757	114	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426da0d0	757	114	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426da3d0	1117	160	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426da830	1133	160	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426dfeb0	584	96	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e0bb0	3074	398	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e17c0	2467	336	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e2170	3042	395	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e2d60	3058	402	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e4ca0	2460	333	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e5640	570	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e5880	514	74	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e5a90	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e5ee0	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e6340	598	92	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e65a0	535	79	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e67c0	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e6c20	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e7080	595	92	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e72e0	532	79	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e7500	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e7960	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e7dc0	598	92	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e8020	535	79	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e8240	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e86a0	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e8b00	598	92	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e8d60	535	79	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e8f80	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e91d0	514	74	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e93e0	569	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e9820	592	92	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e9a70	529	79	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426e9c90	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ea0f0	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ea550	592	92	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ea7a0	535	79	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ea9c0	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426eae20	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426eb280	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426eb6e0	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ebb40	580	87	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ebd90	514	74	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ebfa0	1513	215	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ec590	1507	215	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ecb80	1529	215	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ed180	1523	215	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426edfc0	605	94	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ee220	611	95	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ee490	540	77	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ee6b0	608	95	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426ee910	605	94	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426eeb70	536	77	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426f0e30	2488	356	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426f3980	753	110	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426f3c80	753	110	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426f43a0	753	110	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426f46a0	755	110	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426f5e40	753	110	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426f6980	753	110	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426f7f10	755	110	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426f8210	1209	172	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426f86d0	755	110	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426f9990	748	115	0	3		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426f9c80	1189	181	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426fa250	1188	170	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426fa700	1134	167	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426fab70	1161	179	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426fb000	948	142	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426fbdd0	1822	284	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426fc4f0	1822	284	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426fcc60	1100	170	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426fd0b0	1100	170	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426fd500	731	108	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1426fd7e0	731	108	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427005a0	1415	207	0	2		memoises the row id for an index: returns the cached entry, filling it through the row lookup and setting the bit; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142700b30	4310	595	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142702600	1415	207	0	2		memoises the row id for an index: returns the cached entry, filling it through the row lookup and setting the bit; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427088d0	4248	536	0	3		memoises the row id for an index: returns the cached entry, filling it through the row lookup and setting the bit; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142709970	1241	164	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142709e50	607	95	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14270b5a0	1241	164	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14270ba80	607	95	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14270cf40	552	80	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427101c0	589	95	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142712800	897	123	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142712b90	1279	162	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142713490	759	110	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427149b0	1573	209	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142714fe0	607	95	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142715450	602	95	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427156b0	1474	193	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14271a740	1198	172	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14271abf0	1201	172	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14271b0b0	1446	230	0	2		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14271b660	520	86	0	2		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14271b870	523	86	0	2		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14271ba80	542	86	0	2		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14271bca0	530	86	0	2		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14271bec0	523	86	0	2		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14271d390	1201	176	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14271d850	766	111	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14271ec30	1452	211	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14271fd50	1728	243	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142720410	754	114	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142720fa0	804	120	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427212d0	748	115	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427222c0	1445	200	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142723150	754	114	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142723f10	754	114	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142724210	748	115	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142725050	1445	200	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142725e00	1020	146	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142726bd0	1020	146	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142726fd0	748	115	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427272c0	524	81	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142728720	815	112	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142728a50	530	80	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142728c70	1039	143	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14272b3f0	516	79	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14272f2a0	740	105	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142735470	1757	234	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142735b50	1227	162	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142736520	740	105	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142736810	973	136	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142737210	740	105	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142737500	761	110	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142737800	761	110	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14273d4a0	1241	173	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14273d980	522	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14273db90	522	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14273dfb0	535	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14273e1d0	535	83	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14273e3f0	1489	202	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14273e9d0	526	77	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14273ebe0	737	105	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14273eed0	776	112	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14273f1e0	748	113	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14273f4d0	748	113	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14273f7c0	748	113	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14273fcc0	523	76	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427400d0	523	76	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142741560	1902	262	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142741cd0	1886	262	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142742430	1797	251	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142742b40	882	124	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142742ec0	871	124	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142745510	742	110	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14274a5a0	754	105	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14274a8a0	1098	155	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14274acf0	832	119	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14274ff80	592	90	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427501d0	1468	198	0	3		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142750790	1054	155	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142750bb0	1054	155	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142750fd0	1054	155	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427513f0	1868	274	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427539a0	974	136	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142753d70	1650	250	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427543f0	1217	183	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427548c0	516	74	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142754bd0	1192	187	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142755080	948	145	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142755440	1158	178	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427558d0	949	142	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142755c90	986	141	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142756070	986	141	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427564a0	534	83	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427566c0	534	83	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14275b1a0	789	112	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14275b4c0	770	112	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142762110	1184	172	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427625b0	1610	238	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142762c00	1611	220	0	3		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss; thunk to Scalar float power function (powf) with negative-base parity checks and SSE/FMA evaluation paths			
+0x142763250	1611	220	0	3		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss; thunk to Scalar float power function (powf) with negative-base parity checks and SSE/FMA evaluation paths			
+0x1427638a0	1707	232	0	3		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss; thunk to Scalar float power function (powf) with negative-base parity checks and SSE/FMA evaluation paths			
+0x142763f50	1451	188	0	3		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss; thunk to Scalar float power function (powf) with negative-base parity checks and SSE/FMA evaluation paths			
+0x142764500	1399	184	0	3		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss; thunk to Scalar float power function (powf) with negative-base parity checks and SSE/FMA evaluation paths			
+0x1427664b0	3454	483	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142767230	686	105	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142768b90	553	77	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142772720	519	84	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142772e40	771	107	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142773150	1478	201	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142773720	771	107	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142773a30	1478	201	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427741f0	1271	170	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427748e0	1271	170	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142774fd0	1270	170	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427756c0	1283	170	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142775bd0	771	107	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142775ee0	1478	201	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427764b0	771	107	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427767c0	1478	201	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142776f80	1270	170	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142777670	1283	170	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142778b20	1679	240	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427791b0	1472	205	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142779870	1676	240	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142779f00	738	105	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14277aa30	740	105	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14277b760	960	136	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14277bb20	3057	445	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14277c720	1648	248	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14277cd90	516	74	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14277cfa0	516	74	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14277d2a0	516	74	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14277d580	3971	547	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14277e770	778	110	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14277eaf0	1600	235	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14277f180	550	78	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142780780	1193	172	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142780c30	813	122	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142782250	1200	172	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142783f50	1651	235	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427845d0	788	114	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427848f0	1521	209	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142785e40	1193	172	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427862f0	861	126	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142786760	660	97	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142786a00	549	86	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142786c30	1239	172	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142787280	1259	172	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427878f0	1239	172	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142788a00	516	74	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142789030	1230	174	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142789500	1058	129	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142789d50	755	110	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14278a050	965	138	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14278a630	1406	209	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14278abb0	977	141	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14278af90	740	105	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14278b280	740	105	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14278b570	740	105	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14278c060	1007	152	0	2		base u32 accuracy-evasion formula: divisor 5, f32 exponent 0.9, 1.25 multiplier; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14278c450	1007	152	0	2		base u32 accuracy-evasion formula: divisor 5, f32 exponent 0.9, 1.25 multiplier; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14278c840	1007	152	0	2		base u32 accuracy-evasion formula: divisor 5, f32 exponent 0.9, 1.25 multiplier; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14278cc30	1007	152	0	2		base u32 accuracy-evasion formula: divisor 5, f32 exponent 0.9, 1.25 multiplier; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14278e500	609	95	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14278e770	890	131	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14278eaf0	1596	229	0	5		base u32 accuracy-evasion formula: divisor 5, f32 exponent 0.9, 1.25 multiplier; f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14278fa00	1403	194	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14278ff80	1402	194	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142790500	822	114	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142790840	825	114	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142790b80	1566	187	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427911a0	610	95	0	3		f32 maximum pointer selector; second pointer on unordered comparison; memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142791410	815	116	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142791f90	954	132	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142792350	1899	251	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142792ac0	1704	221	0	2		f32 maximum pointer selector; second pointer on unordered comparison; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142795700	1440	210	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142795ea0	1506	215	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427987f0	1202	181	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142798cb0	941	141	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142799060	1486	207	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142799630	1727	251	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x142799cf0	1489	218	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14279a2d0	1470	213	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14279a890	1489	218	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14279ae70	1487	218	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14279b440	1480	217	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14279c580	1489	218	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14279cb60	1697	249	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14279d210	1923	279	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14279d9a0	532	81	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14279e3a0	1470	213	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14279e960	1470	213	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14279ef20	530	75	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x14279f140	1900	278	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427a0410	1470	213	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427a09d0	1489	215	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427a0fb0	1470	213	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427a1570	1468	208	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427a1b30	1468	208	0	1		row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427a20f0	1489	215	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427a26d0	1489	216	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427a2cb0	1489	216	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427a3290	1489	216	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427a3870	1489	215	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			
+0x1427a3e50	1489	216	0	2		memoized indexed value test: cache the backing lookup and report whether its result is nonzero; row lookup by id: presence bitset at +0x268, binary search over 0x28-byte rows, parent at +0xf0 on a miss			

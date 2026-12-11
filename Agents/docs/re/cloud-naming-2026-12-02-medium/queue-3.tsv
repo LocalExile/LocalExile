@@ -1,0 +1,51 @@
+va	size	lines	callers	callees	strings
+0x1416d92e0	747	163	8	12	ItemRevealFlashCorrupted; ItemRevealFlashMagic; ItemRevealFlashRare; ItemRevealFlashUnique
+0x141714a50	1311	216	2	8	angeToStance1; angeToStance2; angeToStance3
+0x14172db50	1245	205	0	13	raise_tile; raise_tile_end; setup_tile
+0x141745770	1081	206	1	9	AfflictionTown10; AfflictionTown4; AfflictionTown6; AfflictionTown7; AfflictionTown8
+0x14177e3f0	1383	226	0	11	art_drag; ghlight_on; ighlight_off; ke_deactivate
+0x141780520	1330	208	1	18	end_01; idle_spinning_01; start_01
+0x141795860	783	116	2	7	close_01; open_01; transition_close_01; transition_open_01
+0x1417a7c80	648	113	2	12	aux_shard_01; aux_shard_02; aux_shard_03; aux_shard_04
+0x14189afc0	1559	302	1	7	noise_map; noise_map2; petal_map
+0x14189ca40	702	130	1	8	bonus_completed; noise_map; progress
+0x14189e860	687	130	1	9	effect_alpha; effect_colour; lookup_tex
+0x14189fd30	581	88	1	9	image_height; image_width; noise_map
+0x1418a02e0	745	104	4	8	edge_colour; rot_point_offset; saturation
+0x1418a1710	1089	189	1	12	centre_uv_image_size; effect_time; noise_map
+0x1418a1f80	936	129	1	13	flask_contents_replacement_tex; tex_offset; tex_scale
+0x1418a2ae0	812	123	1	10	color_layer_0_tex; color_layer_1_tex; layer_0_params; layer_1_params; muddle_tex
+0x1418d7c70	896	135	2	3	TabNameColourDark; TabNameGlowColourDark; TabNameGlowColourLight; abNameColourLight
+0x1418d9d80	1067	180	3	2	TabNameColourDark; TabNameGlowColourDark; TabNameGlowColourLight; abNameColourLight
+0x1418db800	941	164	7	2	TabNameColourDark; TabNameGlowColourDark; TabNameGlowColourLight; abNameColourLight
+0x14190b580	838	180	1	9	ardware_3_samples; ardware_7_samples; shadow_type
+0x14190c430	692	143	1	9	ExtremePerformanceLow; ExtremePerformanceMedium; upscale_quality_xess
+0x14190c6f0	696	143	1	9	ExtremePerformanceLow; ExtremePerformanceMedium; upscale_resolution
+0x14190c9b0	747	160	1	9	TextureQualityHigh; TextureQualityLow; texture_quality
+0x141a24e80	1351	250	1	3	cksand_display_buff_heist_freidrich; quicksand_display_buff_architect; quicksand_display_buff_breach; quicksand_display_buff_maven; quicksand_display_buff_ritual; quicksand_display_buff_swamp_behemoth
+0x141a74090	691	143	2	4	Dex.act; Int.act; Str.act
+0x141af7b80	632	116	0	6	fire_mortars; start_draining; stop_draining
+0x141cd7e10	1223	174	1	7	Dex.act; Int.act; Str.act; StrDex.act
+0x141d173b0	524	119	1	3	anished_icon_only; dcap_phase_run_mtx; ealth_mode
+0x141d7f3f0	1492	208	3	3	cursionTemplePlugin; epwaterPlugin; flictionPlugin; ightEndGamePlugin; iredRoomLayoutPlugin; istPlugin
+0x141db8720	678	150	0	6	Everything; StandardEventType; Terrain
+0x141dcbf70	1175	182	0	2	on_area_load_complete; on_attached; on_attachment_chain_complete; on_blocked; on_construction_complete; on_dealt_damage_package
+0x141e084a0	872	200	0	5	local_x_offset; local_y_offset; rotation; x_axis_scale; x_offset; y_offset
+0x141e16320	691	121	0	1	allocate_to_area_owner; axis_aligned; disable_initial_animation_state; face_camera; is_blight_chest; locked
+0x141e165e0	559	114	0	8	open_animation; quest_item; rarity
+0x141e1d170	523	114	0	8	erverFill; erverOnly; lientOnly; object_type
+0x141e20f80	739	132	0	6	on_channelled_interaction_started; on_channelled_interaction_stopped; on_channelled_interaction_target_location_updated; on_interaction_done; on_interaction_pathing_started; on_interaction_pathing_stopped
+0x141e21480	573	148	0	1	gamepad_interaction_requires_exact_position; interactable_for_allies; interaction_animation_hides_weapons; interaction_disabled_by_area_one_time_event_flag; interaction_distance_override_ignores_minimum; interaction_requires_exact_position
+0x141e45bc0	1078	187	1	11	on_transition; on_untransition; on_untransition_to_
+0x141e61400	707	158	1	6	ideout_doodads; layers; nemies; onsters; ot_same_type
+0x141e616d0	667	99	2	1	match_any_condition; match_non_collidable; orientation_rotates_trigger_area; require_line_of_sight; trigger_on_hidden; use_distance_to_edge
+0x141e628d0	1426	322	0	17	league_category; serialisation_start_flag; serialisation_stop_flag; serialise_as_type
+0x141e632b0	889	222	0	11	client_only; no_serialise; serialise_using_league_flags; server_only
+0x141e63750	736	169	0	7	on_added_to_world; on_construction_complete; on_delete; on_sleep; on_wake; post_generation
+0x141e6d810	894	197	0	8	on_death; on_defeat; on_first_damaged; on_life_threshold; on_revive; on_spawned_alive
+0x141e739b0	675	178	0	7	condition; layers; nemies; ot_same_type; rojectile
+0x141e79d00	616	89	0	1	avoid_others; base_speed; flying; maintain_height; orient_to_first_movement; pause_at_waypoint_duration
+0x141e7a220	1023	220	1	7	everse_when_path_ends; lways_forward; ollowPath; otate_at_junctions; ushed_by_player
+0x141e7eee0	735	177	0	7	auto_restart; face_away_from_parent; face_towards_parent; force_placement; random_rotation; require_walkability_to_spawner
+0x141e7f1c0	685	150	0	12	adraticN; adraticU; time_function; type_to_spawn
+0x141e9e460	783	170	3	3	BarkskinBlood; HeistRobotBlood; LotusPetalBlood; MtxMagmaBlood

@@ -2578,7 +2578,7 @@ public static partial class Game
     {
         if ((use ?? m.Attack) is not { } a) return false;
         // Entry protection: a protected player is not attacked (the planner also skips hostile monsters meanwhile).
-        if (!CurrentGameWork || InGracePeriod(player)) return false;
+        if (!CurrentGameWork || (InGracePeriod(player) && !a.NoContact && !(area && a.Scripted))) return false;
         // A kit skill that is more than a hit: a travel, a buff on itself, a curse (MonsterSkills).
         // Not a swing the client's walk-up began: that one is the chase's melee clip, whatever the kit chose since.
         if (a.Use is { } skill && !area && begunAt is null)
@@ -2657,22 +2657,23 @@ public static partial class Game
             if (MonsterSwingOrderLocked(player, m, a, action, use is null && !area, seconds, now, seq) is not { } order) return null;
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
             var (from, playerAt) = (order.From, order.Player);
-            (beamOrigin, beamAim) = (from, playerAt);
-            summonAim = playerAt;
+            var attackAim = a.AimCell ?? playerAt;
+            (beamOrigin, beamAim) = (from, attackAim);
+            summonAim = attackAim;
             // The client-drawn straight mortar retains the action order's aim throughout its windup
             // (141ba7c30 -> 141b6c630). Reacquiring here at release would turn a dodged shot toward the player.
-            if (a.Projectile is { Variation: > 0, Lobbed: false }) projectileAim = playerAt;
+            if (a.Projectile is { Variation: > 0, Lobbed: false }) projectileAim = attackAim;
             // A storm is aimed where the player stood when the cast began; its falls scatter around that cell.
-            if (a.Storm is not null) stormAim = a.AreaAtSelf ? from : playerAt;
+            if (a.Storm is not null) stormAim = a.AreaAtSelf ? from : attackAim;
             // An area skill lands where its action aims (a nova around its user), wherever the player goes meanwhile.
-            areaAim = a.AreaAtSelf ? from : playerAt;
+            areaAim = a.AreaAtSelf ? from : attackAim;
             seq = MonsterSwingSequence(player, m, walkUp, seq);
             a = MonsterAttackForSequence(player, m, a, seq);
             if (walkUp) meleeClock = BeginMonsterMeleeClockLocked(player, m, action, seq, startedAt, now);
             // A summoning skill's action (ActionTypes SummonSpecificMonstersInFront) plays nothing on the client (live
             // 2026-11-01: the Immolator stayed shut): its actor's clip is played instead (0x1d1, SummonAnimation).
             if (a.Summon is { KeepsAttack: false }) return InstanceProtocol.ActorAnimation(id, (float)seconds, SummonAnimation);
-            var aim = a.AreaAtSelf ? from : playerAt;
+            var aim = a.AreaAtSelf ? from : attackAim;
             uint aimedObject = a.AreaAtSelf ? id : player.Id;
             return walkUp ? InstanceProtocol.ActionStartedNow(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, 0, aimedObject)
                 : InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, player.MonsterOrderFlags, targetObjectId: aimedObject);
@@ -3078,12 +3079,13 @@ public static partial class Game
         {
             startedAt = AreaTime(player);
             var from = m.Walk.Position(startedAt);
-            aim = player.Walk.Position(startedAt);
+            aim = a.AimCell ?? player.Walk.Position(startedAt);
             m.BusyUntil = startedAt + a.Seconds;
             m.SwingGeneration = action;
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, sequence, player.MonsterOrderFlags, targetObjectId: player.Id);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) uses area skill 0x{a.SkillId:x4}, radius {radius:0.#}")) return;
-        if (!await WaitMonsterActionTime(player, id, m, action, startedAt + a.Seconds * 0.5)) return;
+        double contact = a.Release?.Fraction ?? 0.5;
+        if (!await WaitMonsterActionTime(player, id, m, action, startedAt + a.Seconds * contact)) return;
         await MonsterAreaHit(player, id, m, a, action, aim, radius, sequence);
     }
 

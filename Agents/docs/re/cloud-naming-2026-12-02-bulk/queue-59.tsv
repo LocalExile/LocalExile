@@ -1,0 +1,2001 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslots	reachable	literal	slot
+0x142ee6009	19	43	0	0							
+0x142ee601c	19	43	0	0							
+0x142ee602f	19	43	0	0							
+0x142ee6042	19	43	0	0							
+0x142ee6055	19	43	0	0							
+0x142ee6068	19	43	0	0							
+0x142ee607b	19	43	0	0							
+0x142ee608e	19	43	0	0							
+0x142ee60a1	19	43	0	0							
+0x142ee60b4	19	43	0	0							
+0x142ee60c7	19	43	0	0							
+0x142ee60da	19	43	0	0							
+0x142ee60ed	19	43	0	0							
+0x142ee6100	19	43	0	0							
+0x142ee6113	19	43	0	0							
+0x142ee6126	19	43	0	0							
+0x142ee6139	19	43	0	0							
+0x142ee614c	19	43	0	0							
+0x142ee615f	19	43	0	0							
+0x142ee6172	19	43	0	0							
+0x142ee6185	19	43	0	0							
+0x142ee6198	19	43	0	0							
+0x142ee61ab	19	43	0	0							
+0x142ee61be	19	43	0	0							
+0x142ee61d1	19	43	0	0							
+0x142ee61e4	19	43	0	0							
+0x142ee61f7	19	43	0	0							
+0x142ee620a	19	43	0	0							
+0x142ee621d	19	43	0	0							
+0x142ee6230	19	43	0	0							
+0x142ee6243	19	43	0	0							
+0x142ee6256	19	43	0	0							
+0x142ee6269	19	43	0	0							
+0x142ee627c	19	43	0	0							
+0x142ee628f	19	43	0	0							
+0x142ee62a2	19	43	0	0							
+0x142ee62b5	19	43	0	0							
+0x142ee62c8	19	43	0	0							
+0x142ee62db	19	43	0	0							
+0x142ee62ee	19	43	0	0							
+0x142ee6301	19	43	0	0							
+0x142ee6314	19	43	0	0							
+0x142ee6327	19	43	0	0							
+0x142ee633a	19	43	0	0							
+0x142ee634d	19	43	0	0							
+0x142ee6360	19	43	0	0							
+0x142ee6373	19	43	0	0							
+0x142ee6386	19	43	0	0							
+0x142ee6399	19	43	0	0							
+0x142ee63ac	19	43	0	0							
+0x142ee63bf	19	43	0	0							
+0x142ee63d2	19	43	0	0							
+0x142ee63e5	19	43	0	0							
+0x142ee63f8	19	43	0	0							
+0x142ee640b	19	43	0	0							
+0x142ee641e	19	43	0	0							
+0x142ee6431	19	43	0	0							
+0x142ee6444	19	43	0	0							
+0x142ee6457	19	43	0	0							
+0x142ee646a	19	43	0	0							
+0x142ee647d	19	43	0	0							
+0x142ee6490	19	43	0	0							
+0x142ee64a3	19	43	0	0							
+0x142ee64b6	19	43	0	0							
+0x142ee64c9	19	43	0	0							
+0x142ee64dc	19	43	0	0							
+0x142ee64ef	19	43	0	0							
+0x142ee6502	19	43	0	0							
+0x142ee6515	19	43	0	0							
+0x142ee6528	19	43	0	0							
+0x142ee653b	19	43	0	0							
+0x142ee654e	19	43	0	0							
+0x142ee6561	19	43	0	0							
+0x142ee6574	19	43	0	0							
+0x142ee6587	19	43	0	0							
+0x142ee659a	19	43	0	0							
+0x142ee65ad	19	43	0	0							
+0x142ee65c0	19	43	0	0							
+0x142ee65d3	19	43	0	0							
+0x142ee65e6	19	43	0	0							
+0x142ee65f9	19	43	0	0							
+0x142ee660c	19	43	0	0							
+0x142ee661f	19	43	0	0							
+0x142ee6632	19	43	0	0							
+0x142ee6645	19	43	0	0							
+0x142ee6658	19	43	0	0							
+0x142ee666b	19	43	0	0							
+0x142ee667e	19	43	0	0							
+0x142ee6691	19	43	0	0							
+0x142ee66a4	19	43	0	0							
+0x142ee66b7	19	43	0	0							
+0x142ee66ca	19	43	0	0							
+0x142ee66dd	19	43	0	0							
+0x142ee66f0	19	43	0	0							
+0x142ee6703	19	43	0	0							
+0x142ee6716	19	43	0	0							
+0x142ee6729	19	43	0	0							
+0x142ee673c	19	43	0	0							
+0x142ee674f	19	43	0	0							
+0x142ee6762	19	43	0	0							
+0x142ee6775	19	43	0	0							
+0x142ee6788	19	43	0	0							
+0x142ee679b	19	43	0	0							
+0x142ee67ae	19	43	0	0							
+0x142ee67c1	19	43	0	0							
+0x142ee67d4	19	43	0	0							
+0x142ee67e7	19	43	0	0							
+0x142ee67fa	19	43	0	0							
+0x142ee680d	19	43	0	0							
+0x142ee6820	19	43	0	0							
+0x142ee6833	19	43	0	0							
+0x142ee6846	19	43	0	0							
+0x142ee6859	19	43	0	0							
+0x142ee686c	19	43	0	0							
+0x142ee687f	19	43	0	0							
+0x142ee6892	19	43	0	0							
+0x142ee68a5	19	43	0	0							
+0x142ee68b8	19	43	0	0							
+0x142ee68cb	19	43	0	0							
+0x142ee68de	19	43	0	0							
+0x142ee68f1	19	43	0	0							
+0x142ee6904	19	43	0	0							
+0x142ee6917	19	43	0	0							
+0x142ee692a	19	43	0	0							
+0x142ee693d	19	43	0	0							
+0x142ee6950	19	43	0	0							
+0x142ee6963	19	43	0	0							
+0x142ee6976	19	43	0	0							
+0x142ee6989	19	43	0	0							
+0x142ee699c	19	43	0	0							
+0x142ee69af	19	43	0	0							
+0x142ee69c2	19	43	0	0							
+0x142ee69d5	19	43	0	0							
+0x142ee69e8	19	43	0	0							
+0x142ee69fb	19	43	0	0							
+0x142ee6a0e	19	43	0	0							
+0x142ee6a21	19	43	0	0							
+0x142ee6a34	19	43	0	0							
+0x142ee6a47	19	43	0	0							
+0x142ee6a5a	19	43	0	0							
+0x142ee6a6d	19	43	0	0							
+0x142ee6a80	19	43	0	0							
+0x142ee6a93	19	43	0	0							
+0x142ee6aa6	19	43	0	0							
+0x142ee6ab9	19	43	0	0							
+0x142ee6acc	19	43	0	0							
+0x142ee6adf	19	43	0	0							
+0x142ee6af2	19	43	0	0							
+0x142ee6b05	19	43	0	0							
+0x142ee6b18	19	43	0	0							
+0x142ee6b2b	19	43	0	0							
+0x142ee6b3e	19	43	0	0							
+0x142ee6b51	19	43	0	0							
+0x142ee6b64	19	43	0	0							
+0x142ee6b77	19	43	0	0							
+0x142ee6b8a	19	43	0	0							
+0x142ee6b9d	19	43	0	0							
+0x142ee6bb0	19	43	0	0							
+0x142ee6bc3	19	43	0	0							
+0x142ee6bd6	19	43	0	0							
+0x142ee6be9	19	43	0	0							
+0x142ee6bfc	19	43	0	0							
+0x142ee6c0f	19	43	0	0							
+0x142ee6c22	19	43	0	0							
+0x142ee6c35	19	43	0	0							
+0x142ee6c48	19	43	0	0							
+0x142ee6c5b	19	43	0	0							
+0x142ee6c6e	19	43	0	0							
+0x142ee6c81	19	43	0	0							
+0x142ee6c94	19	43	0	0							
+0x142ee6ca7	19	43	0	0							
+0x142ee6cba	19	43	0	0							
+0x142ee6ccd	19	43	0	0							
+0x142ee6ce0	19	43	0	0							
+0x142ee6cf3	19	43	0	0							
+0x142ee6d06	19	43	0	0							
+0x142ee6d19	19	43	0	0							
+0x142ee6d2c	19	43	0	0							
+0x142ee6d3f	19	43	0	0							
+0x142ee6d52	19	43	0	0							
+0x142ee6d65	19	43	0	0							
+0x142ee6d78	19	43	0	0							
+0x142ee6d8b	19	43	0	0							
+0x142ee6d9e	19	43	0	0							
+0x142ee6db1	19	43	0	0							
+0x142ee6dc4	19	43	0	0							
+0x142ee6dd7	19	43	0	0							
+0x142ee6dea	19	43	0	0							
+0x142ee6dfd	19	43	0	0							
+0x142ee6e10	19	43	0	0							
+0x142ee6e23	19	43	0	0							
+0x142ee6e36	19	43	0	0							
+0x142ee6e49	19	43	0	0							
+0x142ee6e5c	19	43	0	0							
+0x142ee6e6f	19	43	0	0							
+0x142ee6e82	19	43	0	0							
+0x142ee6e95	19	43	0	0							
+0x142ee6ea8	19	43	0	0							
+0x142ee6ebb	19	43	0	0							
+0x142ee6ece	19	43	0	0							
+0x142ee6ee1	19	43	0	0							
+0x142ee6ef4	19	43	0	0							
+0x142ee6f07	19	43	0	0							
+0x142ee6f1a	19	43	0	0							
+0x142ee6f2d	19	43	0	0							
+0x142ee6f40	19	43	0	0							
+0x142ee6f53	19	43	0	0							
+0x142ee6f66	19	43	0	0							
+0x142ee6f79	19	43	0	0							
+0x142ee6f8c	19	43	0	0							
+0x142ee6f9f	19	43	0	0							
+0x142ee6fb2	19	43	0	0							
+0x142ee6fc5	19	43	0	0							
+0x142ee6fd8	19	43	0	0							
+0x142ee6feb	19	43	0	0							
+0x142ee6ffe	19	43	0	0							
+0x142ee7011	19	43	0	0							
+0x142ee7024	19	43	0	0							
+0x142ee7037	19	43	0	0							
+0x142ee704a	19	43	0	0							
+0x142ee705d	19	43	0	0							
+0x142ee7070	19	43	0	0							
+0x142ee7083	19	43	0	0							
+0x142ee7096	19	43	0	0							
+0x142ee70a9	19	43	0	0							
+0x142ee70bc	19	43	0	0							
+0x142ee70cf	19	43	0	0							
+0x142ee70e2	19	43	0	0							
+0x142ee70f5	19	43	0	0							
+0x142ee7108	19	43	0	0							
+0x142ee711b	19	43	0	0							
+0x142ee712e	19	43	0	0							
+0x142ee7141	19	43	0	0							
+0x142ee7154	19	43	0	0							
+0x142ee7167	19	43	0	0							
+0x142ee717a	19	43	0	0							
+0x142ee718d	19	43	0	0							
+0x142ee71a0	19	43	0	0							
+0x142ee71b3	19	43	0	0							
+0x142ee71c6	19	43	0	0							
+0x142ee71d9	19	43	0	0							
+0x142ee71ec	19	43	0	0							
+0x142ee71ff	19	43	0	0							
+0x142ee7212	19	43	0	0							
+0x142ee7225	19	43	0	0							
+0x142ee7238	19	43	0	0							
+0x142ee724b	19	43	0	0							
+0x142ee725e	19	43	0	0							
+0x142ee7271	19	43	0	0							
+0x142ee7284	19	43	0	0							
+0x142ee7297	19	43	0	0							
+0x142ee72aa	19	43	0	0							
+0x142ee72bd	19	43	0	0							
+0x142ee72d0	19	43	0	0							
+0x142ee72e3	19	43	0	0							
+0x142ee72f6	19	43	0	0							
+0x142ee7309	19	43	0	0							
+0x142ee731c	19	43	0	0							
+0x142ee732f	19	43	0	0							
+0x142ee7342	19	43	0	0							
+0x142ee7355	19	43	0	0							
+0x142ee7368	19	43	0	0							
+0x142ee737b	19	43	0	0							
+0x142ee738e	19	43	0	0							
+0x142ee73a1	19	43	0	0							
+0x142ee73b4	19	43	0	0							
+0x142ee73c7	19	43	0	0							
+0x142ee73da	19	43	0	0							
+0x142ee73ed	19	43	0	0							
+0x142ee7400	19	43	0	0							
+0x142ee7413	19	43	0	0							
+0x142ee7426	19	43	0	0							
+0x142ee7439	19	43	0	0							
+0x142ee744c	19	43	0	0							
+0x142ee745f	19	43	0	0							
+0x142ee7472	19	17	0	0		instance client ctor helper					
+0x142ee7485	19	17	0	0		instance client ctor helper					
+0x142ee7498	19	28	0	0		Client patch coordinator helper					
+0x142ee74ab	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142ee74be	19	11	0	0							
+0x142ee74d1	19	11	0	0							
+0x142ee74e4	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142ee74f7	19	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142ee750a	19	28	0	0							
+0x142ee751d	19	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x8					
+0x142ee7530	19	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142ee7543	19	38	0	0							
+0x142ee7556	19	38	0	0							
+0x142ee7569	19	38	0	0							
+0x142ee757c	19	14	0	0		CRT free wrapper helper					
+0x142ee758f	19	14	0	0		CRT free wrapper helper					
+0x142ee75a2	19	47	0	0							
+0x142ee75b5	19	40	0	0							
+0x142ee75c8	19	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142ee75db	19	13	0	0		Frees memory					
+0x142ee75ee	19	26	0	0							
+0x142ee7601	19	17	0	0							
+0x142ee7614	19	37	0	0							
+0x142ee7627	19	31	0	0		vector teardown: range helper, capacity-sized storage free with large-block alignment check, then clears three pointers					
+0x142ee763a	19	17	0	0		Destroys the wide string					
+0x142ee764d	16	24	0	0		instance networking object destructor helper					
+0x142ee765d	16	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142ee766d	19	14	0	0							
+0x142ee7680	19	31	0	0		0x90-byte-record vector teardown: clean live range, free storage and clear pointer triplet					
+0x142ee7693	19	20	0	0							
+0x142ee76a6	19	36	0	0							
+0x142ee76b9	19	24	0	0		Frees memory					
+0x142ee76cc	19	37	0	0							
+0x142ee76df	19	17	0	0		Frees memory					
+0x142ee76f2	19	24	0	0		Destructor helper					
+0x142ee7705	19	24	0	0		Destructor helper					
+0x142ee7718	19	44	0	0							
+0x142ee772b	19	41	0	0		Vector destructor: destroys and frees entry +0x8 objects at stride 0x18, then frees the vector storage					
+0x142ee773e	19	103	0	0		Removes the packed record					
+0x142ee7751	19	28	0	0		0x688-byte scalar deleting destructor helper					
+0x142ee7764	19	28	0	0		0x688-byte scalar deleting destructor helper					
+0x142ee7777	19	28	0	0		0x688-byte scalar deleting destructor helper					
+0x142ee778a	19	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee779d	19	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee77b0	19	17	0	0							
+0x142ee77c3	19	28	0	0							
+0x142ee77d6	19	28	0	0							
+0x142ee77e9	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142ee77fc	19	31	0	0		0x48-stride vector teardown: range cleanup, checked aligned free and pointer-triple reset					
+0x142ee780f	19	31	0	0		0x48-stride vector teardown: range cleanup, checked aligned free and pointer-triple reset					
+0x142ee7822	19	31	0	0		0x48-stride vector teardown: range cleanup, checked aligned free and pointer-triple reset					
+0x142ee7835	19	37	0	0		Raises the invalid-parameter failure					
+0x142ee7848	19	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142ee785b	19	43	0	0							
+0x142ee786e	19	27	0	0							
+0x142ee7881	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ee7894	19	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142ee78a7	19	40	0	0		owned pointer vector teardown: invokes each nonnull object slot 0 with flag one, frees storage and zeroes the vector					
+0x142ee78ba	16	31	0	0		0x3c0-byte UI deleting destructor helper					
+0x142ee78ca	16	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142ee78da	19	14	0	0							
+0x142ee78ed	19	14	0	0							
+0x142ee7900	19	14	0	0							
+0x142ee7913	19	51	0	0							
+0x142ee7926	19	45	0	0		destroys 0x30-byte entries, frees backing storage, and clears the container					
+0x142ee7939	19	45	0	0							
+0x142ee794c	19	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee795f	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ee7972	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ee7985	19	34	0	0							
+0x142ee7998	19	34	0	0							
+0x142ee79ab	19	34	0	0							
+0x142ee79be	19	44	0	0		16-byte table-handle vector destructor: decrements owner references, frees storage and clears the pointer triplet					
+0x142ee79d1	19	44	0	0		16-byte table-handle vector destructor: decrements owner references, frees storage and clears the pointer triplet					
+0x142ee79e4	19	26	0	0		instance networking object destructor helper					
+0x142ee79f7	19	37	0	0							
+0x142ee7a0a	19	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142ee7a1d	19	37	0	0							
+0x142ee7a30	19	28	0	0							
+0x142ee7a43	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ee7a56	19	31	0	0		instance networking object destructor helper					
+0x142ee7a69	19	28	0	0							
+0x142ee7a7c	19	28	0	0							
+0x142ee7a8f	19	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee7aa2	19	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee7ab5	19	44	0	0							
+0x142ee7ac8	19	10	0	0							
+0x142ee7adb	19	37	0	0							
+0x142ee7aee	19	14	0	0							
+0x142ee7b01	19	28	0	0							
+0x142ee7b14	19	51	0	0							
+0x142ee7b27	19	28	0	0							
+0x142ee7b3a	19	16	0	0		Frees memory					
+0x142ee7b4d	19	17	0	0		Frees memory					
+0x142ee7b60	19	28	0	0							
+0x142ee7b73	19	16	0	0		Frees memory					
+0x142ee7b86	19	11	0	0							
+0x142ee7b99	19	25	0	0							
+0x142ee7bac	19	51	0	0							
+0x142ee7bbf	19	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee7bd2	19	14	0	0		Frees memory					
+0x142ee7be5	54	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142ee7c1b	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee7c27	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7c33	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7c3f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7c4b	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee7c60	12	63	0	0							
+0x142ee7c70	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee7c7c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7c88	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee7c94	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142ee7cb4	12	16	0	0							
+0x142ee7cc0	12	35	0	0							
+0x142ee7ccc	12	16	0	0		Action dispatcher helper					
+0x142ee7cd8	12	26	0	0							
+0x142ee7ce4	12	16	0	0		Action dispatcher helper					
+0x142ee7cf0	12	12	0	0							
+0x142ee7d00	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee7d0c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee7d18	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee7d24	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142ee7d30	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee7d3c	12	12	0	0							
+0x142ee7d50	12	18	0	0		D3D12 render device ctor helper					
+0x142ee7d5c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7d68	12	18	0	0		D3D12 render device ctor helper					
+0x142ee7d74	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142ee7d91	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee7d9d	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee7da9	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee7db5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7dc1	12	17	0	0		instance client ctor helper					
+0x142ee7dcd	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7dd9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7de5	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee7df1	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee7dfd	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee7e09	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7e15	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee7e21	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7e2d	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee7e39	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee7e45	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7e51	12	19	0	0							
+0x142ee7e5d	12	16	0	0		Action dispatcher helper					
+0x142ee7e69	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142ee7e75	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee7e81	12	29	0	0		thunk to destroys the vector of 24-byte elements at +0, destroying each element, then frees its buffer					
+0x142ee7e8d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7e99	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7ea5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7eb1	12	14	0	0		destroys the SSO strings at +0, +0x20 and +0x40, the 24-byte-element vector at +0x60 and the wide string at +0x88					
+0x142ee7ebd	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7ec9	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee7ed5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7ee1	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee7eed	12	29	0	0		thunk to destroys the vector of 24-byte elements at +0, destroying each element, then frees its buffer					
+0x142ee7ef9	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee7f05	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee7f11	12	29	0	0		thunk to destroys the vector of 24-byte elements at +0, destroying each element, then frees its buffer					
+0x142ee7f1d	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee7f29	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee7f35	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee7f41	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7f4d	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee7f59	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee7f65	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee7f71	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee7f7d	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee7f89	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee7f95	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee7fa1	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee7fad	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee7fb9	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee7fc5	12	18	0	0		directly dispatch optional wide-string payloads from +0x20 and +0x28 helper					
+0x142ee7fd1	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7fdd	12	18	0	0		directly dispatch optional wide-string payloads from +0x20 and +0x28 helper					
+0x142ee7fe9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee7ff5	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8001	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee800d	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8019	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8025	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee8031	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee803d	12	25	0	0		Options panel controls builder helper					
+0x142ee8049	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142ee8055	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142ee8061	12	14	0	0		Destroys the wide string					
+0x142ee806d	12	15	0	0		Destroys the wide string					
+0x142ee8079	12	14	0	0		Destroys the wide string					
+0x142ee8085	12	26	0	0							
+0x142ee8091	12	20	0	0							
+0x142ee809d	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee80a9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee80b5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee80c1	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee80cd	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee80d9	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee80e5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee80f1	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142ee80fd	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142ee8109	12	18	0	0		directly dispatch optional wide-string payloads from +0x20 and +0x28 helper					
+0x142ee8115	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8121	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142ee812d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8139	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8145	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8151	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee815d	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8169	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8175	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8181	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee818d	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8199	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee81a5	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee81b1	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee81bd	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee81c9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee81d5	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee81e1	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee81ed	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee81f9	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8205	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8211	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee821d	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142ee8229	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8235	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8241	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee824d	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8259	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8265	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8271	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee827d	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8289	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee8295	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee82a1	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee82ad	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee82b9	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee82c5	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee82d1	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee82dd	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee82e9	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee82f5	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8301	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee830d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8319	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8325	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8331	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee833d	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8349	12	11	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142ee8355	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee8361	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee836d	12	13	0	0		Destroys the wide string					
+0x142ee8379	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee8385	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8391	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142ee83ae	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee83ba	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee83c6	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee83d2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee83de	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee83ea	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee83f6	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee8402	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee840e	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee841a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8426	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8432	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee843e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee844a	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8456	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8462	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee846e	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee847a	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8486	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8492	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee849e	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee84aa	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee84b6	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee84c2	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee84ce	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee84da	12	25	0	0		Options panel controls builder helper					
+0x142ee84e6	12	19	0	0		Frees memory					
+0x142ee84f2	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee84fe	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee850a	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ee8516	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ee8522	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ee852e	12	18	0	0		directly dispatch optional wide-string payloads from +0x20 and +0x28 helper					
+0x142ee853a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8546	12	18	0	0		directly dispatch optional wide-string payloads from +0x20 and +0x28 helper					
+0x142ee8552	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee855e	12	18	0	0		directly dispatch optional wide-string payloads from +0x20 and +0x28 helper					
+0x142ee856a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8576	12	18	0	0		Action dispatcher helper					
+0x142ee8582	12	18	0	0		Action dispatcher helper					
+0x142ee858e	12	18	0	0		Action dispatcher helper					
+0x142ee859a	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee85a6	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee85b2	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee85be	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee85ca	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee85d6	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee85e2	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee85ee	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee85fa	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8606	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8612	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee861e	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee862a	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8636	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8642	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ee864e	12	26	0	0							
+0x142ee865a	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee8666	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8672	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee867e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee868a	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8696	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee86a2	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee86ae	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee86ba	12	26	0	0							
+0x142ee86c6	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee86d2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee86de	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee86ea	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee86f6	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8702	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee870e	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee871a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8726	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee8732	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee873e	12	10	0	0		destroys the vector at +0x8: frees its element buffer and zeroes its begin, end and capacity pointers					
+0x142ee874a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8756	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8770	12	28	0	0							
+0x142ee877c	12	35	0	0							
+0x142ee8788	12	14	0	0		inventory item placement eligibility check helper					
+0x142ee8794	12	14	0	0		inventory item placement eligibility check helper					
+0x142ee87a0	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee87b0	16	28	0	0							
+0x142ee87c0	16	28	0	0							
+0x142ee87d0	19	28	0	0							
+0x142ee87e3	19	28	0	0							
+0x142ee87f6	19	28	0	0							
+0x142ee8809	19	28	0	0							
+0x142ee881c	19	28	0	0							
+0x142ee882f	12	10	0	0							
+0x142ee883b	19	14	0	0		inventory item placement eligibility check helper					
+0x142ee884e	12	10	0	0							
+0x142ee885a	19	14	0	0		inventory item placement eligibility check helper					
+0x142ee886d	12	38	0	0							
+0x142ee8879	12	16	0	0							
+0x142ee8885	12	10	0	0							
+0x142ee8891	19	37	0	0							
+0x142ee88b0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee88bc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee88d0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee88dc	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142ee88f9	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142ee8910	12	18	0	0		Action dispatcher helper					
+0x142ee891c	12	18	0	0		Action dispatcher helper					
+0x142ee8928	12	32	0	0							
+0x142ee8940	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8950	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8960	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8970	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8980	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee8990	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee899c	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee89ac	16	15	0	0							
+0x142ee89c0	12	16	0	0							
+0x142ee89cc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee89d8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee89e4	12	16	0	0							
+0x142ee89f0	44	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8a1c	44	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8a48	12	16	0	0							
+0x142ee8a54	12	12	0	0							
+0x142ee8a60	12	12	0	0							
+0x142ee8a70	12	17	0	0		Destroys the wide string					
+0x142ee8a7c	12	12	0	0							
+0x142ee8a90	12	28	0	0							
+0x142ee8a9c	12	35	0	0							
+0x142ee8aa8	12	14	0	0		inventory item placement eligibility check helper					
+0x142ee8ab4	12	14	0	0		inventory item placement eligibility check helper					
+0x142ee8ac0	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ee8acc	22	10	0	1		throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142ee8ae3	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ee8aef	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8afb	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142ee8b20	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8b2c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8b38	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8b44	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8b50	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8b5c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8b68	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8b80	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8b8c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8b98	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8ba4	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8bb0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8bbc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8bc8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8bd4	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8be0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8bec	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8bf8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8c04	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8c10	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8c1c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8c28	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8c34	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8c40	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8c4c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8c58	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8c64	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8c70	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8c7c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8c88	12	34	0	0							
+0x142ee8c94	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8ca0	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8cac	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8cb8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8cc4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8cd0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8cdc	47	13	0	1		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8d0b	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8d17	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8d23	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8d30	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8d3c	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8d48	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8d54	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8d60	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8d6c	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8d78	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8d84	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8d90	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8d9c	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8da8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8db4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8dc0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8dcc	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8dd8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8de4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8df0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8dfc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8e08	12	42	0	0		Destroy vector of 0x18-byte records: release +8 counted handle, free buffer and zero range					
+0x142ee8e14	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8e20	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8e2c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8e38	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8e44	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8e50	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8e5c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8e68	47	13	0	1		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8e97	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8ea3	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8eaf	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8ec0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8ecc	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee8ed8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8ee4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee8ef0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8efc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8f08	12	10	0	0							
+0x142ee8f14	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8f20	12	12	0	0							
+0x142ee8f2c	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee8f38	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee8f44	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8f50	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8f5c	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142ee8f68	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142ee8f74	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142ee8f80	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142ee8f8c	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142ee8f98	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142ee8fa4	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142ee8fb0	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142ee8fbc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee8fc8	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee8fd4	47	13	0	1		drop an intrusive reference and clear the leading pointer field					
+0x142ee9003	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee900f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee901b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9027	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9033	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9040	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee904c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9058	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9064	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee9070	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9080	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee908c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9098	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee90a4	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142ee90b0	12	11	0	0							
+0x142ee90c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee90cc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee90d8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee90e4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee90f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee90fc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9108	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9114	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9120	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee912c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9138	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9144	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9150	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9160	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee916c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9178	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9184	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9190	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee91a0	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee91ac	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee91b8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee91c4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee91d0	38	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142ee91f6	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9202	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee920e	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee921a	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9226	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9232	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee923e	12	35	0	0							
+0x142ee924a	12	11	0	0		Frees memory					
+0x142ee9256	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9262	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee926e	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee927a	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9286	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9292	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee929e	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee92aa	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee92b6	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee92c2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee92ce	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee92da	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee92e6	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee92f2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee92fe	12	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ee930a	16	23	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142ee931a	12	34	0	0		Frees and resets two allocation-header-backed pointer triples at +0 and +0x18					
+0x142ee9326	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9332	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee933e	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee934a	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9356	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9362	41	13	0	1		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee938b	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9397	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee93a3	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee93af	46	13	0	1		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee93dd	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee93e9	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee93f5	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9401	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee940d	12	12	0	0							
+0x142ee9419	12	26	0	0							
+0x142ee9522	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee952e	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee953a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9546	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9560	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee956c	72	16	0	2		Reads the lazy language cache; constructs a wide string from Unicode multibyte text, returning empty for null or empty input					
+0x142ee95c0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee95cc	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee95d8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee95e4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee95f0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee95fc	12	11	0	0							
+0x142ee9608	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9614	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee9640	12	12	0	0							
+0x142ee964c	12	12	0	0							
+0x142ee9658	12	12	0	0							
+0x142ee9664	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9670	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee967c	12	12	0	0							
+0x142ee9688	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9694	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee96a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee96ac	12	12	0	0							
+0x142ee96b8	12	12	0	0							
+0x142ee96c4	12	12	0	0							
+0x142ee96d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee96dc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee96e8	12	12	0	0							
+0x142ee96f4	12	12	0	0							
+0x142ee9700	12	12	0	0							
+0x142ee970c	12	12	0	0							
+0x142ee9718	12	12	0	0							
+0x142ee9724	12	12	0	0							
+0x142ee9730	12	12	0	0							
+0x142ee973c	12	12	0	0							
+0x142ee9748	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9754	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9760	12	12	0	0							
+0x142ee976c	12	12	0	0							
+0x142ee9778	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9784	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9790	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee979c	12	12	0	0							
+0x142ee97a8	12	12	0	0							
+0x142ee97b4	12	12	0	0							
+0x142ee97c0	12	12	0	0							
+0x142ee97cc	12	12	0	0							
+0x142ee97d8	44	13	0	1		drop an intrusive reference and clear the leading pointer field					
+0x142ee9804	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9830	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142ee985c	12	12	0	0							
+0x142ee9868	12	12	0	0							
+0x142ee9874	12	12	0	0							
+0x142ee9880	12	12	0	0							
+0x142ee988c	12	12	0	0							
+0x142ee9898	12	12	0	0							
+0x142ee98a4	12	12	0	0							
+0x142ee98b0	12	12	0	0							
+0x142ee98bc	12	12	0	0							
+0x142ee98c8	12	12	0	0							
+0x142ee98d4	12	12	0	0							
+0x142ee98e0	12	12	0	0							
+0x142ee98ec	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee98f8	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9904	12	12	0	0							
+0x142ee9910	12	12	0	0							
+0x142ee991c	12	12	0	0							
+0x142ee9928	12	12	0	0							
+0x142ee9934	12	12	0	0							
+0x142ee9940	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee994c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9958	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9970	12	29	0	0		thunk to destroys the vector of 24-byte elements at +0, destroying each element, then frees its buffer					
+0x142ee997c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9988	16	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9998	16	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee99a8	16	29	0	0		thunk to destroys the vector of 24-byte elements at +0, destroying each element, then frees its buffer					
+0x142ee99b8	12	14	0	0		destroys the SSO strings at +0, +0x20 and +0x40, the 24-byte-element vector at +0x60 and the wide string at +0x88					
+0x142ee99d0	12	17	0	0							
+0x142ee99e0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee99ec	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee99f8	12	12	0	0							
+0x142ee9a10	12	10	0	0		blob reader out-of-range helper					
+0x142ee9a1c	12	16	0	0							
+0x142ee9a30	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9a3c	12	18	0	0							
+0x142ee9a48	12	12	0	0							
+0x142ee9a60	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9a6c	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9a78	12	25	0	0							
+0x142ee9a90	12	28	0	0							
+0x142ee9a9c	12	10	0	0		Frees memory					
+0x142ee9aa8	12	12	0	0							
+0x142ee9ac0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9acc	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142ee9ae0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9aec	12	11	0	0		Destroys the wide string					
+0x142ee9b00	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee9b0c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee9b18	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee9b24	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee9b30	12	13	0	0							
+0x142ee9b40	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee9b4c	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee9b58	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee9b64	12	13	0	0							
+0x142ee9b70	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9b7c	41	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee9bb0	12	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee9bbc	47	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9beb	12	24	0	0		Trade search result entry parser helper					
+0x142ee9bf7	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9c03	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee9c0f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9c1b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9c27	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9c33	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9c40	12	29	0	0		thunk to destroys the vector of 24-byte elements at +0, destroying each element, then frees its buffer					
+0x142ee9c4c	12	21	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142ee9c58	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9c64	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9c70	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9c7c	16	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9c8c	16	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9c9c	16	29	0	0		thunk to destroys the vector of 24-byte elements at +0, destroying each element, then frees its buffer					
+0x142ee9cac	12	14	0	0		destroys the SSO strings at +0, +0x20 and +0x40, the 24-byte-element vector at +0x60 and the wide string at +0x88					
+0x142ee9cc0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9ccc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9cd8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9ce4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9cf0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9cfc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9d08	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9d14	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9d20	44	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9d50	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9d5c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9d68	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9d74	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9d80	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9d8c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9d98	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9da4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9db0	12	10	0	0							
+0x142ee9dc0	12	42	0	0							
+0x142ee9dcc	12	29	0	0		thunk to destroys the vector of 24-byte elements at +0, destroying each element, then frees its buffer					
+0x142ee9dd8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9de4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9df0	16	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9e00	16	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9e10	16	29	0	0		thunk to destroys the vector of 24-byte elements at +0, destroying each element, then frees its buffer					
+0x142ee9e20	12	14	0	0		destroys the SSO strings at +0, +0x20 and +0x40, the 24-byte-element vector at +0x60 and the wide string at +0x88					
+0x142ee9e30	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9e3c	12	12	0	0							
+0x142ee9e50	12	10	0	0		blob reader out-of-range helper					
+0x142ee9e5c	12	16	0	0							
+0x142ee9e70	12	20	0	0		runs a nonempty 0x60-byte record list with a temporary tagged-value context and optional TLS +0x718 restoration					
+0x142ee9e7c	12	20	0	0							
+0x142ee9e88	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142ee9ea0	12	12	0	0							
+0x142ee9eac	12	12	0	0							
+0x142ee9eb8	12	12	0	0							
+0x142ee9ed0	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142ee9edc	12	18	0	0							
+0x142ee9ef0	12	28	0	0							
+0x142ee9efc	12	26	0	0							
+0x142ee9f10	12	28	0	0							
+0x142ee9f1c	12	26	0	0							
+0x142ee9f30	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9f3c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9f48	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142ee9f60	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142ee9f6c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9f78	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9f84	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142ee9f90	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9f9c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9fa8	12	12	0	0							
+0x142ee9fc0	12	26	0	0							
+0x142ee9fcc	12	49	0	0							
+0x142ee9fd8	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142ee9fe4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142ee9ff0	12	42	0	0							
+0x142ee9ffc	12	42	0	0							
+0x142eea010	12	32	0	0		0x4e0-stride array cleanup: visit live elements, free accounted backing and clear pointer triple					
+0x142eea01c	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142eea030	12	24	0	0		shows or hides the element helper					
+0x142eea03c	12	12	0	0							
+0x142eea050	12	14	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142eea05c	12	12	0	0							
+0x142eea070	12	28	0	0							
+0x142eea07c	12	12	0	0							
+0x142eea090	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eea09c	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eea0a8	12	12	0	0							
+0x142eea0c0	12	17	0	0		instance client ctor helper					
+0x142eea0cc	12	12	0	0							
+0x142eea0e0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eea100	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eea120	12	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142eea130	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eea150	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea15c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea170	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea17c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eea19c	12	19	0	0							
+0x142eea1a8	19	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142eea1bb	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142eea1c7	16	27	0	0							
+0x142eea1d7	12	35	0	0							
+0x142eea1f0	12	20	0	0							
+0x142eea1fc	12	20	0	0							
+0x142eea210	12	16	0	0							
+0x142eea21c	12	16	0	0							
+0x142eea230	12	46	0	0							
+0x142eea23c	12	24	0	0							
+0x142eea248	16	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eea260	12	44	0	0							
+0x142eea26c	12	16	0	0							
+0x142eea280	12	18	0	0		Action dispatcher helper					
+0x142eea28c	54	15	0	3		Frees memory; MSVC STL helper; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142eea2d0	12	24	0	0							
+0x142eea2e0	51	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142eea320	51	15	0	3		0x90-byte-record vector teardown helper; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142eea360	51	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException; vector teardown helper					
+0x142eea3a0	51	15	0	3		Destroys the wide string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142eea3e0	12	16	0	0							
+0x142eea3f0	48	15	0	3		Destroys the wide string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142eea430	12	24	0	0							
+0x142eea43c	12	24	0	0							
+0x142eea450	12	44	0	0							
+0x142eea45c	16	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eea470	12	16	0	0		Action dispatcher helper					
+0x142eea47c	12	13	0	0		throws a C++ exception helper					
+0x142eea488	54	13	0	2		mutex-guarded update: locks +0x60, checks byte +0x101, updates +0x50 and dispatches vtable +0x28					
+0x142eea4c0	12	20	0	0							
+0x142eea4cc	54	15	0	3		Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142eea503	12	20	0	0							
+0x142eea50f	114	22	0	4		throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142eea582	12	20	0	0							
+0x142eea58e	71	17	0	3		throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142eea5e0	16	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eea5f0	12	46	0	0							
+0x142eea5fc	12	24	0	0							
+0x142eea610	12	44	0	0							
+0x142eea61c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea630	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea63c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea648	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea654	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea660	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea66c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea678	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea684	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea690	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea69c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea6a8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea6b4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea6c0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea6cc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea6d8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea6e4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea6f0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea6fc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea708	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea714	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea720	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea72c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea738	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea744	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea750	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea75c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea768	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea774	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea780	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eea78c	12	33	0	0							
+0x142eea798	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eea7a4	16	34	0	0							
+0x142eea7b4	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eea7c0	16	34	0	0							
+0x142eea7d0	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eea7dc	16	38	0	0							
+0x142eea7ec	16	34	0	0							
+0x142eea7fc	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eea808	16	40	0	0							
+0x142eea818	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eea830	12	17	0	0							
+0x142eea83c	19	39	0	0							
+0x142eea84f	19	39	0	0							
+0x142eea862	12	37	0	0							
+0x142eea86e	12	29	0	0		small-buffer vector cleanup: destroys 0x18-byte nested vectors backward and frees non-inline storage					
+0x142eea880	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea88c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea898	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea8a4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea8b0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea8bc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea8c8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea8d4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea8e0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea8ec	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea8f8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea904	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea910	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea91c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea928	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea934	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea940	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea94c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea958	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea964	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea970	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea97c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea988	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea994	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea9a0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea9ac	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea9b8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea9c4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eea9d0	12	83	0	0							
+0x142eea9dc	19	43	0	0							
+0x142eea9ef	19	43	0	0							
+0x142eeaa02	19	43	0	0							
+0x142eeaa15	19	43	0	0							
+0x142eeaa28	19	43	0	0							
+0x142eeaa3b	19	43	0	0							
+0x142eeaa4e	19	43	0	0							
+0x142eeaa61	19	43	0	0							
+0x142eeaa74	19	43	0	0							
+0x142eeaa87	19	43	0	0							
+0x142eeaa9a	19	43	0	0							
+0x142eeaaad	19	43	0	0							
+0x142eeaac0	19	43	0	0							
+0x142eeaad3	19	43	0	0							
+0x142eeaae6	19	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeaaf9	19	29	0	0		removes the observer node helper					
+0x142eeab0c	19	14	0	0							
+0x142eeab1f	19	28	0	0							
+0x142eeab40	12	28	0	0							
+0x142eeab4c	12	35	0	0							
+0x142eeab58	12	14	0	0		inventory item placement eligibility check helper					
+0x142eeab64	12	14	0	0		inventory item placement eligibility check helper					
+0x142eeab70	12	50	0	0							
+0x142eeab7c	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142eeabaf	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeabbb	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeabc7	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142eeabfa	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeac06	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeac20	12	12	0	0							
+0x142eeac30	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142eeac3c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142eeac48	12	12	0	0							
+0x142eeac60	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeac6c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeac78	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeac84	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeac90	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeac9c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeaca8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeacc0	12	28	0	0							
+0x142eeaccc	12	26	0	0							
+0x142eeacd8	12	28	0	0							
+0x142eeace4	12	28	0	0							
+0x142eeacf0	12	29	0	0		Description-row listener helper					
+0x142eead00	12	32	0	0							
+0x142eead0c	12	12	0	0							
+0x142eead18	12	20	0	0		runs a nonempty 0x60-byte record list with a temporary tagged-value context and optional TLS +0x718 restoration					
+0x142eead24	12	20	0	0							
+0x142eead30	12	20	0	0							
+0x142eead3c	12	20	0	0							
+0x142eead48	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eead54	12	20	0	0		runs a nonempty 0x60-byte record list with a temporary tagged-value context and optional TLS +0x718 restoration					
+0x142eead60	12	20	0	0							
+0x142eead6c	12	20	0	0							
+0x142eead78	12	20	0	0							
+0x142eead84	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eead90	12	28	0	0							
+0x142eead9c	12	26	0	0							
+0x142eeada8	12	28	0	0							
+0x142eeadb4	12	29	0	0		Description-row listener helper					
+0x142eeadc0	12	29	0	0		Description-row listener helper					
+0x142eeadcc	12	12	0	0							
+0x142eeadd8	12	12	0	0							
+0x142eeadf0	12	18	0	0		D3D12 render device ctor helper					
+0x142eeadfc	12	18	0	0		D3D12 render device ctor helper					
+0x142eeae08	12	18	0	0		D3D12 render device ctor helper					
+0x142eeae14	12	18	0	0		D3D12 render device ctor helper					
+0x142eeae20	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeae2c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eeae4c	12	20	0	0							
+0x142eeae58	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeae64	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeae70	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeae7c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeae88	12	11	0	0							
+0x142eeae94	12	25	0	0		Options panel controls builder helper					
+0x142eeaea0	12	25	0	0							
+0x142eeaeac	12	11	0	0							
+0x142eeaeb8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeaec4	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeaed0	12	26	0	0							
+0x142eeaedc	12	18	0	0		D3D12 render device ctor helper					
+0x142eeaee8	12	18	0	0		D3D12 render device ctor helper					
+0x142eeaef4	12	12	0	0							
+0x142eeaf00	12	11	0	0							
+0x142eeaf0c	12	18	0	0		Action dispatcher helper					
+0x142eeaf20	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeaf2c	12	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x8					
+0x142eeaf40	38	13	0	1		ground fxgraph list ctor helper					
+0x142eeaf66	12	26	0	0							
+0x142eeaf80	12	21	0	0		of CurrencyItems + DeepwaterBalancePerLevel (+2 more) (62 calls) helper					
+0x142eeaf8c	12	21	0	0		of CurrencyItems + DeepwaterBalancePerLevel (+2 more) (62 calls) helper					
+0x142eeaf98	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeafb0	12	21	0	0		of CurrencyItems + DeepwaterBalancePerLevel (+2 more) (62 calls) helper					
+0x142eeafbc	12	21	0	0		of CurrencyItems + DeepwaterBalancePerLevel (+2 more) (62 calls) helper					
+0x142eeafc8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeafd4	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeafe0	16	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeaff0	16	21	0	0		of CurrencyItems + DeepwaterBalancePerLevel (+2 more) (62 calls) helper					
+0x142eeb000	19	21	0	0		of CurrencyItems + DeepwaterBalancePerLevel (+2 more) (62 calls) helper					
+0x142eeb020	16	37	0	0		Destroys every 0xb0-byte vector element, frees backing storage and zeros begin/end/limit					
+0x142eeb030	12	41	0	0		uses the MinimapIcons table (51 calls) helper					
+0x142eeb03c	12	41	0	0		uses the MinimapIcons table (51 calls) helper					
+0x142eeb050	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeb05c	12	21	0	0		of CurrencyItems + DeepwaterBalancePerLevel (+2 more) (62 calls) helper					
+0x142eeb068	12	21	0	0		of CurrencyItems + DeepwaterBalancePerLevel (+2 more) (62 calls) helper					
+0x142eeb074	12	41	0	0		uses the MinimapIcons table (51 calls) helper					
+0x142eeb080	12	41	0	0		uses the MinimapIcons table (51 calls) helper					
+0x142eeb090	12	41	0	0		uses the MinimapIcons table (51 calls) helper					
+0x142eeb0a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeb0ac	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeb0b8	12	41	0	0		uses the MinimapIcons table (51 calls) helper					
+0x142eeb0d0	44	13	0	1		ground fxgraph list ctor helper					
+0x142eeb100	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeb10c	12	41	0	0		uses the MinimapIcons table (51 calls) helper					
+0x142eeb120	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeb12c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeb138	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeb144	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeb150	12	19	0	0		of CurrencyItems + DeepwaterBalancePerLevel (+2 more) (62 calls) helper					
+0x142eeb15c	12	19	0	0		of CurrencyItems + DeepwaterBalancePerLevel (+2 more) (62 calls) helper					
+0x142eeb168	12	21	0	0		of CurrencyItems + DeepwaterBalancePerLevel (+2 more) (62 calls) helper					
+0x142eeb174	12	21	0	0		of CurrencyItems + DeepwaterBalancePerLevel (+2 more) (62 calls) helper					
+0x142eeb180	12	41	0	0		uses the MinimapIcons table (51 calls) helper					
+0x142eeb190	12	26	0	0							
+0x142eeb19c	12	406	0	0							
+0x142eeb1a8	12	26	0	0							
+0x142eeb1c0	16	27	0	0		details UI with product art, styled text, and a video-icon control helper					
+0x142eeb1d0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eeb1ed	12	24	0	0							
+0x142eeb1f9	42	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142eeb223	16	36	0	0		Frees the pointed-to stream object after stream-base teardown and cleanup of the +0x60 holder					
+0x142eeb233	16	25	0	0		Scalar deleting destructor helper					
+0x142eeb243	16	15	0	0		Frees memory					
+0x142eeb260	12	27	0	0		details UI with product art, styled text, and a video-icon control helper					
+0x142eeb26c	12	27	0	0		details UI with product art, styled text, and a video-icon control helper					
+0x142eeb278	12	18	0	0		Action dispatcher helper					
+0x142eeb290	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142eeb29c	12	22	0	0							
+0x142eeb2b0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eeb2cd	12	24	0	0							
+0x142eeb2d9	12	29	0	0		Frees memory					
+0x142eeb2e5	48	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142eeb315	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eeb321	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eeb32d	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eeb340	38	13	0	1		Frees memory					
+0x142eeb370	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb37c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb388	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb394	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb3a0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb3ac	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb3b8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb3c4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb3d0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb3dc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb3e8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb3f4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb400	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb40c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb418	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb424	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb430	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb43c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb448	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb454	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb460	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb46c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb478	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb484	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb490	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb49c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb4a8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb4b4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb4c0	44	13	0	1		drop an intrusive reference and clear the leading pointer field					
+0x142eeb4ec	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeb4f8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeb504	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eeb530	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeb53c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeb548	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeb554	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142eeb560	41	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142eeb589	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142eeb5a0	12	18	0	0		Action dispatcher helper					
+0x142eeb5ac	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeb5c0	12	15	0	0							
+0x142eeb5cc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeb5d8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eeb5e4	12	28	0	0							
+0x142eeb5f0	12	15	0	0							
+0x142eeb5fc	12	15	0	0							
+0x142eeb610	12	97	0	0							
+0x142eeb61c	19	83	0	0		Removes the packed record					
+0x142eeb62f	19	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142eeb650	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb65c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeb668	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eeb674	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eeb680	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeb690	12	18	0	0		D3D12 render device ctor helper					
+0x142eeb69c	12	18	0	0		D3D12 render device ctor helper					
+0x142eeb6a8	12	27	0	0		instance with guarded callbacks and branch-selected handler lists helper					
+0x142eeb6b4	12	20	0	0							
+0x142eeb6c0	12	20	0	0							
+0x142eeb6cc	12	18	0	0		D3D12 render device ctor helper					
+0x142eeb6d8	12	18	0	0							
+0x142eeb6e4	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142eeb6f4	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142eeb704	16	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142eeb714	12	12	0	0							
+0x142eeb720	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeb72c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb738	12	27	0	0		instance with guarded callbacks and branch-selected handler lists helper					
+0x142eeb744	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeb750	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb75c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb768	12	18	0	0		D3D12 render device ctor helper					
+0x142eeb774	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeb780	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb78c	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeb798	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb7a4	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeb7b0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb7bc	12	10	0	0		Destroys the narrow string					
+0x142eeb7c8	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeb7d4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb7e0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeb7ec	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb7f8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb804	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeb810	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb81c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb828	12	18	0	0		D3D12 render device ctor helper					
+0x142eeb834	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeb840	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb850	12	18	0	0							
+0x142eeb85c	38	13	0	1		D3D12 render device ctor helper					
+0x142eeb882	12	18	0	0		D3D12 render device ctor helper					
+0x142eeb88e	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeb89a	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb8a6	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeb8b2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb8be	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeb8ca	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb8d6	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeb8e2	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb8f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeb8fc	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eeb920	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb92c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeb940	12	33	0	0		Frees memory					
+0x142eeb94c	12	41	0	0							
+0x142eeb958	12	33	0	0		Frees memory					
+0x142eeb964	12	26	0	0							
+0x142eeb970	12	26	0	0							
+0x142eeb97c	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142eeb988	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142eeb994	12	10	0	0							
+0x142eeb9a0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142eeb9ac	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142eeb9b8	30	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eeb9e0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeb9ec	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeb9f8	12	26	0	0							
+0x142eeba10	12	44	0	0							
+0x142eeba20	12	18	0	0		Action dispatcher helper					
+0x142eeba2c	12	27	0	0		tracked buffer cleanup: flag +0x88 owns +0x70; +0x10 is freed unless it points to inline storage +0x28					
+0x142eeba40	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eeba5d	16	10	0	0		forwards to the wide string destructor: frees the heap buffer above capacity after advancing the first argument by 0x10					
+0x142eeba70	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eeba90	38	13	0	1		D3D12 render device ctor helper					
+0x142eebac0	12	39	0	0							
+0x142eebacc	12	17	0	0							
+0x142eebad8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eebae4	16	38	0	0							
+0x142eebb00	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebb1d	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eebb29	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eebb39	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eebb49	16	31	0	0		thunk to destroys the vector of 24-byte elements at +0, destroying each element, then frees its buffer					
+0x142eebb60	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebb7d	12	29	0	0		inline-capacity wide string array cleanup: destroy elements in reverse and free owned overflow storage					
+0x142eebb90	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebbad	12	29	0	0		inline-capacity wide string array cleanup: destroy elements in reverse and free owned overflow storage					
+0x142eebbc0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebbe0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebbfd	16	28	0	0							
+0x142eebc0d	16	28	0	0							
+0x142eebc1d	16	28	0	0							
+0x142eebc2d	16	28	0	0							
+0x142eebc40	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebc5d	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eebc6d	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eebc80	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebca0	12	38	0	0							
+0x142eebcac	12	16	0	0							
+0x142eebcc0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebcdd	16	39	0	0							
+0x142eebced	16	28	0	0							
+0x142eebd00	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebd20	12	38	0	0							
+0x142eebd2c	12	16	0	0							
+0x142eebd40	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebd60	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebd80	16	28	0	0							
+0x142eebd90	12	38	0	0							
+0x142eebd9c	12	16	0	0							
+0x142eebdb0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebdd0	12	38	0	0							
+0x142eebddc	12	16	0	0							
+0x142eebdf0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebe10	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebe2d	16	38	0	0							
+0x142eebe3d	16	38	0	0							
+0x142eebe4d	16	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142eebe60	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebe80	12	38	0	0							
+0x142eebe8c	12	16	0	0							
+0x142eebea0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebebd	12	13	0	0		Frees memory					
+0x142eebec9	16	10	0	0							
+0x142eebee0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebf00	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebf20	12	38	0	0							
+0x142eebf2c	12	16	0	0							
+0x142eebf40	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebf5d	16	28	0	0							
+0x142eebf70	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebf8d	12	29	0	0		inline-capacity wide string array cleanup: destroy elements in reverse and free owned overflow storage					
+0x142eebf99	16	23	0	0		compound storage cleanup: preserve inline auxiliary storage, free owned overflow, and destroy wide strings					
+0x142eebfa9	12	29	0	0		inline-capacity wide string array cleanup: destroy elements in reverse and free owned overflow storage					
+0x142eebfc0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eebfdd	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eebff0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec010	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec02d	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec039	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec050	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec06d	12	10	0	0							
+0x142eec079	16	14	0	0		inventory item placement eligibility check helper					
+0x142eec089	12	10	0	0							
+0x142eec0a0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec0c0	12	28	0	0							
+0x142eec0cc	12	28	0	0							
+0x142eec0d8	12	28	0	0							
+0x142eec0f0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec10d	16	37	0	0							
+0x142eec120	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eec12c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eec140	12	26	0	0							
+0x142eec14c	12	26	0	0							
+0x142eec160	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec17d	16	28	0	0							
+0x142eec190	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec1b0	12	38	0	0							
+0x142eec1bc	12	16	0	0							
+0x142eec1d0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec1ed	16	28	0	0							
+0x142eec200	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec220	12	41	0	0							
+0x142eec22c	12	20	0	0							
+0x142eec240	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec25d	16	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eec26d	12	29	0	0		inline-capacity wide string array cleanup: destroy elements in reverse and free owned overflow storage					
+0x142eec280	12	25	0	0							
+0x142eec28c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eec298	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eec2b0	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec2d0	12	38	0	0							
+0x142eec2dc	12	16	0	0							
+0x142eec2e8	16	37	0	0							
+0x142eec2f8	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec310	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec330	12	38	0	0							
+0x142eec33c	12	16	0	0							
+0x142eec348	16	37	0	0							
+0x142eec360	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec380	16	28	0	0							
+0x142eec390	16	28	0	0		MSVC scalar vector storage cleanup: free the allocation and clear the pointer triplet					
+0x142eec3a0	16	31	0	0							
+0x142eec3b0	12	46	0	0							
+0x142eec3bc	12	24	0	0							
+0x142eec3d0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec3ed	16	39	0	0							
+0x142eec3fd	16	28	0	0							
+0x142eec40d	16	28	0	0							
+0x142eec420	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec42c	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec43c	16	15	0	0							
+0x142eec44c	12	38	0	0							
+0x142eec458	12	16	0	0							
+0x142eec470	12	38	0	0							
+0x142eec47c	12	16	0	0							
+0x142eec488	16	37	0	0							
+0x142eec498	16	28	0	0							
+0x142eec4b0	12	32	0	0							
+0x142eec4bc	12	35	0	0							
+0x142eec4c8	16	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eec4d8	16	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eec4f0	12	32	0	0							
+0x142eec4fc	12	23	0	0							
+0x142eec510	12	40	0	0							
+0x142eec51c	12	16	0	0							
+0x142eec530	54	15	0	3		Destroys the wide string; Frees memory; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142eec570	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eec57c	12	15	0	0							
+0x142eec588	12	15	0	0							
+0x142eec5a0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec5ac	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec5b8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec5c4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec5d0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec5dc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec5e8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec5f4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec600	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec60c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec618	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec624	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec630	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec63c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec648	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec654	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec660	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec66c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec678	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec684	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec690	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec69c	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec6a8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec6b4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec6c0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec6cc	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec6d8	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec6e4	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec6f0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec70d	16	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eec71d	16	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eec72d	16	28	0	0							
+0x142eec740	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec75d	16	37	0	0							
+0x142eec770	12	18	0	0		D3D12 render device ctor helper					
+0x142eec77c	16	23	0	0		Crypto++ helper					
+0x142eec78c	16	23	0	0		sanctum helper					
+0x142eec79c	16	25	0	0							
+0x142eec7ac	16	14	0	0		Frees memory					
+0x142eec7bc	19	14	0	0		Frees memory					
+0x142eec7cf	19	25	0	0							
+0x142eec7e2	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec7ff	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec8d2	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eec8f0	12	21	0	0		Crypto++ helper					
+0x142eec8fc	12	21	0	0		Crypto++ helper					
+0x142eec910	12	18	0	0							
+0x142eec91c	12	21	0	0		Crypto++ helper					
+0x142eec928	12	21	0	0		Crypto++ helper					
+0x142eec934	12	44	0	0							
+0x142eec940	12	44	0	0							
+0x142eec950	12	21	0	0		Crypto++ helper					
+0x142eec960	12	18	0	0		Action dispatcher helper					
+0x142eec96c	12	38	0	0							
+0x142eec978	12	16	0	0							
+0x142eec984	12	35	0	0							
+0x142eec990	12	35	0	0							
+0x142eec99c	12	21	0	0		Crypto++ helper					
+0x142eec9a8	12	21	0	0		Crypto++ helper					
+0x142eec9b4	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eec9c0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eec9cc	12	21	0	0		Crypto++ helper					
+0x142eec9d8	12	21	0	0		Crypto++ helper					
+0x142eec9e4	44	11	0	2		event fanout helper; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142eeca11	12	16	0	0		Action dispatcher helper					
+0x142eeca1d	12	21	0	0		Crypto++ helper					
+0x142eeca29	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeca40	12	26	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142eeca4c	12	26	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142eeca58	12	26	0	0		releases vector backing storage and clears its begin, end, and capacity pointers					
+0x142eeca64	12	21	0	0		Crypto++ helper					
+0x142eeca70	12	21	0	0		Crypto++ helper					
+0x142eeca7c	55	12	0	2		MSVC STL helper; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142eecab4	12	21	0	0		Crypto++ helper					
+0x142eecac0	12	21	0	0		Crypto++ helper					
+0x142eecacc	12	21	0	0		Crypto++ helper					
+0x142eecad8	12	21	0	0		Crypto++ helper					
+0x142eecae4	12	21	0	0		Crypto++ helper					
+0x142eecaf0	55	12	0	2		MSVC STL helper; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142eecb28	12	16	0	0		Action dispatcher helper					
+0x142eecb34	12	21	0	0		Crypto++ helper					
+0x142eecb40	12	21	0	0		Crypto++ helper					
+0x142eecb4c	12	21	0	0		Crypto++ helper					
+0x142eecb58	12	21	0	0		Crypto++ helper					
+0x142eecb70	12	26	0	0							
+0x142eecb7c	12	21	0	0		Crypto++ helper					
+0x142eecb88	12	21	0	0		Crypto++ helper					
+0x142eecb94	12	21	0	0		Crypto++ helper					
+0x142eecba0	12	21	0	0		Crypto++ helper					
+0x142eecbac	12	21	0	0		Crypto++ helper					
+0x142eecbb8	12	21	0	0		Crypto++ helper					
+0x142eecbc4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecbd0	12	21	0	0		Crypto++ helper					
+0x142eecbdc	12	21	0	0		Crypto++ helper					
+0x142eecbf0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eecbfc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecc08	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eecc14	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecc20	12	21	0	0		Crypto++ helper					
+0x142eecc2c	12	21	0	0		Crypto++ helper					
+0x142eecc38	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eecc44	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecc50	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eecc5c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecc70	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eecc7c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecc88	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eecc94	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecca0	12	44	0	0							
+0x142eeccac	12	44	0	0							
+0x142eeccc0	12	23	0	0		Crypto++ helper					
+0x142eecccc	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecce0	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eeccec	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eeccf8	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecd04	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecd10	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecd1c	12	21	0	0		Crypto++ helper					
+0x142eecd30	12	26	0	0							
+0x142eecd3c	12	21	0	0		Crypto++ helper					
+0x142eecd48	12	21	0	0		Crypto++ helper					
+0x142eecd54	12	21	0	0		Crypto++ helper					
+0x142eecd60	12	21	0	0		Crypto++ helper					
+0x142eecd70	38	13	0	1		Crypto++ helper					
+0x142eecd96	12	21	0	0		Crypto++ helper					
+0x142eecdb0	38	13	0	1		Crypto++ helper					
+0x142eecdd6	12	21	0	0		Crypto++ helper					
+0x142eecdf0	12	23	0	0		Crypto++ helper					
+0x142eecdfc	12	18	0	0							
+0x142eece10	44	20	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eece3c	47	13	0	1		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eece6b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eece77	12	42	0	0							
+0x142eece83	12	21	0	0		Crypto++ helper					
+0x142eece8f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eece9b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecea7	12	18	0	0							
+0x142eeceb3	12	21	0	0		Crypto++ helper					
+0x142eecebf	12	21	0	0		Crypto++ helper					
+0x142eececb	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecee0	12	21	0	0		Crypto++ helper					
+0x142eeceec	12	21	0	0		Crypto++ helper					
+0x142eecef8	12	21	0	0		Crypto++ helper					
+0x142eecf04	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eecf10	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecf1c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecf28	12	21	0	0		Crypto++ helper					
+0x142eecf34	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecf40	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eecf4c	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecf58	12	21	0	0		Crypto++ helper					
+0x142eecf64	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecf70	12	21	0	0		Crypto++ helper					
+0x142eecf7c	12	21	0	0		Crypto++ helper					
+0x142eecf88	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecf94	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eecfa0	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecfb0	12	25	0	0							
+0x142eecfbc	12	28	0	0							
+0x142eecfc8	12	44	0	0							
+0x142eecfd4	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eecfe0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142eecfec	12	34	0	0							
+0x142eecff8	12	16	0	0		Action dispatcher helper					
+0x142eed004	12	16	0	0		and diagnostic attachments, creating a process dump when needed helper					
+0x142eed010	12	27	0	0							
+0x142eed01c	22	10	0	1		throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142eed040	12	22	0	0							
+0x142eed04c	12	16	0	0							
+0x142eed060	12	28	0	0		+0x3c8 backlink unlinking and row-vector cleanup helper					
+0x142eed06c	16	25	0	0		of DamageWhenHitEffects + ImpactSoundData (+2 more) (315 calls) helper					
+0x142eed080	12	24	0	0							
+0x142eed08c	16	24	0	0							
+0x142eed09c	16	9	0	0							
+0x142eed0ac	12	15	0	0							
+0x142eed0c0	12	10	0	0							
+0x142eed0cc	12	13	0	0		throws a C++ exception helper					
+0x142eed0e0	12	10	0	0							
+0x142eed0ec	12	10	0	0							
+0x142eed0f8	73	18	0	3		locked dword setter at +0x40: replaces unequal values under mutex +0x48 and wakes all waiters at +0x98; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142eed141	8	9	0	0							
+0x142eed14a	73	18	0	3		locked dword setter at +0x40: replaces unequal values under mutex +0x48 and wakes all waiters at +0x98; throws a C++ exception: fills the exception record and raises it through RaiseException					
+0x142eed193	8	9	0	0							
+0x142eed1a0	12	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eed1ac	12	18	0	0							
+0x142eed1b8	16	28	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed1c8	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eed1d8	16	30	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eed1e8	29	9	0	0							
+0x142eed210	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eed21c	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed248	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eed254	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eed260	47	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed28f	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eed29b	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eed2a7	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eed2b3	52	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed2e7	29	9	0	0							
+0x142eed310	12	26	0	0							
+0x142eed31c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed328	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed334	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed340	16	49	0	0							
+0x142eed350	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed35c	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed368	16	48	0	0							
+0x142eed378	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed384	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed390	19	42	0	0							
+0x142eed3a3	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed3af	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed3bb	19	50	0	0							
+0x142eed3ce	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed3da	19	34	0	0							
+0x142eed3ed	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed3f9	19	42	0	0							
+0x142eed40c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed418	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed424	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed430	19	49	0	0							
+0x142eed443	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed44f	19	42	0	0							
+0x142eed462	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed46e	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed47a	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed486	19	49	0	0							
+0x142eed499	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed4a5	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed4b1	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed4bd	19	49	0	0							
+0x142eed4d0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed4dc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed4e8	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed4f4	19	49	0	0							
+0x142eed507	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed513	19	34	0	0							
+0x142eed526	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed532	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed53e	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed54a	19	49	0	0							
+0x142eed55d	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed569	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed575	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed581	19	49	0	0							
+0x142eed594	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed5a0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed5ac	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed5b8	19	49	0	0							
+0x142eed5cb	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed5d7	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed5e3	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed5ef	19	49	0	0							
+0x142eed602	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed60e	19	42	0	0							
+0x142eed621	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed62d	19	40	0	0							
+0x142eed640	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eed64c	19	35	0	0							
+0x142eed65f	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed66b	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed677	19	55	0	0							
+0x142eed68a	19	38	0	0							
+0x142eed69d	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed6a9	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed6b5	19	53	0	0							
+0x142eed6c8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed6d4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed6e0	19	53	0	0							
+0x142eed6f3	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed6ff	19	48	0	0							
+0x142eed712	19	40	0	0							
+0x142eed725	19	38	0	0							
+0x142eed738	19	38	0	0							
+0x142eed74b	19	40	0	0							
+0x142eed75e	19	38	0	0							
+0x142eed771	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed77d	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed789	19	55	0	0							
+0x142eed79c	19	34	0	0							
+0x142eed7af	19	34	0	0							
+0x142eed7c2	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed7ce	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed7da	19	49	0	0							
+0x142eed7ed	19	35	0	0							
+0x142eed800	19	35	0	0							
+0x142eed813	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed81f	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed82b	19	49	0	0							
+0x142eed83e	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed84a	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed856	19	49	0	0							
+0x142eed869	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed875	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed881	19	53	0	0							
+0x142eed894	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed8a0	19	47	0	0							
+0x142eed8b3	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed8bf	19	42	0	0							
+0x142eed8e0	12	10	0	0							
+0x142eed8ec	16	28	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eed8fc	16	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed90c	16	22	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed91c	16	26	0	0		removes the observer node helper					
+0x142eed930	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eed94d	16	17	0	0							
+0x142eed960	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed96c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed978	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed984	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed990	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed99c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed9a8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed9b4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed9c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eed9d0	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eed9f0	12	10	0	0							
+0x142eed9fc	16	28	0	0		Scalar deleting destructor helper					
+0x142eeda0c	16	48	0	0		Aggregate teardown: releases table-handle vectors, +0x1d8 owned state, +0x1c8 handle and three wide strings					
+0x142eeda1c	19	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeda2f	19	18	0	0		D3D12 render device ctor helper					
+0x142eeda42	19	24	0	0		Destructor helper					
+0x142eeda60	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeda6c	32	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eeda8c	12	23	0	0							
+0x142eeda98	19	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eedaab	19	37	0	0		Destroy 0x18-byte element vector; run element cleanup, free aligned storage and zero pointers					
+0x142eedabe	19	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142eedad1	19	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142eedae4	19	28	0	0		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet					
+0x142eedb00	12	35	0	0							
+0x142eedb0c	12	29	0	0							
+0x142eedb20	12	18	0	0		D3D12 render device ctor helper					
+0x142eedb2c	12	35	0	0							
+0x142eedb38	12	29	0	0							
+0x142eedb50	38	13	0	1		inventory item placement eligibility check helper					
+0x142eedb76	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eedb90	12	36	0	0							
+0x142eedba0	12	10	0	0							
+0x142eedbac	16	28	0	0							
+0x142eedbc0	44	13	0	1		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eedbec	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eedc00	51	13	0	1		stream base destructor: installs its base vtable and invokes shared stream cleanup					
+0x142eedc33	16	15	0	0							
+0x142eedc43	12	24	0	0							
+0x142eedc4f	12	21	0	0							
+0x142eedc5b	12	26	0	0		thunk to narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state					
+0x142eedc70	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eedc7c	47	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142eedcab	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eedcb7	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eedcc3	12	15	0	0							
+0x142eedcd0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eedcdc	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eedce8	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eedcf4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eedd00	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eedd10	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eedd2d	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eedd4a	12	45	0	0							
+0x142eedd60	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eedd6c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eedd78	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eedd84	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eedd90	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eedd9c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeddb0	38	13	0	1							
+0x142eedde0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eeddec	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeddf8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eede04	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eede10	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eede20	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eede2c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eede38	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eede44	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eede50	12	18	0	0		AfflictionRewardTypeVisuals + BetrayalDialogue (+6 more) (458 calls) helper					
+0x142eede5c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eede70	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eede7c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eede88	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eede94	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eedea0	12	22	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eedeac	12	26	0	0							
+0x142eedeb8	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eeded0	41	13	0	1		drop an intrusive reference and clear the secondary pointer field					
+0x142eedef9	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eedf10	12	42	0	0							
+0x142eedf1c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eedf28	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eedf34	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eedf40	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eedf4c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eedf60	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eedf6c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eedf80	12	23	0	0							
+0x142eee08b	12	28	0	0		MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state					
+0x142eee097	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eee0a3	12	26	0	0		thunk to wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state					
+0x142eee0b0	12	49	0	0							
+0x142eee0c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eee0cc	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eee0d8	29	10	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path					
+0x142eee0f5	12	18	0	0		D3D12 render device ctor helper					
+0x142eee110	12	23	0	0							
+0x142eee120	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eee12c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eee138	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eee144	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eee150	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eee15c	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eee168	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eee180	12	23	0	0							
+0x142eee18c	19	28	0	0							
+0x142eee1a0	12	34	0	0		releases the reference held by the pointer at +0x8, tearing the object down when both counts reach zero					
+0x142eee1ac	12	44	0	0							
+0x142eee1c0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eee1cc	12	25	0	0		Options panel controls builder helper					
+0x142eee1d8	12	25	0	0		Options panel controls builder helper					
+0x142eee1e4	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eee1f0	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eee1fc	12	25	0	0		getters of MapDeviceRecipes + MapFragmentMods (+2 more) (109 calls) helper					
+0x142eee208	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eee214	12	25	0	0		getters of MapDeviceRecipes + MapFragmentMods (+2 more) (109 calls) helper					
+0x142eee220	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eee22c	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eee238	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					
+0x142eee244	12	20	0	0		drop an intrusive reference and clear the leading pointer field					
+0x142eee250	12	18	0	0		drop an intrusive reference and clear the secondary pointer field					

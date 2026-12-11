@@ -674,12 +674,21 @@ public sealed class VillageTownState
         }
 
         var mapStates = new InstanceVillage.MapDeviceState[VillageData.MapDeviceCount];
+        byte mapNibbleLo = 0;
+        byte mapNibbleHi = 0;
+        bool activeMapGridSet = false;
         byte mapKidnapSlot = 0;
         byte mapKidnapFlag = 0; // 0 = Rescue & Ransom enabled; 1 = rescue portal already open (disables buttons at 0x14054df36)
         for (int i = 0; i < VillageData.MapDeviceCount; i++)
         {
             var d = MapDevices[i];
             mapStates[i] = d.ToWire();
+            if (!activeMapGridSet && d.State == Operations.VillageMappingService.DeviceStateRunning && d.ActiveMapSlot is >= 0 and < 12)
+            {
+                mapNibbleLo = (byte)d.ActiveMapSlot;
+                mapNibbleHi = (byte)i;
+                activeMapGridSet = true;
+            }
             if (mapKidnapSlot == 0 && (d.BossAmbushPending || d.State == 3))
             {
                 mapKidnapSlot = (byte)(i + 1);
@@ -706,8 +715,8 @@ public sealed class VillageTownState
             ShipTimers: shipTimers,
             MapDevices: mapStates,
             DisenchantTimer: new(disElapsed, disTotal),
-            NibbleLo: NibbleLo,
-            NibbleHi: NibbleHi,
+            NibbleLo: mapNibbleLo,
+            NibbleHi: mapNibbleHi,
             StateTimestamp: stateTs,
             ShipKidnapSlot1Based: shipKidnapSlot,
             ShipKidnapFlag: shipKidnapFlag,

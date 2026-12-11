@@ -40,7 +40,9 @@ import re
 import subprocess
 import sys
 import threading
+import tempfile
 import time
+import uuid
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -219,6 +221,11 @@ def skill_names() -> dict[int, str]:
         order = re.findall(rf"{group}Effects = \[(.*?)\];", source, re.S)
         if not order:
             continue
+        if group in ("Shaper", "Elder"):
+            entries = [item.strip() for item in order[0].split(",") if item.strip()]
+            for index, entry in enumerate(entries):
+                names[base + index] = entry.removesuffix("Effect")
+            continue
         rows = [int(x) for x in re.findall(r"\d+", order[0])]
         for index, row in enumerate(rows):
             names[base + index] = effects.get(row, str(row))
@@ -238,6 +245,7 @@ class ActionLog:
         self.offset = GATEWAY_LOG.stat().st_size if GATEWAY_LOG.exists() else 0
         self.bosses: dict[str, str] = {}
         self.actions: list[dict] = []
+        self.tuning_actions: list[dict] = []
         self.bars: list[str] = []
         self.started = time.monotonic()
 
@@ -256,6 +264,24 @@ class ActionLog:
             self.offset = stream.tell()
 
     def _line(self, line: str) -> None:
+        tune_prefix = "[boss-tuning] [Shaper] sending skill=0x"
+        if tune_prefix in line:
+            prefix, rest = line.split(tune_prefix, 1)
+            fields = rest.split()
+            self.tuning_actions.append({
+                "at": prefix.split()[0],
+                "skill": int(fields[0], 16),
+                "duration": fields[1].split("=", 1)[1],
+                "area": fields[2].split("=", 1)[1],
+                "grace": fields[3].split("=", 1)[1],
+                "accepted": "pending",
+            })
+            return
+        result_prefix = "[boss-tuning] [Shaper] MonsterSwingCore returned "
+        if result_prefix in line:
+            if self.tuning_actions:
+                self.tuning_actions[-1]["accepted"] = line.split(result_prefix, 1)[1]
+            return
         if match := self.FIGHT.search(line):
             self.bosses[match.group(1)] = match.group(2)
             return
@@ -347,6 +373,51 @@ def chat(bridge: Bridge, line: str, wait: float = 1.5) -> list[str]:
     return answer.get("replies") or []
 
 
+def tuning_profile_path() -> Path:
+    configured = os.environ.get("Game_BOSS_TUNING")
+    return Path(configured).resolve() if configured else REPO / "Config" / "boss-tuning.json"
+
+
+def atomic_write(path: Path, content: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_name, path)
+    finally:
+        try:
+            os.unlink(temp_name)
+        except FileNotFoundError:
+            pass
+
+
+def install_tuning_request(path: Path, skill: str) -> tuple[bytes, str]:
+    original = path.read_bytes()
+    profile = json.loads(original)
+    if not isinstance(profile, dict):
+        raise ValueError(f"tuning profile must be a JSON object: {path}")
+    request_id = uuid.uuid4().hex
+    profile["test"] = {"id": request_id, "skill": skill}
+    atomic_write(path, (json.dumps(profile, indent=2) + "\n").encode("utf-8"))
+    return original, request_id
+
+
+def restore_tuning_request(path: Path, original: bytes, request_id: str) -> bool:
+    try:
+        current = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        current = None
+    request = current.get("test") if isinstance(current, dict) else None
+    if not isinstance(request, dict) or request.get("id") != request_id:
+        print(f"[boss-tuning] profile changed during capture; left the newer file untouched: {path}", file=sys.stderr)
+        return False
+    atomic_write(path, original)
+    return True
+
+
 def boss_cell(replies: list[str]) -> tuple[int, int] | None:
     for line in replies:
         if match := re.match(r"0x[0-9a-f]+ .*?\((\d+), (\d+)\)", line):
@@ -395,7 +466,8 @@ def closest(at: str | None, frames: list[tuple[float, Path]], window: float = 0.
 
 
 def report(folder: Path, boss: str, area: str, character: str, actions: list[dict], names: dict[int, str],
-           bars: list[str], frames: list[tuple[float, Path]], notes: list[str]) -> Path:
+           bars: list[str], frames: list[tuple[float, Path]], notes: list[str],
+           tuning_actions: list[dict] | None = None) -> Path:
     def name_of(action: dict) -> str:
         skill = action.get("skill")
         return f"{names.get(skill, '?')} (0x{skill:04x})" if skill else "?"
@@ -413,6 +485,13 @@ def report(folder: Path, boss: str, area: str, character: str, actions: list[dic
         frame = closest(action.get("at"), frames)
         lines.append(f"| {action.get('at', '')} | {action['label']} | {action['what']} | {name_of(action)} "
                      f"| {frame} |")
+    if tuning_actions:
+        lines += ["", "## Calibration actions", "", "| at | skill | duration (s) | area | entry grace | accepted | nearest frame |",
+                  "|---|---|---:|---|---|---|---|"]
+        for action in tuning_actions:
+            frame = closest(action.get("at"), frames)
+            lines.append(f"| {action['at']} | {name_of(action)} | {action['duration']} | {action['area']} | "
+                         f"{action['grace']} | {action['accepted']} | {frame} |")
     lines += ["", "## Life bar", ""]
     lines += [f"- {line}" for line in bars] or ["- none: the 0x02bc boss_life_bar record never went out"]
     lines += ["", "## Frames", "", "| t (s) | file |", "|---|---|"]
@@ -433,6 +512,9 @@ def main() -> int:
     parser.add_argument("--approach", choices=["tp", "move", "walk"], default="tp",
                         help="how to reach the boss: /tp (default), the client's Move packets (move), or "
                              "real clicks (walk, needs the operating system's cursor to move too)")
+    parser.add_argument("--stand-off", type=int, default=STAND_OFF,
+                        help=f"cells from boss when --approach tp (default: {STAND_OFF})")
+    parser.add_argument("--tune-skill", choices=("beam", "flickerSlam"), help="request one Shaper skill from the live tuning profile")
     parser.add_argument("--stay", action="store_true",
                         help="do not change area or walk: watch the fight where the character stands")
     parser.add_argument("--no-montage", action="store_true")
@@ -440,20 +522,34 @@ def main() -> int:
     args = parser.parse_args()
 
     area, title = BOSSES[args.boss]
+    tuning_path = tuning_profile_path()
+    if args.tune_skill:
+        if args.boss != "shaper":
+            raise ValueError("--tune-skill currently requires --boss shaper")
+        profile = json.loads(tuning_path.read_text(encoding="utf-8"))
+        if not isinstance(profile, dict):
+            raise ValueError(f"tuning profile must be a JSON object: {tuning_path}")
+        # Validate before login/movement, then write the one-shot only after /goto and stand-off positioning.
+        if profile.get("test") is not None and not isinstance(profile["test"], dict):
+            raise ValueError(f"tuning profile test entry must be an object: {tuning_path}")
+        if args.stay and area != "MapWorldsShapersRealm":
+            raise ValueError("--tune-skill with --stay requires --boss shaper in MapWorldsShapersRealm")
     folder = Path(args.out) if args.out else REPO / "logs" / "boss-test" / f"{time.strftime('%Y%m%d-%H%M%S')}-{args.boss}"
     pid = client_pid(args.pid)
     print(f"{title}\n  area {area}, seed {SEED}\n  client pid {pid or '?'}\n  out {folder}")
+    if args.dry_run:
+        return 0
     if not pid:
         print("no client: start one with scripts/dev/live.ps1 first", file=sys.stderr)
         return 2
-    if args.dry_run:
-        return 0
 
     folder.mkdir(parents=True, exist_ok=True)
     notes: list[str] = []
     bridge = Bridge()
     frames: Frames | None = None
     log = ActionLog()
+    tuning_restore: tuple[bytes, str] | None = None
+    ai_paused = False
     try:
         status = bridge("game:status")
         notes.append(f"client at `{status.get('screen')}`")
@@ -472,6 +568,9 @@ def main() -> int:
         else:
             character = status.get("character") or "?"
             notes.append(f"already in game as {character}")
+        status = bridge("game:status")
+        if args.tune_skill and args.stay and status.get("area") != area:
+            raise RuntimeError(f"--tune-skill --stay requires {area}, client is in {status.get('area')}")
         time.sleep(2)
 
         god = chat(bridge, "/god")
@@ -491,6 +590,13 @@ def main() -> int:
             time.sleep(3)
         else:
             notes.append("staying where the character stands")
+
+        if args.tune_skill:
+            ai = chat(bridge, "/ai off")
+            if not any("Monster AI is off" in line for line in ai):
+                raise RuntimeError(f"could not pause monster AI in the target area: {ai}")
+            ai_paused = True
+            notes.append("paused monster AI in target area while setting up one-shot capture")
 
         frames = Frames(pid, folder / "frames", args.interval)
         global WALL_START
@@ -512,25 +618,52 @@ def main() -> int:
             x, y = cell
             notes.append(f"boss at ({x}, {y})")
             if args.approach == "tp":
-                bridge("chat", text=f"/tp {x - STAND_OFF} {y}", wait=2.0)
-                notes.append(f"`/tp` to ({x - STAND_OFF}, {y})")
+                bridge("chat", text=f"/tp {x - args.stand_off} {y}", wait=2.0)
+                notes.append(f"`/tp` to ({x - args.stand_off}, {y})")
             else:
                 walk = send_moves if args.approach == "move" else walk_towards
                 reached = walk(bridge, cell, log=lambda line: (print(line), notes.append(line)))
                 notes.append(f"reached the boss: {reached}")
 
-        deadline = time.monotonic() + args.seconds
-        while time.monotonic() < deadline:
+        if args.tune_skill:
+            original, request_id = install_tuning_request(tuning_path, args.tune_skill)
+            tuning_restore = (original, request_id)
+            notes.append(f"armed one-shot tuning action `{args.tune_skill}` after arena setup; verify a matching action in the report")
+            ai = chat(bridge, "/ai on")
+            if not any("Monster AI is on" in line for line in ai):
+                raise RuntimeError(f"could not resume monster AI for one-shot capture: {ai}")
+            ai_paused = False
+            notes.append("resumed monster AI; waiting for the forced skill action")
+        try:
+            deadline = time.monotonic() + args.seconds
+            while time.monotonic() < deadline:
+                log.poll()
+                time.sleep(0.5)
             log.poll()
-            time.sleep(0.5)
-        log.poll()
+        finally:
+            if tuning_restore is not None:
+                original, request_id = tuning_restore
+                if restore_tuning_request(tuning_path, original, request_id):
+                    notes.append("restored tuning profile after capture")
+                else:
+                    notes.append("tuning profile changed concurrently and was left untouched")
     finally:
+        if ai_paused:
+            try:
+                chat(bridge, "/ai on")
+                ai_paused = False
+                notes.append("resumed monster AI during capture cleanup")
+            except Exception as exc:
+                print(f"could not resume monster AI during cleanup: {exc}", file=sys.stderr)
         saved = frames.stop() if frames else []
         bridge.close()
 
+    for calibration in log.tuning_actions:
+        notes.append(f"calibration action at {calibration['at']}: skill 0x{calibration['skill']:04x}, duration {calibration['duration']} s, area={calibration['area']}, grace={calibration['grace']}, MonsterSwingCore accepted={calibration['accepted']}")
     names = skill_names()
     sheet = None if args.no_montage else montage(saved, folder / "sheet.png")
-    path = report(folder, args.boss, area, locals().get("character", "?"), log.actions, names, log.bars, saved, notes)
+    path = report(folder, args.boss, area, locals().get("character", "?"), log.actions, names, log.bars, saved,
+                  notes, log.tuning_actions)
     print(f"\n{len(saved)} frames, {len(log.actions)} actions, {len(log.bars)} life-bar packets")
     print(f"report {path}")
     if sheet:

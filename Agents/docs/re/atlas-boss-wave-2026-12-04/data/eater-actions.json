@@ -1,0 +1,328 @@
+{
+  "_meta": {
+    "topic": "The Eater of Worlds (ConsumeBoss) - action classes and data-driven parameters",
+    "build": "327984 (PoE 3.29.3c)",
+    "sources": [
+      "F:/local exile/data/client.db (read-only)",
+      "F:/LocalExile-RE-Database/data/re.db (read-only)",
+      "F:/LocalExile-RE-Database/data/decomp.db (read-only)"
+    ],
+    "companion_doc": "notes/H-actions-eater.md",
+    "sibling_doc": "notes/F-skills-eater.md (skill/stat table; this file is the code side)",
+    "note": "No file under data/*.db or sql/ was modified.",
+    "decompiler_output_is_untrusted": true
+  },
+  "resolved_chain": {
+    "how": "GrantedEffects.Id -> GrantedEffects.ActiveSkill (_row into ActiveSkills) -> ActiveSkills.ActionType (_row into ActionTypes) -> ActionTypes.Id + HASH16 -> ctor",
+    "correction": "ActiveSkills.ActionType is a _row index into ActionTypes, not an ActionTypes.Id string. Joining on a.Id = s.ActionType silently returns 0 rows.",
+    "rows": [
+      {"effect": "GSConsumeBossDisintegrateBeam", "effect_row": 7381, "active_skill": "geometry_spell", "active_skill_row": 1242, "action_type": "GeometrySpell", "action_type_row": 807, "hash16": "0xccf6", "cast_time_ms": 2500},
+      {"effect": "GSConsumeBossDisintegrateBeamTriggered", "effect_row": 7382, "active_skill": "geometry_spell", "active_skill_row": 1242, "action_type": "GeometrySpell", "action_type_row": 807, "hash16": "0xccf6", "cast_time_ms": 2500},
+      {"effect": "GSConsumeBossDashSlam", "effect_row": 7383, "active_skill": "geometry_spell", "active_skill_row": 1242, "action_type": "GeometrySpell", "action_type_row": 807, "hash16": "0xccf6", "cast_time_ms": 1000},
+      {"effect": "GSConsumeBossSlam", "effect_row": 7392, "active_skill": "geometry_spell", "active_skill_row": 1242, "action_type": "GeometrySpell", "action_type_row": 807, "hash16": "0xccf6", "cast_time_ms": 4000},
+      {"effect": "GSConsumeBossPizzaSpin", "effect_row": 7380, "active_skill": "geometry_spell", "active_skill_row": 1242, "action_type": "GeometrySpell", "action_type_row": 807, "hash16": "0xccf6", "cast_time_ms": 1000},
+      {"effect": "GSTangleUltimateNuke", "effect_row": 7402, "active_skill": "geometry_spell", "active_skill_row": 1242, "action_type": "GeometrySpell", "action_type_row": 807, "hash16": "0xccf6", "cast_time_ms": 1000},
+      {"effect": "GTConsumeBossTentacleDonut", "effect_row": 10250, "active_skill": "geometry_trigger", "active_skill_row": 1449, "action_type": "GeometryTrigger", "action_type_row": 959, "hash16": "0x27ed", "cast_time_ms": 1000},
+      {"effect": "GTConsumeBossTentacleDonutUber", "effect_row": 10251, "active_skill": "geometry_trigger", "active_skill_row": 1449, "action_type": "GeometryTrigger", "action_type_row": 959, "hash16": "0x27ed", "cast_time_ms": 1000},
+      {"effect": "GTConsumeBossTentaclePattern1", "effect_row": 10259, "active_skill": "geometry_trigger", "active_skill_row": 1449, "action_type": "GeometryTrigger", "action_type_row": 959, "hash16": "0x27ed", "cast_time_ms": 1000},
+      {"effect": "GTConsumeBossTentaclePattern2", "effect_row": 10260, "active_skill": "geometry_trigger", "active_skill_row": 1449, "action_type": "GeometryTrigger", "action_type_row": 959, "hash16": "0x27ed", "cast_time_ms": 1000},
+      {"effect": "GTConsumeBossTentaclePattern3", "effect_row": 10261, "active_skill": "geometry_trigger", "active_skill_row": 1449, "action_type": "GeometryTrigger", "action_type_row": 959, "hash16": "0x27ed", "cast_time_ms": 1000},
+      {"effect": "GTConsumeBossTentaclePattern4", "effect_row": 10262, "active_skill": "geometry_trigger", "active_skill_row": 1449, "action_type": "GeometryTrigger", "action_type_row": 959, "hash16": "0x27ed", "cast_time_ms": 1000},
+      {"effect": "GTConsumeBossTentaclePattern5", "effect_row": 10263, "active_skill": "geometry_trigger", "active_skill_row": 1449, "action_type": "GeometryTrigger", "action_type_row": 959, "hash16": "0x27ed", "cast_time_ms": 1000},
+      {"effect": "GTConsumeBossTentaclePatternUber", "effect_row": 10264, "active_skill": "geometry_trigger", "active_skill_row": 1449, "action_type": "GeometryTrigger", "action_type_row": 959, "hash16": "0x27ed", "cast_time_ms": 1000},
+      {"effect": "GTConsumeBossTentacleRuckusUber", "effect_row": 10265, "active_skill": "geometry_trigger", "active_skill_row": 1449, "action_type": "GeometryTrigger", "action_type_row": 959, "hash16": "0x27ed", "cast_time_ms": 1000},
+      {"effect": "GAConsumeBossTentacleSlam", "effect_row": 7400, "active_skill": "geometry_attack", "active_skill_row": 1241, "action_type": "GeometryAttack", "action_type_row": 806, "hash16": "0xd9bd", "cast_time_ms": 1000},
+      {"effect": "GAConsumeBossTentacleSlamRetract", "effect_row": 7404, "active_skill": "geometry_attack", "active_skill_row": 1241, "action_type": "GeometryAttack", "action_type_row": 806, "hash16": "0xd9bd", "cast_time_ms": 1000},
+      {"effect": "GAConsumeBossTentacleSlamEmerge", "effect_row": 7403, "active_skill": "geometry_attack", "active_skill_row": 1241, "action_type": "GeometryAttack", "action_type_row": 806, "hash16": "0xd9bd", "cast_time_ms": 1000},
+      {"effect": "GAConsumeBossTentacleSlamSmall", "effect_row": 7401, "active_skill": "geometry_attack", "active_skill_row": 1241, "action_type": "GeometryAttack", "action_type_row": 806, "hash16": "0xd9bd", "cast_time_ms": 1000},
+      {"effect": "DTTConsumeBossDash", "effect_row": 10554, "active_skill": "dash_to_target", "active_skill_row": 1477, "action_type": "DashToTarget", "action_type_row": 975, "hash16": "0x26fa", "cast_time_ms": 1200},
+      {"effect": "DTTConsumeBossDashSlam", "effect_row": 10555, "active_skill": "dash_to_target", "active_skill_row": 1477, "action_type": "DashToTarget", "action_type_row": 975, "hash16": "0x26fa", "cast_time_ms": 4000},
+      {"effect": "ConsumeBossDoomLaser", "effect_row": 12193, "active_skill": "single_ground_laser", "active_skill_row": 1387, "action_type": "SingleGroundLaser", "action_type_row": 912, "hash16": "0x722e", "cast_time_ms": 1000},
+      {"effect": "SOConsumeBossBigTentacle", "effect_row": 9887, "active_skill": "spawn_object", "active_skill_row": 1377, "action_type": "SpawnObject", "action_type_row": 910, "hash16": "0xb459", "cast_time_ms": 1000},
+      {"effect": "SOConsumeBossBigTentacle2", "effect_row": 9888, "active_skill": "spawn_object", "active_skill_row": 1377, "action_type": "SpawnObject", "action_type_row": 910, "hash16": "0xb459", "cast_time_ms": 1000},
+      {"effect": "SOConsumeBossBigTentacleUber", "effect_row": 9889, "active_skill": "spawn_object", "active_skill_row": 1377, "action_type": "SpawnObject", "action_type_row": 910, "hash16": "0xb459", "cast_time_ms": 1000},
+      {"effect": "SOConsumeBossWall", "effect_row": 9885, "active_skill": "spawn_object", "active_skill_row": 1377, "action_type": "SpawnObject", "action_type_row": 910, "hash16": "0xb459", "cast_time_ms": 1000},
+      {"effect": "SSMAtlasInvadersConsumeBossTentacles", "effect_row": 3608, "active_skill": "summon_specific_monsters_on_target", "active_skill_row": 500, "action_type": "SummonSpecificMonsters", "action_type_row": 292, "hash16": "0xc539", "cast_time_ms": 1000},
+      {"effect": "SSMAtlasInvadersConsumeBossMegaTentacles", "effect_row": 3626, "active_skill": "summon_specific_monsters_on_target", "active_skill_row": 500, "action_type": "SummonSpecificMonsters", "action_type_row": 292, "hash16": "0xc539", "cast_time_ms": 1000},
+      {"effect": "EASConsumeBossOmegaTentacles", "effect_row": 8269, "active_skill": "empty_action_spell", "active_skill_row": 1130, "action_type": "EmptyActionSpell", "action_type_row": 732, "hash16": "0x48a2", "cast_time_ms": 4333},
+      {"effect": "EASConsumeBossBonked", "effect_row": 8257, "active_skill": "empty_action_spell", "active_skill_row": 1130, "action_type": "EmptyActionSpell", "action_type_row": 732, "hash16": "0x48a2", "cast_time_ms": 2000},
+      {"effect": "EASConsumeBossSummonStalkerOrbs", "effect_row": 8271, "active_skill": "empty_action_spell", "active_skill_row": 1130, "action_type": "EmptyActionSpell", "action_type_row": 732, "hash16": "0x48a2", "cast_time_ms": 1000},
+      {"effect": "EASConsumeBossUberBeam", "effect_row": 8273, "active_skill": "empty_action_spell", "active_skill_row": 1130, "action_type": "EmptyActionSpell", "action_type_row": 732, "hash16": "0x48a2", "cast_time_ms": 2730},
+      {"effect": "EASConsumeBossOmegaTentacleSlam", "effect_row": 8270, "active_skill": "empty_action_spell", "active_skill_row": 1130, "action_type": "EmptyActionSpell", "action_type_row": 732, "hash16": "0x48a2", "cast_time_ms": 2166},
+      {"effect": "EGConsumeBossWallDestroy", "effect_row": 9726, "active_skill": "execute_geal", "active_skill_row": 1357, "action_type": "ExecuteGEAL", "action_type_row": 898, "hash16": "0xcf21", "cast_time_ms": 1000},
+      {"effect": "CGEConsumeBossOrbDrippings", "effect_row": 5739, "active_skill": "monster_cast_ground_effect", "active_skill_row": 815, "action_type": "CastGroundEffect", "action_type_row": 470, "hash16": "0x4c06", "cast_time_ms": 1000},
+      {"effect": "ConsumeBossTentacleSlap1", "effect_row": 596, "active_skill": "melee", "active_skill_row": 108, "action_type": "Melee", "action_type_row": 47, "hash16": "0xb188", "cast_time_ms": 1000},
+      {"effect": "ConsumeBossTentacleSlap2", "effect_row": 597, "active_skill": "melee", "active_skill_row": 108, "action_type": "Melee", "action_type_row": 47, "hash16": "0xb188", "cast_time_ms": 1000},
+      {"effect": "MeleeAtAnimationSpeedUnique", "effect_row": 420, "active_skill": "melee", "active_skill_row": 108, "action_type": "Melee", "action_type_row": 47, "hash16": "0xb188", "cast_time_ms": 1000}
+    ],
+    "evidence": "read-in-build"
+  },
+  "shared_base": {
+    "action_base_ctor": "0x1419e9b10",
+    "action_base_ctor_note": "Called as FUN_1419e9b10(this, <ActionType HASH16 as signed int32>, definition, ctx). The HASH16 arrives sign-extended, so 0xccf6 reads as -0x330a in the decompiled call.",
+    "action_base_ctor_from_decomp": "FUN_1419e9b10(param_1, hash16, param_2, param_3)",
+    "action_base_dtor": "0x141242840",
+    "action_base_dtor_note": "vtable slot 0 shared by action.SummonSpecificMonsters and action.CastGroundEffect, and called by the GeometrySpell and SingleGroundLaser destructors.",
+    "empty_action_base_ctor": "0x1419cf930",
+    "empty_action_base_ctor_note": "EmptyActionSpell's own base (hash 0x48a2); distinct from 0x1419e9b10.",
+    "geometry_attack_base_ctor": "0x141b58460",
+    "geometry_attack_base_ctor_note": "GeometryAttack's base (hash 0xd9bd via -0x2643); distinct from 0x1419e9b10.",
+    "evidence": "read-in-disassembler"
+  },
+  "variant_dispatch": {
+    "pattern": "Every Geometry*/Summon/SpawnObject factory begins with: p = FUN_1400f3ce0(*definition, 0); if (*(vtbl)p)() != 0 -> FUN_1419e5860 / FUN_1419e5900 / FUN_1419e59b0, else allocate and run the nominal ctor.",
+    "meaning": "One ActionType HASH16 maps to a set of constructors selected by a property of the skill definition (a virtual test, compared against 0x35a before the third branch).",
+    "and": "MavenRotatingBeams and GeometryAttack take that dispatch; SingleGroundLaser, DashToTarget and SpawnObject go straight to allocation.",
+    "evidence": "read-in-disassembler"
+  },
+  "actions": [
+    {
+      "name": "action.GeometrySpell",
+      "ctor_va": "0x141514b10",
+      "ctor_slot0_va": "0x141514ac0",
+      "class": "b",
+      "evidence": "read-in-disassembler",
+      "fields": {
+        "+0x318": "vector destroyed in the slot-0 function via FUN_1414c3c50(this+0x318) - the only non-trivial member",
+        "+0x528 (param_1[0x66])": "assigned from a stack temp by FUN_1412cd7b0(this+0x66, lVar1)",
+        "vtable +0x0": "&PTR_FUN_143444e98 (after a transient &PTR_FUN_14353bc00)",
+        "vtable +0xa8 (param_1[0x15])": "&PTR_FUN_14323e408",
+        "vtable +0x318 (param_1[99])": "&PTR_FUN_143446c70 (after a transient &PTR_FUN_14353ac30)"
+      },
+      "constants": {
+        "base_hash": "0xccf6 (-0x330a sign-extended) passed to FUN_1419e9b10",
+        "shared_sub_lookup": "0x1921 - virtual lookup whose result is handed to FUN_141967050"
+      },
+      "note": "Eater skills: GSConsumeBossDisintegrateBeam, ...Triggered, GSConsumeBossSlam, GSConsumeBossDashSlam, GSConsumeBossPizzaSpin, GSTangleUltimateNuke. The class carries no radius, angle, count or duration. What it carries is a table loader and animation handles."
+    },
+    {
+      "name": "action.GeometryTrigger",
+      "ctor_va": "0x1412d1e00",
+      "ctor_slot0_va": "0x141bcb6d0",
+      "class": "b+c",
+      "evidence": "read-in-disassembler",
+      "fields": {
+        "size": "allocated 0x3c8 bytes (FUN_142c8cb50(0x3c8, ...))",
+        "+0x328 (puVar3[0x65])": "byte 0",
+        "+0x32c": "qword 0",
+        "+0x334": "byte 0",
+        "+0x338 (puVar3[0x67])": "qword 0",
+        "+0x340 (puVar3[0x68])": "byte 0",
+        "+0x344": "qword 0",
+        "+0x350..0x360 (puVar3[0x6a..0x6c])": "qwords 0",
+        "+0x368 (puVar3[0x6d])": "dword 0",
+        "+0x36c": "FUN_1400f0be0(this+0x36c) initialises a container; +0x378 byte 0",
+        "+0x380 (puVar3[0x70])": "qword 0",
+        "+0x388": "dword 0",
+        "+0x38c, +0x394, +0x39c": "qwords 0",
+        "+0x3a4": "dword 0",
+        "+0x3a8..0x3c0 (puVar3[0x75..0x78])": "qwords 0",
+        "vtable": "&PTR_FUN_14353a728 -> &PTR_FUN_1434480e8; +0xa8 &PTR_FUN_14323e408"
+      },
+      "constants": {
+        "base_hash": "0x27ed passed to FUN_1419e9b10",
+        "shared_sub_lookup": "0x1921"
+      },
+      "note": "17 fields zeroed and nothing else - not one numeric constant. This is the donut/pattern class (GTConsumeBossTentacleDonut, Pattern1..5, PatternUber, RuckusUber), so the ring radius, spoke count and angles are all downstream data."
+    },
+    {
+      "name": "action.GeometryAttack",
+      "ctor_va": "0x1412d3e10",
+      "ctor_slot0_va": "not linked (see note)",
+      "class": "b",
+      "evidence": "read-in-disassembler",
+      "fields": {
+        "size": "allocated 0x4c8 bytes",
+        "+0x318": "vector destroyed by the sibling destructor path",
+        "+0x338 (puVar4[0x67])": "&PTR_FUN_14355a410 (transient) -> &PTR_FUN_1433fb938",
+        "+0x350 (puVar4[0x6a])": "assigned by FUN_1412cd7b0(puVar4+0x6a, lVar1)",
+        "vtable": "&PTR_FUN_143559970 -> &PTR_FUN_1433fc928; +0xa8 &PTR_FUN_14323e408"
+      },
+      "constants": {
+        "base_hash": "0xd9bd (-0x2643 sign-extended) passed to FUN_141b58460",
+        "shared_sub_lookup": "0x1921"
+      },
+      "note": "FOUND BY HASH SEARCH, NOT BY LINK: action.GeometryAttack exists in resource_entity but re.db holds no implemented-by row for it, so grep of decomp.db for the immediate -0x2643 was the only route. Eater skills: GAConsumeBossTentacleSlam, ...SlamRetract, ...SlamEmerge, ...SlamSmall."
+    },
+    {
+      "name": "action.SingleGroundLaser",
+      "ctor_va": "0x141b7c4c0",
+      "ctor_slot0_va": "0x141b7c6a0",
+      "class": "a+c",
+      "evidence": "read-in-disassembler",
+      "fields": {
+        "+0x344": "float = (float)*(int*)(this[99] + 0x24)   <- copied from a member, not a constant",
+        "+0x348 (param_1[0x69])": "float = (float)stat(0xcb2) / 1000.0",
+        "+0x34c": "word 0",
+        "+0x34e": "bool = stat(0x7b1) != 0",
+        "+0x350 (param_1[0x6a])": "float = (float)stat(0x168) / 1000.0",
+        "vtable": "&PTR_FUN_14352b488; +0xa8 &PTR_FUN_14323e408",
+        "size_min": "0x358 (copy ctor at 0x141b7c6f0 reads through +0x354)"
+      },
+      "constants": {
+        "base_hash": "0x722e passed to FUN_1419e9b10",
+        "table_key": "26-byte literal at 0x143372c70, passed with length 0x1a to FUN_14140b850",
+        "stat_hashes": "0x168, 0x7b1, 0xcb2",
+        "shared_sub_lookup": "0x1921"
+      },
+      "note": "The one action in this set whose ctor reads stats and converts them /1000.0 - i.e. milliseconds to seconds. Two float durations and one bool. Eater skill: ConsumeBossDoomLaser. Per-frame entry is Actions::SingleGroundLaser::FrameMove(float) per RTTI."
+    },
+    {
+      "name": "action.DashToTarget",
+      "ctor_va": "0x141b95200",
+      "ctor_slot0_va": "0x141420d70",
+      "class": "a+c",
+      "evidence": "read-in-disassembler",
+      "fields": {
+        "+0x320 (param_1[100])": "float = (float)stat(0x19e2)",
+        "+0x324": "dword 0",
+        "+0x328": "word 0",
+        "+0x32a": "byte 0",
+        "+0x330 (param_1[0x66])": "qword 0",
+        "+0x318 (param_1[99])": "&PTR__guard_check_icall_1432436e0",
+        "vtable": "&PTR_FUN_1433840f8; +0xa8 &PTR_FUN_14323e408"
+      },
+      "constants": {
+        "base_hash": "0x26fa passed to FUN_1419e9b10",
+        "stat_hashes": "0x19e2 (no /1000 division - integer, not a duration)"
+      },
+      "note": "Eater skills: DTTConsumeBossDash, DTTConsumeBossDashSlam. One float from one stat, no divisor, so this is a distance or a speed rather than a time."
+    },
+    {
+      "name": "action.SpawnObject",
+      "ctor_va": "0x141a4e6c0",
+      "ctor_slot0_va": "0x1414217f0",
+      "class": "b+c",
+      "evidence": "read-in-disassembler",
+      "fields": {
+        "+0x528 (param_1[0x66])": "FUN_1400f0be0(this+0x66) initialises a container; nothing else written",
+        "vtable": "&PTR_FUN_143388838; +0xa8 &PTR_FUN_14323e408"
+      },
+      "constants": {
+        "base_hash": "0xb459 (-0x4ba7 sign-extended) passed to FUN_1419e9b10",
+        "table_key": "Data/SpawnObject.dat - 20-byte literal at 0x1434e4034 (stored as the tail 'ta/SpawnObject.dat'), passed with length 0x14 to FUN_141a52180",
+        "shared_sub_lookup": "0x1921"
+      },
+      "note": "Eater skills: SOConsumeBossBigTentacle, ...2, ...Uber, SOConsumeBossWall. Placement is explicitly type-switched downstream - see the three diagnostic strings."
+    },
+    {
+      "name": "action.SummonSpecificMonsters",
+      "ctor_va": "0x1419b6870",
+      "ctor_slot0_va": "0x141242800",
+      "class": "b",
+      "evidence": "read-in-disassembler",
+      "fields": {
+        "size": "allocated 0x318 bytes (the smallest of the set)",
+        "vtable": "&PTR_FUN_14323e928; +0xa8 &PTR_FUN_14323e408",
+        "others": "none - the ctor writes the two vtables and returns"
+      },
+      "constants": {
+        "base_hash": "0xc539 (-0x3ac7 sign-extended) passed to FUN_1419e9b10"
+      },
+      "note": "Eater skills: SSMAtlasInvadersConsumeBossTentacles, ...MegaTentacles - which tentacle variety, how many and where are all in the summoned monster table, not here. Shares its vtable slot 0 with action.CastGroundEffect, i.e. the same base class."
+    },
+    {
+      "name": "action.EmptyActionSpell",
+      "ctor_va": "0x1419bf0b0",
+      "ctor_slot0_va": "0x1419c6f60",
+      "class": "b",
+      "evidence": "read-in-disassembler",
+      "fields": {
+        "size": "allocated 0x348 bytes",
+        "vtable": "&PTR_FUN_1434bbfc8; +0xa8 &PTR_FUN_14323e408",
+        "others": "none"
+      },
+      "constants": {
+        "base_hash": "0x48a2 passed to FUN_1419cf930 (its own base, not FUN_1419e9b10)"
+      },
+      "note": "Eater skills: EASConsumeBossOmegaTentacles, ...Bonked, ...SummonStalkerOrbs, ...UberBeam, ...OmegaTentacleSlam. Empty by name and empty by body - a pure timing/animation placeholder whose whole effect is whatever GrantedEffectsPerLevel and the Animation hooks say."
+    },
+    {
+      "name": "action.EmptyActionSpell2",
+      "ctor_va": null,
+      "class": "not-established",
+      "evidence": "not-established",
+      "fields": {},
+      "constants": {},
+      "note": "The entity action.EmptyActionSpell2 exists in resource_entity, but re.db has no implemented-by row for it. No ctor found. The Eater does not actually use it (every EASConsumeBoss* effect resolves to EmptyActionSpell, not EmptyActionSpell2)."
+    },
+    {
+      "name": "action.Melee",
+      "ctor_va": "0x141243eb0",
+      "ctor_slot0_va": "0x141243eb0",
+      "class": "b",
+      "evidence": "read-in-disassembler",
+      "fields": {
+        "vtable": "three ctors each write their own vtable triple; the one at 0x141acc820 writes +0x318 &PTR__guard_check_icall_14323f878 and +0x320 &PTR_FUN_143241cf0 and returns"
+      },
+      "constants": {},
+      "note": "Three separate constructors share the Melee ActionType: slot0 0x141243eb0, 0x141248ce0, 0x141248d30 (anchors 0x141acc82f, 0x1419c065d, 0x1412cd331). Eater skills ConsumeBossTentacleSlap1/2 and MeleeAtAnimationSpeedUnique all land on 'melee'. Melee range and damage come from the monster's own stats, which is consistent with the 'Second native melee range consumer' symbol the address index already records."
+    },
+    {
+      "name": "action.MavenRotatingBeams",
+      "ctor_va": "0x141bc1c70",
+      "ctor_slot0_va": "0x1413456a0",
+      "class": "b",
+      "evidence": "read-in-disassembler",
+      "fields": {
+        "+0x318": "vector destroyed by the slot-0 function at 0x1413456a0 (FUN_1414c3c50 pattern)"
+      },
+      "constants": {},
+      "note": "Read as the control case for the documented pattern. It is the same shape as GeometrySpell: slot 0 destroys a vector at +0x318 and chains to the shared base destructor 0x141242840. It is NOT an Eldritch skill - recorded here only because the task names it as the reference pattern, and it confirms that pattern."
+    }
+  ],
+  "data_tables": {
+    "note": "The client reads one .dat table per action class; these are where the geometry numbers actually live.",
+    "tables": [
+      {"table": "GeometryAttack", "rows": 1360, "named_cols": ["Id", "Animation", "HitEffect", "BuffDefinition", "BuffValues", "BuffVisual", "GeometryChannel", "ExecuteGeal", "GroundEffect", "MonsterVariety"], "evidence": "read-in-build"},
+      {"table": "GeometryTrigger", "rows": 490, "named_cols": ["Id", "GrantedEffect", "Animation", "GroundMarker", "MiscAnimated", "Stats", "StatValues"], "evidence": "read-in-build"},
+      {"table": "SpawnObject", "rows": 151, "named_cols": ["Id", "MiscObjects"], "evidence": "read-in-build"},
+      {"table": "SingleGroundLaser", "rows": 13, "named_cols": ["Id", "MiscBeams", "MiscAnimated", "MiscBeamsPulse", "MiscAnimatedPulse"], "evidence": "read-in-build"},
+      {"table": "GeometryChannel", "rows": 35, "named_cols": ["Id", "AnimationStart", "AnimationEnd", "MiscAnimated", "MiscAnimated2", "EPKFile"], "evidence": "read-in-build"},
+      {"table": "GeometryProjectiles", "rows": 112, "named_cols": ["Id", "Projectile", "GeometryChannel"], "evidence": "read-in-build"}
+    ],
+    "key_problem": "Most geometry columns are still unlabelled (__colN). SingleGroundLaser has only 13 rows and none of them is named for the Eater, so the Eater's laser row index is reached at runtime, not by name."
+  },
+  "rtti_methods": {
+    "note": "RTTI type descriptors recovered from decomp.db string table - these name the per-frame and event entry points without needing the vtable bytes.",
+    "methods": [
+      {"descriptor": "0x1444f9800", "symbol": "Actions::SingleGroundLaser::FrameMove(float)", "meaning": "per-frame update of the laser, receives delta time"},
+      {"descriptor": "0x1444f8540", "symbol": "Actions::SpawnObject::SpawnNewObject(Animation::StandardEvent const&)", "meaning": "objects are spawned ON AN ANIMATION EVENT, not on a timer"},
+      {"descriptor": "0x1444f7090", "symbol": "Actions::GeometryAttackBase::Execute(Animation::StandardEvent const&)", "meaning": "geometry attack hits fire from animation events"},
+      {"descriptor": "0x1444f6a90", "symbol": "Actions::GeometryAttackBase::GenerateCallback", "meaning": "returns std::function<void(GameObject&, Location const&)> built inside the call site"},
+      {"descriptor": "0x1444f7560", "symbol": "Actions::GeometryAttackBase::GenerateHitCallback", "meaning": "separate hit-callback generator"},
+      {"descriptor": "0x1444f76b0", "symbol": "Actions::GeometryAttackBase::GenerateGEALCallback", "meaning": "GEAL (scripted effect) callback generator"},
+      {"descriptor": "0x1444f74f0", "symbol": "Actions::GeometryAttackBase::Deserialise(Utility::BufferStreamIn&)", "meaning": "geometry attack is streamed from the server"},
+      {"descriptor": "0x1444d87f0", "symbol": "Actions::FlameDashClient::PlaceGroundFireInLine(Location const&, Location const&, float)", "meaning": "line-of-fire placement pattern used by dash skills"}
+    ],
+    "evidence": "read-in-build",
+    "caveat": "Descriptor strings name the enclosing class and method; the function VA for each could not be resolved because decomp.db's string_ref has no row for them and dataref has only the vtable writes. See not_established."
+  },
+  "diagnostic_strings": {
+    "evidence": "read-in-build",
+    "strings": [
+      {"va": "0x1434e3f40", "text": "SpawnObject::PlaceObject failed to use CurrentActionTargetLocation placement reference as there is no current action", "meaning": "SpawnObject placement can be anchored to the current action's target location"},
+      {"va": "0x1435dbf20", "text": "Invalid rotation_type in SpawnObject()", "meaning": "rotation type is an enumerated field with validation"},
+      {"va": "0x1435dc058", "text": "Unrecognised SpawnObject rotation type", "meaning": "rotation type switch"},
+      {"va": "0x1435dc080", "text": "Unrecognised SpawnObject offset type", "meaning": "offset type switch - placement is offset-class driven"},
+      {"va": "0x1434e3f08", "text": "Unimplemented value for GetOrientationReference", "meaning": "orientation reference enum"},
+      {"va": "0x1434015c0", "text": "Data/GeometryAttack.dat", "meaning": "explicit table path for the GeometryAttack class"},
+      {"va": "0x1434c9ac8", "text": "GeometryChannelBase::StartChannelling: No action set", "meaning": "there is a GeometryChannelBase channelling class separate from the geometry classes"}
+    ]
+  },
+  "negative_findings": [
+    {"claim": "The client contains no 'ConsumeBoss' literal", "evidence": "read-in-build", "detail": "strings 'ConsumeBoss' over data/decomp.db returned 0 strings. The Eldritch boss name exists only in the data tables and as ActionType HASH16; nothing in code is named after it."},
+    {"claim": "The client contains no 'tangle' identifier tied to the Eater", "evidence": "read-in-build", "detail": "strings 'tangle' returned 34 hits; all are UI art paths, atlas passive/altar icons, and coincidental matches inside 'Rectangle' (DiscorectangleSlam, MortarInRectangle, RectangleMortarWithRotatingOrbs). None is GSTangleUltimateNuke."},
+    {"claim": "action.GeometryAttack and action.GeometryMortars have no implemented-by link in re.db", "evidence": "read-in-build", "detail": "Both entities exist in resource_entity with zero resource_link rows. GeometryAttack's ctor was recovered by hash search instead (0x1412d3e10); GeometryMortars was not recovered and the Eater does not use it."},
+    {"claim": "No Eldritch/Primordial ruleset handler symbol exists in re.db", "evidence": "read-in-build", "detail": "The query for symbols matching Primordial/Eldritch/Tangle/Consume names returns no ruleset handler. Only 0x1407b9ee0 ('uses the AtlasPrimordialBosses table, 11 calls') is Primordial-boss code, and it is the table consumer, not a fight ruleset."},
+    {"claim": "The virtual-call integers in the ctors are not Stats._row indices", "evidence": "not-established", "detail": "0x168/0x7b1/0xcb2/0x19e2/0x1921 do not resolve to plausible stat names by Stats._row, and do not match low 16 bits of Stats.HASH32 either. Row 6433 is 'trigger_skill_restriction', row 6626 is 'walk_emerge_height_offset' - unrelated to a laser."}
+  ],
+  "not_established": [
+    "Mapping of the ctor stat integers 0x168, 0x7b1, 0xcb2, 0x19e2, 0x1921 to stat names. To settle: find the vtable implementation of the object at FUN_141940aa0's result (called as (*vtbl)(obj, int)) and read what table it indexes; or trace one live cast of ConsumeBossDoomLaser and dump the three floats at +0x344/+0x348/+0x350 next to the effect's GrantedEffectStatSets values.",
+    "The per-frame/execute function bodies for SingleGroundLaser::FrameMove, SpawnObject::SpawnNewObject and GeometryAttackBase::Execute. The RTTI descriptors name them but their VAs are unresolved. To settle: read the vtable arrays at 0x14352b488 / 0x143388838 / 0x1433fc928 straight out of the PE (scripts/re/static/pe.py read()), skip slot 0 (destructor) and follow slots until the signature matches (float) / (Animation::StandardEvent const&).",
+    "The Eater's actual GeometryTrigger row. GeometryTrigger.GrantedEffect points at GSConsumeBossPizzaSpin / SOConsumeBoss* / SSMAtlasInvadersConsumeBossTentacles, but there is no GeometryTrigger row whose GrantedEffect is GTConsumeBossTentacleDonut or any Pattern1..5. To settle: dump GeometryTrigger.__col3..__col47 for all 490 rows and look for the row indices the EffectDrivenSkill/EffectDriven* tables point back at, or find which column the loader uses to range-bound the trigger rows.",
+    "Ring/spoke geometry numbers (donut radius, tentacle count 1..5 pattern, angle per spoke, tick interval, damage-event timing) for the tentacle donuts. To settle: the unlabelled GeometryTrigger __colN columns plus GrantedEffectStatSets rows 10233/10234/10242..10248 - read both together for the same effect and the values will line up.",
+    "Whether the 'uber' variants differ in geometry or only in damage. To settle: diff GrantedEffectStatSets 10233 vs 10234 and 10242 vs 10247 column by column, then confirm with a live cast.",
+    "The 26-byte table key at 0x143372c70 for SingleGroundLaser. Its length (0x1a) fits 'data/SingleGroundLaser.dat' exactly, but the decomp.db string table has no row at that VA, so the literal is inferred not read. To settle: read 26 bytes at VA 0x143372c70 from the PE."
+  ]
+}

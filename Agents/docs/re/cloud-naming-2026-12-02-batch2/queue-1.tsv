@@ -1,0 +1,527 @@
+va	size	lines	callers	callees	strings
+0x14000ae70	231	33	0	2	DeepwaterCraftingFourCopies; DeepwaterCraftingOneCopy; DeepwaterCraftingThreeCopies; DeepwaterCraftingTwoCopies
+0x140035570	497	79	0	11	add_deepwater_hazard_belt_mod
+0x140035e20	89	13	0	2	ListFunctions; listcheats; whatischeat
+0x140052400	136	29	0	0	rojectile
+0x1400ecdb0	8	9	0	0	generic
+0x1400ece40	8	9	0	0	iostream
+0x1400efa70	8	9	0	0	future
+0x1401976e0	499	127	0	7	ow_whisper_chat
+0x1401e5fe0	164	27	1	4	UI::Controls::InGame::ExertedAttackFrame
+0x1401e61e0	183	33	1	6	UI::Controls::InGame::ExertedAttackDisplay
+0x1401e6c90	429	79	0	6	xperience_bar_mode
+0x1401f02a0	412	64	0	5	FourKeywordClick
+0x1401fa890	201	29	1	6	UI::Controls::InGame::GenericSearchBar
+0x14020efb0	109	21	77	2	SkillGem
+0x1402225c0	507	105	0	5	ow_player_mini_life_bar
+0x140223e50	262	40	1	7	UI::Controls::InGame::MinionDisplay::FrostGlobeFrame
+0x14022a680	173	32	1	5	UI::Controls::InGame::MOTDDisplay
+0x140230490	310	49	1	4	UI::Controls::InGame::OrbInfoFrame
+0x1402327d0	414	57	1	6	UI::Controls::InGame::Orb
+0x14023e370	223	51	0	1	br_textures
+0x14023f970	342	63	1	9	UI::Controls::InGame::PlayerShield
+0x14023fb60	175	44	0	5	ield_mode
+0x1402498a0	509	102	1	8	rage_tex; rage_value
+0x140250cc0	168	31	1	6	UI::Controls::InGame::SigilDisplay
+0x140270750	271	42	1	10	UI::Controls::InGame::BuffDisplay
+0x140271790	225	60	0	3	how_flask_buffs
+0x14029b860	119	42	0	1	show_resistance_icons
+0x14029e140	444	52	1	14	UI::Controls::InGame::FlaskBar
+0x1402a05b0	377	47	1	12	UI::Controls::InGame::FlaskBar_Console
+0x1402a5850	323	57	0	5	MirageComplete
+0x1402bb7b0	109	21	5	2	Tincture
+0x1402c4fc0	332	47	1	8	UI::Controls::InGame::TrinitySupportHudDisplay
+0x1402c63b0	332	47	1	8	UI::Controls::InGame::UnholyTrinitySupportHudDisplay
+0x1402cbf20	293	45	2	7	ItemControls::InPlaceCraftingItemSlot
+0x1402dffd0	484	91	2	2	eroll_implicit_mod; eroll_mod_values; eroll_mod_values_outside_ranges_hellscape
+0x140321ab0	418	71	1	10	RedRitualFrame; YellowRitualFrame
+0x14035fa70	64	20	0	3	AncestralTrialRespawnTotemHealthDisplay::RespawnTotemFrame
+0x1403ce220	313	67	0	8	TreeOpen
+0x1403e13c0	324	52	1	9	Crucible::CombiningScreen
+0x1403e6630	106	20	1	2	ucibleWeaponSelect
+0x1403ed500	89	24	0	1	CruciblePopupFade; ruciblePopup
+0x1403f29e0	281	50	5	2	CrucibleMouseOver
+0x1403fc330	482	119	0	5	ItemDisplayDeepwaterChartCharted
+0x1403fd280	196	39	0	5	DeepwaterVoyageAddChart
+0x1403ff010	111	28	0	3	eepwaterChartOpen
+0x14040d4f0	122	26	0	1	CrucibleMouseOver
+0x14041c610	230	46	0	2	DeepwaterVoyageAddChart
+0x1404248c0	114	28	0	2	eepwaterChartOpen
+0x14044e010	56	19	0	1	DeepwaterVoyageAddChart
+0x140480250	138	37	0	2	idunLeague_WishScreen_Close
+0x140499590	471	99	2	8	QuikhandNormal
+0x1405acf80	444	58	4	9	MercenariesOpenInventory
+0x1405b25b0	250	48	2	5	MercenariesReserve
+0x1405b26b0	325	53	0	6	MercenariesAddToParty
+0x1405d6b30	464	103	2	7	NecropolisLeague_EmberPlaceLantern
+0x1405eda20	122	30	1	2	NecropolisLeague_GraveCorpseRemoveUp
+0x140603cc0	448	100	0	4	SanctumRelicConfirmButton
+0x140636480	67	18	0	3	SanctumLeagueHoverUI
+0x1406364d0	120	29	0	4	SanctumLeagueMapRoomSelect; anctumLeagueMapRoomSelectFinal
+0x140640690	82	20	0	3	SanctumLeagueHoverUI
+0x14064a020	373	96	1	5	SanctumLeagueMerchantPurchase; SanctumLeagueOfferConfirm; SanctumLeaguePactAccept
+0x140670a70	243	47	0	2	RecombinatorModUp
+0x140670b70	102	27	0	3	RecombinatorModUp
+0x140673bd0	404	73	1	6	SentinelPassiveDeselect; SentinelPassiveSelect; SentinelPassiveWire
+0x14067b5f0	363	60	1	7	SentinelPassiveTreeGamepadNavigateNode; SentinelPassiveTreeGamepadNavigateWire
+0x14068cba0	324	58	0	6	UltimatumEndTimer; UltimatumTimerHeartbeat
+0x1406acc80	439	66	0	9	UltimatumChooseReward
+0x1406bf350	312	55	4	8	VaultPassItemHover
+0x1406ca710	137	40	0	1	etrayal_board_hideout_decoration_collapsed_state; icrotransaction
+0x1406cbe40	64	20	0	3	BurrowingBrambleBashPointsDisplay
+0x1406df740	137	41	0	1	icrotransaction
+0x1406e0f00	444	55	0	6	used_border
+0x1406eae00	64	20	0	3	LeaderboardMapDeviceWorldDescription
+0x1406eea70	64	20	0	3	MarakethSlaveDriverMapDeviceWorldDescription
+0x1406f3cf0	64	20	0	3	MercilessTrarthanExecutionerMapDeviceWorldDescription
+0x14070c9a0	137	40	0	1	acred_archives_map_mevice_collapsed_state; icrotransaction
+0x1407192b0	64	20	0	3	MtxStopWatchMapDeviceTimerDisplay
+0x14071ba10	137	40	0	1	icrotransaction; rials_of_chaos_hideout_decoration_collapsed_state
+0x140724650	487	79	1	7	LargeNormal
+0x140772330	236	35	2	6	UI::Controls::InGame::Panel
+0x1407725e0	36	12	0	1	PanelOpen
+0x140772610	36	12	0	1	PanelClose
+0x1407861b0	435	79	1	10	AtlasInsertWatchstoneTravel
+0x1407871d0	267	51	3	6	AtlasDestructionAnimation
+0x140795730	165	45	0	2	pand_map_device_storage
+0x1407a9720	187	32	0	6	AtlasReceptacle_Console
+0x1407aecb0	219	44	0	4	MapPlace; TokenPlace
+0x1407b7f00	196	48	4	5	UIClick5Down; UIClick5Up
+0x1407b8690	405	84	1	11	UnlockMaven
+0x1407c0e10	368	61	2	10	AtlasZanaMemory_Travel
+0x1407c1c00	472	80	1	8	AtlasMemoryLineEndNodeAdded; AtlasMemoryLineNodeAdded
+0x1407c4260	361	63	1	9	AtlasZanaMemory_CompleteFull
+0x1407cecf0	344	61	0	8	AtlasPassivePoint
+0x1407dec40	164	26	0	2	AtlasTreeSelector
+0x1407deee0	115	33	0	1	pSlotClose
+0x140821850	502	108	1	1	lpInfoDisplay
+0x14082b080	485	71	1	12	ConsoleScroll2
+0x14082b270	485	72	2	12	ConsoleScroll2
+0x14084e830	463	72	9	4	utton_icon
+0x140854090	33	10	1	1	en_US.UTF-8
+0x14086f220	390	93	1	6	foil_variation
+0x14088d170	366	46	1	3	disabled
+0x1408c09a0	463	88	0	8	MarketplaceTextInput
+0x1408c3b40	417	80	1	8	rossPlatformSearchBar
+0x1408ed0e0	290	43	1	9	UI::Controls::InGame::CosmeticsPage
+0x1408f3430	36	12	0	1	BagClose
+0x140902290	291	50	1	8	UI::Controls::InGame::MicrotransactionContextMenu
+0x14093e330	227	79	3	0	hat_box_height.gamepad; hat_box_width.gamepad
+0x14095e9e0	452	92	1	7	nlineFilterColour
+0x140960ac0	148	46	0	1	er_input_mode
+0x140965150	357	79	0	5	mepad_prompt_art
+0x14096e160	181	38	0	3	formance_metrics_graph_mode
+0x14096ef90	180	38	0	3	channel_count
+0x14097cee0	446	76	1	7	PantheonMajor; PantheonMinor
+0x14098bfa0	394	55	0	5	SCentreInnerRadius
+0x1409cceb0	224	37	0	5	t_box_width
+0x1409cd1e0	374	74	0	3	fault_mouse_cursor
+0x1409ef760	443	74	4	12	loaded_build
+0x140a09400	152	27	0	1	loading_spinner
+0x140a23080	314	64	2	3	locked
+0x140a32a80	141	35	1	1	FirstBloodPack; FirstBloodPackPS4; FirstBloodPackTW; FirstBloodPackXbox
+0x140a32b10	123	28	2	2	SurvivalPack; SurvivalPackConsole
+0x140a4fd10	117	42	0	1	guild_panel_hide_offline_guild_members
+0x140a85ce0	166	35	1	0	GuildStashTabs; StashTabs; TradeTabs
+0x140aa6e90	305	75	2	4	WaypointTravel
+0x140ab11e0	392	68	0	6	WorldMapClose; orldMapOpen
+0x140ac5c30	400	62	0	6	RoyaleAnnouncerFight
+0x140ac5e60	157	33	0	4	RoyaleAnnouncerDefeated
+0x140acdbb0	64	20	0	3	UI::Controls::InGame::SkillsBarBase
+0x140ae5e50	262	41	1	8	UI::Controls::InGame::SkillsList
+0x140afa6e0	446	73	2	4	LargeHardcore; LargeStandard
+0x140b005f0	512	90	1	10	ncTradeCloseSaleHistoryList
+0x140b11960	65	16	0	2	MarketplaceTextInput
+0x140b11bc0	51	18	0	1	MarketplaceSetCurrency
+0x140b144c0	106	29	1	1	uniquefoil
+0x140b3eb00	394	82	0	3	MarketplaceTakeCurrency
+0x140b6f4f0	287	48	0	7	DescendancyHide
+0x140b79b30	267	39	0	6	BottledItemRevealWindow
+0x140b83920	186	40	0	4	m_stash_sort_state
+0x140b83f80	177	37	0	4	sk_stash_sort_state
+0x140b93650	272	47	2	9	CurrencyExchange_Order_Close
+0x140bc62c0	259	43	0	7	LabyrinthDivineFontChangeGem
+0x140bc9be0	250	44	1	6	LabyrinthDivineFontMenu
+0x140be79b0	248	47	0	8	LabyrinthDivineFontGemFlash
+0x140bf1380	47	12	1	1	MysteryPack
+0x140c0ba80	378	60	1	9	OpenMysteryBox
+0x140c17860	461	68	1	5	Button
+0x140c17a30	512	73	1	6	Button
+0x140c17c30	480	69	1	7	Button
+0x140c1b980	435	79	1	9	electedHover
+0x140c286f0	271	65	0	4	pand_map_device_storage
+0x140c5cfd0	455	102	1	5	FourRegularButtonPress
+0x140c6e8c0	114	25	4	2	Monolith
+0x140c73440	117	40	0	1	dvanced_mod_display
+0x140c75d20	369	66	2	7	AncestralPlanningRemoveFieldItem; AncestralPlanningRemoveWarrior
+0x140ca9c80	387	56	1	10	yale_wins
+0x140cbbe40	391	79	2	4	disabled
+0x140cbbfd0	89	28	0	1	disabled
+0x140cbd500	56	15	2	1	ritual_shrine_world_description
+0x140cbd540	56	15	2	1	ultimatum_challenge_world_description
+0x140cbd580	109	21	3	2	Locators
+0x140cbdec0	56	15	1	1	affliction_endgame_initiator
+0x140cbdfa0	56	15	1	1	world_description_button
+0x140cbdfe0	109	21	11	2	WorldDescription
+0x140cc5270	391	79	2	4	disabled
+0x140cc5400	89	28	0	1	disabled
+0x140cc7140	143	26	0	4	MigrationQueuePositionWindow
+0x140cc86e0	143	26	0	4	LeaguesWithProgressWindow
+0x140d45230	418	102	0	5	ProxyKey36
+0x140d52c20	39	15	0	2	SteamFriends017
+0x140d58180	259	41	0	3	oin_trade_channel
+0x140d60680	145	33	0	4	InvFull
+0x140d60750	251	48	0	8	RaceEnd; RaceStart
+0x140d96e20	405	60	0	9	FourCurrencyExchangeCompleteOrder
+0x140da1bb0	272	48	2	5	ventoryViewItemSelector
+0x140da1cc0	272	48	2	5	PlaceCraftingItemSlotItemSelector
+0x140da6d00	387	67	0	8	isplay_case_window
+0x140dab100	116	23	0	2	changes_note
+0x140dcac00	498	77	0	11	AcceptItem
+0x140dcc9e0	319	56	0	7	HeistStashOpen
+0x140dd01c0	447	65	0	13	PlayerInvited
+0x140ddbfb0	366	61	0	9	ExpeditionStashOpen
+0x140dedd20	106	24	0	2	AtlasPassiveTreeClose; tlasPassiveTreeOpen
+0x140dedd90	106	24	0	2	AtlasClose; tlasOpen
+0x140dedee0	121	23	0	3	changes_note
+0x140defed0	476	79	1	9	Latest
+0x140e95ae0	331	64	1	12	CreateDXGIFactory1
+0x140eabf1d	15	12	0	1	vk::Queue::submit
+0x140eac6e0	15	12	0	1	vk::Device::createFenceUnique
+0x140eac6ef	15	12	0	1	vk::Device::createFenceUnique
+0x140eac700	487	105	9	5	vk::Device::resetFences; vk::Device::waitForFences
+0x140eac8f0	419	67	1	4	vk::CommandBuffer::end
+0x140eace85	15	12	0	1	vk::Device::createCommandPoolUnique
+0x140eadf07	15	12	0	1	vk::Device::createDescriptorPoolUnique
+0x140eadf16	15	12	0	1	vk::Device::createDescriptorSetLayoutUnique
+0x140eb2ce3	15	12	0	1	vk::PhysicalDevice::createDeviceUnique
+0x140eb3548	15	12	0	1	vk::Device::createFenceUnique
+0x140eb3910	147	29	1	1	vk::Device::waitForFences
+0x140eb3fc0	487	74	0	9	vk::Device::waitIdle
+0x140eb4525	15	12	0	1	vk::Queue::submit
+0x140eb4690	210	28	4	6	vk::Device::waitIdle
+0x140eb7bc0	499	100	2	6	vk::Device::allocateCommandBuffersUnique
+0x140eb8360	147	23	1	1	vk::Device::createDescriptorSetLayoutUnique
+0x140eb8400	499	100	3	6	vk::Device::allocateDescriptorSetsUnique
+0x140eb88c0	417	81	2	4	vk::Device::createDescriptorPoolUnique
+0x140eb8c58	15	12	0	1	vk::enumerateInstanceExtensionProperties
+0x140eb9424	15	12	0	1	vk::PhysicalDevice::enumerateDeviceExtensionProperties
+0x140eb96e4	15	12	0	1	vk::Instance::enumeratePhysicalDevices
+0x140ebd750	151	40	2	0	BINORMAL; BLENDWEIGHT; NORMAL; POSITIONT; SAMPLE; TANGENT
+0x140ec93c0	345	58	1	4	CreateDeferredContext
+0x140ed0838	15	12	0	1	vk::Device::createDescriptorPoolUnique
+0x140ed22f0	128	25	0	1	vk::CommandBuffer::end
+0x140ee2e1b	15	12	0	1	vk::Device::createImageUnique
+0x140ee2edf	15	12	0	1	vk::Device::createImageViewUnique
+0x140ee2eee	15	12	0	1	vk::Device::createImageViewUnique
+0x140ee6377	15	12	0	1	vk::Device::getSwapchainImagesKHR
+0x140f1e990	497	69	2	8	CustomData; Offset
+0x140f42b0d	66	19	0	4	PremultiplyAlpha
+0x140f43250	68	20	0	4	CaptureTexture
+0x140f432d8	68	20	0	4	CaptureTexture
+0x140f43360	68	20	0	4	CopyRectangle
+0x140f45061	15	12	0	1	vk::Device::createDescriptorSetLayoutUnique
+0x140f4ec65	69	20	0	4	GetBuffer
+0x140f4ecaa	69	20	0	4	CaptureTexture
+0x140f648b0	258	100	1	2	outofmem
+0x140f64c9b	280	61	0	1	unsupported
+0x140f73c00	412	57	1	4	outofmem
+0x140f89170	104	26	1	2	dxcompiler.dll; dxcompiler_x.dll; dxcompiler_xs.dll
+0x140fa5510	362	53	7	4	ShaderCacheAGC; ShaderCacheD3D11; ShaderCacheD3D12; ShaderCacheD3D12_X; ShaderCacheD3D12_XS; ShaderCacheGMNX
+0x141014d90	477	108	0	3	b8143e3b.nvph; b8143e3c.nvph; ccaf3c75.nvph; ccaf3c76.nvph
+0x1410226c0	122	26	2	1	hideout
+0x141072f20	268	68	1	7	custom_range
+0x1410adf00	315	94	3	2	FogOfWar
+0x14110c250	457	76	1	9	SV_POSITION
+0x14111b790	130	35	1	2	SV_POSITION
+0x14111bb20	362	41	3	1	byteBuffer; rw_byteBuffer; rw_structBuffer; rw_texelBuffer; rw_texture; structBuffer
+0x141198830	164	63	1	0	onsplashyOcean
+0x141199e00	417	71	2	1	float2; float3; float4
+0x141207c80	99	27	0	4	FilterWithBufferedInput
+0x1412085c0	136	28	0	3	OutputBuffer
+0x141208790	127	25	0	0	PutMessage; TruncatedDigestSize
+0x1412089c0	508	73	2	6	SignatureVerificationFilterFlags
+0x141208bc0	215	43	1	0	SignatureVerificationFilterFlags
+0x14121a2b0	346	45	2	3	EquivalentTo
+0x141223050	272	46	2	8	odulus
+0x14122a500	312	41	0	3	ModPrime1PrivateExponent; ModPrime2PrivateExponent; MultiplicativeInverseOfPrime2ModPrime1; Prime1; Prime2
+0x14122ab96	116	22	0	5	Prime1
+0x14122ac0a	116	22	0	5	Prime2
+0x14122acf2	116	22	0	5	ModPrime1PrivateExponent
+0x14122ad66	116	22	0	5	ModPrime2PrivateExponent
+0x14122ba10	169	37	0	1	ValueNames
+0x14122c350	303	68	0	3	Comment; FileName; FileTime
+0x14122c9d0	322	53	0	3	Rounds
+0x14122cfc0	123	24	2	6	BCryptOpenAlgorithmProvider
+0x14122d4b0	396	66	0	6	BaseN_Encoder; EncodingLookupArray; PaddingByte
+0x14122d920	309	56	2	6	BaseN_Decoder
+0x14122e3e0	72	20	0	1	NodeSize
+0x141240ea0	325	52	1	7	rot_grub_eat
+0x141242490	457	66	2	7	retract_01
+0x14124aef0	182	42	19	4	ourcearcgroup
+0x141264d30	48	10	1	1	ExplosiveHit
+0x141264dc0	48	10	1	1	ElementalHit
+0x141264df0	48	10	1	1	ElementalHit
+0x141264e20	48	10	1	1	Puncture
+0x141264e50	48	10	1	1	Puncture
+0x141264e80	48	10	1	1	Frenzy
+0x141264eb0	48	10	1	1	Frenzy
+0x141268060	45	10	1	1	NapalmArrows
+0x141268090	45	10	1	1	ReviveSkeleton
+0x1412680c0	47	10	2	1	MoveDaemon
+0x1412680f0	45	10	1	1	MossMonsterSlam
+0x141268120	45	10	1	1	MortarWithGroundEffects
+0x141268150	45	10	1	1	MortarInRectangle
+0x141268180	45	10	1	1	MortarInCone
+0x1412681b0	45	10	1	1	Mortar
+0x1412681e0	45	10	1	1	MonsterUseFlask
+0x141268210	45	10	1	1	MultiReflectionBeam
+0x141268240	45	10	1	1	MultiTeleportBlackholeProjectile
+0x141268270	45	10	1	1	MonsterTeleport
+0x1412682a0	45	10	1	1	MonsterStormBurst
+0x1412682d0	45	10	1	1	MonsterSlam
+0x141268300	45	10	1	1	MonsterSelfSlam
+0x141268330	45	10	1	1	MonsterProjectileWeapon
+0x141268360	45	10	1	1	MonsterProjectileSpell
+0x141268390	45	10	1	1	MonsterProjectileEquippedWeapon
+0x1412683c0	45	10	1	1	MonsterMortarAttack
+0x1412683f0	45	10	1	1	MonsterMortar
+0x141268420	45	10	1	1	MonsterMortarAroundCaster
+0x14126de50	45	10	1	1	ProtoPizzaSlice
+0x14126de80	45	10	1	1	RelicHolyNova
+0x14126deb0	45	10	1	1	QiongqiTornadoes
+0x14126dee0	45	10	1	1	FrostFury
+0x14126df10	45	10	1	1	RendingSteel
+0x14126df40	45	10	1	1	LancingSteel
+0x14126df70	45	10	1	1	ConduitSigil
+0x14126dfa0	45	10	1	1	ShatteringSteel
+0x14126dfd0	45	10	1	1	CataclysmSigil
+0x14126e000	45	10	1	1	SigilDetonate
+0x14126e030	45	10	1	1	SigilRecall
+0x14126e060	45	10	1	1	MonsterFrostFury
+0x14126e090	45	10	1	1	GeometryProjectiles
+0x14126e0c0	45	10	1	1	GeometryProjectilesAttack
+0x14126e0f0	45	10	1	1	RikerBombShot
+0x14126e120	45	10	1	1	CatarinaCarpetMortar
+0x14126e150	45	10	1	1	HandSlam
+0x14126e180	45	10	1	1	ReaperSlam
+0x14126e1b0	45	10	1	1	BoneSlam
+0x14126e1e0	45	10	1	1	CatarinaSidewaysCarpetBomb
+0x14126e210	45	10	1	1	CatarinaRollout_
+0x14126e240	45	10	1	1	CatarinaScythe
+0x14126e270	45	10	1	1	CatarinaBarrage
+0x14126e2a0	45	10	1	1	GeometryTrigger
+0x14126e2d0	45	10	1	1	Sanctify
+0x1412832b0	174	39	0	4	blinded_sand
+0x141291de0	67	22	0	2	ignited_blue
+0x141294410	278	65	0	6	avians_flight_aura; avians_might_aura
+0x141295740	301	68	0	9	bone_armour_self
+0x141297830	254	67	0	5	bull_thorns; lieutenant_bull_thorns
+0x1412a1a10	105	27	0	2	ignited_blue; ignited_white
+0x1412a3940	175	37	0	6	vigilant_strike_on_fortify; vigilant_strike_on_have_fortify
+0x1412a82a0	171	46	0	4	huntsman_immortal_call_mtx; immortal_call_angelic; immortal_call_dark
+0x1412ad580	105	30	0	2	lightning_thorns_cold; shavronne_lightning_thorns
+0x1412af870	255	62	0	6	bloodwing_summon_ravens
+0x1412b0f00	95	18	0	3	ground_fire_burn_white
+0x1412b43d0	154	38	0	2	invisible; new_arctic_armour_cloud; new_arctic_armour_demon
+0x1412babe0	234	63	0	6	shaper_immune_large
+0x1412bed40	238	53	0	6	spider_aspect_webs_fade_out
+0x1412c2ad0	68	13	0	2	monster_taunted
+0x1412c74d0	282	54	0	9	vaal_double_strike_two; vaal_double_strike_two_luminous
+0x1412cb0e0	112	20	0	3	galvanic_field_its_orbin_time
+0x1412faf70	79	20	0	1	ancestor_leap_slam_01
+0x14130fbf0	425	111	1	6	contagion_arcane; contagion_celestial; contagion_project; contagion_scientist; contagion_sunprism
+0x14134d120	109	21	3	2	SkinMesh
+0x14134e150	310	50	0	6	invulsheild_loop
+0x141352a70	431	73	0	9	richmen_sheild_end
+0x141352c20	477	69	0	8	richmen_sheild_loop
+0x141372120	511	97	0	10	whirlhandsend
+0x14138a220	438	67	0	8	lightning_orb_end
+0x1413a2ee0	457	116	1	7	ground_fire_burn_blue
+0x1413a5a00	319	50	0	6	hearteffect_idle
+0x1413a7dd0	333	52	0	7	skelekingsheild_end
+0x1413a7f20	302	50	0	7	skelekingsheild_loop
+0x1413db8f0	355	51	0	8	spellcast_chain_in
+0x1413dbe60	386	66	0	8	playerpull_end
+0x1413dec5f	373	104	0	7	channel_snipe_end
+0x1413e91c0	456	61	0	12	chargeup
+0x14140eee0	465	73	3	9	searing_bond_end
+0x141414900	480	101	1	11	offering_defensive_celestial
+0x141414b50	480	101	1	11	offering_offensive_celestial
+0x141414dd0	480	101	1	11	offering_spirit_celestial
+0x14141bde0	487	113	1	10	ealth_mode
+0x1414200a0	384	92	1	9	dark_ritual_project; dark_ritual_scientist; dark_ritual_stygian
+0x14143d450	511	97	0	10	whirlhandsend
+0x141447160	401	107	1	9	corrupted_blood_rain
+0x14144e610	480	86	0	10	sandstorm_end
+0x14146bc80	389	52	0	10	jnt_spine_01
+0x141487ae0	418	61	1	8	close_01
+0x14148d1c0	480	101	1	11	offering_blood_celestial
+0x141493b30	318	70	1	5	affliction_spawn_visual; mission_str_revived
+0x14149da20	475	111	1	8	blood_stance_celestial; blood_stance_polaris; blood_stance_sunrise; sand_stance_celestial; sand_stance_polaris; sand_stance_sunrise
+0x14149de80	475	111	1	8	blood_stance_celestial; blood_stance_polaris; blood_stance_sunrise; sand_stance_celestial; sand_stance_polaris; sand_stance_sunrise
+0x1414a1b80	512	77	1	12	SkinMesh
+0x1414da340	302	50	0	7	sheild_loop
+0x1414e4180	447	84	1	7	cleansing_firewall
+0x1414e4490	204	37	0	4	cleansing_firewall
+0x1414f2fc0	457	93	1	11	static_strike_kitava
+0x141508220	284	46	0	6	cast_loopnoint
+0x14150eff0	260	50	0	4	KillActBoss
+0x14151d480	268	55	0	4	Active
+0x14151d630	431	84	1	7	first_glow; hird_glow; no_glow; second_glow
+0x141566cc0	138	38	0	2	ap_properties
+0x14156b150	252	42	0	8	ConfirmationWindow
+0x14156daa0	502	96	1	9	umericValueEditor
+0x141579a00	482	82	0	5	bg_mask_tex; bg_tex; effect_params; muddle_tex
+0x14157bbd0	353	64	0	3	fractal_tex; fracture_tex; turbulence_tex
+0x14157c270	135	28	0	3	flash_glow_color
+0x14157d5a0	293	58	0	5	hellscape_noise_tex; hellscape_params
+0x14157e520	475	88	0	4	influence_layer_0_tex; influence_layer_1_tex; mask_tex; muddle_tex
+0x14157e8f0	474	88	0	5	muddle_tex; overlay_tex; overlay_tex_size
+0x141582af0	452	60	2	9	dissolve_cutoff; noise_map
+0x141582cc0	496	63	1	9	brightness_percent; dissolve_cutoff; noise_map
+0x141584bc0	446	84	1	9	icon_glow_params
+0x14158cb70	495	69	1	8	ockPendingResult
+0x1415a7870	287	33	1	4	filter
+0x1415a9da0	109	21	31	2	Microtransaction
+0x1415c4130	492	72	1	6	abyssPos_CTRLs
+0x1415cde50	179	38	1	4	BarkskinBuffStack
+0x1415cdf70	179	38	1	4	FreezeBuff
+0x1415d6e10	87	25	0	1	npc_row_index
+0x1415dbd40	8	9	0	0	Monolith
+0x1415dbdc0	8	9	2	0	Magnetic
+0x1415dfc80	374	59	0	1	marker_offset_x; marker_offset_y; marker_offset_z; max_rotation_delta; original_rotation_offset
+0x1415dfe00	197	37	0	1	marker_offset_x; marker_offset_y; marker_offset_z
+0x1415e38a0	317	85	0	4	pointer_type; target_global_variable
+0x1415e91b0	8	9	7	0	Brackets
+0x1415e9310	193	39	1	4	WorldDescription
+0x1415e93e0	8	9	9	0	WorldDescription
+0x1415ec590	8	9	4	0	ProximityTrigger
+0x1415ffcb0	371	52	0	10	ESFullCharge
+0x1415ffe30	365	52	0	10	ESBeginRecharge
+0x141610320	509	103	4	8	talismanbuff_fade
+0x141611240	449	116	1	5	submerge
+0x141619e00	215	44	0	7	distance
+0x14161b4d0	90	25	0	1	life_percent_value_max
+0x14161b530	149	29	0	1	life_percent_is_boolean; range_check_all_players
+0x14161d700	397	72	0	1	max_delay; max_pitch; min_delay; min_pitch; volume; volume_variance
+0x14161d890	115	32	0	2	sound_group
+0x14161ddd0	184	44	0	3	parameter
+0x14161de90	247	45	0	1	distance_end; distance_start; value_end; value_start
+0x14161e5d0	346	79	0	5	parameter
+0x14161f380	446	94	0	1	Animated
+0x14161fff0	164	32	0	2	on_start_target; on_stop_target
+0x1416212f0	314	69	0	1	de_teleports; emHide
+0x141621430	314	69	0	1	de_teleports; emHide
+0x141621c60	88	25	0	1	always_moving
+0x141622e80	88	25	0	1	is_elevator
+0x141622ee0	314	94	0	1	height; priority; sector_search_radius
+0x141623020	433	94	0	5	sector
+0x141624e60	308	54	0	1	force_show; gamepad_can_select_description; show_stats
+0x141624fa0	156	30	0	1	gamepad_selection_distance_multiplier; viewable_distance
+0x141629840	35	13	0	1	ActivateLegionMonolith
+0x14162da70	458	77	2	2	emHide
+0x14162e280	65	17	5	2	Animated
+0x141632320	500	98	0	8	ain_boss
+0x1416391f0	8	9	0	0	idle_floating
+0x141639200	8	9	0	0	idle_relaxed_floating
+0x1416476d0	109	21	5	2	ProximityTrigger
+0x141653e10	129	42	0	2	er_input_mode
+0x1416612e0	112	36	2	2	RightFoot; eftFoot
+0x14166f130	116	40	0	1	de_teleports
+0x141679cb0	296	80	0	4	gine_multithreading_mode
+0x14167e950	308	82	0	5	flare_brequel_aura
+0x141682a50	314	51	2	5	CrucibleChannelStart; rucibleChannelEnd
+0x141689ea0	475	70	0	5	expedition_marker
+0x141690ac0	165	38	0	4	heist_portal_created; heist_state_received
+0x141690f00	478	78	2	8	hub_table_01
+0x141696380	454	83	1	2	oscroll
+0x14169f070	435	91	1	7	delete_on_sleep_if_counting
+0x1416a6400	337	163	0	1	attack_01; attack_02; attack_03; cast_01; channel_01; channel_end_01
+0x1416b20c0	258	73	0	2	ASD_ACTION_KEYS; er_input_mode
+0x1416ecf70	109	21	3	2	NecropolisCorpse
+0x1416fdc70	401	102	5	6	AncestralGeneralHoldLoop
+0x141717260	179	40	0	6	finished
+0x141720600	498	95	1	10	Animated
+0x1417291c0	202	35	0	3	epkFX_FadeTIME
+0x1417319c0	159	36	0	2	maven_boss_start_rings; maven_boss_stop_rings
+0x141747ce0	191	49	4	3	position
+0x1417480f0	253	45	1	7	AncestralGeneralPlace
+0x1417482a0	323	73	3	7	AncestralGeneralSellFieldItem; AncestralGeneralSellWarrior
+0x1417483f0	290	53	2	7	AncestralGeneralSellEquipment
+0x1417539e0	135	34	0	4	blackstar_arena_setup
+0x141759690	165	28	0	6	setup_sanctum_entrance
+0x14175a170	489	98	0	11	exit_after_defeat; fadein_sanctum
+0x14175b5d0	92	27	0	2	summon_drone
+0x14175f570	78	23	0	2	reward_reached
+0x141762020	410	75	0	5	altar_sleep; altar_wake
+0x14177b620	455	92	0	7	delete_on_sleep_if_counting
+0x14177d440	494	94	1	5	delete_on_sleep_if_counting
+0x14177d630	417	83	0	5	delete_on_sleep_if_counting
+0x141797100	421	78	0	5	delete_on_sleep_if_counting
+0x1417ae4f0	106	22	0	3	effect_values
+0x1417b57d0	472	66	1	10	fade_out_01
+0x1417b90a0	480	97	1	10	aux_drone_attach
+0x1417b92b0	502	138	1	9	aux_drone_attach
+0x1417c2130	124	28	0	4	detonate_dead_driver
+0x1417c56d0	378	77	3	6	FX_delayedFate_EPK_CTRLs
+0x1417ccba0	461	63	1	5	SkinMesh
+0x141809370	505	67	1	10	SkinMesh
+0x141809570	505	71	1	10	SkinMesh
+0x1418298a0	487	113	0	8	open_01
+0x14182ed00	447	67	1	7	EffectValues
+0x14182ef80	278	46	0	7	EffectValues
+0x1418697c0	505	109	1	6	mageDefinitionList
+0x141875170	418	95	1	6	text_align
+0x14188539f	34	13	0	2	Unreachable
+0x141897c20	290	79	0	4	deo_path; lay_when_fully_visible
+0x14189d970	509	101	1	8	noise_map
+0x1418a1b60	473	73	2	8	fill_amount; progress_line_colour
+0x1418c2c10	330	72	4	4	ptimusPrincepsSemiBold
+0x1418c5a00	123	17	0	3	FourKeywordPopup
+0x1418de700	64	20	0	3	UI::Controls::Standard::TabContainer
+0x1419006d0	475	56	2	3	lose_button
+0x14190a980	255	44	2	2	agc_antialias_mode; dx11_antialias_mode; dx12_antialias_mode; gnmx_antialias_mode; metal_antialias_mode; null_antialias_mode
+0x14190adb0	106	21	1	2	maximize_window
+0x14190ae20	464	96	2	2	derless_windowed_fullscreen; fullscreen
+0x14190b480	253	35	1	2	apter_name
+0x14190b8d0	230	27	1	2	resolution_height; resolution_width
+0x14190b9c0	471	112	1	9	irectX12
+0x14190ccb0	284	65	2	2	expanded_inv_visible
+0x14190cdd0	106	21	2	2	expanded_inv_visible
+0x141910490	229	42	4	5	master_volume2
+0x141910580	130	22	2	2	master_volume2
+0x141910610	229	42	4	5	sound_effects_volume2
+0x141910700	130	22	2	2	sound_effects_volume2
+0x141910790	229	42	2	5	music_volume2
+0x141910880	130	22	2	2	music_volume2
+0x141910a90	229	42	2	5	logue_sound_volume2
+0x141910b80	130	22	2	2	logue_sound_volume2
+0x141910d90	285	65	3	2	reverb_enabled2
+0x141910eb0	106	21	1	2	reverb_enabled2
+0x141911630	285	65	2	2	ute_in_background
+0x141911a80	284	65	3	2	auto_recenter_map
+0x1419134f0	284	65	2	2	ow_chat_timestamps
+0x141913610	106	21	1	2	ow_chat_timestamps
+0x141913a50	284	65	2	2	ays_attack_in_place
+0x141914260	284	65	2	2	show_ally_names_on_map
+0x141914380	106	21	1	2	show_ally_names_on_map
+0x1419146a0	284	65	5	2	st_tracking
+0x1419147c0	106	21	1	2	st_tracking
+0x141915290	109	25	1	2	NETWORKING
+0x141915610	416	85	4	7	disabled; nabled
+0x1419158e0	112	21	2	2	divination_stash_mode
+0x141916060	173	36	2	3	new_league_notification
+0x141916480	498	95	4	7	account_name
+0x141916d30	284	65	2	2	amepad_UI
+0x141916e50	106	21	1	2	amepad_UI
+0x141917050	284	65	3	2	show_resistance_icons
+0x141917170	106	21	1	2	show_resistance_icons
+0x141917500	199	35	3	5	amepad_UI; ncreased_ui_width
+0x1419175d0	199	35	3	5	amepad_UI; increased_ui_height
+0x14191a230	106	21	4	2	hide_unusable_bestiary_recipes
+0x14191a2a0	284	65	4	2	hide_unusable_bestiary_recipes
+0x14191a3c0	284	65	2	2	betrayal_button_pulse
+0x14191acf0	106	21	2	2	ld_affinity_auto_navigation
+0x14191ad60	284	65	8	2	ld_affinity_auto_navigation
+0x14191b640	284	65	2	2	hideout_controls_maximised

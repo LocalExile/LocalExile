@@ -1,0 +1,292 @@
+va	size	lines	callers	callees	strings
+0x14157ec60	877	93			Art/2DArt/UIEffects/AzmeriWoodsDust/flow_noise_3_1.dds; Art/2DArt/UIEffects/AzmeriWoodsDust/muddle_1_basic.dds; Art/2DArt/UIEffects/AzmeriWoodsDust/noise_dots_2.dds; Art/2DArt/UIEffects/AzmeriWoodsDust/noise_dots_3.dds; Art/2DArt/UIEffects/AzmeriWoodsDust/noise_perlin03.dds
+0x14157f3c0	1530	165			Art/2DArt/Lookup/FlameLookup.dds; Art/2DArt/Lookup/png/RosePetals1.png; Art/2DArt/Lookup/png/RosePetals2.png; Art/2DArt/Lookup/png/RosePetals3.png; Art/2DArt/Lookup/png/RosePetals4.png; Art/2DArt/Lookup/png/RosePetals5.png
+0x1415800f0	877	93			Art/2DArt/UIEffects/AzmeriWoodsDust/flow_noise_3_1.dds; Art/2DArt/UIEffects/AzmeriWoodsDust/muddle_1_basic.dds; Art/2DArt/UIEffects/AzmeriWoodsDust/noise_dots_2.dds; Art/2DArt/UIEffects/AzmeriWoodsDust/noise_dots_3.dds; Art/2DArt/UIEffects/AzmeriWoodsDust/noise_perlin03.dds
+0x1415846b0	594	70			Art/2DArt/Lookup/noise_cell_06.png; Art/2DArt/Lookup/noise_cell_painted_02.png; Art/2DArt/UIEffects/PassiveSkillScreen/PassiveMasteryButtonMask.dds; Shaders/PassiveSkillScreenEffects.hlsl
+0x14159e340	597	120			Metadata/Effects/Environment/maps/grandmasters_forcewall/forcewall.ao; Metadata/Terrain/EndGame/MapGrandmasters/Objects/Forcewall; Metadata/Terrain/EndGame/MapGrandmasters/Objects/HallReturnPortal
+0x1415cb870	639	130			Metadata/Effects/Spells/monsters_effects/League_Delve/general/mine_mutation/player_debuff/mine_mutation_x1.epk; Metadata/Effects/Spells/monsters_effects/League_Delve/general/mine_mutation/player_debuff/mine_mutation_x2.epk; Metadata/Effects/Spells/monsters_effects/League_Delve/general/mine_mutation/player_debuff/mine_mutation_x3.epk; Metadata/Effects/Spells/monsters_effects/League_Delve/general/mine_mutation/player_debuff/mine_mutation_x4.epk; Metadata/Effects/Spells/monsters_effects/League_Delve/general/mine_mutation/player_debuff/mine_mutation_x5.epk
+0x1415e21b0	930	211			Metadata/Critters/Spider/WitchDoctorSpider
+0x141694fc0	1299	241			Metadata/Effects/Spells/monsters_effects/League_Hellscape/mechanics/EPKs/TimeFrozen.epk
+0x1416ca750	872	121			<rgb(51,204,255)>{; <unmet>{; <whiteitem>{; Art/2DArt/UIImages/InGame/Delve/ResourceIcons/AzuriteIcon
+0x1416cae50	1035	149			Art/2DArt/UIImages/InGame/Ritual/killpointicon
+0x1416cd3a0	998	148			<bigger>{; <smaller>{\n}
+0x1416cd800	1220	148			Art/2DArt/UIImages/InGame/ItemsExperienceBar; Art/2DArt/UIImages/InGame/ItemsExperienceFill
+0x1416d59e0	606	122			Art/2DArt/UIImages/InGame/VendorRarityDisplayMagicBottomRight; Art/2DArt/UIImages/InGame/VendorRarityDisplayMagicTopLeft; Art/2DArt/UIImages/InGame/VendorRarityDisplayRareBottomRight; Art/2DArt/UIImages/InGame/VendorRarityDisplayRareTopLeft; Art/2DArt/UIImages/InGame/VendorRarityDisplayUniqueBottomRight; Art/2DArt/UIImages/InGame/VendorRarityDisplayUniqueTopLeft
+0x1416dd440	1525	300			Art/2DArt/UIImages/InGame/AbyssSocket; Art/2DArt/UIImages/InGame/DelveSocket; Art/2DArt/UIImages/InGame/Glow01; Art/2DArt/UIImages/InGame/ItemsSocketConnection; Art/2DArt/UIImages/InGame/ItemsSocketWhite
+0x1416fb440	545	84			Metadata/UI/Credits.ui
+0x1416ffef0	1218	233			(\\.|([0-9]+)|([0-9]+\\.([0-9]+)?)|(([0-9]+)?\\.[0-9]+)); (\\/|([0-9]+)|([0-9]+\\/([0-9]+)?)|(([0-9]+)?\\/[0-9]+))
+0x141738230	1148	241			Metadata/Effects/Spells/Masters/Dex/Arrow
+0x1417398b0	783	123			Metadata/Effects/Spells/Masters/Dex/Arrow
+0x14174ded0	733	143			Metadata/Effects/Spells/curses/tormented/possessed.epk; Metadata/Effects/Spells/monsters_effects/League_Archnemesis/statue/petrified.epk
+0x14176fc90	1494	244			Metadata/Effects/Microtransactions/Weapon_effects/Weapon_effects/beehive/fx/
+0x141771bf0	779	143			Art/2DItems/Divination/Images/DivinationCardBottledFuture; NotNullHandle constructed with a null handle
+0x1417797e0	628	110			Audio/Sound Effects/Microtransactions/Armour/NethermancerArmourSet/Soul.once.oggSG
+0x141783940	647	106			Metadata/Effects/Microtransactions/Flasks/SacrificialLifeFlask/epk/bloodied_fadeout.epk; Metadata/Effects/Microtransactions/Flasks/SacrificialLifeFlask/epk/bloodied_idle.epk
+0x1417a47e0	1516	282			Metadata/Effects/Spells/steel_shard/shattered_weapons/shards/S
+0x1417b5a70	1140	217			Metadata/Effects/Microtransactions/Spells/winter_orb/celestial/aura_channeling.epk; etadata/Effects/Microtransactions/Spells/winter_orb/celestial/aura_channeling_totem.epk
+0x1417b6030	1397	248			Metadata/Effects/Microtransactions/Spells/winter_orb/celestial/aura_channeling.epk; etadata/Effects/Microtransactions/Spells/winter_orb/celestial/aura_channeling_totem.epk
+0x1417bd280	532	131			Metadata/Effects/Microtransactions/Character_FX/jellyfish/jellyfish_cfx.ao; Metadata/Effects/Microtransactions/Character_FX/jellyfish/jellyfish_cfx_project.ao; Metadata/Effects/Microtransactions/Character_FX/jellyfish/jellyfish_cfx_siren.ao; Metadata/Effects/Microtransactions/Character_FX/jellyfish/jellyfish_cfx_voidemp.ao
+0x1417be640	1093	203			etadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/microtransactions/Voidforge/Voidforge2HHeld.ao
+0x1417c6a10	853	145			Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Maven/stasis_pod/monster_stasis.epk
+0x1417c6d70	672	104			Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Maven/stasis_pod/monster_stasis.epk
+0x1417c9800	771	157			Metadata/Effects/Microtransactions/BodyArmours/ClockworkHeart/steam.ao
+0x1417e1890	747	148			 doesn't exist
+143494998	string	client_string1, client_string2
+1434949b8	string	client_string, optional_arg1, optional_arg2
+1434949e8	string	from, to, duration, delay
+143494a08	string	epk, ao_type_or_bone
+143494a20	string	epk, ao_type_or_bone, ignore_bad
+143494a48	string	Disperse_position
+143494a60	string	pet, epk, origin
+143494a80	string	GEAL::`anonymous-namespace'::StopBoneRelativePositionEPKParameterSetterTask
+143494ad0	string	GEAL::`anonymous-namespace'::StopBoneTransformEPKParameterSetterTask
+143494b20	unicode	Called `SetEPKBonePositionMatrixOther()` GEAL with an other target which has no Animated component
+143494be8	string	SpawnEffectOffset(): '
+143494c00	string	' is not a recognized .ao path or MiscAnimated entry.
+143494c38	string	ao_name, x_offset, y_offset, orientation
+143494c68	string	GEAL::`anonymous-namespace'::GetLocalPlayer
+143494ca0	string	epk, param_name, value_x, value_y, value_z, value_w, propagate, duration
+143494cf0	string	epk, param_name, value_x, value_y, value_z, propagate, duration
+143494d30	string	epk, param_name, value_x, value_y, propagate, duration
+143494d68	string	epk, param_name, value, propagate, duration
+143494d98	string	'epk' is invalid type: 
+143494db0	string	'epk' can't be zero
+143494dc8	string	'epk' can't be empty, expected epk file path or epk_id.
+143494e00	string	epk, param_name, value, propagate
+143494e30	string	param_name, value_x, value_y, value_z, value_w, propagate, duration
+143494e78	string	lerp_duration
+143494e88	string	EnableBoneFollowingCamera(): No bone found with name: 
+143494ec0	string	bone_name, fov, lerp_duration, focal_length
+143494ef0	string	GEAL::`anonymous-namespace'::RemoveCustomCameraSpeed
+143494f28	string	speed
+143494f30	string	GEAL::`anonymous-namespace'::ClearCameraRotationNodes
+143494f68	string	inner_radius, outer_radius, xrot, yrot, zrot, name
+143494fa0	string	name, over_time_in_seconds
+143494fc0	string	over_time_in_seconds
+143494fd8	string	inner_radius, outer_radius, inner_pan_distance, name
+143495010	string	GEAL::`anonymous-namespace'::ClearCameraLookAtNodes
+143495050	string	inner_radius, outer_radius, inner_camera_angle, outer_camera_angle, angle_offset, name
+1434950a8	string	GEAL::`anonymous-namespace'::ClearCameraZoomNodes
+1434950e0	string	inner_radius, outer_radius, inner_zoom, name
+143495110	string	GEAL::`anonymous-namespace'::DisableSoundParameterDistance
+1434951e0	string	GEAL::`anonymous-namespace'::AttachLabyrinthPlaqueGlows
+143495218	string	GEAL::`anonymous-namespace'::ClientOnlyKillSelf
+143495248	string	GEAL::`anonymous-namespace'::EnableAnimationSounds
+143495280	string	GEAL::`anonymous-namespace'::DisableAnimationSounds
+1434952b8	string	GEAL::`anonymous-namespace'::EnableCritterAI
+1434952e8	string	GEAL::`anonymous-namespace'::DisableCritterAI
+143495320	string	Error: SpawnCritters critter type has no animated component or has no .ao specified in its .ot file
+143495388	string	num, type, max_radius, rotation, collide
+1434953b8	string	RemoveClientEnvironmentOverride(): No such environment exists
+1434953f8	string	AddClientEnvironmentOverride(): No such environment exists
+143495438	string	env_handle, transition_duration
+143495458	string	GEAL::`anonymous-namespace'::DirtyEnvironmentTransitionPoints
+14349549c	unicode	ditional
+1434954b0	string	GEAL::`anonymous-namespace'::ForceLocation
+1434954e0	string	red, green, blue, time
+1434954f8	string	GEAL::`anonymous-namespace'::FacePlayer
+143495520	string	type, bone, scale, ignore_flags, slave, propagate_effects, inherit_global_speed
+143495570	string	'from' expected GameObject, AnimatedObject, or location; value type is 
+1434955c0	string	'to' expected GameObject, AnimatedObject, or location; value type is 
+14349560e	string	from, to, animation, position, speed, from_bone, to_bone
+143495650	string	PlayAttachedEffect: AO does not have an AnimationController component
+143495698	string	PlayAttachedEffect couldn't load animated object type
+1434956d0	string	PlayAttachedEffect: invalid animation value; expected a string or integer
+143495720	string	PlayAttachedEffect: animation not found with name 
+143495758	string	PlayAttachedEffect: Bone does not exist on Animated Object
+1434957a0	string	PlayAttachedEffect: Animated Object has no ClientAnimationController component
+1434957f0	string	ao_type, bone_name, animation, speed, detached, rotation
+143495834	unicode	herit
+143495840	string	PlayEffect cannot play a null effect_type
+143495870	string	No MiscAnimated entry found with this name: 
+1434958a0	string	type, animation, bone, speed, scale
+1434958c8	string	GEAL::`anonymous-namespace'::ResetFog
+1434958f0	string	from_state, to_state, lerp_t, index
+143495918	string	state_name, time_to_transtition, index
+143495940	string	over_time
+143495950	string	GEAL::`anonymous-namespace'::EnableLights
+143495980	string	GEAL::`anonymous-namespace'::DisableLights
+1434959b0	string	GEAL::`anonymous-namespace'::EnableLight
+1434959e0	string	GEAL::`anonymous-namespace'::DisableLight
+143495a10	string	GEAL::`anonymous-namespace'::DisableFog
+143495a40	string	AddAttachedObjectToBones cannot play an animation because the animated object has no animation controller
+143495ab0	string	attached_type, bone_name, play_animation, queue_animation
+143495af0	string	GEAL::`anonymous-namespace'::HideMeshColliders
+143495b20	string	GEAL::`anonymous-namespace'::HideAllMeshColliders
+143495b58	string	GEAL::`anonymous-namespace'::ShowMeshColliders
+143495b88	string	GEAL::`anonymous-namespace'::ShowAllMeshColliders
+143495bc0	string	GEAL::`anonymous-namespace'::HideWorldDescription
+143495bf8	string	GEAL::`anonymous-namespace'::ShowWorldDescription
+143495c30	string	GEAL::`anonymous-namespace'::SetRandomYaw
+143495c60	string	GEAL::`anonymous-namespace'::SetRandomRoll
+143495c90	string	Animated Object has no AnimatedRender component
+143495cc0	string	Object has no render component
+143495ce8	string	ruleset_name, if_actions, else_actions
+143495d10	string	GEAL::`anonymous-namespace'::UpdateWorldObjectDescriptionByGameObjectId
+143495d60	unicode	UpdateWorldObjectDescriptionByGameObjectId failed as it was called with an object that is a not a game object
+143495e40	string	ChangeWorldDescriptionImage(): 
+143495e60	string	 is not a valid item (possible = header|border|icon)
+143495e9a	unicode	eader
+143495ea8	string	ChangeWorldDescriptionColour(): 
+143495ed0	string	 is not a valid item (possible = body|border|title|background)
+143495f14	unicode	ckground
+143495f2a	unicode	order
+143495f3c	unicode	avour
+143495f94	string	 name when using IsMeshSegmentVisible()
+143495fc0	string	Invalid mesh index when using IsMeshSegmentVisible()
+143495ff8	string	segment_name, mesh_index
+143496018	string	GEAL::`anonymous-namespace'::ShowMeshSegments
+143496048	string	GEAL::`anonymous-namespace'::HideMeshSegments
+143496078	string	at least 
+143496088	string	 argument.
+143496098	string	 arguments.
+1434960a8	string	GEAL::`anonymous-namespace'::HideAllMeshSegments
+1434960e0	string	segment_name
+1434960f0	string	bone_name
+143496100	string	GEAL::`anonymous-namespace'::DisableHighlighting
+143496138	string	GEAL::`anonymous-namespace'::EnableHighlighting
+143496168	string	GEAL::`anonymous-namespace'::DisableTargetable
+143496198	string	wheel_ao, bone_name, wheel_radius, axis
+1434961c0	string	GEAL::`anonymous-namespace'::ClearWheels
+1434961f0	string	GEAL::`anonymous-namespace'::EnableTargetableIfGamepadInput
+143496230	string	GEAL::`anonymous-namespace'::EnableTargetable
+143496260	string	 expects 
+143496270	string	no arguments.
+143496280	string	if_actions, else_actions
+1434962a0	unicode	Metadata/NPC/Izaro
+1434962c8	string	GEAL::`anonymous-namespace'::PlayTrialCompleteSpeech
+143496300	string	PlayDialogue: No matching audio files found!
+143496330	string	filename, delay_ms, chance
+143496350	string	GEAL::`anonymous-namespace'::DisableProjectileAttaching
+143496388	string	GEAL::`anonymous-namespace'::EnableProjectileAttaching
+1434963c0	string	GEAL::`anonymous-namespace'::PlayGlobalConversation
+1434963f8	string	PlayGlobalConversation: Object at index 
+143496428	string	Unknown Converastion: 
+143496440	string	GEAL::`anonymous-namespace'::PlayConversation
+143496470	string	PlayConversation: Object at index 
+143496498	string	 could not be found
+1434964b0	string	id, speaker, delay
+1434964c8	string	filename, delay, posx, posy, posz, velx, vely, velz
+143496500	string	PlayNPCAudio: NPCAudio row has invalid number of weightings
+143496540	string	PlayNPCAudio: NPCAudio row has invalid weightings
+143496578	string	PlayNPCAudio: NPCAudio row has no audio files specified
+1434965b0	string	audio_row_id, delay_in_ms
+1434965d0	string	message_id, npc, delay_frames
+1434965f0	string	GEAL::`anonymous-namespace'::RestartContinuousParticleEffects
+143496630	string	all_effects
+143496648	string	No ObjectHiding pattern with id '
+143496670	string	' on AO 
+143496680	string	No skin mesh of type 
+143496698	string	 on AO 
+1434966a0	string	param_name, value_x, value_y, value_z, propagate, duration
+1434966e0	string	param_name, value_x, value_y, propagate, duration
+143496718	string	param_name, value, propagate, duration
+143496740	string	'param_name' can't be empty, expected the name of a dynamic parameter.
+143496788	string	param_name, value, propagate
+1434967a8	string	GEAL::`anonymous-namespace'::EnableAnimatedRendering
+1434967e0	string	GEAL::`anonymous-namespace'::DisableAnimatedRendering
+143496818	string	GEAL::`anonymous-namespace'::EnableRendering
+143496848	string	GEAL::`anonymous-namespace'::DisableRendering
+143496878	string	hide_main, hide_off
+143496890	string	show_main, show_off
+1434968a8	string	GEAL::`anonymous-namespace'::EnableArrowAttachment
+1434968e0	string	GEAL::`anonymous-namespace'::DisableArrowAttachment
+143496918	string	GEAL::`anonymous-namespace'::MinimapIconPulseStop
+143496950	string	GEAL::`anonymous-namespace'::ShowMinimapIcon
+143496980	string	GEAL::`anonymous-namespace'::HideMinimapIcon
+1434969b0	string	attached_type, bone, sca, rot, x_offset, y_offset, z_offset, ignore_scale, ignore_translation, ignore_rotation
+143496a20	string	fadeout_time_ms, black_duration_ms, fadein_time_ms
+143496a58	string	file_name, fade_time
+143496a70	string	fadeout_time_ms, global
+143496a88	string	fadeout_time_ms
+143496a98	string	SendIzaroTextAudio cannot find the Izaro NPC by ID
+143496ad0	string	SendIzaroTextAudio: random max value expected
+143496b00	string	SendIzaroTextAudio: %RAND%" expected; Error: Client string "
+0x1418115d0	908	161			Data/BackendErrors.dat
+0x141829b70	749	138			Art/2DItems/Divination/Images/DivinationCard
+0x14186b1b0	589	121			rt/2dart/passivetree; rt/2dart/skillicons; rt/2dart/uieffects/passiveskillscreen; rt/2ditems/effects/; rt/2ditems/hideout/; rt/2ditems/pets/
+0x141882f60	1024	240			0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:; String contains unencodable characters in alphanumeric mode
+0x14188c540	1596	227			Art/2DArt/UIImages/InGame/Hideout/DecorTagFilter/HideoutTagFilterBackingBottom; Art/2DArt/UIImages/InGame/Hideout/DecorTagFilter/HideoutTagLineShort1
+0x141899c00	1517	164			Art/2DArt/Lookup/FlameLookup.dds; Art/2DArt/Lookup/png/RosePetals1.png; Art/2DArt/Lookup/png/RosePetals2.png; Art/2DArt/Lookup/png/RosePetals3.png; Art/2DArt/Lookup/png/RosePetals4.png; Art/2DArt/Lookup/png/RosePetals5.png
+0x14189bc00	1082	178			Art/2DArt/Lookup/FlameLookup.dds; Shaders/AtlasDestructionEffects.hlsl
+0x14189ec40	651	96			Art/2DArt/Lookup/atlas_lookup.dds; Art/2DArt/Lookup/muddle.dds
+0x1418a2660	970	158			Art/2DArt/Lookup/muddle.dds; Art/2DArt/UIImages/InGame/MTX/HUD/OrbLifeContentNightLotusVines1; Art/2DArt/UIImages/InGame/MTX/HUD/OrbLifeContentNightLotusVines2
+0x1418ac160	538	80			Art/2DArt/Lookup/FlameLookup.dds; Art/2DArt/Lookup/png/AtlasBurnMask.png; Shaders/AtlasDestructionEffects.hlsl
+0x1418ac380	539	80			Art/2DArt/Lookup/FlameLookup.dds; Art/2DArt/Lookup/png/AtlasBurnMask.png; Shaders/AtlasDestructionEffects.hlsl
+0x1418ac5a0	527	78			Art/2DArt/Lookup/FlameLookup.dds; Art/2DArt/UIEffects/ShaperItem/bg_mask.dds; Shaders/AtlasDestructionEffects.hlsl
+0x1418e10e0	1611	290			Art/2DArt/UIImages/Common/Background1; Art/2DArt/UIImages/Common/Border3Bottom; Art/2DArt/UIImages/Common/Border3Top; Art/2DArt/UIImages/Common/Border3TopLeft; Art/2DArt/UIImages/Common/Border3TopRight
+0x1418f50a0	1149	178			Art/2DArt/UIImages/Common/CheckBoxChecked; Art/2DArt/UIImages/Common/CheckBoxUnchecked
+0x1418f6140	1247	247			Art/2DArt/UIImages/Common/CheckBoxChecked2Left; Art/2DArt/UIImages/Common/CheckBoxChecked2Middle; Art/2DArt/UIImages/Common/CheckBoxChecked2Right; Art/2DArt/UIImages/Common/CheckBoxUnchecked2Left; Art/2DArt/UIImages/Common/CheckBoxUnchecked2Middle; Art/2DArt/UIImages/Common/CheckBoxUnchecked2Right
+0x141901350	933	148			Art/2DArt/UIImages/Common/ContextMenuSectionStart
+0x141908c20	968	168			Art/2DArt/UIImages/Common/ButtonGreenHoverLeft; Art/2DArt/UIImages/Common/ButtonGreenHoverMiddle; Art/2DArt/UIImages/Common/ButtonGreenHoverRight; Art/2DArt/UIImages/Common/ButtonGreenNormalLeft; Art/2DArt/UIImages/Common/ButtonGreenNormalMiddle; Art/2DArt/UIImages/Common/ButtonGreenNormalRight
+0x141933b10	1000	198			\nLast update: ; \nName: ; \nVersion: 
+0x141a0c6a0	1578	219			Couldn't find centre of Kaom's arena; etadata/Monsters/Kaom/ArenaMiddle
+0x141a10890	739	179			Metadata/Projectiles/FireMortar; Metadata/Projectiles/MatriachMortar; Metadata/Projectiles/MatriarchFireMortar1; etadata/Projectiles/MatriarchFireMortar2
+0x141a8d4f0	526	141			etadata/Projectiles/AbberathBossFireball
+0x141ac8580	847	212			Metadata/Projectiles/LunarisCarpetBombPrimary; etadata/Projectiles/GoreCarpetBombPrimary; etadata/Projectiles/GoreCarpetBombSecondary
+0x141ac8a20	1325	158			etadata/Projectiles/GoreCarpetBombSecondary
+0x141ae4230	800	140			Metadata/Projectiles/EnchantedWeaponProjectile; Metadata/Projectiles/EnchantmentFireProjectile; Metadata/Projectiles/EnchantmentIceArrow; Metadata/Projectiles/EnchantmentIceWeapon
+0x141afeea0	1034	201			Metadata/Monsters/AnimatedItem/AnimatedArmour
+0x141b0d090	901	141			Mismatch for slow_begin/slow_end events in animation: ; Multiple slow_end events detected. Animation was: {}
+0x141b30ea0	1576	242			Attempted to get invalid index for 'm_AnimatedObjects'; Metadata/Projectiles/HarbingerBallLightning; etadata/Projectiles/ShavronneBallLightning
+0x141b39400	838	205			Metadata/Projectiles/SpiderGodRiptideBig; etadata/Projectiles/SpiderGodRiptide
+0x141b519a0	557	90			Metadata/Effects/ServerEffect
+0x141b6ec20	940	142			Metadata/Projectiles/LegionKaruiHyrriSplittingSmall
+0x141b72680	742	173			Metadata/Projectiles/AzuriteProjectile1; Metadata/Projectiles/AzuriteProjectile2
+0x141b72b10	841	162			Metadata/Projectiles/AzuriteProjectile1; Metadata/Projectiles/AzuriteProjectile2
+0x141b73650	640	152			Metadata/Projectiles/PunctureArrowStygian; etadata/Projectiles/PunctureArrow
+0x141b81570	874	158			Metadata/Projectiles/AtlasExileEyrieIceShardBarrage; Metadata/Projectiles/AtlasExileEyrieIceShardBarrage2; Metadata/Projectiles/AtlasExileEyrieIceShardBarrage3; Metadata/Projectiles/HeistFreidrichBloodShardBarrage; Metadata/Projectiles/HeistFreidrichBloodShardBarrage2; Metadata/Projectiles/HeistFreidrichBloodShardBarrage3
+0x141b853c0	1687	410			Metadata/Projectiles/Flamethrower2; Metadata/Projectiles/Flamethrower3; Metadata/Projectiles/Flamethrower4; Metadata/Projectiles/FlamethrowerBlue3; Metadata/Projectiles/FlamethrowerBlue4; Metadata/Projectiles/GhostProjectile
+0x141b86140	684	144			Metadata/Projectiles/Flamethrower4; Metadata/Projectiles/FlamethrowerBlue4; Metadata/Projectiles/GhostProjectile
+0x141b86490	1527	371			Metadata/Projectiles/Flamethrower2; Metadata/Projectiles/Flamethrower3; Metadata/Projectiles/Flamethrower4; Metadata/Projectiles/FlamethrowerBlue3; Metadata/Projectiles/FlamethrowerBlue4; Metadata/Projectiles/GhostProjectile
+0x141bb75e0	1736	240			adata/Effects/PermanentServerEffect
+0x141bc1820	835	188			Metadata/MiscellaneousObjects/ArenaMiddle
+0x141bc3550	1259	193			Couldn't find centre of Merveil's arena; Metadata/Monsters/AtlasBosses/TheElder/ArenaObjects/SulphurWastes/SulphurWastes1ControlObject; etadata/Monsters/seawitchillusion/ArenaMiddle
+0x141bec200	1181	192			Metadata/MiscellaneousObjects/VastiriCentre
+0x141bf9090	589	110			Metadata/Monsters/AvariusCasticus/AvariusTemplarMarker
+0x141c1e030	1437	326			Metadata/Monsters/Beasts; Metadata/Monsters/CorpseWheel; Metadata/Monsters/LeagueHeist/Military; Metadata/Monsters/Rhoas/; etadata/Characters/Dex/Dex.act; etadata/Characters/Int/Int.act
+0x141c2ebc0	766	191			Metadata/Projectiles/ThrownWeapon; etadata/Projectiles/SpectralThrowUtula
+0x141c46f60	637	127			Metadata/MiscellaneousObjects/TeleportMarkerSerialized
+0x141c67510	678	170			Metadata/Projectiles/YugulChromeProjectile; etadata/Projectiles/ShavronneStormBurst
+0x141c6c190	1364	210			Attempted to get invalid index for 'm_AnimatedObjects'; Metadata/Projectiles/UnholyTrioBallLightning
+0x141c6c6f0	863	143			Metadata/Monsters/Malachai/ArenaMiddle
+0x141c6d430	2045	292			Attempted to get invalid index for 'm_AnimatedObjects'; Metadata/Projectiles/UnholyTrioBallLightning
+0x141c6f2d0	532	128			Metadata/Projectiles/PusWaterVortex; Metadata/Projectiles/WaterVortex; Metadata/Projectiles/WaterVortexArtVariation; Metadata/Projectiles/WaterVortexRed; etadata/Projectiles/IncursionMapDeviceWaterVortex
+0x141c75910	602	108			Couldn't find centre of BrineKing's arena; Metadata/MiscellaneousObjects/ArenaMiddle
+0x141c76a80	1036	127			Couldn't find centre of BrineKing's arena; Metadata/MiscellaneousObjects/ArenaMiddle
+0x141ca1ba0	1358	191			Metadata/Effects/Spells/mirage_strike/epk/mirage_blue.epk; Metadata/Effects/Spells/mirage_strike/epk/mirage_weapon_blue.epk
+0x141ce89f0	642	108			Couldn't find centre of Hydra arena; Metadata/MiscellaneousObjects/ArenaMiddle
+0x141d162b0	533	92			Metadata/Monsters/ChaosElemental/ChaosElementalSpawner
+0x141d55760	1587	304			Attempted to get invalid index for 'm_CostQuantity'; Metadata/Items/Currency/CurrencyCorrupt
+0x141d816f0	1123	194			Failed to load dependent resources:\r\n; Mismatch between subtile count and tile size
+0x141dca370	706	111			=== Attached Object ===\n; Animated Object: ; Attached Object: ; Bone Name: ; Number of Attached Objects: 
+0x141e1c340	521	51			 Info ===\n; === ; Activated: ; Cell: ; Completed: ; Robot variation: 
+0x141e3d060	597	66			 Info ===\n; === ; Bottom Left: ; Sector Name: ; Sector Size: ; Top Right: 
+0x141e41fd0	1118	174			 Info ===\n; === ; StateMachine state ; StateMachine timer 
+0x141e43490	918	164			 Info ===\n; === ; StateMachine state ; StateMachine timer 
+0x141e60470	1513	265			 Info ===\n;  with mod ; (none); <No mod>; === ; Destination coords: (
+0x141e7e830	580	53			 Info ===\n; === ; Explicit Mods: ; Implicit Mods: 
+0x141e86aa0	759	91			 Info ===\n; === ; Class: ; Experience: ; Level: ; Major Pantheon: 
+0x141ea4d90	938	162			 <rgb(255,255,0)>{;  Info ===\n; === ; Active Skills: ; Actor: ; Run Animation Speed: 
+0x1420017d0	1272	159			 of tile at ;  on tile at ; Invalid TileMap: Mismatched edge on side ; Invalid TileMap: Mismatching corner storey height on tile at ; Invalid TileMap: Mismatching ground types on corner ; Invalid TileMap: Tile out-of-bounds at 
+0x142053030	681	166			Data/BetrayalForts.dat; Failed to spawn Vaal side area
+0x1420568a0	716	124			Data/BetrayalForts.dat
+0x142064530	783	168			Metadata/Items/Currency/CurrencyAddModToRare; Metadata/Items/Currency/CurrencyCorrupt
+0x142141500	729	120			/api/settings; ?realm=; https://
+0x1421417e0	666	111			/my-guild/transactions; https://
+0x142141a80	665	112			/purchase; https://
+0x142141d20	537	78			/api/client-item-filter; https://
+0x142142260	665	112			/account/lost-password; https://
+0x142142500	665	112			/account/create; https://
+0x142212460	641	117			/tags/3.29.3c; Windows x64; oE {} {}
+0x1422f5280	1220	260			Languages/; audio/languages/
+0x14241e620	721	105			 (augmented);  (unmet); --------\r\n
+0x1424fbd20	838	134			Metadata/Items/QuestItems/AbstractUsableQuestItem
+0x1424ff940	618	110			<size:20>{<i>{<blue>{ Trap}}}; <size:20>{<i>{<green>{ Totem}}}; <size:20>{<i>{<red>{ Mine}}}; <size:20>{<i>{<yellow>{ Aura}}}; Art/2DArt/UIImages/InGame/NotSupportedBlueGem; Art/2DArt/UIImages/InGame/NotSupportedGreenGem
+0x142983ad0	910	170			Invalid pattern id\n; Invalid pattern specifier\n
+0x142be52b0	1401	227			Metadata/EngineGraphs/animated_tex.fxgraph; Metadata/EngineGraphs/animateduvalpha_tex.fxgraph; Metadata/EngineGraphs/base.fxgraph; Metadata/EngineGraphs/fixed.fxgraph; Metadata/EngineGraphs/standalone_init.fxgraph
+0x142c0c9d0	567	75			Cannot rewind mime/post data; ioctl callback returned error %d; necessary data rewind wasn't possible; seek callback returned error %d; the ioctl callback returned %d
+0x142c0e080	735	188			A libcurl function was given a bad argument; A requested feature, protocol or option was not found built-in in this libcurl due to a build-time decision.; A required function in the library was not found; API function called from within callback; Access denied to remote resource; An authentication function returned an error
+0x142c10800	1190	234			# Netscape HTTP Cookie File\n# https://curl.se/docs/http-cookies.html\n# This file was generated by libcurl! Edit at your own risk.\n\n
+0x142c14700	636	104			%u/%ld/%s
+0x142c16410	1002	163			 public key hash: sha256//%s; -----BEGIN PUBLIC KEY-----; ;sha256//; \n-----END PUBLIC KEY-----; sha256//

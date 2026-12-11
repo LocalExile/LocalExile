@@ -1,0 +1,401 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslots	reachable	literal	slot
+0x142a97130	75	18	0	0				exprtk::details::binary_ext_node<float,exprtk::details::gt_op<float>_> slot 2			yes
+0x142a97180	75	18	0	0				exprtk::details::binary_ext_node<float,exprtk::details::lte_op<float>_> slot 2			yes
+0x142a971d0	75	18	0	0				exprtk::details::binary_ext_node<float,exprtk::details::lt_op<float>_> slot 2			yes
+0x142a97220	58	12	0	1		thunk to Scalar float power function (powf) with negative-base parity checks and SSE/FMA evaluation paths		exprtk::details::binary_ext_node<float,exprtk::details::pow_op<float>_> slot 2			yes
+0x142a97260	58	15	0	1		thunk to fmodf		exprtk::details::binary_ext_node<float,exprtk::details::mod_op<float>_> slot 2			yes
+0x142a972a0	55	14	0	0				exprtk::details::binary_ext_node<float,exprtk::details::div_op<float>_> slot 2			yes
+0x142a972e0	52	14	0	0				exprtk::details::binary_ext_node<float,exprtk::details::mul_op<float>_> slot 2			yes
+0x142a97320	55	14	0	0				exprtk::details::binary_ext_node<float,exprtk::details::sub_op<float>_> slot 2			yes
+0x142a97360	52	14	0	0				exprtk::details::binary_ext_node<float,exprtk::details::add_op<float>_> slot 2			yes
+0x142a976d0	11	12	6	0			Const-variable definition parser: validates the initializer and registers a local constant; ExprTk for-loop parser: builds a loop expression from its header and body; ExprTk swap statement parser: resolves variable or vector operands into a swap expression		yes		
+0x142a976e0	120	32	2	1			ExprTk vector-definition parser: validates size, parses initializers, and builds initialization nodes; exprtk symbol-node parser: searches symbol tables and handles function-node and variable-creation failures		yes		
+0x142a97760	113	32	2	1			ExprTk for-loop parser: builds a loop expression from its header and body; ExprTk swap statement parser: resolves variable or vector operands into a swap expression		yes		
+0x142a977e0	115	32	1	1			Const-variable definition parser: validates the initializer and registers a local constant		yes		
+0x142aa0800	42	19	1	1		MSVC std::string assign from counted bytes: reuses storage or grows geometrically and appends a NUL	ExprTk vector element synthesis: selects rebased or direct nodes for constant and expression indices		yes		
+0x142aa1f00	114	31	2	2		Compares memory; memcmp: unsigned bytewise ordering of bounded memory ranges	Const-variable definition parser: validates the initializer and registers a local constant; ExprTk variable-definition parser: turns var declarations into initialization expressions		yes		
+0x142aab610	30	18	1	0			ExprTk repeat-until parser: collects body expressions and synthesizes a loop with a parenthesized condition		yes		
+0x142aae7b0	33	12	2	0			ExprTk repeat-until parser: collects body expressions and synthesizes a loop with a parenthesized condition; while-loop parser: parses parenthesized condition and body, synthesizes a node and checks its validity		yes		
+0x142aae7e0	29	13	1	1			Assert statement parser: parses condition, optional message and unique literal ID		yes		
+0x142ab0c40	43	15	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path		exprtk::details::vector_holder<float>::vector_holder_base slot 0			yes
+0x142ab0c90	44	15	0	0				exprtk::details::stringvar_size_node<float> slot 2			yes
+0x142ab1b90	9	10	2	1			exprtk vector_initialisation_node<float> factory: copies the operand vector and caches the first operand's float; exprtk: exprtk.hpp:		yes		
+0x142ab1ba0	12	10	0	1		Grows the qword vector		exprtk::details::vector_initialisation_node<float> slot 1			yes
+0x142ab1bb0	9	9	0	0				exprtk::details::vector_init_zero_value_node<float> slot 5; exprtk::details::vector_initialisation_node<float> slot 5; exprtk::details::generic_function_node<float,exprtk::details::null_igenfunc<float>_> slot 5; exprtk::details::generic_function_node<float,exprtk::igeneric_function<float>_> slot 5			yes
+0x142ab1cf0	9	10	7	1			0x48-byte dual-vtable object factory: stores pointers at +0x20/+0x28 and invokes secondary slot 1; exprtk vector_init_iota_constconst_node<float> factory: copies operand vector and caches two float values; exprtk vector_init_iota_constnconst_node<float> factory: copies child vector and caches first-child value		yes		
+0x142ab1d00	12	10	0	1		Grows the qword vector		exprtk::details::vector_init_iota_nconstconst_node<float> slot 1; exprtk::details::vector_init_zero_value_node<float> slot 1; exprtk::details::vector_init_iota_nconstnconst_node<float> slot 1; exprtk::details::vector_init_single_value_node<float> slot 1			yes
+0x142ab1da0	124	25	0	0				exprtk::details::vector_init_iota_nconstnconst_node<float> slot 2			yes
+0x142ab1eb0	105	23	0	0				exprtk::details::vector_init_iota_nconstconst_node<float> slot 2			yes
+0x142ab1fb0	114	30	0	0				exprtk::details::vector_init_iota_constnconst_node<float> slot 2			yes
+0x142ab20c0	48	21	0	0				exprtk::details::vector_init_iota_constconst_node<float> slot 2			yes
+0x142ab20f0	86	29	0	0				exprtk::details::vector_init_single_value_node<float> slot 5			yes
+0x142ab2150	90	27	0	0				exprtk::details::vector_init_single_value_node<float> slot 2			yes
+0x142ab21b0	118	23	0	0				exprtk::details::vector_init_single_constvalue_node<float> slot 5			yes
+0x142ab2230	54	19	0	0				exprtk::details::vector_init_single_constvalue_node<float> slot 2			yes
+0x142ab2270	42	10	0	1		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table		exprtk::details::vector_init_zero_value_node<float> slot 2			yes
+0x142ab22a0	41	19	0	0				exprtk::details::vector_size_node<float> slot 5			yes
+0x142ab22d0	6	9	0	0				exprtk::details::vector_size_node<float> slot 4			yes
+0x142ab22e0	61	15	0	0				exprtk::details::vector_size_node<float> slot 2			yes
+0x142ab2320	70	20	0	0				exprtk::details::repeat_until_loop_rtc_node<float> slot 5; exprtk::details::while_loop_bc_rtc_node<float> slot 5; exprtk::details::while_loop_rtc_node<float> slot 5; exprtk::details::repeat_until_loop_bc_rtc_node<float> slot 5			yes
+0x142ab2370	113	32	0	0				exprtk::details::while_loop_bc_rtc_node<float> slot 2			yes
+0x142ab2440	84	16	0	0				exprtk::details::while_loop_bc_node<float> slot 2			yes
+0x142ab2550	83	16	0	0				exprtk::details::while_loop_node<float> slot 2			yes
+0x142ab25b0	68	30	0	0				exprtk::details::repeat_until_loop_bc_rtc_node<float> slot 2			yes
+0x142ab2680	50	16	0	0				exprtk::details::repeat_until_loop_bc_node<float> slot 2			yes
+0x142ab2790	71	16	0	0				exprtk::details::repeat_until_loop_node<float> slot 2			yes
+0x142ab27e0	27	13	0	0				exprtk::details::for_loop_rtc_node<float> slot 5; exprtk::details::for_loop_bc_rtc_node<float> slot 5			yes
+0x142ab2960	114	27	0	0				exprtk::details::for_loop_bc_node<float> slot 2			yes
+0x142ab2b40	84	23	1	0			exprtk for-loop node output: evaluates condition, body and step, rejecting a loop without break or return	exprtk::details::for_loop_node<float> slot 1	yes		yes
+0x142ab2ca0	20	12	0	0				exprtk::details::for_loop_node<float> slot 5; exprtk::details::for_loop_bc_node<float> slot 5			yes
+0x142ab2d60	90	27	0	1				exprtk::details::assert_node<float> slot 5			yes
+0x142ab2e50	18	10	0	0				exprtk::details::unary_variable_node<float,exprtk::details::trunc_op<float>_> slot 2			yes
+0x142ab2e70	6	9	0	0				exprtk::details::unary_branch_node<float,exprtk::details::frac_op<float>_> slot 4; exprtk::details::unary_variable_node<float,exprtk::details::frac_op<float>_> slot 4			yes
+0x142ab2e80	26	10	0	0				exprtk::details::unary_variable_node<float,exprtk::details::frac_op<float>_> slot 2			yes
+0x142ab2ea0	6	9	0	0				exprtk::details::unary_branch_node<float,exprtk::details::ncdf_op<float>_> slot 4; exprtk::details::unary_variable_node<float,exprtk::details::ncdf_op<float>_> slot 4			yes
+0x142ab2eb0	45	13	0	1				exprtk::details::unary_variable_node<float,exprtk::details::ncdf_op<float>_> slot 2			yes
+0x142ab2ee0	13	11	0	1				exprtk::details::unary_variable_node<float,exprtk::details::erfc_op<float>_> slot 2			yes
+0x142ab2ef0	13	11	0	1				exprtk::details::unary_variable_node<float,exprtk::details::erf_op<float>_> slot 2			yes
+0x142ab2f00	39	19	0	0				exprtk::details::unary_variable_node<float,exprtk::details::sgn_op<float>_> slot 2			yes
+0x142ab2f30	23	16	0	0				exprtk::details::unary_variable_node<float,exprtk::details::notl_op<float>_> slot 2			yes
+0x142ab2f50	17	10	0	0				exprtk::details::unary_variable_node<float,exprtk::details::g2d_op<float>_> slot 2			yes
+0x142ab2f70	17	10	0	0				exprtk::details::unary_variable_node<float,exprtk::details::d2g_op<float>_> slot 2			yes
+0x142ab2f90	17	10	0	0				exprtk::details::unary_variable_node<float,exprtk::details::d2r_op<float>_> slot 2			yes
+0x142ab2fb0	6	9	0	0				exprtk::details::str_xrox_node<float,std::basic_string<char,std::char_traits<char>,std::allocator<char>_>_const_,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>&___ptr64,exprtk::details::range_pack<float>,exprtk::details::in_op<float>_> slot 6; exprtk::details::str_xroxr_node<float,std::basic_string<char,std::char_traits<char>,std::allocator<char>_>&___ptr64,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>&___ptr64,exprtk::details::range_pack<float>,exprtk::details::in_op<float>_> slot 6; exprtk::details::str_xrox_node<float,std::basic_string<char,std::char_traits<char>,std::allocator<char>_>&___ptr64,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>_const_,exprtk::details::range_pack<float>,exprtk::details::in_op<float>_> slot 6; exprtk::details::unary_variable_node<float,exprtk::details::r2d_op<float>_> slot 4			yes
+0x142ab2fc0	17	10	0	0				exprtk::details::unary_variable_node<float,exprtk::details::r2d_op<float>_> slot 2			yes
+0x142ab2fe0	6	9	0	0				exprtk::details::unary_branch_node<float,exprtk::details::csc_op<float>_> slot 4; exprtk::details::unary_variable_node<float,exprtk::details::csc_op<float>_> slot 4			yes
+0x142ab2ff0	37	13	0	1		thunk to CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant		exprtk::details::unary_variable_node<float,exprtk::details::csc_op<float>_> slot 2			yes
+0x142ab3020	6	9	0	0				exprtk::details::unary_branch_node<float,exprtk::details::sec_op<float>_> slot 4; exprtk::details::unary_variable_node<float,exprtk::details::sec_op<float>_> slot 4			yes
+0x142ab3030	37	13	0	1		thunk to Compute cosine with range reduction and polynomial approximations		exprtk::details::unary_variable_node<float,exprtk::details::sec_op<float>_> slot 2			yes
+0x142ab3060	6	9	0	0				exprtk::details::unary_branch_node<float,exprtk::details::cot_op<float>_> slot 4; exprtk::details::unary_variable_node<float,exprtk::details::cot_op<float>_> slot 4			yes
+0x142ab3070	37	13	0	1				exprtk::details::unary_variable_node<float,exprtk::details::cot_op<float>_> slot 2			yes
+0x142ab30a0	6	9	0	0				exprtk::details::unary_variable_node<float,exprtk::details::tanh_op<float>_> slot 4; exprtk::details::unary_branch_node<float,exprtk::details::tanh_op<float>_> slot 4			yes
+0x142ab30b0	13	11	0	1				exprtk::details::unary_variable_node<float,exprtk::details::tanh_op<float>_> slot 2			yes
+0x142ab30c0	13	11	0	1				exprtk::details::unary_variable_node<float,exprtk::details::tan_op<float>_> slot 2			yes
+0x142ab30d0	6	9	0	0				exprtk::details::bipowinv_node<float,exprtk::details::numeric::fast_exp<float,49>_> slot 4; exprtk::details::ipowinv_node<float,exprtk::details::numeric::fast_exp<float,36>_> slot 4; exprtk::details::bipowinv_node<float,exprtk::details::numeric::fast_exp<float,22>_> slot 4; exprtk::details::bipowinv_node<float,exprtk::details::numeric::fast_exp<float,7>_> slot 4			yes
+0x142ab30e0	13	11	0	1		scalar float square-root intrinsic: returns the hardware sqrtss result		exprtk::details::unary_variable_node<float,exprtk::details::sqrt_op<float>_> slot 2			yes
+0x142ab30f0	13	11	0	1		'Csinhf' handler		exprtk::details::unary_variable_node<float,exprtk::details::sinh_op<float>_> slot 2			yes
+0x142ab3100	6	9	0	0				exprtk::details::unary_variable_node<float,exprtk::details::acos_op<float>_> slot 4; exprtk::details::unary_branch_node<float,exprtk::details::acos_op<float>_> slot 4; exprtk::details::unary_variable_node<float,exprtk::details::sinc_op<float>_> slot 6			yes
+0x142ab3110	74	20	0	2		floating-point absolute value by clearing the sign bit; thunk to CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant		exprtk::details::unary_variable_node<float,exprtk::details::sinc_op<float>_> slot 2			yes
+0x142ab3160	13	11	0	1		thunk to CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant		exprtk::details::unary_variable_node<float,exprtk::details::sin_op<float>_> slot 2			yes
+0x142ab3170	42	15	0	2		floating-point floor with truncation, negative-fraction correction, and unchanged exceptional inputs		exprtk::details::unary_variable_node<float,exprtk::details::round_op<float>_> slot 2			yes
+0x142ab31a0	9	9	0	0				exprtk::details::ipow_node<float,exprtk::details::numeric::fast_exp<float,1>_> slot 2; exprtk::details::unary_variable_node<float,exprtk::details::pos_op<float>_> slot 2			yes
+0x142ab31b0	89	21	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity		exprtk::details::unary_variable_node<float,exprtk::details::log1p_op<float>_> slot 2			yes
+0x142ab3210	30	13	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity		exprtk::details::unary_variable_node<float,exprtk::details::log2_op<float>_> slot 2			yes
+0x142ab3230	13	11	0	1		Compute the single-precision base-10 logarithm with SSE2 and AVX/FMA paths and domain handling		exprtk::details::unary_variable_node<float,exprtk::details::log10_op<float>_> slot 2			yes
+0x142ab3240	13	11	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity		exprtk::details::unary_variable_node<float,exprtk::details::log_op<float>_> slot 2			yes
+0x142ab3250	13	10	0	1		floating-point floor with truncation, negative-fraction correction, and unchanged exceptional inputs		exprtk::details::unary_variable_node<float,exprtk::details::floor_op<float>_> slot 2			yes
+0x142ab3260	77	18	0	1				exprtk::details::unary_variable_node<float,exprtk::details::expm1_op<float>_> slot 2			yes
+0x142ab32b0	13	11	0	1				exprtk::details::unary_variable_node<float,exprtk::details::exp_op<float>_> slot 2			yes
+0x142ab32c0	13	11	0	1		'Ccoshf' handler		exprtk::details::unary_variable_node<float,exprtk::details::cosh_op<float>_> slot 2			yes
+0x142ab32d0	6	9	0	0				exprtk::details::unary_branch_node<float,exprtk::details::cos_op<float>_> slot 4; exprtk::details::unary_variable_node<float,exprtk::details::cos_op<float>_> slot 4			yes
+0x142ab32e0	13	11	0	1		thunk to Compute cosine with range reduction and polynomial approximations		exprtk::details::unary_variable_node<float,exprtk::details::cos_op<float>_> slot 2			yes
+0x142ab32f0	13	10	0	1				exprtk::details::unary_variable_node<float,exprtk::details::ceil_op<float>_> slot 2			yes
+0x142ab3300	103	15	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity		exprtk::details::unary_variable_node<float,exprtk::details::atanh_op<float>_> slot 2			yes
+0x142ab3370	13	11	0	1				exprtk::details::unary_variable_node<float,exprtk::details::atan_op<float>_> slot 2			yes
+0x142ab3380	45	12	0	2		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity; scalar float square-root intrinsic: returns the hardware sqrtss result		exprtk::details::unary_variable_node<float,exprtk::details::asinh_op<float>_> slot 2			yes
+0x142ab33b0	13	11	0	1		'asinf' handler		exprtk::details::unary_variable_node<float,exprtk::details::asin_op<float>_> slot 2			yes
+0x142ab33c0	45	12	0	2		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity; scalar float square-root intrinsic: returns the hardware sqrtss result		exprtk::details::unary_variable_node<float,exprtk::details::acosh_op<float>_> slot 2			yes
+0x142ab33f0	13	11	0	1				exprtk::details::unary_variable_node<float,exprtk::details::acos_op<float>_> slot 2			yes
+0x142ab3400	16	10	0	0				exprtk::details::unary_variable_node<float,exprtk::details::abs_op<float>_> slot 2			yes
+0x142abda10	35	13	1	1		Unary float operator dispatcher: absolute value, logarithms, sine, square root, rounding and fractional part	exprtk: exprtk.hpp:		yes		
+0x142abda40	32	13	0	0				exprtk::details::unary_branch_node<float,exprtk::details::trunc_op<float>_> slot 2			yes
+0x142abda60	36	13	0	0				exprtk::details::unary_branch_node<float,exprtk::details::frac_op<float>_> slot 2			yes
+0x142abda90	47	14	0	1				exprtk::details::unary_branch_node<float,exprtk::details::ncdf_op<float>_> slot 2			yes
+0x142abdac0	23	14	0	1				exprtk::details::unary_branch_node<float,exprtk::details::erfc_op<float>_> slot 2			yes
+0x142abdae0	23	14	0	1				exprtk::details::unary_branch_node<float,exprtk::details::erf_op<float>_> slot 2			yes
+0x142abdb00	56	21	0	0				exprtk::details::unary_branch_node<float,exprtk::details::sgn_op<float>_> slot 2			yes
+0x142abdb40	45	16	0	0				exprtk::details::unary_branch_node<float,exprtk::details::notl_op<float>_> slot 2			yes
+0x142abdb70	27	13	0	0				exprtk::details::unary_branch_node<float,exprtk::details::g2d_op<float>_> slot 2			yes
+0x142abdb90	27	13	0	0				exprtk::details::unary_branch_node<float,exprtk::details::d2g_op<float>_> slot 2			yes
+0x142abdbb0	27	13	0	0				exprtk::details::unary_branch_node<float,exprtk::details::d2r_op<float>_> slot 2			yes
+0x142abdbd0	27	13	0	0				exprtk::details::unary_branch_node<float,exprtk::details::r2d_op<float>_> slot 2			yes
+0x142abdbf0	39	14	0	1		thunk to CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant		exprtk::details::unary_branch_node<float,exprtk::details::csc_op<float>_> slot 2			yes
+0x142abdc20	39	14	0	1		thunk to Compute cosine with range reduction and polynomial approximations		exprtk::details::unary_branch_node<float,exprtk::details::sec_op<float>_> slot 2			yes
+0x142abdc50	39	14	0	1				exprtk::details::unary_branch_node<float,exprtk::details::cot_op<float>_> slot 2			yes
+0x142abdc80	23	14	0	1				exprtk::details::unary_branch_node<float,exprtk::details::tanh_op<float>_> slot 2			yes
+0x142abdca0	23	12	0	1				exprtk::details::unary_branch_node<float,exprtk::details::tan_op<float>_> slot 2			yes
+0x142abdcc0	23	14	0	1		scalar float square-root intrinsic: returns the hardware sqrtss result		exprtk::details::unary_branch_node<float,exprtk::details::sqrt_op<float>_> slot 2			yes
+0x142abdce0	23	14	0	1		'Csinhf' handler		exprtk::details::unary_branch_node<float,exprtk::details::sinh_op<float>_> slot 2			yes
+0x142abdd00	76	20	0	2		floating-point absolute value by clearing the sign bit; thunk to CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant		exprtk::details::unary_branch_node<float,exprtk::details::sinc_op<float>_> slot 2			yes
+0x142abdd50	23	12	0	1		thunk to CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant		exprtk::details::unary_branch_node<float,exprtk::details::sin_op<float>_> slot 2			yes
+0x142abdd70	56	18	0	2		floating-point floor with truncation, negative-fraction correction, and unchanged exceptional inputs		exprtk::details::unary_branch_node<float,exprtk::details::round_op<float>_> slot 2			yes
+0x142abddb0	11	12	0	0				exprtk::details::bipow_node<float,exprtk::details::numeric::fast_exp<float,1>_> slot 2; exprtk::details::unary_branch_node<float,exprtk::details::pos_op<float>_> slot 2			yes
+0x142abddc0	110	21	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity		exprtk::details::unary_branch_node<float,exprtk::details::log1p_op<float>_> slot 2			yes
+0x142abde30	32	14	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity		exprtk::details::unary_branch_node<float,exprtk::details::log2_op<float>_> slot 2			yes
+0x142abde50	23	12	0	1		Compute the single-precision base-10 logarithm with SSE2 and AVX/FMA paths and domain handling		exprtk::details::unary_branch_node<float,exprtk::details::log10_op<float>_> slot 2			yes
+0x142abde70	23	12	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity		exprtk::details::unary_branch_node<float,exprtk::details::log_op<float>_> slot 2			yes
+0x142abde90	23	12	0	1		floating-point floor with truncation, negative-fraction correction, and unchanged exceptional inputs		exprtk::details::unary_branch_node<float,exprtk::details::floor_op<float>_> slot 2			yes
+0x142abdeb0	79	18	0	1				exprtk::details::unary_branch_node<float,exprtk::details::expm1_op<float>_> slot 2			yes
+0x142abdf00	23	12	0	1				exprtk::details::unary_branch_node<float,exprtk::details::exp_op<float>_> slot 2			yes
+0x142abdf20	23	14	0	1		'Ccoshf' handler		exprtk::details::unary_branch_node<float,exprtk::details::cosh_op<float>_> slot 2			yes
+0x142abdf40	23	12	0	1		thunk to Compute cosine with range reduction and polynomial approximations		exprtk::details::unary_branch_node<float,exprtk::details::cos_op<float>_> slot 2			yes
+0x142abdf60	23	12	0	1				exprtk::details::unary_branch_node<float,exprtk::details::ceil_op<float>_> slot 2			yes
+0x142abdf80	105	16	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity		exprtk::details::unary_branch_node<float,exprtk::details::atanh_op<float>_> slot 2			yes
+0x142abdff0	23	14	0	1				exprtk::details::unary_branch_node<float,exprtk::details::atan_op<float>_> slot 2			yes
+0x142abe010	47	15	0	2		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity; scalar float square-root intrinsic: returns the hardware sqrtss result		exprtk::details::unary_branch_node<float,exprtk::details::asinh_op<float>_> slot 2			yes
+0x142abe040	23	14	0	1		'asinf' handler		exprtk::details::unary_branch_node<float,exprtk::details::asin_op<float>_> slot 2			yes
+0x142abe060	47	15	0	2		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity; scalar float square-root intrinsic: returns the hardware sqrtss result		exprtk::details::unary_branch_node<float,exprtk::details::acosh_op<float>_> slot 2			yes
+0x142abe090	23	14	0	1				exprtk::details::unary_branch_node<float,exprtk::details::acos_op<float>_> slot 2			yes
+0x142abe0b0	26	13	0	0				exprtk::details::unary_branch_node<float,exprtk::details::abs_op<float>_> slot 2			yes
+0x142abe0d0	12	9	1	0			exprtk: exprtk.hpp:		yes		
+0x142abe0e0	81	22	0	4		assigns a 64-bit value and returns the destination pointer; throws a C++ exception: fills the exception record and raises it through RaiseException		exprtk::details::return_node<float> slot 2			yes
+0x142abe310	53	21	0	0				exprtk::details::generic_function_node<float,exprtk::details::null_igenfunc<float>_> slot 2			yes
+0x142abe8c0	9	10	3	1			ExprTk string-function node builder: records ERR267 - Failed to synthesize node on rejection; Generic-function node factory: builds ordinary or multimode nodes; records ERR266 on synthesis failure; exprtk: exprtk.hpp:	exprtk::details::string_function_node<float,exprtk::igeneric_function<float>_> slot 1; exprtk::details::generic_function_node<float,exprtk::details::null_igenfunc<float>_> slot 1; exprtk::details::generic_function_node<float,exprtk::igeneric_function<float>_> slot 1	yes		yes
+0x142abe8d0	12	10	0	1		Grows the qword vector		exprtk::details::generic_function_node<float,exprtk::details::null_igenfunc<float>_> slot 1; exprtk::details::generic_function_node<float,exprtk::igeneric_function<float>_> slot 1; exprtk::details::multimode_genfunction_node<float,exprtk::igeneric_function<float>_> slot 1; exprtk::details::return_node<float> slot 1			yes
+0x142abea70	81	23	2	0			0x58-byte object factory: stores source at +0x40 and sets +0x48 unless its type is 0x11 or 0x12; exprtk vector_celem_node<float> factory: captures the indexed element and classifies the optional index node		yes		
+0x142abead0	69	22	0	1		MSVC qword vector insertion growth: allocate geometrically and copy ranges around the inserted value		exprtk::details::vector_celem_node<float> slot 1; exprtk::details::rebasevector_celem_rtc_node<float> slot 1			yes
+0x142abeb20	44	17	0	0				exprtk::details::vector_celem_node<float> slot 5; exprtk::details::rebasevector_celem_rtc_node<float> slot 5			yes
+0x142abeb50	6	9	0	0				exprtk::details::vector_celem_node<float> slot 4			yes
+0x142abeb60	37	10	0	0				exprtk::details::vector_celem_node<float> slot 1; exprtk::details::vector_celem_node<float> slot 2			yes
+0x142abeb90	38	10	0	0				exprtk::details::vector_celem_node<float> slot 2			yes
+0x142abec80	24	12	0	0				exprtk::details::string_range_node<float> slot 3			yes
+0x142ac0950	125	28	1	1		f32 maximum pointer selector; second pointer on unordered comparison	Evaluate elementwise relative equality of float vectors with 1e-6 tolerance and return the first result		yes		
+0x142ac0a70	72	21	0	0				exprtk::details::vector_elem_rtc_node<float> slot 5; exprtk::details::vector_elem_node<float> slot 5			yes
+0x142ac0ac0	6	9	0	0				exprtk::details::vector_elem_node<float> slot 4			yes
+0x142ac0ad0	9	10	0	1				exprtk::details::vector_elem_node<float> slot 1; exprtk::details::vector_elem_node<float> slot 2			yes
+0x142ac0ae0	18	12	0	1				exprtk::details::vector_elem_node<float> slot 2			yes
+0x142ac0b00	9	10	0	1				exprtk::details::vector_elem_rtc_node<float> slot 1; exprtk::details::vector_elem_rtc_node<float> slot 2			yes
+0x142ac0b10	18	12	0	1				exprtk::details::vector_elem_rtc_node<float> slot 2			yes
+0x142ac0b30	81	23	1	0			0x60-byte three-table factory: stores virtual length minus one at +0x30 and a virtual view at +0x40		yes		
+0x142ac0b90	69	22	0	1		MSVC qword vector insertion growth: allocate geometrically and copy ranges around the inserted value		exprtk::details::vector_celem_rtc_node<float> slot 1			yes
+0x142ac0be0	44	17	0	0				exprtk::details::vector_celem_rtc_node<float> slot 5			yes
+0x142ac0c10	9	10	0	1				exprtk::details::vector_celem_rtc_node<float> slot 1; exprtk::details::vector_celem_rtc_node<float> slot 2			yes
+0x142ac0c20	18	12	0	1				exprtk::details::vector_celem_rtc_node<float> slot 2			yes
+0x142ac0ce0	72	21	1	0			ExprTk vector element synthesis: selects rebased or direct nodes for constant and expression indices	exprtk::details::rebasevector_elem_node<float> slot 5	yes		yes
+0x142ac0d30	9	10	0	1				exprtk::details::rebasevector_elem_node<float> slot 1; exprtk::details::rebasevector_elem_node<float> slot 2			yes
+0x142ac0d40	18	12	0	1				exprtk::details::rebasevector_elem_node<float> slot 2			yes
+0x142ac0d60	44	17	0	0				exprtk::details::rebasevector_celem_node<float> slot 5			yes
+0x142ac0d90	50	15	0	0				exprtk::details::rebasevector_celem_node<float> slot 1; exprtk::details::rebasevector_celem_node<float> slot 2			yes
+0x142ac0dd0	40	13	0	0				exprtk::details::rebasevector_celem_node<float> slot 2			yes
+0x142ac0e00	9	10	0	1				exprtk::details::rebasevector_elem_rtc_node<float> slot 1; exprtk::details::rebasevector_elem_rtc_node<float> slot 2			yes
+0x142ac0e10	18	12	0	1				exprtk::details::rebasevector_elem_rtc_node<float> slot 2			yes
+0x142ac0e30	9	10	0	1				exprtk::details::rebasevector_celem_rtc_node<float> slot 1; exprtk::details::rebasevector_celem_rtc_node<float> slot 2			yes
+0x142ac0e40	18	12	0	1				exprtk::details::rebasevector_celem_rtc_node<float> slot 2			yes
+0x142ac1020	10	12	1	0			ExprTk vector-definition parser: validates size, parses initializers, and builds initialization nodes		yes		
+0x142ac1030	10	12	2	0			ExprTk vector element synthesis: selects rebased or direct nodes for constant and expression indices; ExprTk vector-definition parser: validates size, parses initializers, and builds initialization nodes		yes		
+0x142ac1040	32	13	1	0			ExprTk vector-definition parser: validates size, parses initializers, and builds initialization nodes		yes		
+0x142ac1060	18	10	1	0			exprtk uninitialised variable statement parser: requires {}, rejects redefinition and enforces local symbol size limit		yes		
+0x142ac7160	54	15	1	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path		exprtk::details::ipowinv_node<float,exprtk::details::numeric::fast_exp<float,36>_> slot 0; exprtk::details::ipow_node<float,exprtk::details::numeric::fast_exp<float,44>_> slot 0; exprtk::details::ipowinv_node<float,exprtk::details::numeric::fast_exp<float,54>_> slot 0; exprtk::details::ipow_node<float,exprtk::details::numeric::fast_exp<float,33>_> slot 0	yes		yes
+0x142ac8aa0	52	15	1	2		ExprTk null generic-function node destructor: unregisters argument links and releases owned vectors; thunk to free: finds the heap that owns the block and hands it back to that heap's free path		exprtk::details::generic_function_node<float,exprtk::details::null_igenfunc<float>_> slot 0	yes		yes
+0x142ac8b70	84	19	1	0			Construct a tagged object for ids 1000 through 1047 and wrap its virtual float result at +0x20		yes		
+0x142ac8bd0	90	19	0	1		thunk to Compute cosine with range reduction and polynomial approximations		exprtk::details::sf3_node<float,exprtk::details::sf46_op<float>_> slot 2			yes
+0x142ac8c30	107	17	0	1		thunk to Compute cosine with range reduction and polynomial approximations		exprtk::details::sf3_node<float,exprtk::details::sf45_op<float>_> slot 2			yes
+0x142ac8ca0	90	19	0	1		thunk to CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant		exprtk::details::sf3_node<float,exprtk::details::sf44_op<float>_> slot 2			yes
+0x142ac8d00	107	17	0	1		thunk to CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant		exprtk::details::sf3_node<float,exprtk::details::sf43_op<float>_> slot 2			yes
+0x142ac8d70	90	19	0	1		Compute the single-precision base-10 logarithm with SSE2 and AVX/FMA paths and domain handling		exprtk::details::sf3_node<float,exprtk::details::sf42_op<float>_> slot 2			yes
+0x142ac8dd0	107	17	0	1		Compute the single-precision base-10 logarithm with SSE2 and AVX/FMA paths and domain handling		exprtk::details::sf3_node<float,exprtk::details::sf41_op<float>_> slot 2			yes
+0x142ac8e40	90	19	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity		exprtk::details::sf3_node<float,exprtk::details::sf40_op<float>_> slot 2			yes
+0x142ac8ea0	107	17	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity		exprtk::details::sf3_node<float,exprtk::details::sf39_op<float>_> slot 2			yes
+0x142ac8f10	112	18	0	0				exprtk::details::sf3_node<float,exprtk::details::sf38_op<float>_> slot 2			yes
+0x142ac8f80	91	17	0	0				exprtk::details::sf3_node<float,exprtk::details::sf37_op<float>_> slot 2			yes
+0x142ac8fe0	112	18	0	0				exprtk::details::sf3_node<float,exprtk::details::sf36_op<float>_> slot 2			yes
+0x142ac9050	91	17	0	0				exprtk::details::sf3_node<float,exprtk::details::sf35_op<float>_> slot 2			yes
+0x142ac90b0	108	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf34_op<float>_> slot 2			yes
+0x142ac9120	87	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf33_op<float>_> slot 2			yes
+0x142ac9180	90	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf32_op<float>_> slot 2			yes
+0x142ac91e0	83	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf31_op<float>_> slot 2			yes
+0x142ac9240	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf30_op<float>_> slot 2			yes
+0x142ac92a0	79	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf29_op<float>_> slot 2			yes
+0x142ac92f0	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf28_op<float>_> slot 2			yes
+0x142ac9350	79	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf27_op<float>_> slot 2			yes
+0x142ac93a0	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf26_op<float>_> slot 2			yes
+0x142ac9400	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf25_op<float>_> slot 2			yes
+0x142ac9460	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf24_op<float>_> slot 2			yes
+0x142ac94c0	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf23_op<float>_> slot 2			yes
+0x142ac9520	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf22_op<float>_> slot 2			yes
+0x142ac9580	79	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf21_op<float>_> slot 2			yes
+0x142ac95d0	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf20_op<float>_> slot 2			yes
+0x142ac9630	79	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf19_op<float>_> slot 2			yes
+0x142ac9680	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf18_op<float>_> slot 2			yes
+0x142ac96e0	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf17_op<float>_> slot 2			yes
+0x142ac9740	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf16_op<float>_> slot 2			yes
+0x142ac97a0	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf15_op<float>_> slot 2			yes
+0x142ac9800	79	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf14_op<float>_> slot 2			yes
+0x142ac9850	69	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf13_op<float>_> slot 2			yes
+0x142ac98a0	69	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf12_op<float>_> slot 2			yes
+0x142ac98f0	79	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf11_op<float>_> slot 2			yes
+0x142ac9940	79	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf10_op<float>_> slot 2			yes
+0x142ac9990	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf09_op<float>_> slot 2			yes
+0x142ac99f0	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf08_op<float>_> slot 2			yes
+0x142ac9a50	79	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf07_op<float>_> slot 2			yes
+0x142ac9aa0	79	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf06_op<float>_> slot 2			yes
+0x142ac9af0	69	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf05_op<float>_> slot 2			yes
+0x142ac9b40	79	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf04_op<float>_> slot 2			yes
+0x142ac9b90	79	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf03_op<float>_> slot 2			yes
+0x142ac9be0	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf02_op<float>_> slot 2			yes
+0x142ac9c40	79	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf01_op<float>_> slot 2			yes
+0x142ac9c90	82	16	0	0				exprtk::details::sf3_node<float,exprtk::details::sf00_op<float>_> slot 2			yes
+0x142ac9e50	106	21	0	0				exprtk::details::sf4_node<float,exprtk::details::sf97_op<float>_> slot 2			yes
+0x142ac9ec0	106	21	0	0				exprtk::details::sf4_node<float,exprtk::details::sf96_op<float>_> slot 2			yes
+0x142ac9f30	106	21	0	0				exprtk::details::sf4_node<float,exprtk::details::sf95_op<float>_> slot 2			yes
+0x142ac9fa0	106	21	0	0				exprtk::details::sf4_node<float,exprtk::details::sf94_op<float>_> slot 2			yes
+0x142aca010	118	21	0	0				exprtk::details::sf4_node<float,exprtk::details::sf93_op<float>_> slot 2			yes
+0x142aca090	118	21	0	0				exprtk::details::sf4_node<float,exprtk::details::sf92_op<float>_> slot 2			yes
+0x142aca400	126	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf86_op<float>_> slot 2			yes
+0x142aca510	118	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf84_op<float>_> slot 2			yes
+0x142aca590	113	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf83_op<float>_> slot 2			yes
+0x142aca610	110	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf82_op<float>_> slot 2			yes
+0x142aca680	114	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf81_op<float>_> slot 2			yes
+0x142aca700	114	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf80_op<float>_> slot 2			yes
+0x142aca780	115	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf79_op<float>_> slot 2			yes
+0x142aca800	115	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf78_op<float>_> slot 2			yes
+0x142aca880	114	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf77_op<float>_> slot 2			yes
+0x142aca900	115	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf76_op<float>_> slot 2			yes
+0x142aca980	113	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf75_op<float>_> slot 2			yes
+0x142acaa00	115	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf74_op<float>_> slot 2			yes
+0x142acaa80	110	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf73_op<float>_> slot 2			yes
+0x142acaaf0	96	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf72_op<float>_> slot 2			yes
+0x142acab50	96	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf71_op<float>_> slot 2			yes
+0x142acabb0	96	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf70_op<float>_> slot 2			yes
+0x142acac10	96	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf69_op<float>_> slot 2			yes
+0x142acac70	96	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf68_op<float>_> slot 2			yes
+0x142acacd0	96	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf67_op<float>_> slot 2			yes
+0x142acad30	96	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf66_op<float>_> slot 2			yes
+0x142acad90	96	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf65_op<float>_> slot 2			yes
+0x142acadf0	114	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf64_op<float>_> slot 2			yes
+0x142acae70	96	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf63_op<float>_> slot 2			yes
+0x142acaed0	114	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf62_op<float>_> slot 2			yes
+0x142acaf50	114	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf61_op<float>_> slot 2			yes
+0x142acafd0	114	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf60_op<float>_> slot 2			yes
+0x142acb050	96	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf59_op<float>_> slot 2			yes
+0x142acb0b0	114	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf58_op<float>_> slot 2			yes
+0x142acb130	114	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf57_op<float>_> slot 2			yes
+0x142acb1b0	110	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf56_op<float>_> slot 2			yes
+0x142acb220	96	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf55_op<float>_> slot 2			yes
+0x142acb280	110	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf54_op<float>_> slot 2			yes
+0x142acb2f0	110	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf53_op<float>_> slot 2			yes
+0x142acb360	113	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf52_op<float>_> slot 2			yes
+0x142acb3e0	110	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf51_op<float>_> slot 2			yes
+0x142acb450	96	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf50_op<float>_> slot 2			yes
+0x142acb4b0	110	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf49_op<float>_> slot 2			yes
+0x142acb520	113	18	0	0				exprtk::details::sf4_node<float,exprtk::details::sf48_op<float>_> slot 2			yes
+0x142acb5a0	101	26	0	0				exprtk::details::sf4_node<float,exprtk::details::sf63_op<float>_> slot 5; exprtk::details::sf4_node<float,exprtk::details::sf75_op<float>_> slot 5; exprtk::details::sf4_node<float,exprtk::details::sf71_op<float>_> slot 5; exprtk::details::sf4_node<float,exprtk::details::sf67_op<float>_> slot 5			yes
+0x142acb610	9	10	2	1			Dispatches tags 0x418 through 0x44b to evaluators and wraps their float result; ExprTk four-argument special-function node factory: tag selects one of 52 sf4_node vtables	exprtk::details::quaternary_node<float> slot 1	yes		yes
+0x142acb620	12	10	0	1		Grows the qword vector		exprtk::details::sf4_node<float,exprtk::details::sf63_op<float>_> slot 1; exprtk::details::sf4_node<float,exprtk::details::sf75_op<float>_> slot 1; exprtk::details::sf4_node<float,exprtk::details::sf71_op<float>_> slot 1; exprtk::details::sf4_node<float,exprtk::details::sf67_op<float>_> slot 1			yes
+0x142acb6d0	108	29	1	0			exprtk: exprtk.hpp:		yes		
+0x142acb740	59	22	0	1				exprtk::details::multimode_genfunction_node<float,exprtk::igeneric_function<float>_> slot 2			yes
+0x142acb780	87	22	0	1				exprtk::details::multimode_strfunction_node<float,exprtk::igeneric_function<float>_> slot 2			yes
+0x142acb7e0	15	15	0	0				exprtk::details::multimode_strfunction_node<float,exprtk::igeneric_function<float>_> slot 2; exprtk::details::string_function_node<float,exprtk::igeneric_function<float>_> slot 2			yes
+0x142acb7f0	30	10	0	1		string copy constructor: copies inline up to 15 bytes or allocates rounded heap storage for longer strings		exprtk::details::multimode_strfunction_node<float,exprtk::igeneric_function<float>_> slot 1; exprtk::details::string_function_node<float,exprtk::igeneric_function<float>_> slot 1			yes
+0x142acb810	80	22	0	1				exprtk::details::string_function_node<float,exprtk::igeneric_function<float>_> slot 2			yes
+0x142acb860	53	21	0	0				exprtk::details::generic_function_node<float,exprtk::igeneric_function<float>_> slot 2			yes
+0x142acba30	66	21	0	1		standard narrow string less-than comparison using the common prefix and then the string lengths		exprtk::details::sosos_node<float,std::basic_string<char,std::char_traits<char>,std::allocator<char>_>,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>&___ptr64,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>&___ptr64,exprtk::details::inrange_op<float>_> slot 2			yes
+0x142acba80	66	21	0	1		standard narrow string less-than comparison using the common prefix and then the string lengths		exprtk::details::sosos_node<float,std::basic_string<char,std::char_traits<char>,std::allocator<char>_>&___ptr64,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>&___ptr64,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>,exprtk::details::inrange_op<float>_> slot 2			yes
+0x142acbad0	80	21	0	1		standard narrow string less-than comparison using the common prefix and then the string lengths		exprtk::details::sosos_node<float,std::basic_string<char,std::char_traits<char>,std::allocator<char>_>&___ptr64,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>&___ptr64,exprtk::details::inrange_op<float>_> slot 2			yes
+0x142acbb20	66	21	0	1		standard narrow string less-than comparison using the common prefix and then the string lengths		exprtk::details::sosos_node<float,std::basic_string<char,std::char_traits<char>,std::allocator<char>_>,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>&___ptr64,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>,exprtk::details::inrange_op<float>_> slot 2			yes
+0x142acbb70	66	21	0	1		standard narrow string less-than comparison using the common prefix and then the string lengths		exprtk::details::sosos_node<float,std::basic_string<char,std::char_traits<char>,std::allocator<char>_>&___ptr64,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>&___ptr64,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>&___ptr64,exprtk::details::inrange_op<float>_> slot 2			yes
+0x142acbbc0	12	9	0	0				exprtk::details::vector_holder<float>::array_vector_impl slot 5; exprtk::details::vector_holder<float>::resizable_vector_impl slot 5			yes
+0x142accbf0	88	16	2	0					yes		
+0x142accdf0	123	21	2	0					yes		
+0x142acd060	75	16	1	1		24-byte record vector assignment: reuses capacity or reallocates, then copies the supplied range			yes		
+0x142ad1540	52	15	1	2		ExprTk generic-function node destructor: removes argument links and frees member vector storage; thunk to free: finds the heap that owns the block and hands it back to that heap's free path		exprtk::details::generic_function_node<float,exprtk::igeneric_function<float>_> slot 0	yes		yes
+0x142ad1580	43	14	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path		exprtk::details::vector_holder<float>::array_vector_impl slot 0			yes
+0x142ad15b0	46	15	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf47_op<float>_> slot 2			yes
+0x142ad15e0	44	12	0	1		thunk to Compute cosine with range reduction and polynomial approximations		exprtk::details::sf3_var_node<float,exprtk::details::sf46_op<float>_> slot 2			yes
+0x142ad1610	44	12	0	1		thunk to Compute cosine with range reduction and polynomial approximations		exprtk::details::sf3_var_node<float,exprtk::details::sf45_op<float>_> slot 2			yes
+0x142ad1640	44	12	0	1		thunk to CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant		exprtk::details::sf3_var_node<float,exprtk::details::sf44_op<float>_> slot 2			yes
+0x142ad1670	44	12	0	1		thunk to CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant		exprtk::details::sf3_var_node<float,exprtk::details::sf43_op<float>_> slot 2			yes
+0x142ad16a0	44	12	0	1		Compute the single-precision base-10 logarithm with SSE2 and AVX/FMA paths and domain handling		exprtk::details::sf3_var_node<float,exprtk::details::sf42_op<float>_> slot 2			yes
+0x142ad16d0	44	12	0	1		Compute the single-precision base-10 logarithm with SSE2 and AVX/FMA paths and domain handling		exprtk::details::sf3_var_node<float,exprtk::details::sf41_op<float>_> slot 2			yes
+0x142ad1700	44	12	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity		exprtk::details::sf3_var_node<float,exprtk::details::sf40_op<float>_> slot 2			yes
+0x142ad1730	44	12	0	1		CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity		exprtk::details::sf3_var_node<float,exprtk::details::sf39_op<float>_> slot 2			yes
+0x142ad1760	44	14	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf38_op<float>_> slot 2			yes
+0x142ad1790	37	13	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf37_op<float>_> slot 2			yes
+0x142ad17c0	44	14	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf36_op<float>_> slot 2			yes
+0x142ad17f0	40	13	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf35_op<float>_> slot 2			yes
+0x142ad1820	40	13	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf34_op<float>_> slot 2			yes
+0x142ad1850	33	12	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf33_op<float>_> slot 2			yes
+0x142ad1880	36	12	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf32_op<float>_> slot 2			yes
+0x142ad18b0	29	10	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf31_op<float>_> slot 2			yes
+0x142ad18d0	25	10	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf30_op<float>_> slot 2; exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf30_op<float>_> slot 2			yes
+0x142ad18f0	25	9	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf29_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf29_op<float>_> slot 2			yes
+0x142ad1910	25	9	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf28_op<float>_> slot 2; exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf28_op<float>_> slot 2			yes
+0x142ad1930	25	9	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf27_op<float>_> slot 2; exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf27_op<float>_> slot 2			yes
+0x142ad1950	29	9	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf26_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf26_op<float>_> slot 2			yes
+0x142ad1970	29	9	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf25_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf25_op<float>_> slot 2			yes
+0x142ad1990	29	10	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf24_op<float>_> slot 2; exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf24_op<float>_> slot 2			yes
+0x142ad19b0	29	10	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf23_op<float>_> slot 2; exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf23_op<float>_> slot 2			yes
+0x142ad19d0	25	10	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf22_op<float>_> slot 2; exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf22_op<float>_> slot 2			yes
+0x142ad19f0	25	9	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf21_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf21_op<float>_> slot 2			yes
+0x142ad1a10	25	10	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf20_op<float>_> slot 2; exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf20_op<float>_> slot 2			yes
+0x142ad1a30	25	10	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf19_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf19_op<float>_> slot 2			yes
+0x142ad1a50	29	10	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf18_op<float>_> slot 2; exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf18_op<float>_> slot 2			yes
+0x142ad1a70	29	10	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf17_op<float>_> slot 2; exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf17_op<float>_> slot 2			yes
+0x142ad1a90	29	10	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf16_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf16_op<float>_> slot 2			yes
+0x142ad1ab0	29	10	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf15_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf15_op<float>_> slot 2			yes
+0x142ad1ad0	25	10	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf14_op<float>_> slot 2; exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf14_op<float>_> slot 2			yes
+0x142ad1af0	25	10	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf13_op<float>_> slot 2; exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf13_op<float>_> slot 2			yes
+0x142ad1b10	25	9	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf12_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf12_op<float>_> slot 2			yes
+0x142ad1b30	25	9	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf11_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf11_op<float>_> slot 2			yes
+0x142ad1b50	25	9	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf10_op<float>_> slot 2; exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf10_op<float>_> slot 2			yes
+0x142ad1b70	25	10	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf09_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf09_op<float>_> slot 2			yes
+0x142ad1b90	25	9	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf08_op<float>_> slot 2; exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf08_op<float>_> slot 2			yes
+0x142ad1bb0	25	9	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf07_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf07_op<float>_> slot 2			yes
+0x142ad1bd0	25	10	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf06_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf06_op<float>_> slot 2			yes
+0x142ad1bf0	25	10	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf05_op<float>_> slot 2; exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf05_op<float>_> slot 2			yes
+0x142ad1c10	25	10	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf04_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf04_op<float>_> slot 2			yes
+0x142ad1c30	25	9	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf03_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf03_op<float>_> slot 2			yes
+0x142ad1c50	25	10	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf02_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf02_op<float>_> slot 2			yes
+0x142ad1c70	25	10	0	0				exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf01_op<float>_> slot 2; exprtk::details::sf3_var_node<float,exprtk::details::sf01_op<float>_> slot 2			yes
+0x142ad1c90	25	10	0	0				exprtk::details::sf3_var_node<float,exprtk::details::sf00_op<float>_> slot 2; exprtk::details::T0oT1oT2_sf3ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf00_op<float>_> slot 2			yes
+0x142ad1cb0	77	16	0	2		thunk to CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant; thunk to Compute cosine with range reduction and polynomial approximations		exprtk::details::sf4_var_node<float,exprtk::details::sf99_op<float>_> slot 2			yes
+0x142ad1d90	35	13	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf97_op<float>_> slot 2			yes
+0x142ad1dc0	35	14	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf96_op<float>_> slot 2			yes
+0x142ad1df0	35	13	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf95_op<float>_> slot 2			yes
+0x142ad1e20	35	14	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf94_op<float>_> slot 2			yes
+0x142ad1e50	45	13	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf93_op<float>_> slot 2			yes
+0x142ad1e80	45	13	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf92_op<float>_> slot 2			yes
+0x142ad1eb0	75	19	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf91_op<float>_> slot 2			yes
+0x142ad1f00	61	17	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf90_op<float>_> slot 2			yes
+0x142ad1f40	75	19	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf89_op<float>_> slot 2			yes
+0x142ad1f90	67	17	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf88_op<float>_> slot 2			yes
+0x142ad1fe0	67	15	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf87_op<float>_> slot 2			yes
+0x142ad2030	53	15	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf86_op<float>_> slot 2			yes
+0x142ad2070	59	15	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf85_op<float>_> slot 2			yes
+0x142ad20b0	45	11	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf84_op<float>_> slot 2			yes
+0x142ad20e0	38	10	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf83_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf83_op<float>_> slot 2			yes
+0x142ad2110	33	10	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf82_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf82_op<float>_> slot 2			yes
+0x142ad2140	42	11	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf81_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf81_op<float>_> slot 2			yes
+0x142ad2170	38	11	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf80_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf80_op<float>_> slot 2			yes
+0x142ad21a0	37	10	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf79_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf79_op<float>_> slot 2			yes
+0x142ad21d0	37	10	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf78_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf78_op<float>_> slot 2			yes
+0x142ad2200	37	10	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf77_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf77_op<float>_> slot 2			yes
+0x142ad2230	37	10	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf76_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf76_op<float>_> slot 2			yes
+0x142ad2260	37	10	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf75_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf75_op<float>_> slot 2			yes
+0x142ad2290	37	10	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf74_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf74_op<float>_> slot 2			yes
+0x142ad22c0	37	10	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf73_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf73_op<float>_> slot 2			yes
+0x142ad22f0	33	10	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf72_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf72_op<float>_> slot 2			yes
+0x142ad2320	33	10	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf71_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf71_op<float>_> slot 2			yes
+0x142ad2350	33	10	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf70_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf70_op<float>_> slot 2			yes
+0x142ad2380	33	10	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf69_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf69_op<float>_> slot 2			yes
+0x142ad23b0	33	10	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf68_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf68_op<float>_> slot 2			yes
+0x142ad23e0	33	10	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf67_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf67_op<float>_> slot 2			yes
+0x142ad2410	33	10	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf66_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf66_op<float>_> slot 2			yes
+0x142ad2440	33	10	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf65_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf65_op<float>_> slot 2			yes
+0x142ad2470	38	11	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf64_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf64_op<float>_> slot 2			yes
+0x142ad24a0	38	11	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf63_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf63_op<float>_> slot 2			yes
+0x142ad24d0	38	10	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf62_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf62_op<float>_> slot 2			yes
+0x142ad2500	38	11	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf61_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf61_op<float>_> slot 2			yes
+0x142ad2530	38	11	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf60_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf60_op<float>_> slot 2			yes
+0x142ad2560	38	11	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf59_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf59_op<float>_> slot 2			yes
+0x142ad2590	38	11	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf58_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf58_op<float>_> slot 2			yes
+0x142ad25c0	38	11	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf57_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf57_op<float>_> slot 2			yes
+0x142ad25f0	33	10	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf56_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf56_op<float>_> slot 2			yes
+0x142ad2620	33	10	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf55_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf55_op<float>_> slot 2			yes
+0x142ad2650	33	10	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf54_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf54_op<float>_> slot 2			yes
+0x142ad2680	33	10	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf53_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf53_op<float>_> slot 2			yes
+0x142ad26b0	33	10	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf52_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf52_op<float>_> slot 2			yes
+0x142ad26e0	33	10	0	0				exprtk::details::sf4_var_node<float,exprtk::details::sf51_op<float>_> slot 2; exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf51_op<float>_> slot 2			yes
+0x142ad2710	33	10	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf50_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf50_op<float>_> slot 2			yes
+0x142ad2740	33	10	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf49_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf49_op<float>_> slot 2			yes
+0x142ad2770	33	10	0	0				exprtk::details::T0oT1oT2oT3_sf4ext<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf48_op<float>_> slot 2; exprtk::details::sf4_var_node<float,exprtk::details::sf48_op<float>_> slot 2			yes
+0x142ad27a0	14	12	0	0				exprtk::details::function_N_node<float,exprtk::ifunction<float>,0> slot 2			yes
+0x142ad32b0	55	25	1	0			math-function name table initializer: inserts deg2grad and grad2deg entries		yes		
+0x142ad39d0	55	20	1	0			exprtk expression parser driver: resets state and reports empty input, empty token streams or invalid expressions		yes		
+0x142ad3c20	50	15	1	1		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state			yes		
+0x142ad3d50	50	15	1	1		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state			yes		
+0x142ad4090	34	17	1	0			expression precedence parser: builds binary operations and rejects disabled operators and excessive depth		yes		
+0x142ad44f0	118	21	3	3		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; thunk to free: finds the heap that owns the block and hands it back to that heap's free path	exprtk expression parser driver: resets state and reports empty input, empty token streams or invalid expressions		yes		
+0x142ad4570	118	21	10	3		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; thunk to free: finds the heap that owns the block and hands it back to that heap's free path	Raises the invalid-parameter failure; exprtk expression parser driver: resets state and reports empty input, empty token streams or invalid expressions; releases six 0x40-byte owned blocks at +0x10,+0x20,+0x30,+0x40,+0x50 and +0x60		yes		
+0x142ad45f0	66	20	15	1		collected handle cleanup: delete pointees virtually, clear their pointers, and free the temporary vector	Assert statement parser: parses condition, optional message and unique literal ID; Break statement parser: rejects nested/out-of-loop breaks and parses bracketed return expressions; Const-variable definition parser: validates the initializer and registers a local constant		yes		
+0x142ae9b20	34	17	1	0			expression operand parser: builds numeric constants, handles grouping and unary signs, diagnoses premature end		yes		

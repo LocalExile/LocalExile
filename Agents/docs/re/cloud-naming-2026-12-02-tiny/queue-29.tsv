@@ -1,0 +1,401 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslots	reachable	literal	slot
+0x142a3f010	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f080	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f0f0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f160	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f1d0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f240	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f2b0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f320	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f390	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f400	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f470	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f4e0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f550	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f5c0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f630	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f6a0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f710	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f780	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f7f0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f860	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f8d0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f940	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3f9b0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3fa20	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3fa90	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3fb00	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3fb70	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3fbe0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3fc50	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3fcc0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3fd30	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3fda0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3fe10	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3fe80	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3fef0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3ff60	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a3ffd0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a40040	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a400b0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a40120	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a40190	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a40200	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a40270	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a402e0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a40350	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a403c0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a40430	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a404a0	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a40510	71	17	1	0			Arithmetic expression registry initializer: assigns callbacks and numeric IDs to expression keys		yes		
+0x142a40bc0	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 6			yes
+0x142a40be0	90	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 2			yes
+0x142a40ee0	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 6			yes
+0x142a40f00	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 2			yes
+0x142a411c0	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 6			yes
+0x142a411e0	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 2			yes
+0x142a414a0	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 6			yes
+0x142a414c0	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 2			yes
+0x142a41780	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 6			yes
+0x142a417a0	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 2			yes
+0x142a41a60	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 6			yes
+0x142a41a80	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 2			yes
+0x142a41d70	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 6			yes
+0x142a41d90	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 2			yes
+0x142a42060	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 6			yes
+0x142a42080	87	27	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode4> slot 2			yes
+0x142a42340	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 6			yes
+0x142a42360	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 2			yes
+0x142a42660	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 6			yes
+0x142a42680	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 2			yes
+0x142a42980	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 6			yes
+0x142a429a0	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 2			yes
+0x142a42c60	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 6			yes
+0x142a42c80	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 2			yes
+0x142a42f40	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 6			yes
+0x142a42f60	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 2			yes
+0x142a43220	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 6			yes
+0x142a43240	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 2			yes
+0x142a43500	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 6			yes
+0x142a43520	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 2			yes
+0x142a43810	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 6			yes
+0x142a43830	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 2			yes
+0x142a43b00	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 6			yes
+0x142a43b20	87	27	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode3> slot 2			yes
+0x142a43e20	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 6			yes
+0x142a43e40	90	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 2			yes
+0x142a44110	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 6			yes
+0x142a44130	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 2			yes
+0x142a44430	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 6			yes
+0x142a44450	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 2			yes
+0x142a44750	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 6			yes
+0x142a44770	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 2			yes
+0x142a44a40	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 6			yes
+0x142a44a60	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 2			yes
+0x142a44d30	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 6			yes
+0x142a44d50	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 2			yes
+0x142a45020	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 6			yes
+0x142a45040	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 2			yes
+0x142a45310	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 6			yes
+0x142a45330	87	27	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode2> slot 2			yes
+0x142a45600	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 6			yes
+0x142a45620	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 2			yes
+0x142a45920	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 6			yes
+0x142a45940	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 2			yes
+0x142a45c10	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 6			yes
+0x142a45c30	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 2			yes
+0x142a45f30	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 6			yes
+0x142a45f50	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 2			yes
+0x142a46250	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 6			yes
+0x142a46270	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 2			yes
+0x142a46540	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 6			yes
+0x142a46560	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 2			yes
+0x142a46830	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 6			yes
+0x142a46850	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 2			yes
+0x142a46b20	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 6			yes
+0x142a46b40	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 2			yes
+0x142a46e10	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 6			yes
+0x142a46e30	87	27	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode1> slot 2			yes
+0x142a47d00	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 6			yes
+0x142a47d20	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 2			yes
+0x142a48bd0	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 6			yes
+0x142a48bf0	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 2			yes
+0x142a49c10	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 6			yes
+0x142a49c30	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 2			yes
+0x142a4aae0	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 6			yes
+0x142a4ab00	87	23	0	0				exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 2			yes
+0x142a4b090	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 6			yes
+0x142a4b0b0	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const_,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 2			yes
+0x142a4b640	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 6			yes
+0x142a4b660	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 2			yes
+0x142a4bbf0	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 6			yes
+0x142a4bc10	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 2			yes
+0x142a4c1a0	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 6			yes
+0x142a4c1c0	87	25	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 2			yes
+0x142a4cae0	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 6			yes
+0x142a4cb00	87	27	0	0				exprtk::details::T0oT1oT2oT3<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT20T3process<float>::mode0> slot 2			yes
+0x142a4cb60	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const_,float_const_,exprtk::details::T0oT1oT2process<float>::mode0> slot 6			yes
+0x142a4cb80	59	17	0	0				exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const_,float_const_,exprtk::details::T0oT1oT2process<float>::mode0> slot 2			yes
+0x142a4cbc0	86	19	0	2		thread-safe static init footer: bumps the epoch, publishes it to the guard, releases the lock and wakes the waiters; thread-safe static init header: takes the lock, marks the guard in progress or waits for the other thread		exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const_,float_const_,exprtk::details::T0oT1oT2process<float>::mode0> slot 4			yes
+0x142a4d210	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2<float,float_const_,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode1> slot 6			yes
+0x142a4d230	59	17	0	0				exprtk::details::T0oT1oT2<float,float_const_,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode1> slot 2			yes
+0x142a4d270	86	19	0	2		thread-safe static init footer: bumps the epoch, publishes it to the guard, releases the lock and wakes the waiters; thread-safe static init header: takes the lock, marks the guard in progress or waits for the other thread		exprtk::details::T0oT1oT2<float,float_const_,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode1> slot 4			yes
+0x142a4d850	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2<float,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT2process<float>::mode1> slot 6			yes
+0x142a4d870	59	17	0	0				exprtk::details::T0oT1oT2<float,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT2process<float>::mode1> slot 2			yes
+0x142a4d8b0	86	19	0	2		thread-safe static init footer: bumps the epoch, publishes it to the guard, releases the lock and wakes the waiters; thread-safe static init header: takes the lock, marks the guard in progress or waits for the other thread		exprtk::details::T0oT1oT2<float,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT2process<float>::mode1> slot 4			yes
+0x142a4ddf0	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2<float,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT2process<float>::mode0> slot 6			yes
+0x142a4de10	59	17	0	0				exprtk::details::T0oT1oT2<float,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT2process<float>::mode0> slot 2			yes
+0x142a4de50	86	19	0	2		thread-safe static init footer: bumps the epoch, publishes it to the guard, releases the lock and wakes the waiters; thread-safe static init header: takes the lock, marks the guard in progress or waits for the other thread		exprtk::details::T0oT1oT2<float,float_const_,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT2process<float>::mode0> slot 4			yes
+0x142a4e3b0	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2<float,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode1> slot 6			yes
+0x142a4e3d0	59	19	0	0				exprtk::details::T0oT1oT2<float,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode1> slot 2			yes
+0x142a4e410	86	19	0	2		thread-safe static init footer: bumps the epoch, publishes it to the guard, releases the lock and wakes the waiters; thread-safe static init header: takes the lock, marks the guard in progress or waits for the other thread		exprtk::details::T0oT1oT2<float,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode1> slot 4			yes
+0x142a4e800	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2<float,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode0> slot 6			yes
+0x142a4e820	59	19	0	0				exprtk::details::T0oT1oT2<float,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode0> slot 2			yes
+0x142a4e860	86	19	0	2		thread-safe static init footer: bumps the epoch, publishes it to the guard, releases the lock and wakes the waiters; thread-safe static init header: takes the lock, marks the guard in progress or waits for the other thread		exprtk::details::T0oT1oT2<float,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode0> slot 4			yes
+0x142a4ec20	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode1> slot 6			yes
+0x142a4ec40	59	19	0	0				exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode1> slot 2			yes
+0x142a4ec80	86	19	0	2		thread-safe static init footer: bumps the epoch, publishes it to the guard, releases the lock and wakes the waiters; thread-safe static init header: takes the lock, marks the guard in progress or waits for the other thread		exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode1> slot 4			yes
+0x142a4f040	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode0> slot 6			yes
+0x142a4f060	59	19	0	0				exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode0> slot 2			yes
+0x142a4f0a0	86	19	0	2		thread-safe static init footer: bumps the epoch, publishes it to the guard, releases the lock and wakes the waiters; thread-safe static init header: takes the lock, marks the guard in progress or waits for the other thread		exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const_,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode0> slot 4			yes
+0x142a4f460	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT2process<float>::mode1> slot 6			yes
+0x142a4f480	59	19	0	0				exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT2process<float>::mode1> slot 2			yes
+0x142a4f4c0	86	19	0	2		thread-safe static init footer: bumps the epoch, publishes it to the guard, releases the lock and wakes the waiters; thread-safe static init header: takes the lock, marks the guard in progress or waits for the other thread		exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT2process<float>::mode1> slot 4			yes
+0x142a4f890	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT2process<float>::mode0> slot 6			yes
+0x142a4f8b0	59	19	0	0				exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT2process<float>::mode0> slot 2			yes
+0x142a4f8f0	86	19	0	2		thread-safe static init footer: bumps the epoch, publishes it to the guard, releases the lock and wakes the waiters; thread-safe static init header: takes the lock, marks the guard in progress or waits for the other thread		exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const&___ptr64,float_const_,exprtk::details::T0oT1oT2process<float>::mode0> slot 4			yes
+0x142a4fce0	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode1> slot 6			yes
+0x142a4fd00	59	21	0	0				exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode1> slot 2			yes
+0x142a4fd40	86	19	0	2		thread-safe static init footer: bumps the epoch, publishes it to the guard, releases the lock and wakes the waiters; thread-safe static init header: takes the lock, marks the guard in progress or waits for the other thread		exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode1> slot 4			yes
+0x142a50110	26	13	0	1		MSVC STL: CRT invalid parameter		exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode0> slot 6			yes
+0x142a50130	59	21	0	0				exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode0> slot 2			yes
+0x142a50170	86	19	0	2		thread-safe static init footer: bumps the epoch, publishes it to the guard, releases the lock and wakes the waiters; thread-safe static init header: takes the lock, marks the guard in progress or waits for the other thread		exprtk::details::T0oT1oT2<float,float_const&___ptr64,float_const&___ptr64,float_const&___ptr64,exprtk::details::T0oT1oT2process<float>::mode0> slot 4			yes
+0x142a519f0	81	23	1	0			allocates 0x40-byte wrapper: stores payload +0x20, classifies source tags 0x11/0x12 and exposes +0x28 view		yes		
+0x142a51a50	69	22	0	1		MSVC qword vector insertion growth: allocate geometrically and copy ranges around the inserted value		exprtk::details::return_envelope_node<float> slot 1; exprtk::details::function_N_node<float,exprtk::ifunction<float>,1> slot 1			yes
+0x142a51aa0	20	12	0	0				exprtk::details::return_envelope_node<float> slot 5			yes
+0x142a51ac0	32	12	0	0				exprtk::details::return_envelope_node<float> slot 2			yes
+0x142a51af0	9	9	0	0				exprtk::details::stringvar_node<float> slot 3			yes
+0x142a51b00	15	15	0	0				exprtk::details::string_range_node<float> slot 2; exprtk::details::stringvar_node<float> slot 2			yes
+0x142a51b10	30	10	0	1		string copy constructor: copies inline up to 15 bytes or allocates rounded heap storage for longer strings		exprtk::details::string_range_node<float> slot 1; exprtk::details::stringvar_node<float> slot 1			yes
+0x142a51b30	28	14	0	0				exprtk::details::stringvar_node<float> slot 2			yes
+0x142a51b70	9	9	0	0				exprtk::details::variable_node<float> slot 2			yes
+0x142a51cc0	104	27	6	0			Const-variable definition parser: validates the initializer and registers a local constant; ExprTk for-loop parser: builds a loop expression from its header and body; ExprTk variable-definition parser: turns var declarations into initialization expressions		yes		
+0x142a53850	76	16	4	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path	exprtk parse_define_string_statement(): defines strings; reports ERR175 redefinition and ERR176 SEM insertion failure	exprtk::details::stringvar_node<float> slot 0	yes		yes
+0x142a538a0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path		exprtk::details::range_interface<float> slot 0			yes
+0x142a538d0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path		exprtk::details::string_base_node<float> slot 0			yes
+0x142a53900	65	15	2	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path		exprtk::details::variable_node<float> slot 0	yes		yes
+0x142a53950	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path		exprtk::details::ivariable<float> slot 0			yes
+0x142a53980	47	16	1	0			expression precedence parser: builds binary operations and rejects disabled operators and excessive depth		yes		
+0x142a539b0	73	15	1	1		string copy constructor: copies inline up to 15 bytes or allocates rounded heap storage for longer strings	expression precedence parser: builds binary operations and rejects disabled operators and excessive depth		yes		
+0x142a53ee0	59	20	0	0				exprtk::details::vov_node<float,exprtk::details::xnor_op<float>_> slot 2			yes
+0x142a53f20	50	15	0	0				exprtk::details::vov_node<float,exprtk::details::xor_op<float>_> slot 2			yes
+0x142a53f60	34	15	0	0				exprtk::details::vov_node<float,exprtk::details::nor_op<float>_> slot 2			yes
+0x142a53f90	34	15	0	0				exprtk::details::vov_node<float,exprtk::details::or_op<float>_> slot 2			yes
+0x142a53fc0	34	15	0	0				exprtk::details::vov_node<float,exprtk::details::nand_op<float>_> slot 2			yes
+0x142a53ff0	34	15	0	0				exprtk::details::vov_node<float,exprtk::details::and_op<float>_> slot 2			yes
+0x142a54020	32	12	0	0				exprtk::details::vov_node<float,exprtk::details::ne_op<float>_> slot 2			yes
+0x142a54040	32	12	0	0				exprtk::details::vov_node<float,exprtk::details::eq_op<float>_> slot 2			yes
+0x142a54060	30	12	0	0				exprtk::details::vov_node<float,exprtk::details::gte_op<float>_> slot 2			yes
+0x142a54080	30	13	0	0				exprtk::details::vov_node<float,exprtk::details::gt_op<float>_> slot 2			yes
+0x142a540a0	30	12	0	0				exprtk::details::vov_node<float,exprtk::details::lte_op<float>_> slot 2			yes
+0x142a540c0	30	13	0	0				exprtk::details::vov_node<float,exprtk::details::lt_op<float>_> slot 2			yes
+0x142a540e0	21	10	0	1		thunk to Scalar float power function (powf) with negative-base parity checks and SSE/FMA evaluation paths		exprtk::details::vov_node<float,exprtk::details::pow_op<float>_> slot 2			yes
+0x142a54100	21	10	0	1		thunk to fmodf		exprtk::details::vov_node<float,exprtk::details::mod_op<float>_> slot 2			yes
+0x142a54120	17	9	0	0				exprtk::details::vov_node<float,exprtk::details::div_op<float>_> slot 2			yes
+0x142a54140	17	9	0	0				exprtk::details::vov_node<float,exprtk::details::mul_op<float>_> slot 2			yes
+0x142a54160	17	9	0	0				exprtk::details::vov_node<float,exprtk::details::sub_op<float>_> slot 2			yes
+0x142a54180	17	9	0	0				exprtk::details::vov_node<float,exprtk::details::add_op<float>_> slot 2			yes
+0x142a541a0	6	9	0	0				exprtk::details::cob_node<float,exprtk::details::lt_op<float>_> slot 7; exprtk::details::T0oT1oT2_sf3ext<float,float_const_,float_const&___ptr64,float_const_,exprtk::details::sf10_op<float>_> slot 7; exprtk::details::cob_node<float,exprtk::details::nor_op<float>_> slot 7; exprtk::details::T0oT1oT2_sf3ext<float,float_const_,float_const&___ptr64,float_const&___ptr64,exprtk::details::sf20_op<float>_> slot 7			yes
+0x142a541b0	56	20	0	0				exprtk::details::cov_node<float,exprtk::details::xnor_op<float>_> slot 2			yes
+0x142a541f0	47	15	0	0				exprtk::details::cov_node<float,exprtk::details::xor_op<float>_> slot 2			yes
+0x142a54220	31	15	0	0				exprtk::details::cov_node<float,exprtk::details::nor_op<float>_> slot 2			yes
+0x142a54240	31	15	0	0				exprtk::details::cov_node<float,exprtk::details::or_op<float>_> slot 2			yes
+0x142a54260	31	15	0	0				exprtk::details::cov_node<float,exprtk::details::nand_op<float>_> slot 2			yes
+0x142a54280	31	15	0	0				exprtk::details::cov_node<float,exprtk::details::and_op<float>_> slot 2			yes
+0x142a542a0	29	12	0	0				exprtk::details::cov_node<float,exprtk::details::ne_op<float>_> slot 2			yes
+0x142a542c0	29	12	0	0				exprtk::details::cov_node<float,exprtk::details::eq_op<float>_> slot 2			yes
+0x142a542e0	27	12	0	0				exprtk::details::cov_node<float,exprtk::details::gte_op<float>_> slot 2			yes
+0x142a54300	27	13	0	0				exprtk::details::cov_node<float,exprtk::details::gt_op<float>_> slot 2			yes
+0x142a54320	27	12	0	0				exprtk::details::cov_node<float,exprtk::details::lte_op<float>_> slot 2			yes
+0x142a54340	27	13	0	0				exprtk::details::cov_node<float,exprtk::details::lt_op<float>_> slot 2			yes
+0x142a54360	18	10	0	1		thunk to Scalar float power function (powf) with negative-base parity checks and SSE/FMA evaluation paths		exprtk::details::cov_node<float,exprtk::details::pow_op<float>_> slot 2			yes
+0x142a54380	18	10	0	1		thunk to fmodf		exprtk::details::cov_node<float,exprtk::details::mod_op<float>_> slot 2			yes
+0x142a543a0	56	20	0	0				exprtk::details::voc_node<float,exprtk::details::xnor_op<float>_> slot 2			yes
+0x142a543e0	47	15	0	0				exprtk::details::voc_node<float,exprtk::details::xor_op<float>_> slot 2			yes
+0x142a54410	31	15	0	0				exprtk::details::voc_node<float,exprtk::details::nor_op<float>_> slot 2			yes
+0x142a54430	31	15	0	0				exprtk::details::voc_node<float,exprtk::details::or_op<float>_> slot 2			yes
+0x142a54450	31	15	0	0				exprtk::details::voc_node<float,exprtk::details::nand_op<float>_> slot 2			yes
+0x142a54470	31	15	0	0				exprtk::details::voc_node<float,exprtk::details::and_op<float>_> slot 2			yes
+0x142a54490	29	12	0	0				exprtk::details::voc_node<float,exprtk::details::ne_op<float>_> slot 2			yes
+0x142a544b0	29	12	0	0				exprtk::details::voc_node<float,exprtk::details::eq_op<float>_> slot 2			yes
+0x142a544d0	27	12	0	0				exprtk::details::voc_node<float,exprtk::details::gte_op<float>_> slot 2			yes
+0x142a544f0	27	13	0	0				exprtk::details::voc_node<float,exprtk::details::gt_op<float>_> slot 2			yes
+0x142a54510	27	12	0	0				exprtk::details::voc_node<float,exprtk::details::lte_op<float>_> slot 2			yes
+0x142a54530	27	13	0	0				exprtk::details::voc_node<float,exprtk::details::lt_op<float>_> slot 2			yes
+0x142a54550	18	10	0	1		thunk to fmodf		exprtk::details::voc_node<float,exprtk::details::mod_op<float>_> slot 2			yes
+0x142a54570	14	9	0	0				exprtk::details::cov_node<float,exprtk::details::div_op<float>_> slot 2			yes
+0x142a54580	14	9	0	0				exprtk::details::cov_node<float,exprtk::details::mul_op<float>_> slot 2			yes
+0x142a54590	14	9	0	0				exprtk::details::cov_node<float,exprtk::details::sub_op<float>_> slot 2			yes
+0x142a545a0	14	9	0	0				exprtk::details::cov_node<float,exprtk::details::add_op<float>_> slot 2			yes
+0x142a545b0	18	10	0	1		thunk to Scalar float power function (powf) with negative-base parity checks and SSE/FMA evaluation paths		exprtk::details::voc_node<float,exprtk::details::pow_op<float>_> slot 2			yes
+0x142a545d0	14	9	0	0				exprtk::details::voc_node<float,exprtk::details::div_op<float>_> slot 2			yes
+0x142a545e0	14	9	0	0				exprtk::details::voc_node<float,exprtk::details::mul_op<float>_> slot 2			yes
+0x142a545f0	14	9	0	0				exprtk::details::voc_node<float,exprtk::details::sub_op<float>_> slot 2			yes
+0x142a54600	14	9	0	0				exprtk::details::voc_node<float,exprtk::details::add_op<float>_> slot 2			yes
+0x142a55900	110	27	1	2		MSVC std::string assign from counted bytes: reuses storage or grows geometrically and appends a NUL; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state	expression precedence parser: builds binary operations and rejects disabled operators and excessive depth		yes		
+0x142a55970	98	20	2	1		exprtk operator branch-pair validator: reports invalid assignment, break/continue, string, and generic branches	ExprTk vector-definition parser: validates size, parses initializers, and builds initialization nodes; expression precedence parser: builds binary operations and rejects disabled operators and excessive depth		yes		
+0x142a559e0	118	27	5	2		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; return true without inspecting arguments	Const-variable definition parser: validates the initializer and registers a local constant; ExprTk switch parser: collects case/consequent pairs and one default into a switch expression; ExprTk variable-definition parser: turns var declarations into initialization expressions		yes		
+0x142a57d50	48	13	1	1		narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state	expression precedence parser: builds binary operations and rejects disabled operators and excessive depth		yes		
+0x142a5a980	24	13	1	1			expression operand parser: builds numeric constants, handles grouping and unary signs, diagnoses premature end		yes		
+0x142a60200	6	9	0	0				exprtk::details::str_xrox_node<float,std::basic_string<char,std::char_traits<char>,std::allocator<char>_>_const_,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>&___ptr64,exprtk::details::range_pack<float>,exprtk::details::in_op<float>_> slot 4; exprtk::details::str_xroxr_node<float,std::basic_string<char,std::char_traits<char>,std::allocator<char>_>&___ptr64,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>&___ptr64,exprtk::details::range_pack<float>,exprtk::details::in_op<float>_> slot 4; exprtk::details::str_xrox_node<float,std::basic_string<char,std::char_traits<char>,std::allocator<char>_>&___ptr64,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>_const_,exprtk::details::range_pack<float>,exprtk::details::in_op<float>_> slot 4; exprtk::details::str_xroxr_node<float,std::basic_string<char,std::char_traits<char>,std::allocator<char>_>_const_,std::basic_string<char,struct_std::char_traits<char>,class_std::allocator<char>_>_const_,exprtk::details::range_pack<float>,exprtk::details::in_op<float>_> slot 4			yes
+0x142a60210	16	10	0	0				exprtk::details::unary_variable_node<float,exprtk::details::neg_op<float>_> slot 2			yes
+0x142a60280	69	22	0	1		MSVC qword vector insertion growth: allocate geometrically and copy ranges around the inserted value		exprtk::details::bipowinv_node<float,exprtk::details::numeric::fast_exp<float,49>_> slot 1; exprtk::details::unary_branch_node<float,exprtk::details::d2g_op<float>_> slot 1; exprtk::details::bipowinv_node<float,exprtk::details::numeric::fast_exp<float,22>_> slot 1; exprtk::details::bipowinv_node<float,exprtk::details::numeric::fast_exp<float,7>_> slot 1			yes
+0x142a602d0	37	17	0	0				exprtk::details::bipowinv_node<float,exprtk::details::numeric::fast_exp<float,49>_> slot 5; exprtk::details::unary_branch_node<float,exprtk::details::d2g_op<float>_> slot 5; exprtk::details::bipowinv_node<float,exprtk::details::numeric::fast_exp<float,22>_> slot 5; exprtk::details::bipowinv_node<float,exprtk::details::numeric::fast_exp<float,7>_> slot 5			yes
+0x142a60300	26	13	0	0				exprtk::details::unary_branch_node<float,exprtk::details::neg_op<float>_> slot 2			yes
+0x142a60320	9	9	0	0				exprtk::details::string_size_node<float> slot 5			yes
+0x142a60330	75	16	0	0				exprtk::details::string_size_node<float> slot 2			yes
+0x142a60380	14	12	0	0				exprtk::details::vector_node<float> slot 2			yes
+0x142a60390	14	12	0	0				exprtk::details::vector_node<float> slot 1			yes
+0x142a603a0	9	9	0	0				exprtk::details::vector_node<float> slot 5; exprtk::details::null_eq_node<float> slot 5			yes
+0x142a603b0	6	9	0	0				exprtk::details::vector_node<float> slot 4			yes
+0x142a603c0	5	9	0	0				exprtk::details::vector_node<float> slot 3; exprtk::details::vector_node<float> slot 4			yes
+0x142a603d0	31	12	0	0				exprtk::details::vector_node<float> slot 2			yes
+0x142a64e70	84	23	3	0			Cleans up the collected handles; Conditional expression node synthesis: builds nodes and reports ERR255 invalid inputs or ERR256 synthesis failure; exprtk for-loop node output: evaluates condition, body and step, rejecting a loop without break or return	exprtk::details::assert_node<float> slot 1; exprtk::details::while_loop_node<float> slot 1; exprtk::details::repeat_until_loop_node<float> slot 1	yes		yes
+0x142a64f70	63	20	1	0			Conditional expression node synthesis: builds nodes and reports ERR255 invalid inputs or ERR256 synthesis failure	exprtk::details::repeat_until_loop_bc_node<float> slot 5; exprtk::details::binary_ext_node<float,exprtk::details::gte_op<float>_> slot 5; exprtk::details::while_loop_bc_node<float> slot 5; exprtk::details::binary_ext_node<float,exprtk::details::div_op<float>_> slot 5	yes		yes
+0x142a64fb0	59	19	0	0				exprtk::details::cons_conditional_node<float> slot 2			yes
+0x142a64ff0	84	23	2	0			Conditional expression node synthesis: builds nodes and reports ERR255 invalid inputs or ERR256 synthesis failure; ExprTk vector element synthesis: selects rebased or direct nodes for constant and expression indices		yes		
+0x142a65120	82	23	1	0			Conditional expression node synthesis: builds nodes and reports ERR255 invalid inputs or ERR256 synthesis failure		yes		
+0x142a65180	61	21	0	0				exprtk::details::conditional_node<float> slot 2			yes
+0x142a651c0	97	23	0	0				exprtk::details::conditional_string_node<float> slot 5			yes
+0x142a65230	18	15	0	0				exprtk::details::conditional_string_node<float> slot 2; exprtk::details::string_concat_node<float> slot 2			yes
+0x142a65250	33	10	0	1		string copy constructor: copies inline up to 15 bytes or allocates rounded heap storage for longer strings		exprtk::details::conditional_string_node<float> slot 1; exprtk::details::string_concat_node<float> slot 1			yes
+0x142a65490	9	10	2	1			Construct a tagged object for ids 1000 through 1047 and wrap its virtual float result at +0x20; Construct three-input objects for ids 1000 through 1047 with type-tag delegation	exprtk::details::conditional_string_node<float> slot 1; exprtk::details::trinary_node<float> slot 1	yes		yes
+0x142a654a0	12	10	0	1		Grows the qword vector		exprtk::details::sf3_node<float,exprtk::details::sf19_op<float>_> slot 1; exprtk::details::sf3_node<float,exprtk::details::sf05_op<float>_> slot 1; exprtk::details::sf3_node<float,exprtk::details::sf02_op<float>_> slot 1; exprtk::details::trinary_node<float> slot 1			yes
+0x142a654b0	82	23	0	0				exprtk::details::sf3_node<float,exprtk::details::sf19_op<float>_> slot 5; exprtk::details::sf3_node<float,exprtk::details::sf05_op<float>_> slot 5; exprtk::details::sf3_node<float,exprtk::details::sf02_op<float>_> slot 5; exprtk::details::trinary_node<float> slot 5			yes
+0x142a65600	15	15	0	0				exprtk::details::string_literal_node<float> slot 2; exprtk::details::const_string_range_node<float> slot 2			yes
+0x142a65610	30	10	0	1		string copy constructor: copies inline up to 15 bytes or allocates rounded heap storage for longer strings		exprtk::details::string_literal_node<float> slot 1; exprtk::details::const_string_range_node<float> slot 1			yes
+0x142a65630	84	23	1	0			ExprTk vector element synthesis: selects rebased or direct nodes for constant and expression indices	exprtk::details::conditional_vector_node<float> slot 1	yes		yes
+0x142a65760	68	19	0	0				exprtk::details::conditional_vector_node<float> slot 2			yes
+0x142a6b290	64	22	1	0			exprtk operator branch-pair validator: reports invalid assignment, break/continue, string, and generic branches		yes		
+0x142a6b2d0	12	9	1	0			exprtk operator branch-pair validator: reports invalid assignment, break/continue, string, and generic branches		yes		
+0x142a6b2e0	120	26	1	1			exprtk operator branch-pair validator: reports invalid assignment, break/continue, string, and generic branches		yes		
+0x142a6b670	81	27	1	0			exprtk operator branch-pair validator: reports invalid assignment, break/continue, string, and generic branches		yes		
+0x142a6b6d0	81	26	1	0			exprtk operator branch-pair validator: reports invalid assignment, break/continue, string, and generic branches		yes		
+0x142a6b730	117	26	1	1		MSVC runtime dynamic cast: searches RTTI inheritance and adjusts the result or raises bad-cast failure	exprtk operator branch-pair validator: reports invalid assignment, break/continue, string, and generic branches		yes		
+0x142a6ba70	121	33	1	0			exprtk operator branch-pair validator: reports invalid assignment, break/continue, string, and generic branches		yes		
+0x142a816c0	43	13	0	1		thunk to free: finds the heap that owns the block and hands it back to that heap's free path		exprtk::details::vector_interface<float> slot 0			yes
+0x142a82ff0	64	22	0	3		Utility::ExpressionImpl::GenericStoF vtable slot 1: returns the float NaN; throws a C++ exception: fills the exception record and raises it through RaiseException		exprtk::details::break_node<float> slot 2			yes
+0x142a83040	21	12	0	1		throws a C++ exception: fills the exception record and raises it through RaiseException		exprtk::details::continue_node<float> slot 2			yes
+0x142a83070	81	23	1	0			0x48-byte wrapper factory: +0x40 flags nonnull attachments except slot-0x20 results 0x11/0x12	exprtk::details::generic_string_range_node<float> slot 1	yes		yes
+0x142a830d0	69	22	0	1		MSVC qword vector insertion growth: allocate geometrically and copy ranges around the inserted value		exprtk::details::rebasevector_celem_node<float> slot 1; exprtk::details::generic_string_range_node<float> slot 1			yes
+0x142a83120	19	12	0	0				exprtk::details::generic_string_range_node<float> slot 5			yes
+0x142a83140	8	9	0	0				exprtk::details::generic_string_range_node<float> slot 3			yes
+0x142a83150	18	15	0	0				exprtk::details::generic_string_range_node<float> slot 2			yes
+0x142a83170	33	11	0	1		string copy constructor: copies inline up to 15 bytes or allocates rounded heap storage for longer strings		exprtk::details::generic_string_range_node<float> slot 1			yes
+0x142a83320	18	12	0	0				exprtk::details::assignment_vec_op_node<float,exprtk::details::div_op<float>_> slot 2; exprtk::details::vec_binop_vecval_node<float,exprtk::details::ne_op<float>_> slot 2; exprtk::details::vec_binop_valvec_node<float,exprtk::details::sub_op<float>_> slot 2; exprtk::details::unary_vector_node<float,exprtk::details::sqrt_op<float>_> slot 2			yes
+0x142a83340	18	12	0	0				exprtk::details::assignment_vec_op_node<float,exprtk::details::div_op<float>_> slot 1; exprtk::details::vec_binop_valvec_node<float,exprtk::details::sub_op<float>_> slot 1; exprtk::details::unary_vector_node<float,exprtk::details::sqrt_op<float>_> slot 1; exprtk::details::vec_binop_valvec_node<float,exprtk::details::mod_op<float>_> slot 1			yes
+0x142a84080	68	18	0	0				exprtk::details::assignment_vecvec_op_node<float,exprtk::details::mul_op<float>_> slot 2; exprtk::details::vec_binop_vecvec_node<float,exprtk::details::mod_op<float>_> slot 2; exprtk::details::assignment_vecvec_op_node<float,exprtk::details::add_op<float>_> slot 2; exprtk::details::vec_binop_vecvec_node<float,exprtk::details::ne_op<float>_> slot 2			yes
+0x142a840d0	68	18	0	0				exprtk::details::assignment_vecvec_op_node<float,exprtk::details::mul_op<float>_> slot 1; exprtk::details::vec_binop_vecvec_node<float,exprtk::details::mod_op<float>_> slot 1; exprtk::details::assignment_vecvec_op_node<float,exprtk::details::add_op<float>_> slot 1; exprtk::details::vec_binop_vecvec_node<float,exprtk::details::ne_op<float>_> slot 1			yes
+0x142a85230	70	20	6	0			ExprTk two-operand node synthesizer: folds constant operands into a value node, logs ERR281 when validation fails		yes		
+0x142a85280	93	20	0	1		thunk to fmodf		exprtk::details::assignment_rebasevec_celem_op_rtc_node<float,exprtk::details::mod_op<float>_> slot 2; exprtk::details::assignment_rebasevec_elem_op_rtc_node<float,exprtk::details::mod_op<float>_> slot 2; exprtk::details::assignment_vec_celem_op_rtc_node<float,exprtk::details::mod_op<float>_> slot 2; exprtk::details::assignment_rebasevec_celem_op_node<float,exprtk::details::mod_op<float>_> slot 2			yes
+0x142a852e0	92	21	0	0				exprtk::details::assignment_rebasevec_celem_op_node<float,exprtk::details::div_op<float>_> slot 2; exprtk::details::assignment_rebasevec_elem_op_node<float,exprtk::details::div_op<float>_> slot 2; exprtk::details::assignment_vec_elem_op_rtc_node<float,exprtk::details::div_op<float>_> slot 2; exprtk::details::assignment_vec_elem_op_node<float,exprtk::details::div_op<float>_> slot 2			yes
+0x142a85340	85	19	0	0				exprtk::details::assignment_vec_celem_op_rtc_node<float,exprtk::details::mul_op<float>_> slot 2; exprtk::details::assignment_op_node<float,exprtk::details::mul_op<float>_> slot 2; exprtk::details::assignment_vec_elem_op_rtc_node<float,exprtk::details::mul_op<float>_> slot 2; exprtk::details::assignment_rebasevec_celem_op_node<float,exprtk::details::mul_op<float>_> slot 2			yes
+0x142a853a0	92	21	0	0				exprtk::details::assignment_rebasevec_celem_op_rtc_node<float,exprtk::details::sub_op<float>_> slot 2; exprtk::details::assignment_vec_elem_op_node<float,exprtk::details::sub_op<float>_> slot 2; exprtk::details::assignment_rebasevec_elem_op_node<float,exprtk::details::sub_op<float>_> slot 2; exprtk::details::assignment_rebasevec_elem_op_rtc_node<float,exprtk::details::sub_op<float>_> slot 2			yes
+0x142a85400	85	19	0	0				exprtk::details::assignment_op_node<float,exprtk::details::add_op<float>_> slot 2; exprtk::details::assignment_rebasevec_elem_op_rtc_node<float,exprtk::details::add_op<float>_> slot 2; exprtk::details::assignment_vec_celem_op_rtc_node<float,exprtk::details::add_op<float>_> slot 2; exprtk::details::assignment_rebasevec_elem_op_node<float,exprtk::details::add_op<float>_> slot 2			yes
+0x142a895b0	15	12	0	0				exprtk::details::vec_binop_vecval_node<float,exprtk::details::ne_op<float>_> slot 1; exprtk::details::vec_binop_vecval_node<float,exprtk::details::div_op<float>_> slot 1; exprtk::details::vec_binop_vecval_node<float,exprtk::details::or_op<float>_> slot 1; exprtk::details::vec_binop_vecval_node<float,exprtk::details::mul_op<float>_> slot 1			yes
+0x142a95a00	15	12	0	0				exprtk::details::swap_string_node<float> slot 1; exprtk::details::swap_string_node<float> slot 2			yes
+0x142a95a10	15	12	0	0				exprtk::details::swap_string_node<float> slot 3			yes
+0x142a95a20	15	12	0	0				exprtk::details::swap_string_node<float> slot 2			yes
+0x142a95a30	32	10	0	0				exprtk::details::swap_string_node<float> slot 1			yes
+0x142a95bd0	72	16	0	1		swaps two scalar floating-point values in place		exprtk::details::swap_generic_node<float> slot 2			yes
+0x142a95c20	9	10	55	1			0x50-byte two-interface factory: conditional +0x48 cache for a child reporting virtual type 0x11; Allocates memory; ExprTk two-operand node synthesizer: folds constant operands into a value node, logs ERR281 when validation fails	exprtk::details::str_sogens_node<float,exprtk::details::like_op<float>_> slot 1; exprtk::details::swap_vecvec_node<float> slot 1; exprtk::details::vec_binop_valvec_node<float,exprtk::details::add_op<float>_> slot 1; exprtk::details::vec_binop_vecval_node<float,exprtk::details::mod_op<float>_> slot 1	yes		yes
+0x142a95c30	12	10	0	1		Grows the qword vector		exprtk::details::assignment_rebasevec_celem_op_rtc_node<float,exprtk::details::mod_op<float>_> slot 1; exprtk::details::assignment_rebasevec_elem_op_rtc_node<float,exprtk::details::mod_op<float>_> slot 1; exprtk::details::swap_genstrings_node<float> slot 1; exprtk::details::assignment_vec_op_node<float,exprtk::details::add_op<float>_> slot 1			yes
+0x142a95c40	63	20	8	0			ExprTk two-operand node synthesizer: folds constant operands into a value node, logs ERR281 when validation fails; exprtk: exprtk.hpp:	exprtk::details::swap_generic_node<float> slot 5; exprtk::details::binary_node<float> slot 5	yes		yes
+0x142a95c90	61	15	0	1		Float binary-operation evaluator: arithmetic, comparisons, logic, decimal rounding and relative-tolerance equality		exprtk::details::binary_node<float> slot 2			yes
+0x142a95cd0	84	19	0	1		swaps two scalar floating-point values in place		exprtk::details::swap_node<float> slot 2			yes
+0x142a95d30	72	17	0	0				exprtk::details::uvouv_node<float> slot 2			yes
+0x142a95d80	81	23	12	0			Allocates a 0x38-byte wrapper with float +0x20 and optional object +0x28, marking non-0x11/0x12 types; Cleans up the collected handles; ExprTk binary-op node folder: folds a constant operand into the typed node or rebuilds it with a canonical class	exprtk::details::unary_vector_node<float,exprtk::details::d2r_op<float>_> slot 1; exprtk::details::unary_vector_node<float,exprtk::details::tan_op<float>_> slot 1; exprtk::details::unary_vector_node<float,exprtk::details::sinc_op<float>_> slot 1; exprtk::details::unary_vector_node<float,exprtk::details::cot_op<float>_> slot 1	yes		yes
+0x142a95de0	69	22	0	1		MSVC qword vector insertion growth: allocate geometrically and copy ranges around the inserted value		exprtk::details::unary_vector_node<float,exprtk::details::pos_op<float>_> slot 1; exprtk::details::cob_node<float,exprtk::details::lt_op<float>_> slot 1; exprtk::details::unary_vector_node<float,exprtk::details::log_op<float>_> slot 1; exprtk::details::cob_node<float,exprtk::details::nor_op<float>_> slot 1			yes
+0x142a95e30	6	9	0	0				exprtk::details::null_eq_node<float> slot 4			yes
+0x142a95e40	59	20	0	0				exprtk::details::null_eq_node<float> slot 2			yes
+0x142a95e90	37	17	1	0			exprtk: exprtk.hpp:	exprtk::details::cob_node<float,exprtk::details::lt_op<float>_> slot 5; exprtk::details::cob_node<float,exprtk::details::nor_op<float>_> slot 5; exprtk::details::cob_node<float,exprtk::details::mod_op<float>_> slot 5; exprtk::details::bov_node<float,exprtk::details::nand_op<float>_> slot 5	yes		yes
+0x142a95ec0	87	20	0	0				exprtk::details::vob_node<float,exprtk::details::xnor_op<float>_> slot 2			yes
+0x142a95f20	73	17	0	0				exprtk::details::vob_node<float,exprtk::details::xor_op<float>_> slot 2			yes
+0x142a95f70	57	17	0	0				exprtk::details::vob_node<float,exprtk::details::nor_op<float>_> slot 2			yes
+0x142a95fb0	57	17	0	0				exprtk::details::vob_node<float,exprtk::details::or_op<float>_> slot 2			yes
+0x142a95ff0	57	17	0	0				exprtk::details::vob_node<float,exprtk::details::nand_op<float>_> slot 2			yes
+0x142a96030	57	17	0	0				exprtk::details::vob_node<float,exprtk::details::and_op<float>_> slot 2			yes
+0x142a96070	57	15	0	0				exprtk::details::vob_node<float,exprtk::details::ne_op<float>_> slot 2			yes
+0x142a960b0	57	15	0	0				exprtk::details::vob_node<float,exprtk::details::eq_op<float>_> slot 2			yes
+0x142a960f0	55	15	0	0				exprtk::details::vob_node<float,exprtk::details::gte_op<float>_> slot 2			yes
+0x142a96130	55	15	0	0				exprtk::details::vob_node<float,exprtk::details::gt_op<float>_> slot 2			yes
+0x142a96170	51	15	0	0				exprtk::details::vob_node<float,exprtk::details::lte_op<float>_> slot 2			yes
+0x142a961b0	51	15	0	0				exprtk::details::vob_node<float,exprtk::details::lt_op<float>_> slot 2			yes
+0x142a961f0	40	11	0	1		thunk to Scalar float power function (powf) with negative-base parity checks and SSE/FMA evaluation paths		exprtk::details::vob_node<float,exprtk::details::pow_op<float>_> slot 2			yes
+0x142a96220	40	13	0	1		thunk to fmodf		exprtk::details::vob_node<float,exprtk::details::mod_op<float>_> slot 2			yes
+0x142a96250	40	12	0	0				exprtk::details::vob_node<float,exprtk::details::div_op<float>_> slot 2			yes
+0x142a96280	33	12	0	0				exprtk::details::vob_node<float,exprtk::details::mul_op<float>_> slot 2			yes
+0x142a962b0	40	12	0	0				exprtk::details::vob_node<float,exprtk::details::sub_op<float>_> slot 2			yes
+0x142a962e0	33	12	0	0				exprtk::details::vob_node<float,exprtk::details::add_op<float>_> slot 2			yes
+0x142a96310	84	24	0	0				exprtk::details::bov_node<float,exprtk::details::xnor_op<float>_> slot 2			yes
+0x142a96370	76	17	0	0				exprtk::details::bov_node<float,exprtk::details::xor_op<float>_> slot 2			yes
+0x142a963c0	60	17	0	0				exprtk::details::bov_node<float,exprtk::details::nor_op<float>_> slot 2			yes
+0x142a96400	60	17	0	0				exprtk::details::bov_node<float,exprtk::details::or_op<float>_> slot 2			yes
+0x142a96440	60	17	0	0				exprtk::details::bov_node<float,exprtk::details::nand_op<float>_> slot 2			yes
+0x142a96480	60	17	0	0				exprtk::details::bov_node<float,exprtk::details::and_op<float>_> slot 2			yes
+0x142a964c0	50	17	0	0				exprtk::details::bov_node<float,exprtk::details::ne_op<float>_> slot 2			yes
+0x142a96500	50	17	0	0				exprtk::details::bov_node<float,exprtk::details::eq_op<float>_> slot 2			yes
+0x142a96540	48	17	0	0				exprtk::details::bov_node<float,exprtk::details::gte_op<float>_> slot 2			yes
+0x142a96570	48	17	0	0				exprtk::details::bov_node<float,exprtk::details::gt_op<float>_> slot 2			yes
+0x142a965a0	52	17	0	0				exprtk::details::bov_node<float,exprtk::details::lte_op<float>_> slot 2			yes
+0x142a965e0	52	17	0	0				exprtk::details::bov_node<float,exprtk::details::lt_op<float>_> slot 2			yes
+0x142a96620	34	11	0	1		thunk to Scalar float power function (powf) with negative-base parity checks and SSE/FMA evaluation paths		exprtk::details::bov_node<float,exprtk::details::pow_op<float>_> slot 2			yes
+0x142a96650	34	15	0	1		thunk to fmodf		exprtk::details::bov_node<float,exprtk::details::mod_op<float>_> slot 2			yes
+0x142a96680	30	14	0	0				exprtk::details::bov_node<float,exprtk::details::div_op<float>_> slot 2			yes
+0x142a966a0	30	14	0	0				exprtk::details::bov_node<float,exprtk::details::mul_op<float>_> slot 2			yes
+0x142a966c0	30	14	0	0				exprtk::details::bov_node<float,exprtk::details::sub_op<float>_> slot 2			yes
+0x142a966e0	30	14	0	0				exprtk::details::bov_node<float,exprtk::details::add_op<float>_> slot 2			yes
+0x142a96700	9	10	0	0				exprtk::details::cob_node<float,exprtk::details::lt_op<float>_> slot 9; exprtk::details::cob_node<float,exprtk::details::nor_op<float>_> slot 9; exprtk::details::cob_node<float,exprtk::details::mod_op<float>_> slot 9; exprtk::details::cob_node<float,exprtk::details::add_op<float>_> slot 9			yes
+0x142a96710	6	10	0	0				exprtk::details::cob_node<float,exprtk::details::lt_op<float>_> slot 8; exprtk::details::cob_node<float,exprtk::details::nor_op<float>_> slot 8; exprtk::details::cob_node<float,exprtk::details::mod_op<float>_> slot 8; exprtk::details::cob_node<float,exprtk::details::add_op<float>_> slot 8			yes
+0x142a96720	84	20	0	0				exprtk::details::cob_node<float,exprtk::details::xnor_op<float>_> slot 2			yes
+0x142a96780	70	17	0	0				exprtk::details::cob_node<float,exprtk::details::xor_op<float>_> slot 2			yes
+0x142a967d0	54	17	0	0				exprtk::details::cob_node<float,exprtk::details::nor_op<float>_> slot 2			yes
+0x142a96810	54	17	0	0				exprtk::details::cob_node<float,exprtk::details::or_op<float>_> slot 2			yes
+0x142a96850	54	17	0	0				exprtk::details::cob_node<float,exprtk::details::nand_op<float>_> slot 2			yes
+0x142a96890	54	17	0	0				exprtk::details::cob_node<float,exprtk::details::and_op<float>_> slot 2			yes
+0x142a968d0	54	15	0	0				exprtk::details::cob_node<float,exprtk::details::ne_op<float>_> slot 2			yes
+0x142a96910	54	15	0	0				exprtk::details::cob_node<float,exprtk::details::eq_op<float>_> slot 2			yes
+0x142a96950	52	15	0	0				exprtk::details::cob_node<float,exprtk::details::gte_op<float>_> slot 2; exprtk::details::boc_node<float,exprtk::details::lte_op<float>_> slot 2			yes
+0x142a96990	52	15	0	0				exprtk::details::cob_node<float,exprtk::details::gt_op<float>_> slot 2; exprtk::details::boc_node<float,exprtk::details::lt_op<float>_> slot 2			yes
+0x142a969d0	48	15	0	0				exprtk::details::cob_node<float,exprtk::details::lte_op<float>_> slot 2; exprtk::details::boc_node<float,exprtk::details::gte_op<float>_> slot 2			yes
+0x142a96a00	48	15	0	0				exprtk::details::cob_node<float,exprtk::details::lt_op<float>_> slot 2; exprtk::details::boc_node<float,exprtk::details::gt_op<float>_> slot 2			yes
+0x142a96a30	37	11	0	1		thunk to Scalar float power function (powf) with negative-base parity checks and SSE/FMA evaluation paths		exprtk::details::cob_node<float,exprtk::details::pow_op<float>_> slot 2			yes
+0x142a96a60	37	13	0	1		thunk to fmodf		exprtk::details::cob_node<float,exprtk::details::mod_op<float>_> slot 2			yes
+0x142a96a90	37	12	0	0				exprtk::details::cob_node<float,exprtk::details::sub_op<float>_> slot 2			yes
+0x142a96ac0	30	12	0	0				exprtk::details::cob_node<float,exprtk::details::add_op<float>_> slot 2; exprtk::details::boc_node<float,exprtk::details::add_op<float>_> slot 2			yes
+0x142a96ae0	37	12	0	0				exprtk::details::cob_node<float,exprtk::details::div_op<float>_> slot 2			yes
+0x142a96b10	30	12	0	0				exprtk::details::cob_node<float,exprtk::details::mul_op<float>_> slot 2; exprtk::details::boc_node<float,exprtk::details::mul_op<float>_> slot 2			yes
+0x142a96b30	84	22	0	0				exprtk::details::boc_node<float,exprtk::details::xnor_op<float>_> slot 2			yes
+0x142a96b90	76	15	0	0				exprtk::details::boc_node<float,exprtk::details::xor_op<float>_> slot 2			yes
+0x142a96be0	60	15	0	0				exprtk::details::boc_node<float,exprtk::details::nor_op<float>_> slot 2			yes
+0x142a96c20	60	15	0	0				exprtk::details::boc_node<float,exprtk::details::or_op<float>_> slot 2			yes
+0x142a96c60	60	15	0	0				exprtk::details::boc_node<float,exprtk::details::nand_op<float>_> slot 2			yes
+0x142a96ca0	60	15	0	0				exprtk::details::boc_node<float,exprtk::details::and_op<float>_> slot 2			yes
+0x142a96ce0	50	15	0	0				exprtk::details::boc_node<float,exprtk::details::ne_op<float>_> slot 2			yes
+0x142a96d20	50	15	0	0				exprtk::details::boc_node<float,exprtk::details::eq_op<float>_> slot 2			yes
+0x142a96d60	34	11	0	1		thunk to Scalar float power function (powf) with negative-base parity checks and SSE/FMA evaluation paths		exprtk::details::boc_node<float,exprtk::details::pow_op<float>_> slot 2			yes
+0x142a96d90	34	13	0	1		thunk to fmodf		exprtk::details::boc_node<float,exprtk::details::mod_op<float>_> slot 2			yes
+0x142a96dc0	30	12	0	0				exprtk::details::boc_node<float,exprtk::details::div_op<float>_> slot 2			yes
+0x142a96de0	30	12	0	0				exprtk::details::boc_node<float,exprtk::details::sub_op<float>_> slot 2			yes
+0x142a96e00	9	10	5	1			ExprTk float addition node factory: bind both operands, set tag flags, and invoke the secondary interface; ExprTk float division node factory: bind both operands, set tag flags, and invoke the secondary interface; ExprTk float multiplication node factory: bind both operands, set tag flags, and invoke the secondary interface		yes		
+0x142a96e10	12	10	0	1		Grows the qword vector		exprtk::details::binary_ext_node<float,exprtk::details::gte_op<float>_> slot 1; exprtk::details::binary_ext_node<float,exprtk::details::div_op<float>_> slot 1; exprtk::details::binary_ext_node<float,exprtk::details::lt_op<float>_> slot 1; exprtk::details::binary_ext_node<float,exprtk::details::mod_op<float>_> slot 1			yes
+0x142a96e20	15	9	0	0				exprtk::details::binary_ext_node<float,exprtk::details::gte_op<float>_> slot 3; exprtk::details::binary_ext_node<float,exprtk::details::div_op<float>_> slot 3; exprtk::details::binary_ext_node<float,exprtk::details::lt_op<float>_> slot 3; exprtk::details::binary_ext_node<float,exprtk::details::mod_op<float>_> slot 3			yes
+0x142a96e30	111	23	0	0				exprtk::details::binary_ext_node<float,exprtk::details::xnor_op<float>_> slot 2			yes
+0x142a96ea0	92	20	0	0				exprtk::details::binary_ext_node<float,exprtk::details::xor_op<float>_> slot 2			yes
+0x142a96f00	76	20	0	0				exprtk::details::binary_ext_node<float,exprtk::details::nor_op<float>_> slot 2			yes
+0x142a96f50	76	20	0	0				exprtk::details::binary_ext_node<float,exprtk::details::or_op<float>_> slot 2			yes
+0x142a96fa0	76	20	0	0				exprtk::details::binary_ext_node<float,exprtk::details::nand_op<float>_> slot 2			yes
+0x142a96ff0	76	20	0	0				exprtk::details::binary_ext_node<float,exprtk::details::and_op<float>_> slot 2			yes
+0x142a97040	77	18	0	0				exprtk::details::binary_ext_node<float,exprtk::details::ne_op<float>_> slot 2			yes
+0x142a97090	77	18	0	0				exprtk::details::binary_ext_node<float,exprtk::details::eq_op<float>_> slot 2			yes
+0x142a970e0	75	18	0	0				exprtk::details::binary_ext_node<float,exprtk::details::gte_op<float>_> slot 2			yes

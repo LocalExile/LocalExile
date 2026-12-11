@@ -1,0 +1,401 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslots	reachable	literal	slot
+0x142c70730	34	13	19	2		std::runtime_error constructor: copies an owning message with __std_exception_copy; throws a C++ exception: fills the exception record and raises it through RaiseException	':Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday' frees the CRT block; 'bad locale name' frees the CRT block; Add selected C locale categories and retain the resolved locale name		yes		
+0x142c70754	8	9	0	0	bad function call			std::bad_function_call slot 1		yes	yes
+0x142c7075c	121	31	1	2		owned C-string assignment: keeps an identical pointer or allocates and copies through the first NUL			yes		
+0x142c70860	92	25	0	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::locale::_Locimp slot 0			yes
+0x142c708bc	56	25	42	1		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator	Frees the CRT block; time formatter: locale-facet put() into a stream buffer; throws 'failed to format time' on failure		yes		
+0x142c708f4	8	9	26	0					yes		
+0x142c709f0	123	30	1	4		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine			yes		
+0x142c70a6c	105	30	16	2		owned C-string assignment: keeps an identical pointer or allocates and copies through the first NUL	':Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday' frees the CRT block; 'bad locale name' frees the CRT block; Frees the CRT block		yes		
+0x142c70ad8	25	17	17	1			':Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday' frees the CRT block; 'bad locale name' frees the CRT block; Frees the CRT block		yes		
+0x142c70af4	49	26	2	2		thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator	Locale copy constructor: clones implementation, installs optional facet and resets category/name state; Parses '[Category]' section headers and 'key = value' settings from the stream, reporting 'Line N: ...' error lines		yes		
+0x142c70b28	46	27	5	2		std::locale::_Locimp constructor: initialize reference count, flags and a heap copy of the wildcard name; thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator	Builds the byte buffer; Constructs a UI element; Locked global locale getter: create the C locale on first use and optionally acquire another reference		yes		
+0x142c70b58	50	14	1	1			Locked global locale getter: create the C locale on first use and optionally acquire another reference		yes		
+0x142c70b8c	36	12	2	1		Locked global locale getter: create the C locale on first use and optionally acquire another reference	duration text formatter: puts the {sec,min,hour} struct through the locale time_put and widens the narrow result at +0x8		yes		
+0x142c70bb0	58	23	1	1					yes		
+0x142c70c28	9	10	1	1			InitOnce-protected global accessor with thread-safe static cleanup registration and fatal failure paths		yes		
+0x142c70c34	113	25	2	2		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Wide basic_ios initialization: stores buffer at +0x48, clears tie +0x50 and sets badbit for a null buffer; basic_ios initializer: attaches buffer at +0x48, clears tie and sets badbit for a null buffer		yes		
+0x142c70e90	40	18	3	0	address family not supported		iostream error-category message: 1 yields 'iostream stream error', other codes the system error text; std::future_error message: 'broken promise', 'future already retrieved', 'promise already satisfied', 'no state'		yes	yes	
+0x142c70eb8	34	18	1	0					yes		
+0x142c70edc	48	20	1	1					yes		
+0x142c70f0c	44	10	1	1					yes		
+0x142c70f38	116	29	3	1					yes		
+0x142c71394	124	34	8	2		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Locale wide-to-multibyte range conversion: advance cursors and return ok, partial, or error; Runs the stack cookie check; Wide-to-multibyte range conversion: advances input/output cursors, returns partial or error when conversion stops		yes		
+0x142c7157c	121	29	3	1					yes		
+0x142c716dc	52	27	6	3			'bad locale name' frees the CRT block; C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale; Install category-selected locale facets by construction or reuse from a source locale		yes		
+0x142c71e90	17	11	1	0			'Usage:' handler		yes		
+0x142c71ea4	18	11	6	0			Account features shop item ctor: builds the bordered icon and falls back to MissingImage when the art handle is empty; Download progress bar updater: percent, localized speed word and done/total, throttled to 250 ms; Stat description text builder: reads active_skill_gem_stat_descriptions.txt and formats the stat's description		yes		
+0x142c71eb8	18	11	10	0			'Usage:' handler; 'mesh: 0x' reports through the event bus; Builds the byte buffer		yes		
+0x142c721b4	86	23	1	3		Add selected C locale categories and retain the resolved locale name; owned C-string assignment: keeps an identical pointer or allocates and copies through the first NUL	'bad locale name' frees the CRT block		yes		
+0x142c72700	92	27	6	2			':Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday' frees the CRT block; Allocates memory; C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale		yes		
+0x142c728f4	39	17	1	2	invalid random_device value	builds an exception object holding the message and raises it through the C++ throw path			yes	yes	
+0x142c72a34	32	19	2	1			directory enumeration open: appends wildcard, skips dot entries and maps empty-directory errors		yes		
+0x142c72a54	30	18	3	2			wide-path row acquisition: replaces shared output on success and returns zero for status 0x12		yes		
+0x142c72a74	113	28	1	4			directory enumeration open: appends wildcard, skips dot entries and maps empty-directory errors		yes		
+0x142c73094	38	19	2	1			Crypto++: [SHADER] Failed to open file; Crypto++: [SHADER] Failed to rename file		yes		
+0x142c732ec	92	24	1	3		MSVC _Mtx_lock: invokes the CRT mutex-lock backend without a timeout; counted lock release: decrements the count at +0x4c and unlocks at +0x10 when it reaches zero; indexed error throw helper: select table-driven error data, construct an exception, and throw it	'out of memory in 'new'' raises a C++ exception		yes		
+0x142c73438	39	18	1	1					yes		
+0x142c73460	15	12	1	0					yes		
+0x142c73480	58	18	1	2					yes		
+0x142c75324	54	30	1	0					yes		
+0x142c75398	50	24	1	1		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			yes		
+0x142c79450	111	23	3	2		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks; wide-string storage teardown: frees above capacity 7 and resets length, inline terminator and capacity	Raises the invalid-parameter failure; Wide monetary parser: converts patterned currency input to a signed narrow digit string; Wide-string format expander: pads a virtual filler to a field width and substitutes space/$/+/v/x in a 4-byte format		yes		
+0x142c79548	103	18	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::_Mpunct<unsigned_short> slot 0; std::moneypunct<unsigned_short,0> slot 0; std::moneypunct<unsigned_short,1> slot 0			yes
+0x142c795b0	103	18	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::_Mpunct<wchar_t> slot 0; std::moneypunct<wchar_t,0> slot 0; std::moneypunct<wchar_t,1> slot 0			yes
+0x142c79618	43	13	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::codecvt<unsigned_short,char,_Mbstatet> slot 0			yes
+0x142c79644	76	15	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::collate<unsigned_short> slot 0			yes
+0x142c79690	92	18	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::ctype<unsigned_short> slot 0			yes
+0x142c796ec	43	13	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::messages<wchar_t> slot 0; std::money_get<wchar_t,std::istreambuf_iterator<wchar_t,std::char_traits<wchar_t>_>_> slot 0; std::money_put<wchar_t,std::ostreambuf_iterator<wchar_t,std::char_traits<wchar_t>_>_> slot 0; std::num_get<unsigned_short,std::istreambuf_iterator<unsigned_short,std::char_traits<unsigned_short>_>_> slot 0			yes
+0x142c79718	94	17	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::numpunct<unsigned_short> slot 0			yes
+0x142c79778	94	20	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::time_get<unsigned_short,std::istreambuf_iterator<unsigned_short,std::char_traits<unsigned_short>_>_> slot 0			yes
+0x142c797d8	76	18	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::time_put<unsigned_short,std::ostreambuf_iterator<unsigned_short,std::char_traits<unsigned_short>_>_> slot 0			yes
+0x142c79824	76	17	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::time_put<wchar_t,std::ostreambuf_iterator<wchar_t,std::char_traits<wchar_t>_>_> slot 0			yes
+0x142c7d0e8	103	42	2	1					yes		
+0x142c806bc	66	29	0	1				std::collate<unsigned_short> slot 3			yes
+0x142c80700	72	28	0	1		wide-string range constructor: keeps seven code units inline, otherwise allocates, copies and terminates		std::numpunct<unsigned_short> slot 6; std::_Mpunct<unsigned_short> slot 6; std::moneypunct<unsigned_short,0> slot 6; std::moneypunct<unsigned_short,1> slot 6			yes
+0x142c80748	60	22	0	1		wstring assign from a wide literal: keeps up to 7 characters inline, otherwise allocates and copies		std::_Mpunct<wchar_t> slot 6; std::moneypunct<wchar_t,0> slot 6; std::moneypunct<wchar_t,1> slot 6			yes
+0x142c80784	61	23	0	1		MSVC wide-string constructor from a counted terminated span: inline up to seven characters, otherwise allocate		std::messages<unsigned_short> slot 4			yes
+0x142c807c4	61	21	0	1		wide-string construction from a counted buffer: inline through 7 characters, otherwise aligned heap allocation		std::messages<wchar_t> slot 4			yes
+0x142c80dd8	125	33	0	1		Runs the stack cookie check		std::num_get<unsigned_short,std::istreambuf_iterator<unsigned_short,std::char_traits<unsigned_short>_>_> slot 11			yes
+0x142c82a40	89	26	0	1				std::time_get<unsigned_short,std::istreambuf_iterator<unsigned_short,std::char_traits<unsigned_short>_>_> slot 7			yes
+0x142c82d68	89	26	0	1				std::time_get<unsigned_short,std::istreambuf_iterator<unsigned_short,std::char_traits<unsigned_short>_>_> slot 6			yes
+0x142c82ed8	59	22	0	1		byte-string buffer constructor: keeps lengths up to 15 inline, otherwise allocates, copies and adds a zero terminator		std::_Mpunct<wchar_t> slot 5; std::moneypunct<wchar_t,0> slot 5; std::moneypunct<wchar_t,1> slot 5; std::numpunct<unsigned_short> slot 5			yes
+0x142c82f14	17	18	0	1				std::collate<unsigned_short> slot 5			yes
+0x142c83074	82	25	0	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word		std::ctype<unsigned_short> slot 14			yes
+0x142c8315c	9	10	0	0				std::_Mpunct<wchar_t> slot 11; std::moneypunct<wchar_t,0> slot 11; std::moneypunct<wchar_t,1> slot 11; std::_Mpunct<unsigned_short> slot 11			yes
+0x142c83168	72	28	0	1		wide-string range constructor: keeps seven code units inline, otherwise allocates, copies and terminates		std::_Mpunct<unsigned_short> slot 8; std::moneypunct<unsigned_short,0> slot 8; std::moneypunct<unsigned_short,1> slot 8			yes
+0x142c831b0	60	22	0	1		wstring assign from a wide literal: keeps up to 7 characters inline, otherwise allocates and copies		std::_Mpunct<wchar_t> slot 8; std::moneypunct<wchar_t,0> slot 8; std::moneypunct<wchar_t,1> slot 8			yes
+0x142c831ec	4	9	0	0				std::messages<wchar_t> slot 3; std::messages<unsigned_short> slot 3; std::messages<char> slot 3; pDNameNode slot 1			yes
+0x142c83330	9	10	0	0				std::_Mpunct<wchar_t> slot 10; std::moneypunct<wchar_t,0> slot 10; std::moneypunct<wchar_t,1> slot 10; std::_Mpunct<unsigned_short> slot 10			yes
+0x142c8333c	72	28	0	1		wide-string range constructor: keeps seven code units inline, otherwise allocates, copies and terminates		std::numpunct<unsigned_short> slot 7; std::_Mpunct<unsigned_short> slot 7; std::moneypunct<unsigned_short,0> slot 7; std::moneypunct<unsigned_short,1> slot 7			yes
+0x142c83384	60	22	0	1		wstring assign from a wide literal: keeps up to 7 characters inline, otherwise allocates and copies		std::_Mpunct<wchar_t> slot 7; std::moneypunct<wchar_t,0> slot 7; std::moneypunct<wchar_t,1> slot 7			yes
+0x142c85130	97	26	0	1				std::ctype<unsigned_short> slot 5			yes
+0x142c85194	97	27	0	1				std::ctype<unsigned_short> slot 6			yes
+0x142c851f8	72	18	0	1				std::ctype<unsigned_short> slot 7			yes
+0x142c85240	72	18	0	1				std::ctype<unsigned_short> slot 9			yes
+0x142c854f0	68	27	0	1		Reads the CRT errno		std::ctype<unsigned_short> slot 12			yes
+0x142c85534	120	40	0	1		Reads the CRT errno		std::ctype<unsigned_short> slot 11			yes
+0x142c86508	103	18	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::_Mpunct<char> slot 0; std::moneypunct<char,0> slot 0; std::moneypunct<char,1> slot 0			yes
+0x142c86570	94	19	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		std::time_get<char,std::istreambuf_iterator<char,std::char_traits<char>_>_> slot 0			yes
+0x142c88ec8	59	22	0	1		byte-string buffer constructor: keeps lengths up to 15 inline, otherwise allocates, copies and adds a zero terminator		std::_Mpunct<char> slot 6; std::moneypunct<char,0> slot 6; std::moneypunct<char,1> slot 6			yes
+0x142c88f04	4	9	0	0				std::_Mpunct<char> slot 3; std::moneypunct<char,0> slot 3; std::moneypunct<char,1> slot 3			yes
+0x142c88f08	61	21	0	1		string construction from pointer and length; inline through 15, heap copy includes terminator		std::messages<char> slot 4			yes
+0x142c8a0a4	89	25	0	1				std::time_get<char,std::istreambuf_iterator<char,std::char_traits<char>_>_> slot 7			yes
+0x142c8a3bc	89	25	0	1				std::time_get<char,std::istreambuf_iterator<char,std::char_traits<char>_>_> slot 6			yes
+0x142c8a52c	59	22	0	1		byte-string buffer constructor: keeps lengths up to 15 inline, otherwise allocates, copies and adds a zero terminator		std::_Mpunct<char> slot 8; std::moneypunct<char,0> slot 8; std::moneypunct<char,1> slot 8			yes
+0x142c8a568	59	22	0	1		byte-string buffer constructor: keeps lengths up to 15 inline, otherwise allocates, copies and adds a zero terminator		std::_Mpunct<char> slot 7; std::moneypunct<char,0> slot 7; std::moneypunct<char,1> slot 7			yes
+0x142c8ac9c	4	9	0	0				std::_Mpunct<char> slot 4; std::moneypunct<char,0> slot 4; std::moneypunct<char,1> slot 4			yes
+0x142c8ae2c	97	23	3	1					yes		
+0x142c8ae90	57	41	1	1					yes		
+0x142c8aecc	58	24	1	4					yes		
+0x142c8b02c	36	23	1	1					yes		
+0x142c8b050	41	18	1	2					yes		
+0x142c8b07c	58	27	1	2			atexit registration: registers the handler and returns 0 on success or -1 on failure		yes		
+0x142c8b0d0	43	13	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		type_info slot 0			yes
+0x142c8b16c	102	25	1	2			MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH		yes		
+0x142c8b1e4	115	27	76	1			0x58-byte message copy factory: copies id and flags plus two 0x18-byte elements at +0x18; 0x610-byte copy factory with u16 at +8 and delegated member copy at +0x10; Allocates aligned memory		yes		
+0x142c8b608	14	12	1	0					yes		
+0x142c8b904	91	23	4	1		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			yes		
+0x142c8b9f0	52	22	2	3					yes		
+0x142c8baf8	20	10	10	1			'0123456789abcdefABCDEF:.' runs the stack cookie check; 'host:%s' frees the CRT block; Find an unexpired name by case-insensitive exact or dot-suffix match, pruning expired list entries		yes		
+0x142c8bbac	109	27	1	3					yes		
+0x142c8bc1c	113	33	1	3					yes		
+0x142c8bd10	12	14	3	0					yes		
+0x142c8bd1c	8	12	2	0			CRT fail-fast bridge: invokes int 0x29 or builds a fatal-app-exit exception for the Windows unhandled filter; CRT report-fault helper: captures and unwinds context, then calls UnhandledExceptionFilter		yes		
+0x142c8be6c	58	23	1	2		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table			yes		
+0x142c8beb0	81	22	2	1					yes		
+0x142c8bf04	14	12	1	0					yes		
+0x142c8c01c	6	9	1	0					yes		
+0x142c8c024	27	15	1	2					yes		
+0x142c8c040	12	9	1	0					yes		
+0x142c8c04c	8	9	1	0					yes		
+0x142c8c054	8	9	1	0					yes		
+0x142c8c05c	60	18	1	1					yes		
+0x142c8c3d0	103	27	1	2		'unable to allocate memory (%zu bytes)\n' fills memory	'unable to allocate memory (%zu bytes)\n' fills memory		yes		
+0x142c8c440	38	18	3	1		'unable to allocate memory (%zu bytes)\n' fills memory	'unable to allocate memory (%zu bytes)\n' fills memory; aligned allocation: takes the per-thread heap and the size and hands them to the aligned allocator		yes		
+0x142c8c650	79	18	5	1		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table			yes		
+0x142c8c6a0	120	69	1	0			unlinks via +0xe0 and frees a node, skipping null, a global sentinel and the owner's +0x10 node		yes		
+0x142c8c990	54	15	1	0					yes		
+0x142c8c9d0	93	16	1	2		'out of memory in 'new'' raises a C++ exception; MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH			yes		
+0x142c8cc50	79	25	2	1			Heap allocation with offset alignment: overallocate, adjust the result, and mark shifted blocks		yes		
+0x142c8d030	47	22	2	0			'page with tag %u cannot be reclaimed by a heap with the same tag (using heap tag %u instead)\n' handler		yes		
+0x142c8d390	41	17	2	1					yes		
+0x142c8d3c0	9	10	4	1			OpenSSL: could not allocate contiguous huge OS page %zu at %p\n		yes		
+0x142c8d3d0	123	25	1	2		unlinks via +0xe0 and frees a node, skipping null, a global sentinel and the owner's +0x10 node	thread-local allocator teardown: resets TLS and caches or releases per-thread metadata		yes		
+0x142c8d730	125	32	2	2		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	Frees memory		yes		
+0x142c8d7b0	18	10	2	1			'unable to allocate memory (%zu bytes)\n' fills memory; thread-local allocator teardown: resets TLS and caches or releases per-thread metadata		yes		
+0x142c8d9c0	61	16	4	2		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH	'unable to allocate memory (%zu bytes)\n' fills memory; clears 0x1058-byte global and context +0x3b8 blocks; initializes cached sample and sample delta; unlinks via +0xe0 and frees a node, skipping null, a global sentinel and the owner's +0x10 node		yes		
+0x142c8da00	23	22	1	0			'mimalloc_' handler		yes		
+0x142c8da20	90	13	2	0					yes		
+0x142c8da80	29	13	5	1			'mimalloc: error:' allocates memory; 'mimalloc: warning:' allocates memory; 'mimalloc:' handler		yes		
+0x142c8daa0	78	31	1	0			'mimalloc_' handler		yes		
+0x142c8daf0	59	26	1	0			'mimalloc_' handler		yes		
+0x142c8db30	26	20	2	0			Atomically reserves a slice of a 0x4000-byte global buffer and copies a bounded input prefix into it		yes		
+0x142c8db50	31	20	4	0			'mimalloc: error:' allocates memory; 'mimalloc: warning:' allocates memory; 'mimalloc:' handler		yes		
+0x142c8db70	21	12	1	0			'mimalloc_' handler		yes		
+0x142c8e570	18	9	3	0			thread-local allocator teardown: resets TLS and caches or releases per-thread metadata; unlinks via +0xe0 and frees a node, skipping null, a global sentinel and the owner's +0x10 node		yes		
+0x142c8ee60	40	18	6	0			'mimalloc: error:' allocates memory; 'mimalloc: warning:' allocates memory; 'mimalloc:' allocates memory		yes		
+0x142c8ee90	29	11	6	0			'mimalloc: error:' allocates memory; 'mimalloc: warning:' allocates memory; 'mimalloc:' allocates memory		yes		
+0x142c8eeb0	66	15	13	1		'mimalloc_' handler	'cannot reset OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' handler; 'process init: 0x%zx\n' handler; 'trying to free an already freed arena block: %p, size %zu\n' handler		yes		
+0x142c8ef00	102	26	5	1		'mimalloc_' handler	'process init: 0x%zx\n' handler; 'unable to allocate memory (%zu bytes)\n' fills memory; Fills memory		yes		
+0x142c8ef70	117	37	1	1		'mimalloc_' handler			yes		
+0x142c8eff0	76	18	12	1		'mimalloc_' handler	'cannot reset OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' handler; 'internal error: failed to visit all abandoned segments due to failure to acquire the visitor lock' handler; 'malloc is redirected.\n' handler		yes		
+0x142c8f040	85	35	1	0			'mimalloc_' handler		yes		
+0x142c8f630	53	18	1	2		'cannot reset OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' handler	unlinks via +0xe0 and frees a node, skipping null, a global sentinel and the owner's +0x10 node		yes		
+0x142c8f670	102	20	2	2					yes		
+0x142c8f830	12	10	1	1					yes		
+0x142c92170	83	15	4	0			'unable to allocate memory (%zu bytes)\n' fills memory; Frees memory		yes		
+0x142c92640	65	15	3	2			Frees memory		yes		
+0x142c92690	33	18	1	1					yes		
+0x142c927e0	87	17	3	2			Frees memory		yes		
+0x142c92a30	109	24	2	2			'page with tag %u cannot be reclaimed by a heap with the same tag (using heap tag %u instead)\n' handler		yes		
+0x142c92b80	124	41	1	1					yes		
+0x142c92c00	67	20	2	2			Returns a block to the region's +0x18 free list and decrements its +0x20 allocation count		yes		
+0x142c92ce0	91	28	4	0					yes		
+0x142c92e90	98	18	2	1					yes		
+0x142c93070	109	30	1	1					yes		
+0x142c930e0	101	25	2	0			Thread-local free-list allocator: obtain a block and replenish cached lists		yes		
+0x142c937f0	99	20	2	1			'unable to allocate memory (%zu bytes)\n' fills memory		yes		
+0x142c93860	89	21	1	1					yes		
+0x142c93960	96	23	1	2			Frees memory		yes		
+0x142c93b80	8	9	1	0			Fills memory		yes		
+0x142c93b90	34	13	1	1		empty `ret` (no-op slot)	unlinks via +0xe0 and frees a node, skipping null, a global sentinel and the owner's +0x10 node		yes		
+0x142c93bc0	34	15	6	0			'mimalloc: error:' allocates memory; 'mimalloc: warning:' allocates memory; 'mimalloc:' handler		yes		
+0x142c93bf0	8	9	7	0			'cannot reset OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' handler; 'mimalloc_' handler; 'trying to free an already freed arena block: %p, size %zu\n' handler		yes		
+0x142c93c00	103	30	3	1		'unable to free OS memory (error: %d (0x%x), size: 0x%zx bytes, address: %p)\n' handler	Frees memory		yes		
+0x142c94050	10	9	12	0			'mimalloc: error:' allocates memory; 'mimalloc: warning:' allocates memory; 'mimalloc:' handler		yes		
+0x142c94270	48	22	1	3		'process init: 0x%zx\n' handler; OpenSSL: unable to allocate thread local heap metadata (%zu bytes)\n			yes		
+0x142c94340	7	10	1	1		'unable to use secure randomness\n' handler	constructs owner-linked state from a 0xc00-byte template and initializes three derived pointers		yes		
+0x142c94400	17	13	1	1		'unable to use secure randomness\n' handler	'malloc is redirected.\n' handler		yes		
+0x142c94ec0	39	13	3	1			'page with tag %u cannot be reclaimed by a heap with the same tag (using heap tag %u instead)\n' handler		yes		
+0x142c95220	33	16	2	0					yes		
+0x142c952e0	48	18	3	2		'internal error: failed to visit all abandoned segments due to failure to acquire the OS visitor lock' handler; 'internal error: failed to visit all abandoned segments due to failure to acquire the visitor lock' handler	'page with tag %u cannot be reclaimed by a heap with the same tag (using heap tag %u instead)\n' handler		yes		
+0x142c95510	8	10	3	1			Frees memory		yes		
+0x142c965a0	26	10	1	1		'failed to reserve %zu GiB huge pages\n' handler	'process init: 0x%zx\n' handler		yes		
+0x142c96b00	26	10	1	1		'(in large os pages)' handler	'process init: 0x%zx\n' handler		yes		
+0x142c96c80	30	14	1	1			OpenSSL: could not allocate contiguous huge OS page %zu at %p\n		yes		
+0x142c96cb0	69	19	1	1			OpenSSL: could not allocate contiguous huge OS page %zu at %p\n		yes		
+0x142c96d00	33	16	12	0			'allocation request is too large (%zu bytes)\n' frees memory; 'cannot commit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' fills memory; 'cannot commit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' handler		yes		
+0x142c96d30	8	10	17	1			'cannot commit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' fills memory; 'cannot decommit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' handler; 'page with tag %u cannot be reclaimed by a heap with the same tag (using heap tag %u instead)\n' handler		yes		
+0x142c96d50	52	14	1	2		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	thread-local allocator teardown: resets TLS and caches or releases per-thread metadata		yes		
+0x142c96d90	56	17	1	2		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table			yes		
+0x142c981d0	102	54	1	0					yes		
+0x142c98820	91	19	1	4		heap statistics report: emits memory, segment/page and thread counters, leak-status checks and process timings; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	thread-local allocator teardown: resets TLS and caches or releases per-thread metadata		yes		
+0x142c98940	15	12	1	0			'malloc is redirected.\n' handler		yes		
+0x142c98c00	112	20	5	2			clears 0x1058-byte global and context +0x3b8 blocks; initializes cached sample and sample delta; heap statistics report: emits memory, segment/page and thread counters, leak-status checks and process timings		yes		
+0x142c98c70	49	20	3	1			'cannot commit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' fills memory; 'cannot commit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' handler		yes		
+0x142c98cb0	48	20	2	1			'cannot decommit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' handler		yes		
+0x142c993b0	45	19	3	1			'cannot reset OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' handler		yes		
+0x142c9a460	8	9	1	0					yes		
+0x142c9a470	8	9	1	0					yes		
+0x142c9a480	12	10	1	1		OpenSSL: large page support that binds the kernel32 large-page and NUMA entry points	'process init: 0x%zx\n' handler		yes		
+0x142c9a490	22	15	1	0			OpenSSL: large page privilege helper that enables SeLockMemoryPrivilege		yes		
+0x142c9a560	111	29	3	3	using %zd numa regions\n	'mimalloc:' allocates memory	'failed to reserve %zu GiB huge pages\n' handler; heap statistics report: emits memory, segment/page and thread counters, leak-status checks and process timings		yes	yes	
+0x142c9a5d0	8	9	4	0			Fills memory; Frees memory; reports a failed aligned OS memory allocation with the size, error code and alignment		yes		
+0x142c9aa00	97	32	1	1					yes		
+0x142c9b2e0	114	23	1	3	unable to free OS memory (error: %d (0x%x), size: 0x%zx bytes, address: %p)\n	'mimalloc: warning:' allocates memory	'unable to free OS memory (error: %d (0x%x), size: 0x%zx bytes, address: %p)\n' handler		yes	yes	
+0x142c9b360	56	15	1	1		MSVC __dyn_tls_on_demand_init: invokes the dynamic TLS callback for DLL_THREAD_ATTACH			yes		
+0x142c9b4a0	97	36	1	0			Frees memory		yes		
+0x142c9b510	87	31	1	1		'unable to free OS memory (error: %d (0x%x), size: 0x%zx bytes, address: %p)\n' handler	thread-local allocator teardown: resets TLS and caches or releases per-thread metadata		yes		
+0x142c9b570	110	47	4	0			'failed to reserve %zu GiB huge pages\n' handler; 'internal error: failed to visit all abandoned segments due to failure to acquire the visitor lock' handler; 'the arena size is too small (memory at %p with size %zu)\n' handler		yes		
+0x142c9b830	33	11	2	1					yes		
+0x142c9b860	89	43	1	0					yes		
+0x142c9bb20	107	40	3	0			'internal error: failed to visit all abandoned segments due to failure to acquire the visitor lock' handler		yes		
+0x142c9c160	87	20	1	2					yes		
+0x142c9c1c0	39	15	1	1			OodleLZ_Decompress: validate buffers and decode a complete stream through incremental decoder calls		yes		
+0x142c9c280	109	25	0	4	%s (%d) : %s\n	MSVC __chkstk: probes each stack page down to the requested allocation without moving the caller stack pointer; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Runs the stack cookie check				yes	
+0x142c9c320	47	14	0	1	Oodle wants to allocate memory but memory allocations are disabled!\n; v:\\devel\\projects\\oodle2\\core\\oodlecoreplugins_gen.inc	debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2				yes	
+0x142c9c350	54	16	1	0			MSVC STL: event fanout		yes		
+0x142c9c390	15	13	1	0			MSVC STL: event fanout		yes		
+0x142c9c6a0	53	20	3	0			Oodle: v:\\devel\\projects\\oodle2\\core\\newlzf.cpp; Oodle: v:\\devel\\projects\\oodle2\\core\\newlzhc.cpp; newlzf chunk preparation: decodes component arrays and 16-bit offsets with compressed-input and scratch bounds checks		yes		
+0x142c9d4c0	94	23	1	4	OODLE ERROR : OodleLZDecoder_MemorySizeNeeded: legacy compressors not supported!\n; v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp	Oodle: v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp; debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2; optional global hook dispatch: tail-call the registered callback when present	Thread-local buffer accessor: lazily allocates 16-byte-aligned storage and returns pointer plus size		yes	yes	
+0x142c9df50	13	9	7	0			D3D12: throws the length error; Oodle: thread-safe lazy singleton accessor; Oodle: throws the length error		yes		
+0x142c9e780	99	24	2	1			Crypto++: [SHADER] Shader Cache File '; Oodle: v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp		yes		
+0x142c9e8e0	21	15	1	0			Crypto++: [SHADER] Shader Cache File '		yes		
+0x142ca14e0	16	15	4	0			Oodle: newLZ chunk phase 2 decoder that rejects a bad chunk type; Oodle: newLZHC chunk phase 2 decoder that rejects a bad chunk type; Oodle: out-of-memory error reporter for Oodle_Core_Malloc_Failed		yes		
+0x142ca1500	16	15	67	0			'v:\\devel\\projects\\oodle2\\core\\newlz_arrays.cpp' handler; 'v:\\devel\\projects\\oodle2\\core\\newlz_arrays_huff.cpp' handler; 'v:\\devel\\projects\\oodle2\\core\\newlz_arrays_tans.cpp' handler		yes		
+0x142ca1530	42	13	1	1		'OODLE_SAFE_MODE' handler			yes		
+0x142ca1570	10	10	9	1		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	'v:\\devel\\projects\\oodle2\\core\\rrlzh_lzhlw_shared.cpp' handler; Oodle LZ byte-string hash: 0x30-byte add/xor/rotl mix blocks, length-seeded, zero-padded tail, 64-bit digest; Oodle incremental LZ decoder: dispatches chunk and quantum decoding with safety, progress and size checks		yes		
+0x142ca1580	22	9	2	0			Oodle: v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp		yes		
+0x142ca1ac0	19	14	1	1		Oodle LZ byte-string hash: 0x30-byte add/xor/rotl mix blocks, length-seeded, zero-padded tail, 64-bit digest	Oodle incremental LZ decoder: dispatches chunk and quantum decoding with safety, progress and size checks		yes		
+0x142ca38a0	16	9	4	0			Decodes Oodle multiarrays and reconstructs output arrays from indexed source intervals; Oodle: lz.cpp; newLZHc chunk decode: parses the chunk header and stream, checking packet arrays, offsets and scratch bounds		yes		
+0x142cb70c0	87	17	1	2		Oodle LZB block decoder: reconstructs literal, match and raw runs with bounds checks; Oodle: v:\\devel\\projects\\oodle2\\core\\lzb.cpp	Oodle incremental LZ decoder: dispatches chunk and quantum decoding with safety, progress and size checks		yes		
+0x142cb7480	41	13	2	1			'v:\\devel\\projects\\oodle2\\core\\rrlzh_lzhlw_shared.cpp' handler		yes		
+0x142ccee60	70	26	1	0			Oodle tANS count reader: decodes symbol counts and rejects invalid bit widths, repeated symbols and count sums		yes		
+0x142ccf240	63	18	1	0			Oodle: v:\\devel\\projects\\oodle2\\core\\newlz_arrays_tans.cpp		yes		
+0x142ccf280	22	9	1	0			Oodle: v:\\devel\\projects\\oodle2\\core\\newlz_arrays_tans.cpp		yes		
+0x142cd045e	121	16	1	1					yes		
+0x142cd04e3	121	16	19	1					yes		
+0x142cd17b0	102	29	1	4	Bad cast	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException			yes	yes	
+0x142cd1b50	102	29	3	4	Bad cast	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException	entry-point analysis setup: clears working containers and visits the selected function and initialized variables		yes	yes	
+0x142cd23a0	114	31	3	4	Bad cast	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException	'Querying size for object with opaque size.' raises a C++ exception; MSVC C++/CLI: constant expression evaluator that reports an unresolvable expression type; scalar specialization constant evaluation: validates type and dimensions before resolving the indexed value		yes	yes	
+0x142cd2450	114	31	1	4	Bad cast	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException	entry-point analysis setup: clears working containers and visits the selected function and initialized variables		yes	yes	
+0x142cd2500	114	31	7	4	Bad cast	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException	'Only Input, Output variables and Uniform constants are part of a shader linking interface.' raises a C++ exception; Allocates memory; Frees the CRT block		yes	yes	
+0x142cd25b0	112	28	4	1		Frees the CRT block	Frees the CRT block; spirv_cross::SPIRBlock copy constructor: copies scalar state and embedded small vectors		yes		
+0x142cd2740	113	26	1	2		Qword buffer grow-or-fill: fills existing length or allocates exact count, 0x1000-byte alignment threshold; thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator	D3D12: CRT free wrapper		yes		
+0x142cd27c0	113	26	2	2		Qword buffer grow-or-fill: fills existing length or allocates exact count, 0x1000-byte alignment threshold; thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator	D3D12: CRT free wrapper; constructs spirv_cross IR storage with thirteen typed object pools		yes		
+0x142cd3120	113	26	1	3		CRT invalid parameter no-information failure followed by Watson termination; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path	Frees the CRT block		yes		
+0x142cd3540	111	26	5	1		Frees the CRT block	Allocates memory; Raises the invalid-parameter failure		yes		
+0x142cd3a36	51	15	0	3	Spec constant evaluation must be a scalar.\n	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142cd4530	33	12	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		spirv_cross::IVariant slot 0; spirv_cross::Compiler::ActiveBuiltinHandler slot 0			yes
+0x142cd47c0	52	13	0	2		Frees the CRT block; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		spirv_cross::SPIRType slot 0			yes
+0x142cd4800	103	20	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		spirv_cross::SPIRVariable slot 0			yes
+0x142cd5590	3	9	0	0				spirv_cross::Compiler::ActiveBuiltinHandler slot 2; spirv_cross::Compiler::ActiveBuiltinHandler slot 3; spirv_cross::Compiler::ActiveBuiltinHandler slot 6; spirv_cross::Compiler::ActiveBuiltinHandler slot 7			yes
+0x142cd55a0	14	10	0	1				spirv_cross::SPIRConstant slot 1			yes
+0x142cd56b0	14	10	0	1				spirv_cross::SPIRVariable slot 1			yes
+0x142cd56c0	23	13	0	0				spirv_cross::Compiler slot 1			yes
+0x142cd5c73	47	14	0	3	Spec constant evaluation must be a scalar.\n	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142cd5ca2	47	14	0	3	Only 32-bit integers and booleans are currently supported when evaluating specialization constants.\n	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142cd61b0	65	14	1	2		buffer decoration bitset builder: unions ID decorations with decorations common to all structure members	MSVC STL: Binding Set (		yes		
+0x142cd63fa	51	15	0	3	Struct member does not have MatrixStride set.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142cd642d	51	15	0	3	Declared struct in block cannot be empty.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142cd6493	51	15	0	3	Either row-major or column-major must be declared for matrices.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142cd6590	9	10	6	1		ID decoration u32 getter: zero when absent, one for flag-only decorations	MSVC STL: Binding Set (; MSVC STL: out.var.%s; Vulkan: builds the byte buffer		yes		
+0x142cd6bd0	9	10	1	1		member name getter: returns the indexed member string or the shared empty string	Vulkan: builds the byte buffer		yes		
+0x142cd6be0	9	10	7	1		ID name getter: returns the stored metadata name or the shared empty string	D3D12: aligned allocation; MSVC STL: Binding Set (; MSVC STL: out.var.%s		yes		
+0x142cd70c0	26	10	1	1			D3D12: Too many storage buffers		yes		
+0x142cd70f0	64	20	2	1		'Bad cast' raises a C++ exception	SPIR-V resource reflection: classify variables by storage/type and enumerate built-in interface members		yes		
+0x142cd7667	51	15	0	3	Array size for ClipDistance must be a literal.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142cd769a	51	15	0	3	Array size for ClipDistance must not be unsized.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142cd76cd	51	15	0	3	Array size for CullDistance must be a literal.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142cd7710	90	31	1	1			D3D12: Too many storage buffers		yes		
+0x142cd7770	9	10	6	1		ID decoration presence predicate: tests the low-64 mask or the overflow-key set	MSVC STL: Binding Set (; MSVC STL: out.var.%s; Vulkan: builds the byte buffer		yes		
+0x142cd7c90	124	30	1	1		small-vector reserve for 0x30-byte records: copies three u32 fields and moves the string at offset 0x10	SPIR-V resource reflection: classify variables by storage/type and enumerate built-in interface members		yes		
+0x142cd8b5e	51	15	0	3	Bad cast	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142cd8d5f	51	15	0	3	Struct member does not have ArrayStride set.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142cd8e35	51	15	0	3	Struct member does not have Offset set.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142cd9ab0	11	15	3	0			Allocates memory; entry-point analysis setup: clears working containers and visits the selected function and initialized variables		yes		
+0x142cdac3b	51	15	0	3	Cannot override IDs when loop is soft locked.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142cdada0	18	16	3	0			Allocates memory; entry-point analysis setup: clears working containers and visits the selected function and initialized variables		yes		
+0x142cdb880	8	9	2	0			'Only Input, Output variables and Uniform constants are part of a shader linking interface.' raises a C++ exception; SPIR-V resource reflection: classify variables by storage/type and enumerate built-in interface members		yes		
+0x142cdc116	49	15	0	3	Bad cast	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142cdc2da	51	15	0	3	Bad cast	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142ce0920	74	16	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		spirv_cross::SPIRConstantOp slot 0			yes
+0x142ce0970	33	12	0	1		thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		spirv_cross::SPIRUndef slot 0; spirv_cross::SPIRExtension slot 0			yes
+0x142ce0ae0	74	16	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		spirv_cross::SPIRFunctionPrototype slot 0			yes
+0x142ce0c70	59	12	1	1		Frees the CRT block	SPIR-V instruction parser: dispatches opcodes, registers extension imports and tracks function/block scope		yes		
+0x142ce3801	49	15	0	3	Compiler::stream() out of range.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142ce3aea	47	14	0	3	No block currently in scope	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142ce3d1e	47	14	0	3	Trying to end a non-existing block.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142ce4267	51	15	0	3	Invalid SPIRV format.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142ce429a	51	15	0	3	SPIRV file too small.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142ce42cd	51	15	0	3	ID bound exceeds limit of 0x3fffff.\n	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142ce4339	51	15	0	3	SPIR-V instructions cannot consume 0 words. Invalid SPIR-V file.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142ce436c	51	15	0	3	Function was not terminated.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142ce439f	51	15	0	3	Block was not terminated.	MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException				yes	
+0x142ce43e0	81	23	1	1		Frees the CRT block	SPIR-V instruction parser: dispatches opcodes, registers extension imports and tracks function/block scope		yes		
+0x142ce4540	75	18	1	1		Frees the CRT block	SPIR-V instruction parser: dispatches opcodes, registers extension imports and tracks function/block scope		yes		
+0x142ce488d	121	17	15	1					yes		
+0x142ce49ba	121	17	45	1					yes		
+0x142ce4c4f	121	19	23	1					yes		
+0x142ce4dc0	16	12	12	0			Frees the CRT block; WMI system info reader: caches OS name, processor name and maximum clock speed		yes		
+0x142ce50f0	81	34	1	2					yes		
+0x142ce5144	81	34	1	2					yes		
+0x142ce5198	98	22	2	1					yes		
+0x142ce5334	42	14	1	2			Raises a C++ exception		yes		
+0x142ce5360	5	9	1	0			Raises a C++ exception		yes		
+0x142ce5368	100	33	1	4					yes		
+0x142ce53cc	50	24	1	1					yes		
+0x142ce54d0	33	22	1	0					yes		
+0x142ce5b7c	58	29	2	1					yes		
+0x142ce5bb8	82	29	4	2					yes		
+0x142ce5c0c	18	17	14	1			Copies memory; Raises a C++ exception		yes		
+0x142ce5c20	18	17	11	1			Copies memory; Raises a C++ exception		yes		
+0x142ce5c34	24	18	2	1					yes		
+0x142ce5c4c	24	13	2	1			Raises a C++ exception		yes		
+0x142ce6054	37	19	41	1		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	CritterAI behaviour: matches stationary/still/stand_near_parent/stay_over_players and rejects an unrecognised name; Format colored client-string exception text and destroy the caught exception; Parses versioned dungeon graph files through header, node and edge visitor callbacks		yes		
+0x142ce6288	72	31	7	1			Raises a C++ exception		yes		
+0x142ce62f8	47	26	4	1					yes		
+0x142ce6328	35	21	5	0			Copies memory; MSVC _CopyExceptionObject: copies simple values or invokes the CatchableType copy constructor		yes		
+0x142ce634c	101	30	2	2					yes		
+0x142ce63b4	18	17	4	1			Frees the CRT block		yes		
+0x142ce63c8	18	12	2	1					yes		
+0x142ce6538	123	140	54	0			'(non-permanent)' reports a diagnostic; '0123456789' handler; '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:' raises a C++ exception		yes		
+0x142ce65b4	44	23	1	1			'327984' raises the invalid-parameter failure		yes		
+0x142ce65e0	120	80	3	0			'utf8' handler; Grid record replacer: matches injector-name suffixes and masked variants, then replaces or inserts a fit		yes		
+0x142ce6b24	40	26	1	3					yes		
+0x142ce6b4c	25	20	3	2					yes		
+0x142ce6b88	24	16	42	2		Frees the CRT block	Raises a C++ exception		yes		
+0x142ce6c64	77	28	2	3		MSVC CRT: __vcrt_FlsGetValue fiber-local storage slot read			yes		
+0x142ce6cb4	71	30	1	3		MSVC CRT: __vcrt_FlsAlloc fiber-local storage slot allocation; MSVC CRT: __vcrt_FlsSetValue fiber-local storage slot write			yes		
+0x142ce6cfc	34	18	2	1		MSVC CRT: __vcrt_FlsFree fiber-local storage slot release			yes		
+0x142ce6d20	39	23	1	1					yes		
+0x142ce6d48	41	21	1	1					yes		
+0x142ce6d74	12	16	3	0					yes		
+0x142ce6d80	59	24	1	1					yes		
+0x142ce6dbc	8	10	5	1					yes		
+0x142ce6dc4	8	10	2	1			Raises a C++ exception		yes		
+0x142ce6dcc	101	33	3	1					yes		
+0x142ce8cec	75	17	2	2					yes		
+0x142ce94f4	48	24	1	2					yes		
+0x142ce9e20	27	10	5	1					yes		
+0x142ce9e40	1	9	1	0					yes		
+0x142ce9e50	1	9	4	0					yes		
+0x142ce9e54	55	17	5	0					yes		
+0x142ce9e8c	63	19	1	0					yes		
+0x142ce9ecc	64	23	1	1					yes		
+0x142ce9f0c	64	23	4	1			MSVC STL: `template-parameter; UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names; UCRT undname: emits the `template-parameter- and `generic-type- placeholder names		yes		
+0x142ce9f4c	114	37	1	1					yes		
+0x142ce9fc0	98	35	12	1			MSVC undecorator type qualifier decoder: prepends const when qualifier bit 0 is set; UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names; mangled name decoder: turns operator codes into names prefixed with operator		yes		
+0x142cea208	43	19	22	1			'class' handler; 'short' handler; MSVC STL: `template-parameter		yes		
+0x142cea498	42	23	1	1					yes		
+0x142cea4c4	48	19	9	0			MSVC demangler: emits the type name for char8_t/char16_t/char32_t, __int128, __w64 and decltype(auto); MSVC undecorator type qualifier decoder: prepends const when qualifier bit 0 is set; UCRT undname: emits the `template-parameter- and `generic-type- placeholder names		yes		
+0x142cea4f4	64	34	3	0			UCRT undname: emits the `template-parameter- and `generic-type- placeholder names		yes		
+0x142cea534	41	19	8	1			MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes; MSVC demangler: emits the type name for char8_t/char16_t/char32_t, __int128, __w64 and decltype(auto); MSVC undecorator type qualifier decoder: prepends const when qualifier bit 0 is set		yes		
+0x142cea560	41	19	24	1			'class' handler; 'short' handler; MSVC STL: `template-parameter		yes		
+0x142cea58c	41	20	15	1			MSVC STL: `template-parameter; MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes; MSVC demangler: emits the type name for char8_t/char16_t/char32_t, __int128, __w64 and decltype(auto)		yes		
+0x142cea5b8	41	22	3	1			'class' handler; MSVC demangler: emits the type name for char8_t/char16_t/char32_t, __int128, __w64 and decltype(auto); mangled name decoder: turns operator codes into names prefixed with operator		yes		
+0x142cea5e4	126	37	11	3			MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes; MSVC demangler: emits the type name for char8_t/char16_t/char32_t, __int128, __w64 and decltype(auto); mangled name decoder: turns operator codes into names prefixed with operator		yes		
+0x142cea664	88	31	23	3			'class' handler; MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes; MSVC demangler: emits the type name for char8_t/char16_t/char32_t, __int128, __w64 and decltype(auto)		yes		
+0x142cea6bc	108	31	10	3			mangled name decoder: turns operator codes into names prefixed with operator		yes		
+0x142cea728	85	25	4	2					yes		
+0x142cea780	88	28	2	1			mangled name decoder: turns operator codes into names prefixed with operator		yes		
+0x142cea7d8	76	36	5	0			MSVC undecorator type qualifier decoder: prepends const when qualifier bit 0 is set		yes		
+0x142ceb7e0	80	28	19	1			MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes; MSVC demangler: emits the type name for char8_t/char16_t/char32_t, __int128, __w64 and decltype(auto); MSVC undecorator function-indirection type decoder for 6-9 and _A-_D encodings		yes		
+0x142ced5fc	93	31	1	0			MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes		yes		
+0x142cee348	12	9	0	0				DNameStatusNode slot 2			yes
+0x142cee358	41	23	0	1				pDNameNode slot 2			yes
+0x142cee384	53	21	0	1				pairNode slot 2			yes
+0x142cee3bc	20	17	0	0				pcharNode slot 2			yes
+0x142cee3d0	99	26	1	4			mangled name decoder: turns operator codes into names prefixed with operator		yes		
+0x142cee558	98	30	2	1	noexcept		MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes; MSVC undecorator function-indirection type decoder for 6-9 and _A-_D encodings		yes	yes	
+0x142cee5bc	90	34	1	0			MSVC demangler: emits the type name for char8_t/char16_t/char32_t, __int128, __w64 and decltype(auto)		yes		
+0x142cef8f4	52	24	2	2		MSVC STL: void	MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes; MSVC undecorator function-indirection type decoder for 6-9 and _A-_D encodings		yes		
+0x142ceffac	70	34	0	0				DNameStatusNode slot 3			yes
+0x142cf0008	45	22	0	1				pDNameNode slot 3			yes
+0x142cf0038	75	23	0	1				pairNode slot 3			yes
+0x142cf0084	54	34	0	0				pcharNode slot 3			yes
+0x142cf025c	76	32	1	3		UCRT undname: emits the `template-parameter- and `generic-type- placeholder names; mangled name decoder: turns operator codes into names prefixed with operator	mangled name decoder: turns operator codes into names prefixed with operator		yes		
+0x142cf0e30	34	16	2	0			MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes; MSVC undecorator function-indirection type decoder for 6-9 and _A-_D encodings		yes		
+0x142cf1448	117	35	1	1	{flat}		MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes		yes	yes	
+0x142cf14c0	66	25	2	0					yes		
+0x142cf1688	124	36	1	4	{for	mangled name decoder: turns operator codes into names prefixed with operator	MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes		yes	yes	
+0x142cf1be4	40	19	0	1				pDNameNode slot 0			yes
+0x142cf1c0c	70	25	0	1				pairNode slot 0			yes
+0x142cf1d6c	39	11	1	1			Frees the CRT block		yes		
+0x142cf1e84	70	30	1	2		MSVC CRT: __vcrt_InitializeCriticalSectionEx critical section init with a spin count			yes		
+0x142cf1ecc	25	12	1	0					yes		
+0x142cf1ee8	55	25	3	1					yes		
+0x142cf1f20	25	12	2	0					yes		
+0x142cf2260	64	20	3	2					yes		
+0x142cf22a0	42	14	1	2					yes		
+0x142cf22d0	38	10	1	1					yes		
+0x142cf2300	71	21	1	2					yes		
+0x142cf2348	85	34	73	5		CRT report-fault helper: captures and unwinds context, then calls UnhandledExceptionFilter	Attaches the object to the table cache; Copies memory; D3D12 shader loader: parses a DXBC container, fills the shader object and stores the blob on success		yes		
+0x142cf24fc	102	31	45	4		Frees memory	Runs the stack cookie check		yes		
+0x142cf2564	22	64	4	0			CRT narrow stream format parser: handles printf flags, dynamic widths, conversions and multibyte literals; Runs the stack cookie check; printf conversion dispatcher: emits sign/radix prefixes, space or zero padding, and narrow or wide text		yes		
+0x142cf261c	41	15	14	1		Frees memory	'udio/Sound Effects/UI/Ascendancy/Zoom_04.ogg' returns the thread-safe singleton; Coordinates patching-server selection and login-window retries; Fetches a caption		yes		
+0x142cf2648	22	13	2	1		Frees memory	Coordinates patching-server selection and login-window retries; Fetches a caption		yes		
+0x142cf27f4	7	10	81	1			'There needs to be at least one doodad in the doodad layer properties' reaches the table cache; 'rt/2ditems/pets/' handler; AddDeleteFiles PDIR chunk writer: sorts the file list, writes the PDIR header block, records the chunk name		yes		
+0x142cf2978	64	14	1	3					yes		
+0x142cf29b8	93	35	3	1					yes		
+0x142cf2b80	102	39	3	2			'** Resuming transfer from byte position %lld\n' handler		yes		
+0x142cf2be8	121	25	1	5		Frees memory			yes		
+0x142cf3048	10	10	2	1			UTF-16 lexer: emits identifiers, numbers and quoted strings, skips comments, and diagnoses malformed tokens; UTF-16 tokenizer building nested token groups		yes		
+0x142cf3054	10	10	2	1			UTF-16 lexer: emits identifiers, numbers and quoted strings, skips comments, and diagnoses malformed tokens; UTF-16 tokenizer building nested token groups		yes		
+0x142cf3060	10	10	2	1					yes		
+0x142cf306c	10	10	3	1			Raises the invalid-parameter failure; UTF-16 lexer: emits identifiers, numbers and quoted strings, skips comments, and diagnoses malformed tokens; UTF-16 tokenizer building nested token groups		yes		
+0x142cf3078	10	10	2	1					yes		
+0x142cf3090	10	10	4	1			'Expected variable or function name after '.', found:' raises a C++ exception; Eval keyword parser: matches Eval, If, Or, And and Test calls, splits their arguments, emits the keyword bytes; ExprTk identifier parser: hashes the token text, routes 'caller', 'local', 'return_value', 'this' and 'globals'		yes		
+0x142cf3320	94	28	1	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			yes		
+0x142cf37f0	61	45	1	3		Frees memory			yes		

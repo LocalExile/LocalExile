@@ -1,0 +1,38 @@
+{
+ "section": "Names from the 2026-12-03 boss wave, phase 0+3: the monster component and its stubs",
+ "note": "The Monster component's own vtable stubs: the default slots 9 and 10, the base destructor and the base forwarders. The component reads nothing - its slot 17 is a bare ret, and the level arrives in the type path (Agents/docs/re/monster-components.md).",
+ "ledgers": [
+  "F:/local exile/Agents/docs/re/boss-wave-2026-12-03/phase0-3-components/names.jsonl"
+ ],
+ "new": [
+  [
+   "0x1400ecff0",
+   "Fn",
+   "component default slot 10: returns zero"
+  ],
+  [
+   "0x1400ed720",
+   "Fn",
+   "component default slot 9: returns false"
+  ],
+  [
+   "0x1415d6e70",
+   "Fn",
+   "component base destructor: installs the base vtable and frees"
+  ],
+  [
+   "0x1415d6ea0",
+   "Fn",
+   "component base forwarder to the object's slot 15"
+  ],
+  [
+   "0x1415d6eb0",
+   "Fn",
+   "component base forwarder to the object's slot 18"
+  ]
+ ],
+ "rename": {
+  "0x141e79900": "Monster component info: the type name, its granted effects and its AIScript",
+  "0x141e7dcb0": "ObjectMagicProperties builder: allocates the object, then applies the rarity tag and each mod list"
+ }
+}

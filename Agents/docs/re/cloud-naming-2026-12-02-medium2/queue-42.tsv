@@ -1,0 +1,128 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslot	table
+0x142d3df70	551	104	1	5		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d3e4a0	689	139	1	9		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d3f9f0	560	107	1	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d40cc0	630	113	1	7		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding; Initialize context from an optional snapshot, grow zero-filled buffers, and reset three 64-byte state copies; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table			
+0x142d41020	770	98	1	9		buffer-tail zero fill: on success clears added elements from old count to new count; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			
+0x142d41bb0	545	95	0	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d42230	640	92	0	5		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			
+0x142d42580	622	103	0	3		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d42ef0	968	135	0	6		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks; state initializer: installs two callbacks and clears a 0x788-byte block when status is zero			
+0x142d432c0	1601	225	0	4	notdef	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142d43aa0	727	143	0	5	OpticalSize	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			
+0x142d449d0	546	150	0	4		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d453a0	568	69	0	3					
+0x142d45930	1230	195	1	9		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142d45e00	530	107	1	8		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			
+0x142d46020	1148	194	1	7	notdef	FreeType Type1: dictionary scanner: parses eexec, closefile, FontDirectory, CharStrings and Notice tokens; buffer-tail zero fill: on success clears added elements from old count to new count; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	PostScript font face initializer: resolves services, derives family/style and metrics, and builds charmaps		
+0x142d46620	593	89	1	5		Generic in-place quicksort with median-of-three partitioning and selection sort for partitions of at most eight elements; buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d46ee0	663	102	4	2		buffer-tail zero fill: on success clears added elements from old count to new count; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			
+0x142d48850	608	130	0	1		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			
+0x142d496d0	1290	217	1	4		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table			
+0x142d49e40	524	96	1	4		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d4a050	654	122	1	4		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure	font glyph loader: bitmap fast path or outline metrics, with glyph-index remapping		
+0x142d4a680	592	129	1	2		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks	Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams		
+0x142d4a8d0	620	107	1	3					
+0x142d4b1b0	519	63	2	4		Builds scaled stem-edge map from MSB-first active-hint mask, including negative-width ghost stems	Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams; Emit two cubic curves from masked coordinate deltas, completing the flex1 endpoint on the dominant axis		
+0x142d4b490	514	84	1	1		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams		
+0x142d4ba00	621	98	4	3		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams		
+0x142d4bc70	859	158	1	3		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks	Builds scaled stem-edge map from MSB-first active-hint mask, including negative-width ghost stems		
+0x142d4ee90	765	141	1	10		buffer-tail zero fill: on success clears added elements from old count to new count; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142d4fc50	1433	255	1	16		CFF encoding loader: Standard/Expert tables and custom formats 0/1 with supplemental SID mappings; buffer-tail zero fill: on success clears added elements from old count to new count; duplicate a helper-provided byte span with a terminator and conditional source cleanup; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	initializes a CFF font face from OTTO/SFNT or raw CFF, normalizing matrices, metrics, names and charmaps		
+0x142d50d50	854	182	6	1					
+0x142d510b0	834	187	1	2					
+0x142d51d90	917	142	1	10		buffer-tail zero fill: on success clears added elements from old count to new count; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table			
+0x142d52940	856	154	0	8		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d52ff0	608	105	1	8		Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	FreeType pshinter: resolves the pshinter and psaux module names with the Regular style name		
+0x142d533f0	945	171	1	9		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; bounded byte reader: reads at offset by callback or memory, updates +0xc and returns 0x55 for a short read; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142d53a20	843	155	1	12	StartData	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table			
+0x142d541e0	526	114	0	1		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d54d20	602	122	1	4					
+0x142d55060	632	113	0	7		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; populate bitmap output and fixed-point metrics from a matching size record and indexed packed entry			
+0x142d55800	840	188	1	1		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d564a0	648	114	1	0			populate bitmap output and fixed-point metrics from a matching size record and indexed packed entry		
+0x142d56730	743	153	1	6			PFR font face loader: validates header and index, then fills face flags, metrics and 16-byte fixed-size records		
+0x142d58d40	892	166	1	5	notdef	callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	FreeType: face constructor: assigns the Regular style name, resolves psaux/truetype modules and opens the face		
+0x142d59b00	595	112	0	2		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d5abf0	700	122	0	4		replaces +0x78 with a zero-filled owned buffer; status 6 for negative size, 0x40 on allocation failure			
+0x142d5b160	580	127	1	10		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; buffer-tail zero fill: on success clears added elements from old count to new count	Initialize a bitmap font face and fixed strike from family, size, resolution and charset properties		
+0x142d5b3b0	817	139	1	8		buffer-tail zero fill: on success clears added elements from old count to new count	Initialize a bitmap font face and fixed strike from family, size, resolution and charset properties		
+0x142d5b790	545	115	1	8		buffer-tail zero fill: on success clears added elements from old count to new count	Initialize a bitmap font face and fixed strike from family, size, resolution and charset properties		
+0x142d5b9c0	855	153	1	8		buffer-tail zero fill: on success clears added elements from old count to new count	Initialize a bitmap font face and fixed strike from family, size, resolution and charset properties		
+0x142d5c360	583	114	1	4		buffer-tail zero fill: on success clears added elements from old count to new count	Initialize a bitmap font face and fixed strike from family, size, resolution and charset properties		
+0x142d5df20	753	139	1	5					
+0x142d5e2a0	1262	267	1	10		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; buffer-tail zero fill: on success clears added elements from old count to new count; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142d5e7e0	753	159	0	9	StartFontMetrics	MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d5f6e0	727	145	5	3					
+0x142d5fa50	534	123	1	3					
+0x142d5fcc0	679	145	1	6		Generic in-place quicksort with median-of-three partitioning and selection sort for partitions of at most eight elements; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d5ffc0	618	133	1	5		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d60450	853	186	1	1					
+0x142d613c0	752	183	0	5		Generic in-place quicksort with median-of-three partitioning and selection sort for partitions of at most eight elements; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d61b30	622	108	1	2		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d61da0	578	127	2	2		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d62070	713	130	0	13		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Scale and pixel-fit 0x28-byte stems, align linked centers, and mark flag 8			
+0x142d62450	766	137	1	1		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d635a0	652	116	0	3		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			
+0x142d64020	950	179	1	5		buffer-tail zero fill: on success clears added elements from old count to new count; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table			
+0x142d643e0	614	142	1	5		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d64650	562	117	1	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding			
+0x142d64950	872	181	2	3		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding	Scale and pixel-fit 0x28-byte stems, align linked centers, and mark flag 8		
+0x142d65160	542	125	1	0					
+0x142d65ba0	650	99	0	5		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d65fb0	565	114	1	3			Decompose a tagged outline contour into line, conic and cubic segments with implied conic midpoints		
+0x142d66380	698	141	1	3			Decompose a tagged outline contour into line, conic and cubic segments with implied conic midpoints		
+0x142d68390	567	107	1	3					
+0x142d68c60	518	75	0	1					
+0x142d68e70	687	108	0	8					
+0x142d691c0	593	109	0	6					
+0x142d69420	554	109	0	10		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d6a020	865	172	0	5					
+0x142d6a8f0	594	124	0	6		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			
+0x142d6b040	610	104	0	1					
+0x142d6b2b0	541	98	0	0					
+0x142d6b6c0	638	124	0	2		cmap format-4 glyph lookup: binary-searches big-endian segments and applies delta/range-offset mapping			
+0x142d6bdf0	805	112	0	1					
+0x142d6c5c0	544	93	1	1					
+0x142d6cbb0	758	103	0	7	postscript-cmaps				
+0x142d6d760	512	72	0	2					
+0x142d6daf0	563	127	1	5		buffer-tail zero fill: on success clears added elements from old count to new count	loads SFNT face tables; selects family/style names and fills face flags, encodings and scalable metrics		
+0x142d6e2e0	788	124	1	9		buffer-tail zero fill: on success clears added elements from old count to new count			
+0x142d6e7c0	541	92	1	10		buffer-tail zero fill: on success clears added elements from old count to new count; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			
+0x142d6fb90	723	85	1	5		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	loads SFNT face tables; selects family/style names and fills face flags, encodings and scalable metrics		
+0x142d6fe70	545	92	1	3					
+0x142d700a0	638	104	1	7					
+0x142d706e0	583	110	0	0					
+0x142d70930	563	120	1	5			Read big-endian indexed range payload with optional eight-byte metrics expanded to words		
+0x142d714a0	1558	258	1	15		Generic in-place quicksort with median-of-three partitioning and selection sort for partitions of at most eight elements; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; buffer-tail zero fill: on success clears added elements from old count to new count; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			
+0x142d71c80	546	125	0	3		Clipped rectangle processor: splits vertical bands and bisects failed bands before reducing the band height; MSVC __chkstk: probes each stack page down to the requested allocation without moving the caller stack pointer; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d71eb0	1002	189	3	6		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142d72d90	794	133	3	1					
+0x142d749c0	597	150	4	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	BDF font header line parser: validates field order, reads font metrics, and dispatches property or glyph parsing; FreeType BDF: properties block parser: ENDPROPERTIES and _XFREE86_GLYPH_RANGES with font ascent/descent; font glyph line parser: STARTCHAR, ENCODING, width and bounding-box fields, BITMAP hex rows and ENDCHAR		
+0x142d76210	801	141	1	4		buffer-tail zero fill: on success clears added elements from old count to new count; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142d76820	566	98	2	2					
+0x142d76df0	742	112	1	5		buffer-tail zero fill: on success clears added elements from old count to new count; callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure	bitmap font face initializer: reads family, spacing and size/resolution properties and builds charset mappings		
+0x142d783c0	1074	216	3	2		Resumable DEFLATE inflate state machine: mode dispatch over stored, fixed and dynamic block arms and window flush			
+0x142d7a360	759	155	1	5		buffer growth: start at 512 or add one quarter, relocate capacity-sized byte tail, return status	Buffered byte reader with absolute positioning and 0x1000-byte refills		
+0x142d7a8b0	711	141	1	5		buffer growth: start at 512 or add one quarter, relocate capacity-sized byte tail, return status	Buffered byte reader with absolute positioning and 0x1000-byte refills		
+0x142d7acd0	1213	212	1	2		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142d7b588	623	108	9	6			Unary float operator dispatcher: absolute value, logarithms, sine, square root, rounding and fractional part		
+0x142d7b800	588	112	16	1			2D float state updater: wraps an angle, applies rotated/scaled offsets, normalizes and writes fields +0x8..+0x1c; Airborne render motion update: derives a parabolic jump arc from leave_ground/hit_ground times; DoFBlur render pass with normalized weights and directional sample offsets		
+0x142d7bbf0	636	153	1	1			DoFBlur render pass with normalized weights and directional sample offsets		
+0x142d7dde0	528	137	1	0					
+0x142d7e66c	565	140	1	0			MSVC runtime dynamic cast: searches RTTI inheritance and adjusts the result or raises bad-cast failure		
+0x142d7ea3c	556	62	21	3			Beam joint-bound effect spawner: creates the client-side Beam object and starts its two target-anchored float tasks; BeamEffect ctor: allocates the 0x248-byte beam, snaps both endpoints to overlay height, plays its animation; Builds transform blocks from per-index vector data		
+0x142d7fec0	656	69	5	4			Unary float operator dispatcher: absolute value, logarithms, sine, square root, rounding and fractional part		
+0x142d803a0	664	86	2	1					
+0x142d812c8	807	81	1	2					
+0x142d84d68	676	76	5	4			Unary float operator dispatcher: absolute value, logarithms, sine, square root, rounding and fractional part		
+0x142d85914	649	20	5	2			Unary float operator dispatcher: absolute value, logarithms, sine, square root, rounding and fractional part		
+0x142d8906b	571	61	0	22	Content.ggpk	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream integer insertion: formats through the locale facet and propagates stream failures; MSVC wide ostream integer insertion: uses the locale numeric facet and propagates stream failures			
+0x142e1113d	766	108	0	11		Append a kind-2 0x28-byte record with a context dword and UTF-8 converted from a counted wide span; CRT invalid parameter no-information failure followed by Watson termination; Cache record vector getter (0x28-byte records through the +0x1d8 object); Wide-string vector append: moves two strings into successive 0x20-byte entries and empties their sources			
+0x142e1c91b	614	116	0	11		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide ostream insertion from byte text: widen characters, apply padding, and propagate stream failures			
+0x142edb312	710	95	0	12		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142f13898	702	107	0	6		MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string append: copy counted text at the old end or delegate to the growth path; constructs a wide string from Unicode multibyte text, returning empty for null or empty input; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state			
+0x142f20b5c	528	81	0	15		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142f39ae0	528	77	0	15		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142f3a9dc	528	79	0	15		CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream counted-text insertion: apply fill padding, write text, and propagate stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x142f3ae1b	534	139	0	9		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; MSVC _CopyExceptionObject: copies simple values or invokes the CatchableType copy constructor; empty `ret` (no-op slot); memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			

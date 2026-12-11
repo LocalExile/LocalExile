@@ -159,6 +159,15 @@ static partial class Sirus
             if (stopped || !CurrentGameWork || c.Paused) return;
             if (!initialized) await Initialize(c, now);
             await Maintenance(c, now);
+            // Publish once per step: the dashboard shows stage, phase, life and the intermission countdown from
+            // this, so it can display what the fight is doing instead of scraping the log.
+            PublishState(
+                stage switch { 0 or 1 => "intro", 2 => "descend", 3 => "settling", 4 => "combat", 5 => "ascending",
+                    6 => "storm intermission", 7 => "dying", _ => "won" },
+                Round, body?.Life ?? 0, body?.MaxLife ?? 0, intermissionInvulnerable,
+                stage is 3 or 5 or 6 ? Math.Max(0, deadline - now) : 0,
+                storms.Count, Present.Count(),
+                $"phase {Math.Min(3, Round + 1)} of 3");
             if (stage == 8) return;
             if (body!.Dead || body.Life == 0)
             {
@@ -202,6 +211,10 @@ static partial class Sirus
             }
             if (stage == 4)
             {
+                // `Sirus_TestPhase=1` makes the next hit cross the gate, so a live run can reach a storm
+                // intermission without grinding the boss down by hand.
+                if (TestPhase > 0 && body.LifePhases!.Completed < TestPhase)
+                { body.Life = (uint)((ulong)body.MaxLife * (uint)body.LifePhases.NextPercent / 100 - 1); }
                 if (body.LifePhases!.Begin(body.Life, body.MaxLife)) { await Ascend(c, now); return; }
                 // The safe zone is the ring the client draws at `Orion_Arena.ao` (radius 70 cells here).
                 // Standing outside it is a storm trigger of its own on the wiki, and it does not advance a
@@ -224,6 +237,8 @@ static partial class Sirus
         async Task Descend(Player c, double now)
         {
             bool final = body!.LifePhases is { Active: true, Completed: 2 };
+            // The intermission's invulnerability ends here, when he is back in reach.
+            CampaignBossHelpers.SetInvulnerable(c, id, body, false); intermissionInvulnerable = false;
             body.EntranceGrace = true; stage = 3; deadline = now + (final ? 4 : 2);
             await State(c, id, ("norendering", 0), ("throne", 0), ("rocks", 1), ("cloak", final ? 0 : 1), ("eyes", 1), ("point_light", 1));
             await State(c, throne, ("human", 0));
@@ -234,14 +249,67 @@ static partial class Sirus
         }
         async Task Ascend(Player c, double now)
         {
-            CancelCombat(); body!.EntranceGrace = true; body.LifePhases!.DamageTakenPercent = BaselineDamage(c);
-            await Bar(c, false); await ClearTemporary(c);
+            CancelCombat(); body!.LifePhases!.DamageTakenPercent = BaselineDamage(c);
+            // The wiki is explicit that he "becomes invulnerable and places a Deatomization Storm at his position",
+            // so the storm goes down where he stands *before* he leaves, and he cannot be damaged through the whole
+            // intermission. Without this the player could finish his life bar while he was rising, which is what a
+            // "phase skip" actually is. `EntranceGrace` alone only covers a spawn, not an intermission.
             var at = Position(now);
+            CampaignBossHelpers.SetInvulnerable(c, id, body, true); intermissionInvulnerable = true;
+            await Bar(c, false); await ClearTemporary(c);
+            // The formation storm: created at his feet, then the wind shove and the small hit that go with it.
+            // `deathzoneshock.ao` is the client's own gust — its `WindEvents` are shape `Explosion`,
+            // size 1500x300x300, primary velocity 2500 — plus `death_zone_shock/shock.pet` and the
+            // `OrionDeathZone/DeathZoneShock` sound, so the shove is what the player sees and hears.
+            // The gust and its ring are placed *before* the storm, and the storm itself only arrives once the ring has
+            // had time to travel out. Order matters here: the cloud is enormous and opaque, so anything created
+            // after it is simply swallowed — that is why the ring was invisible in every earlier attempt even
+            // though the object existed. `shockwave_slam_03/pulse.ao` is a bare expanding ring (no skin mesh, just
+            // `pusle.pet` on its midline bone), so it reads as a wavefront rather than a second cloud.
+            // The formation shockwave is a *series*, not one object. `GrantedEffects` rows 7074-7081 are
+            // `AtlasOrionDeathZoneShockwave` 1..8 — the same `deathZoneShock.ao`, `CastTime` 1000 each, driven by
+            // `ActiveSkill` 1242 (`geometry_spell`, `SkillID` 395). `deathzoneshock.amd` holds one `animate` clip of
+            // exactly 1000 ms, so the live fight plays eight of them back to back and each one is bigger than the
+            // last; that expanding series is the wave the player sees. Playing a single instance, which is what this
+            // used to do, leaves one faint `shock.pet` puff that the storm cloud swallows.
+            // `GrantedEffectStatSets` shows the live rule: rows 7079 / 7080 / 7081 are the same shockwave with
+            // `5869 active_skill_area_of_effect_radius_+%_final` at (absent) / 50 / 100, so the wave grows through
+            // that area stat rather than through an object scale. It cannot be pushed from here, though — an effect
+            // object has no stat container, and sending `SetStats` for one killed the client outright. The scale
+            // below is therefore the only handle the server has on the ring, and it approximates the same growth.
+            // `FxAt` schedules the spawn and measures the lifetime from it; passing a future `until` straight to `Fx`
+            // created the object with a lifetime that had already expired, so `Maintenance` removed it on the same
+            // frame and nothing ever appeared in the client's create log.
+            for (int wave = 0; wave < 8; wave++)
+            {
+                double when = now + 1.2 + wave;
+                float grow = 2.5f + wave * 2.2f;
+                FxAt(c, at, Art + "deathzoneshock.ao", when, 1.6, clip: 0, scale: grow);
+            }
+            // `pulse.ao` / `pulse.amd` runs for 1000 ms. Leave the floor clear for its full animation before
+            // the opaque storm cloud is created; a 500 ms gap hid the second half of the ring under the cloud.
+            await Task.Delay(1100);
+            uint storm = await Actor(c, Storm, at);
+            if (c.Area.Monsters.TryGetValue(storm, out var formed))
+            {
+                RegisterStorm(storm, formed, now, forming: true);
+                foreach (var p in Present.ToArray())
+                {
+                    var pa = p.Walk.Position(now);
+                    double d = Distance(pa, at);
+                    if (d > 40) continue;
+                    double a = d < .001 ? AreaRng(c).NextDouble() * Math.Tau : Math.Atan2(pa.Y - at.Y, pa.X - at.X);
+                    var to = p.Layout.Near((at.X + (int)(Math.Cos(a) * 12), at.Y + (int)(Math.Sin(a) * 12)));
+                    p.Walk.Teleport(to.X, to.Y, now);
+                    await SendWorldRecord(p, p.Id, InstanceProtocol.Teleport(p.Id, to.X, to.Y), "[Sirus] storm formation shove");
+                    await Damage(p, new Hit(now, formed.ActionGeneration, ++group, 6833, at, pa, 40));
+                }
+            }
             await Teleport(c, throne, at, now); await Teleport(c, apparition, at, now);
             await State(c, id, ("throne", 1)); await State(c, throne, ("human", 1), ("visible", 1));
             await Basic(c, id, "Emerge2", now, 8); await Basic(c, throne, "Emerge2", now, 8);
-            await Voice((ushort)(5681 + Math.Min(2, Round))); stage = 5; deadline = now + 8;
-            Console.WriteLine($"[Sirus] storm intermission after phase {Round + 1}");
+            await Voice((ushort)(5681 + Math.Min(2, Round))); stage = 5; deadline = now + 12;
+            Console.WriteLine($"[Sirus] storm intermission after phase {Round + 1}, invulnerable, {12}s");
         }
         public void Stop()
         {

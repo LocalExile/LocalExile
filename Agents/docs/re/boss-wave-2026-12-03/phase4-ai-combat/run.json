@@ -1,0 +1,5 @@
+{
+  "binarySha256": "cc8aa38345be2a837575215d2ce142ebecf7b007345843265b335ebb8ac5964c",
+  "build": "3.29.3c",
+  "note": "the addresses were read in Client/Game.patched.exe; the release Client/Game.exe carries byte-identical code at every one of them"
+}

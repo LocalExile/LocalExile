@@ -1,0 +1,13 @@
+{
+ "binary_sha256": "f98b0d4dbdb4a7a19859fa210eea4012e6ed5a7e7046fed94db3e7ecc947c060",
+ "build": "3.29.3c",
+ "image_base_preferred": "0x140000000",
+ "image_base_ghidra": "0x140000000",
+ "ghidra_version": "12.2",
+ "pdata_entries": 148967,
+ "pdata_chained": 44271,
+ "pdata_roots": 104696,
+ "started_utc": "2026-11-26T16:10:29Z",
+ "note": "The sha256 is the patched client copy the naming run read (only the login-key blobs differ). Its .text is byte-identical to the 3.29.3c release Game.exe, whose whole-file sha256 is the one the database registers for 3.29.3c. Independently verified for this batch: all 179119 anchors in the ledger match byte-for-byte at their VAs in Game.exe, and the 28047 unfragmented function bodies match their recorded bytes_sha256.",
+ "text_sha256": "ba8ebaaebcff04e758d80e517c1906d605ebaa01fe5a6582c74d7b81b08df8bb"
+}

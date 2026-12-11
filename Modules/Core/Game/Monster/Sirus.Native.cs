@@ -8,11 +8,17 @@ static partial class Sirus
 {
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
     internal const string Area = "AtlasExilesBoss5", Root = "Metadata/Monsters/AtlasExiles/",
-        Body = Root + "AtlasExile5", Throne = Root + "AtlasExile5Throne", Apparition = Root + "AtlasExile5ApparitionDetached",
+        // 8378 `AtlasExile5Apparition`, not 8379 `...ApparitionDetached`: only 8378's kit carries the full-size
+        // meteor rain (`10145`, whose clip has the 401-unit forward landing point) and the full beam sweep.
+        Body = Root + "AtlasExile5", Throne = Root + "AtlasExile5Throne", Apparition = Root + "AtlasExile5Apparition",
         Storm = "Metadata/Monsters/InvisibleFire/InvisibleFireOrionDeathZone",
         StationaryStorm = "Metadata/Monsters/InvisibleFire/InvisibleFireOrionDeathZoneStationary";
     const string Art = "Metadata/Effects/Spells/monsters_effects/AtlasExiles/Orion/";
     internal static bool IsActor(MonsterCatalog.Variety? v) => v?.Id is Body or Throne or Apparition or Storm or StationaryStorm or Kirac or Zana;
+    /// <summary>Testing aid: `Sirus_TestPhase=<n>` raises the phase gate's threshold so the first hit crosses it,
+    /// which lets a live run reach a storm intermission without grinding a boss down by hand. 0 leaves it alone;
+    /// 1..3 makes that many phases pass on the next hit.</summary>
+    internal static readonly int TestPhase = int.TryParse(Environment.GetEnvironmentVariable("Sirus_TestPhase"), out int testPh) ? testPh : 0;
     internal static LifePhaseGate? Phases(MonsterCatalog.Variety v) => v.Id == Body ? new([75, 50, 25]) : null;
     /// <summary>Area level 85 is Uber Sirus (five Awakening Fragments; the level-84 crest fight is the
     /// ordinary one). The client's own level-85 rows are the Uber twins: `7013`/`7014` for the spam beam,
@@ -36,8 +42,16 @@ static partial class Sirus
     // `AtlasBosses.SirusEffects` is the same list and is what `SkillsFor` sends; this aliases it so the two
     // can never drift apart again (they did, and `8098` went out as a skill the client had mapped elsewhere).
     static int[] BodyEffects => AtlasBosses.SirusEffects;
-    static readonly int[] ApparitionEffects = [5905, 10945, 10967, 10968, 10969, 10954, 9849, 7032, 7033,
-        9685, 9687, 10956, 10946, 6832, 10970, 10971, 10972, 3629];
+    // `MonsterVarieties` 8378 `AtlasExile5Apparition` — the full apparition, not 8379
+    // `...ApparitionDetached`. The two kits differ in exactly the skills that matter here: 8379 carries only
+    // the `...Small` variants (`10956 CreateMeteorsSmall`, `9685 GeyserWaveSmall`) plus `6832`'s ten-second
+    // immunity, while 8378 carries the full-size ones (`10145 MeteorRectangle`, `10144 GeyserCascade`,
+    // `10941 AtlasOrionBeamSweep`, `10942 AtlasOrionMeteor`, `9683 GeyserWave`). Only 8378's `10145` plays
+    // `meteor_shower_01`, whose `contact` event carries `position [0, -401, 0]` — the forward landing point the
+    // client uses to walk the meteors out from the caster. `_small` has no position, which is why the rain
+    // could not advance no matter how the server placed the impacts.
+    static readonly int[] ApparitionEffects = [10140, 9680, 6991, 5905, 7004, 7005, 9681, 9682, 10944, 1815,
+        10941, 10942, 9849, 10144, 9683, 7032, 7033, 10145, 9684, 9848];
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int, byte), (int Level, Dictionary<uint, int> Stats, double Multiplier, int Crit)>> Native = new();
     static (int Level, Dictionary<uint, int> Stats, double Multiplier, int Crit) Data(Player c, int effect, byte level) =>
         Native.GetValue(Game.SkillsFor(c), _ => new()).GetOrAdd((effect, level), p => GolemData.Skill(Game.SkillsFor(c), p.Item1, p.Item2));

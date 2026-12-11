@@ -1,0 +1,7778 @@
+{
+ "_meta": {
+  "source": "F:\\local exile\\data\\client.db",
+  "build": "327984 (PoE 3.29.3c)",
+  "generated_by": "F:/LocalExile-RE-Database/Tools/re/out/maven/dump_eater.py",
+  "read_only": true,
+  "arena": "MapWorldsPrimordialBoss4",
+  "levels": [
+   84,
+   83
+  ]
+ },
+ "variants": [
+  {
+   "row": 9590,
+   "Id": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss",
+   "Name": "The Eater of Worlds",
+   "BaseMonsterTypeIndex": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss",
+   "LifeMultiplier": 1400,
+   "DamageMultiplier": 300,
+   "MovementSpeed": 40,
+   "AttackSpeed": 1500,
+   "BossHealthBar": 1,
+   "AilmentThreshold": 294,
+   "ExperienceMultiplier": 200,
+   "ObjectSize": 4,
+   "Stance": "stance2",
+   "HASH16": 22690,
+   "ACTFiles": [
+    "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss.act"
+   ],
+   "AOFiles": [
+    "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss.ao"
+   ],
+   "TagsKeys": [
+    819,
+    752,
+    1034,
+    804,
+    806,
+    791,
+    141,
+    764,
+    30,
+    29,
+    765,
+    118,
+    824
+   ],
+   "MonsterTypesKey": 3115,
+   "MonsterTypes": {
+    "Id": "AtlasInvadersConsumeBoss",
+    "Accuracy": 100,
+    "Armour": 0,
+    "Evasion": 0,
+    "EnergyShield": 100,
+    "DamageSpread": 0,
+    "Resistances": 36
+   },
+   "MonsterResistances": {
+    "row": 36,
+    "Id": "MapBossSuper",
+    "FireNormal": 15,
+    "ColdNormal": 15,
+    "LightningNormal": 15,
+    "ChaosNormal": 7,
+    "FireCruel": 30,
+    "ColdCruel": 30,
+    "LightningCruel": 30,
+    "ChaosCruel": 20,
+    "FireMerciless": 50,
+    "ColdMerciless": 50,
+    "LightningMerciless": 50,
+    "ChaosMerciless": 30
+   },
+   "MonsterSegments": null,
+   "MonsterSegmentsKey": null,
+   "MonsterArmours": null,
+   "grantedEffectRows": [
+    420,
+    10554,
+    10555,
+    7381,
+    8269,
+    10250,
+    3608,
+    8257,
+    7383,
+    7392,
+    12193,
+    3626,
+    10259,
+    10260,
+    10261,
+    10262,
+    10263,
+    11442,
+    9887,
+    7400,
+    8271,
+    9888,
+    7402,
+    7403,
+    7404,
+    10251,
+    10264,
+    9889,
+    10265,
+    8273,
+    7382,
+    7401
+   ],
+   "skillCount": 32,
+   "skills": [
+    {
+     "grantedEffect": {
+      "row": 420,
+      "Id": "MeleeAtAnimationSpeedUnique",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 108,
+      "Id": "melee",
+      "DisplayedName": "Default Attack",
+      "Description": "Strike your foes down with a powerful blow.",
+      "ActionType": 47,
+      "ActiveSkillTypes": [
+       0,
+       40,
+       57,
+       2,
+       20,
+       23,
+       19,
+       56
+      ],
+      "ActiveSkillTargetTypes": [
+       1,
+       2
+      ],
+      "Icon_DDSFile": "Art/2DArt/SkillIcons/iconbasicattack.dds"
+     },
+     "actionType": {
+      "row": 47,
+      "Id": "Melee",
+      "HASH16": 45448
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": -25
+      }
+     ],
+     "statSet": {
+      "row": 433,
+      "Id": "MeleeAtAnimationSpeedUnique",
+      "BaseEffectiveness": 0.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": [
+       "skill_can_fire_arrows",
+       "skill_can_fire_wand_projectiles",
+       "action_attack_or_cast_time_uses_animation_length",
+       "projectile_uses_contact_position",
+       "use_scaled_contact_offset"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10554,
+      "Id": "DTTConsumeBossDash",
+      "CastTime_ms": 1200,
+      "Animation": 86,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1477,
+      "Id": "dash_to_target",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 975,
+      "ActiveSkillTypes": [
+       1,
+       33
+      ],
+      "ActiveSkillTargetTypes": [
+       1,
+       2
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 975,
+      "Id": "DashToTarget",
+      "HASH16": 9978
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 8000,
+       "AttackTime_ms": 0,
+       "StoredUses": 1,
+       "CooldownGroup": 2,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10514,
+      "Id": "DTTConsumeBossDash",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "leap_slam_minimum_distance",
+        "value": 60
+       },
+       {
+        "stat": "spell_maximum_action_distance_+%",
+        "value": -40
+       }
+      ],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10555,
+      "Id": "DTTConsumeBossDashSlam",
+      "CastTime_ms": 4000,
+      "Animation": 87,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1477,
+      "Id": "dash_to_target",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 975,
+      "ActiveSkillTypes": [
+       1,
+       33
+      ],
+      "ActiveSkillTargetTypes": [
+       1,
+       2
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 975,
+      "Id": "DashToTarget",
+      "HASH16": 9978
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 3,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10515,
+      "Id": "DTTConsumeBossDashSlam",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "leap_slam_minimum_distance",
+        "value": 60
+       },
+       {
+        "stat": "spell_maximum_action_distance_+%",
+        "value": -40
+       }
+      ],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7381,
+      "Id": "GSConsumeBossDisintegrateBeam",
+      "CastTime_ms": 2500,
+      "Animation": 34,
+      "SkillID": 925,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1242,
+      "Id": "geometry_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 807,
+      "ActiveSkillTypes": [
+       1,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 807,
+      "Id": "GeometrySpell",
+      "HASH16": 52470
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 7000,
+       "AttackTime_ms": 0,
+       "StoredUses": 1,
+       "CooldownGroup": 5,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7386,
+      "Id": "GSConsumeBossDisintegrateBeam",
+      "BaseEffectiveness": 6.0,
+      "IncrementalEffectiveness": 0.05000000074505806,
+      "constantStats": [
+       {
+        "stat": "shock_minimum_damage_taken_increase_%",
+        "value": 30
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage",
+       "action_attack_or_cast_time_uses_animation_length",
+       "always_shock",
+       "apply_gauntlet_ruin_on_hit"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 500,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 8269,
+      "Id": "EASConsumeBossOmegaTentacles",
+      "CastTime_ms": 4333,
+      "Animation": 22,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1130,
+      "Id": "empty_action_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 732,
+      "ActiveSkillTypes": [
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       2,
+       1
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 732,
+      "Id": "EmptyActionSpell",
+      "HASH16": 18594
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 10000,
+       "AttackTime_ms": 0,
+       "StoredUses": 1,
+       "CooldownGroup": 8,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 8261,
+      "Id": "EASConsumeBossOmegaTentacles",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10250,
+      "Id": "GTConsumeBossTentacleDonut",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 319,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10233,
+      "Id": "GTConsumeBossTentacleDonut",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 3608,
+      "Id": "SSMAtlasInvadersConsumeBossTentacles",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 500,
+      "Id": "summon_specific_monsters_on_target",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 292,
+      "ActiveSkillTypes": [
+       1,
+       21,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       1,
+       2
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 292,
+      "Id": "SummonSpecificMonsters",
+      "HASH16": 50489
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 3617,
+      "Id": "SSMAtlasInvadersConsumeBossTentacles",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "number_of_monsters_to_summon",
+        "value": 1
+       },
+       {
+        "stat": "alternate_minion",
+        "value": 590
+       },
+       {
+        "stat": "summon_specific_monsters_radius_+%",
+        "value": -90
+       }
+      ],
+      "implicitStats": [
+       "summoned_monsters_are_minions",
+       "monster_no_drops_or_experience",
+       "minion_dies_when_parent_dies",
+       "minion_dies_when_parent_deleted"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 8257,
+      "Id": "EASConsumeBossBonked",
+      "CastTime_ms": 2000,
+      "Animation": 23,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1130,
+      "Id": "empty_action_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 732,
+      "ActiveSkillTypes": [
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       2,
+       1
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 732,
+      "Id": "EmptyActionSpell",
+      "HASH16": 18594
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 4,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 8249,
+      "Id": "EASConsumeBossBonked",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": [
+       "action_attack_or_cast_time_uses_animation_length"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7383,
+      "Id": "GSConsumeBossDashSlam",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 926,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1242,
+      "Id": "geometry_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 807,
+      "ActiveSkillTypes": [
+       1,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 807,
+      "Id": "GeometrySpell",
+      "HASH16": 52470
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 6,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 2,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 6,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7388,
+      "Id": "GSConsumeBossDashSlam",
+      "BaseEffectiveness": 5.099999904632568,
+      "IncrementalEffectiveness": 0.0560000017285347,
+      "constantStats": [
+       {
+        "stat": "shock_minimum_damage_taken_increase_%",
+        "value": 30
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage",
+       "always_shock",
+       "apply_gauntlet_ruin_on_hit"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7392,
+      "Id": "GSConsumeBossSlam",
+      "CastTime_ms": 4000,
+      "Animation": null,
+      "SkillID": 934,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1242,
+      "Id": "geometry_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 807,
+      "ActiveSkillTypes": [
+       1,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 807,
+      "Id": "GeometrySpell",
+      "HASH16": 52470
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 10000,
+       "AttackTime_ms": 0,
+       "StoredUses": 1,
+       "CooldownGroup": 7,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7397,
+      "Id": "GSConsumeBossSlam",
+      "BaseEffectiveness": 5.550000190734863,
+      "IncrementalEffectiveness": 0.05999999865889549,
+      "constantStats": [],
+      "implicitStats": [
+       "is_area_damage",
+       "action_attack_or_cast_time_uses_animation_length",
+       "apply_gauntlet_ruin_on_hit"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 12193,
+      "Id": "ConsumeBossDoomLaser",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 10,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1387,
+      "Id": "single_ground_laser",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 912,
+      "ActiveSkillTypes": [
+       1,
+       6,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       3
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 912,
+      "Id": "SingleGroundLaser",
+      "HASH16": 29230
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 12142,
+      "Id": "ConsumeBossDoomLaser",
+      "BaseEffectiveness": 1.149999976158142,
+      "IncrementalEffectiveness": 0.03099999949336052,
+      "constantStats": [
+       {
+        "stat": "base_secondary_skill_effect_duration",
+        "value": 2500
+       },
+       {
+        "stat": "active_skill_base_radius_+",
+        "value": 10
+       },
+       {
+        "stat": "monster_penalty_against_minions_damage_+%_final_vs_player_minions",
+        "value": -65
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage",
+       "infinite_skill_effect_duration",
+       "cannot_stun"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 3626,
+      "Id": "SSMAtlasInvadersConsumeBossMegaTentacles",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 500,
+      "Id": "summon_specific_monsters_on_target",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 292,
+      "ActiveSkillTypes": [
+       1,
+       21,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       1,
+       2
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 292,
+      "Id": "SummonSpecificMonsters",
+      "HASH16": 50489
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 3635,
+      "Id": "SSMAtlasInvadersConsumeBossMegaTentacles",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "number_of_monsters_to_summon",
+        "value": 1
+       },
+       {
+        "stat": "alternate_minion",
+        "value": 608
+       },
+       {
+        "stat": "summon_specific_monsters_radius_+%",
+        "value": -99
+       }
+      ],
+      "implicitStats": [
+       "summoned_monsters_are_minions",
+       "monster_no_drops_or_experience",
+       "minion_dies_when_parent_dies",
+       "minion_dies_when_parent_deleted"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10259,
+      "Id": "GTConsumeBossTentaclePattern1",
+      "CastTime_ms": 1000,
+      "Animation": 22,
+      "SkillID": 327,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10242,
+      "Id": "GTConsumeBossTentaclePattern1",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10260,
+      "Id": "GTConsumeBossTentaclePattern2",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 328,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10243,
+      "Id": "GTConsumeBossTentaclePattern2",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10261,
+      "Id": "GTConsumeBossTentaclePattern3",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 329,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10244,
+      "Id": "GTConsumeBossTentaclePattern3",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10262,
+      "Id": "GTConsumeBossTentaclePattern4",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 330,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10245,
+      "Id": "GTConsumeBossTentaclePattern4",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10263,
+      "Id": "GTConsumeBossTentaclePattern5",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 331,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10246,
+      "Id": "GTConsumeBossTentaclePattern5",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 11442,
+      "Id": "DoLiterallyNothing",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 1,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1642,
+      "Id": "do_nothing",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 1073,
+      "ActiveSkillTypes": [],
+      "ActiveSkillTargetTypes": [],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 1073,
+      "Id": "DoNothing",
+      "HASH16": 926
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 11397,
+      "Id": "DoLiterallyNothing",
+      "BaseEffectiveness": 0.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 9887,
+      "Id": "SOConsumeBossBigTentacle",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 104,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1377,
+      "Id": "spawn_object",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 910,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       1,
+       2
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 910,
+      "Id": "SpawnObject",
+      "HASH16": 46169
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 9871,
+      "Id": "SOConsumeBossBigTentacle",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7400,
+      "Id": "GAConsumeBossTentacleSlam",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 943,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1241,
+      "Id": "geometry_attack",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 806,
+      "ActiveSkillTypes": [
+       31,
+       0
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 806,
+      "Id": "GeometryAttack",
+      "HASH16": 55741
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 2,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7405,
+      "Id": "GAConsumeBossTentacleSlam",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "skill_physical_damage_%_to_convert_to_lightning",
+        "value": 75
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 3563,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": 6625,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 8271,
+      "Id": "EASConsumeBossSummonStalkerOrbs",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1130,
+      "Id": "empty_action_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 732,
+      "ActiveSkillTypes": [
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       2,
+       1
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 732,
+      "Id": "EmptyActionSpell",
+      "HASH16": 18594
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 20000,
+       "AttackTime_ms": 0,
+       "StoredUses": 1,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 8263,
+      "Id": "EASConsumeBossSummonStalkerOrbs",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 9888,
+      "Id": "SOConsumeBossBigTentacle2",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 105,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1377,
+      "Id": "spawn_object",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 910,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       1,
+       2
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 910,
+      "Id": "SpawnObject",
+      "HASH16": 46169
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 9872,
+      "Id": "SOConsumeBossBigTentacle2",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7402,
+      "Id": "GSTangleUltimateNuke",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 944,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1242,
+      "Id": "geometry_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 807,
+      "ActiveSkillTypes": [
+       1,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 807,
+      "Id": "GeometrySpell",
+      "HASH16": 52470
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7407,
+      "Id": "GSTangleUltimateNuke",
+      "BaseEffectiveness": 10.0,
+      "IncrementalEffectiveness": 0.06968999654054642,
+      "constantStats": [
+       {
+        "stat": "monster_penalty_against_minions_damage_+%_final_vs_player_minions",
+        "value": -95
+       },
+       {
+        "stat": "active_skill_area_of_effect_radius_+%_final",
+        "value": 40
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage",
+       "always_shock",
+       "always_freeze",
+       "cannot_be_blocked_or_dodged_or_suppressed"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 500,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7403,
+      "Id": "GAConsumeBossTentacleSlamRetract",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 945,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1241,
+      "Id": "geometry_attack",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 806,
+      "ActiveSkillTypes": [
+       31,
+       0
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 806,
+      "Id": "GeometryAttack",
+      "HASH16": 55741
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 2,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7408,
+      "Id": "GAConsumeBossTentacleSlamRetract",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "skill_physical_damage_%_to_convert_to_lightning",
+        "value": 75
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage",
+       "cannot_stun",
+       "apply_gauntlet_ruin_on_hit"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": -5516,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": -1250,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7404,
+      "Id": "GAConsumeBossTentacleSlamEmerge",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 946,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1241,
+      "Id": "geometry_attack",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 806,
+      "ActiveSkillTypes": [
+       31,
+       0
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 806,
+      "Id": "GeometryAttack",
+      "HASH16": 55741
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 2,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7409,
+      "Id": "GAConsumeBossTentacleSlamEmerge",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "skill_physical_damage_%_to_convert_to_lightning",
+        "value": 75
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage",
+       "apply_gauntlet_ruin_on_hit"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": -1250,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": -1250,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10251,
+      "Id": "GTConsumeBossTentacleDonutUber",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 333,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10234,
+      "Id": "GTConsumeBossTentacleDonutUber",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10264,
+      "Id": "GTConsumeBossTentaclePatternUber",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 336,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10247,
+      "Id": "GTConsumeBossTentaclePatternUber",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 9889,
+      "Id": "SOConsumeBossBigTentacleUber",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 106,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1377,
+      "Id": "spawn_object",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 910,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       1,
+       2
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 910,
+      "Id": "SpawnObject",
+      "HASH16": 46169
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 9873,
+      "Id": "SOConsumeBossBigTentacleUber",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10265,
+      "Id": "GTConsumeBossTentacleRuckusUber",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 337,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10248,
+      "Id": "GTConsumeBossTentacleRuckusUber",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 8273,
+      "Id": "EASConsumeBossUberBeam",
+      "CastTime_ms": 2730,
+      "Animation": 33,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1130,
+      "Id": "empty_action_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 732,
+      "ActiveSkillTypes": [
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       2,
+       1
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 732,
+      "Id": "EmptyActionSpell",
+      "HASH16": 18594
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 7000,
+       "AttackTime_ms": 0,
+       "StoredUses": 1,
+       "CooldownGroup": 5,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 8265,
+      "Id": "EASConsumeBossUberBeam",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7382,
+      "Id": "GSConsumeBossDisintegrateBeamTriggered",
+      "CastTime_ms": 2500,
+      "Animation": 34,
+      "SkillID": 925,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1242,
+      "Id": "geometry_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 807,
+      "ActiveSkillTypes": [
+       1,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 807,
+      "Id": "GeometrySpell",
+      "HASH16": 52470
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7387,
+      "Id": "GSConsumeBossDisintegrateBeamTriggered",
+      "BaseEffectiveness": 6.0,
+      "IncrementalEffectiveness": 0.05000000074505806,
+      "constantStats": [
+       {
+        "stat": "shock_minimum_damage_taken_increase_%",
+        "value": 30
+       },
+       {
+        "stat": "active_skill_area_of_effect_radius_+%_final",
+        "value": 50
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage",
+       "action_attack_or_cast_time_uses_animation_length",
+       "always_shock"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 500,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7401,
+      "Id": "GAConsumeBossTentacleSlamSmall",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 1108,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1241,
+      "Id": "geometry_attack",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 806,
+      "ActiveSkillTypes": [
+       31,
+       0
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 806,
+      "Id": "GeometryAttack",
+      "HASH16": 55741
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7406,
+      "Id": "GAConsumeBossTentacleSlamSmall",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "skill_physical_damage_%_to_convert_to_lightning",
+        "value": 75
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": -5625,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": -1250,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    }
+   ]
+  },
+  {
+   "row": 9591,
+   "Id": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossGauntlet",
+   "Name": "The Eater of Worlds",
+   "BaseMonsterTypeIndex": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossGauntlet",
+   "LifeMultiplier": 1400,
+   "DamageMultiplier": 300,
+   "MovementSpeed": 40,
+   "AttackSpeed": 1500,
+   "BossHealthBar": 1,
+   "AilmentThreshold": 294,
+   "ExperienceMultiplier": 200,
+   "ObjectSize": 4,
+   "Stance": "stance2",
+   "HASH16": 5257,
+   "ACTFiles": [
+    "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss.act"
+   ],
+   "AOFiles": [
+    "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss.ao"
+   ],
+   "TagsKeys": [
+    819,
+    752,
+    1034,
+    804,
+    806,
+    791,
+    141,
+    764,
+    30,
+    29,
+    765,
+    118,
+    824
+   ],
+   "MonsterTypesKey": 3115,
+   "MonsterTypes": {
+    "Id": "AtlasInvadersConsumeBoss",
+    "Accuracy": 100,
+    "Armour": 0,
+    "Evasion": 0,
+    "EnergyShield": 100,
+    "DamageSpread": 0,
+    "Resistances": 36
+   },
+   "MonsterResistances": {
+    "row": 36,
+    "Id": "MapBossSuper",
+    "FireNormal": 15,
+    "ColdNormal": 15,
+    "LightningNormal": 15,
+    "ChaosNormal": 7,
+    "FireCruel": 30,
+    "ColdCruel": 30,
+    "LightningCruel": 30,
+    "ChaosCruel": 20,
+    "FireMerciless": 50,
+    "ColdMerciless": 50,
+    "LightningMerciless": 50,
+    "ChaosMerciless": 30
+   },
+   "MonsterSegments": null,
+   "MonsterSegmentsKey": null,
+   "MonsterArmours": null,
+   "grantedEffectRows": [
+    420,
+    10554,
+    10555,
+    7381,
+    8269,
+    10250,
+    3608,
+    8257,
+    7383,
+    7392,
+    12193,
+    3626,
+    10259,
+    10260,
+    10261,
+    10262,
+    10263,
+    11442,
+    9887,
+    7400,
+    8271,
+    9888,
+    7402,
+    7403,
+    7404,
+    10251,
+    10264,
+    9889,
+    10265,
+    8273,
+    7382,
+    7401,
+    12502,
+    12504,
+    12493,
+    12496,
+    12497
+   ],
+   "skillCount": 37,
+   "skills": [
+    {
+     "grantedEffect": {
+      "row": 420,
+      "Id": "MeleeAtAnimationSpeedUnique",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 108,
+      "Id": "melee",
+      "DisplayedName": "Default Attack",
+      "Description": "Strike your foes down with a powerful blow.",
+      "ActionType": 47,
+      "ActiveSkillTypes": [
+       0,
+       40,
+       57,
+       2,
+       20,
+       23,
+       19,
+       56
+      ],
+      "ActiveSkillTargetTypes": [
+       1,
+       2
+      ],
+      "Icon_DDSFile": "Art/2DArt/SkillIcons/iconbasicattack.dds"
+     },
+     "actionType": {
+      "row": 47,
+      "Id": "Melee",
+      "HASH16": 45448
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": -25
+      }
+     ],
+     "statSet": {
+      "row": 433,
+      "Id": "MeleeAtAnimationSpeedUnique",
+      "BaseEffectiveness": 0.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": [
+       "skill_can_fire_arrows",
+       "skill_can_fire_wand_projectiles",
+       "action_attack_or_cast_time_uses_animation_length",
+       "projectile_uses_contact_position",
+       "use_scaled_contact_offset"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10554,
+      "Id": "DTTConsumeBossDash",
+      "CastTime_ms": 1200,
+      "Animation": 86,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1477,
+      "Id": "dash_to_target",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 975,
+      "ActiveSkillTypes": [
+       1,
+       33
+      ],
+      "ActiveSkillTargetTypes": [
+       1,
+       2
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 975,
+      "Id": "DashToTarget",
+      "HASH16": 9978
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 8000,
+       "AttackTime_ms": 0,
+       "StoredUses": 1,
+       "CooldownGroup": 2,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10514,
+      "Id": "DTTConsumeBossDash",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "leap_slam_minimum_distance",
+        "value": 60
+       },
+       {
+        "stat": "spell_maximum_action_distance_+%",
+        "value": -40
+       }
+      ],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10555,
+      "Id": "DTTConsumeBossDashSlam",
+      "CastTime_ms": 4000,
+      "Animation": 87,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1477,
+      "Id": "dash_to_target",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 975,
+      "ActiveSkillTypes": [
+       1,
+       33
+      ],
+      "ActiveSkillTargetTypes": [
+       1,
+       2
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 975,
+      "Id": "DashToTarget",
+      "HASH16": 9978
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 3,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10515,
+      "Id": "DTTConsumeBossDashSlam",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "leap_slam_minimum_distance",
+        "value": 60
+       },
+       {
+        "stat": "spell_maximum_action_distance_+%",
+        "value": -40
+       }
+      ],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7381,
+      "Id": "GSConsumeBossDisintegrateBeam",
+      "CastTime_ms": 2500,
+      "Animation": 34,
+      "SkillID": 925,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1242,
+      "Id": "geometry_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 807,
+      "ActiveSkillTypes": [
+       1,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 807,
+      "Id": "GeometrySpell",
+      "HASH16": 52470
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 7000,
+       "AttackTime_ms": 0,
+       "StoredUses": 1,
+       "CooldownGroup": 5,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7386,
+      "Id": "GSConsumeBossDisintegrateBeam",
+      "BaseEffectiveness": 6.0,
+      "IncrementalEffectiveness": 0.05000000074505806,
+      "constantStats": [
+       {
+        "stat": "shock_minimum_damage_taken_increase_%",
+        "value": 30
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage",
+       "action_attack_or_cast_time_uses_animation_length",
+       "always_shock",
+       "apply_gauntlet_ruin_on_hit"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 500,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 8269,
+      "Id": "EASConsumeBossOmegaTentacles",
+      "CastTime_ms": 4333,
+      "Animation": 22,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1130,
+      "Id": "empty_action_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 732,
+      "ActiveSkillTypes": [
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       2,
+       1
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 732,
+      "Id": "EmptyActionSpell",
+      "HASH16": 18594
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 10000,
+       "AttackTime_ms": 0,
+       "StoredUses": 1,
+       "CooldownGroup": 8,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 8261,
+      "Id": "EASConsumeBossOmegaTentacles",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10250,
+      "Id": "GTConsumeBossTentacleDonut",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 319,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10233,
+      "Id": "GTConsumeBossTentacleDonut",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 3608,
+      "Id": "SSMAtlasInvadersConsumeBossTentacles",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 500,
+      "Id": "summon_specific_monsters_on_target",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 292,
+      "ActiveSkillTypes": [
+       1,
+       21,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       1,
+       2
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 292,
+      "Id": "SummonSpecificMonsters",
+      "HASH16": 50489
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 3617,
+      "Id": "SSMAtlasInvadersConsumeBossTentacles",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "number_of_monsters_to_summon",
+        "value": 1
+       },
+       {
+        "stat": "alternate_minion",
+        "value": 590
+       },
+       {
+        "stat": "summon_specific_monsters_radius_+%",
+        "value": -90
+       }
+      ],
+      "implicitStats": [
+       "summoned_monsters_are_minions",
+       "monster_no_drops_or_experience",
+       "minion_dies_when_parent_dies",
+       "minion_dies_when_parent_deleted"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 8257,
+      "Id": "EASConsumeBossBonked",
+      "CastTime_ms": 2000,
+      "Animation": 23,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1130,
+      "Id": "empty_action_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 732,
+      "ActiveSkillTypes": [
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       2,
+       1
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 732,
+      "Id": "EmptyActionSpell",
+      "HASH16": 18594
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 4,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 8249,
+      "Id": "EASConsumeBossBonked",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": [
+       "action_attack_or_cast_time_uses_animation_length"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7383,
+      "Id": "GSConsumeBossDashSlam",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 926,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1242,
+      "Id": "geometry_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 807,
+      "ActiveSkillTypes": [
+       1,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 807,
+      "Id": "GeometrySpell",
+      "HASH16": 52470
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 6,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 2,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 6,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7388,
+      "Id": "GSConsumeBossDashSlam",
+      "BaseEffectiveness": 5.099999904632568,
+      "IncrementalEffectiveness": 0.0560000017285347,
+      "constantStats": [
+       {
+        "stat": "shock_minimum_damage_taken_increase_%",
+        "value": 30
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage",
+       "always_shock",
+       "apply_gauntlet_ruin_on_hit"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7392,
+      "Id": "GSConsumeBossSlam",
+      "CastTime_ms": 4000,
+      "Animation": null,
+      "SkillID": 934,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1242,
+      "Id": "geometry_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 807,
+      "ActiveSkillTypes": [
+       1,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 807,
+      "Id": "GeometrySpell",
+      "HASH16": 52470
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 10000,
+       "AttackTime_ms": 0,
+       "StoredUses": 1,
+       "CooldownGroup": 7,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7397,
+      "Id": "GSConsumeBossSlam",
+      "BaseEffectiveness": 5.550000190734863,
+      "IncrementalEffectiveness": 0.05999999865889549,
+      "constantStats": [],
+      "implicitStats": [
+       "is_area_damage",
+       "action_attack_or_cast_time_uses_animation_length",
+       "apply_gauntlet_ruin_on_hit"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 12193,
+      "Id": "ConsumeBossDoomLaser",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 10,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1387,
+      "Id": "single_ground_laser",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 912,
+      "ActiveSkillTypes": [
+       1,
+       6,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       3
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 912,
+      "Id": "SingleGroundLaser",
+      "HASH16": 29230
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 12142,
+      "Id": "ConsumeBossDoomLaser",
+      "BaseEffectiveness": 1.149999976158142,
+      "IncrementalEffectiveness": 0.03099999949336052,
+      "constantStats": [
+       {
+        "stat": "base_secondary_skill_effect_duration",
+        "value": 2500
+       },
+       {
+        "stat": "active_skill_base_radius_+",
+        "value": 10
+       },
+       {
+        "stat": "monster_penalty_against_minions_damage_+%_final_vs_player_minions",
+        "value": -65
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage",
+       "infinite_skill_effect_duration",
+       "cannot_stun"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 3626,
+      "Id": "SSMAtlasInvadersConsumeBossMegaTentacles",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 500,
+      "Id": "summon_specific_monsters_on_target",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 292,
+      "ActiveSkillTypes": [
+       1,
+       21,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       1,
+       2
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 292,
+      "Id": "SummonSpecificMonsters",
+      "HASH16": 50489
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 3635,
+      "Id": "SSMAtlasInvadersConsumeBossMegaTentacles",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "number_of_monsters_to_summon",
+        "value": 1
+       },
+       {
+        "stat": "alternate_minion",
+        "value": 608
+       },
+       {
+        "stat": "summon_specific_monsters_radius_+%",
+        "value": -99
+       }
+      ],
+      "implicitStats": [
+       "summoned_monsters_are_minions",
+       "monster_no_drops_or_experience",
+       "minion_dies_when_parent_dies",
+       "minion_dies_when_parent_deleted"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10259,
+      "Id": "GTConsumeBossTentaclePattern1",
+      "CastTime_ms": 1000,
+      "Animation": 22,
+      "SkillID": 327,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10242,
+      "Id": "GTConsumeBossTentaclePattern1",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10260,
+      "Id": "GTConsumeBossTentaclePattern2",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 328,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10243,
+      "Id": "GTConsumeBossTentaclePattern2",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10261,
+      "Id": "GTConsumeBossTentaclePattern3",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 329,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10244,
+      "Id": "GTConsumeBossTentaclePattern3",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10262,
+      "Id": "GTConsumeBossTentaclePattern4",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 330,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10245,
+      "Id": "GTConsumeBossTentaclePattern4",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10263,
+      "Id": "GTConsumeBossTentaclePattern5",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 331,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10246,
+      "Id": "GTConsumeBossTentaclePattern5",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 11442,
+      "Id": "DoLiterallyNothing",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 1,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1642,
+      "Id": "do_nothing",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 1073,
+      "ActiveSkillTypes": [],
+      "ActiveSkillTargetTypes": [],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 1073,
+      "Id": "DoNothing",
+      "HASH16": 926
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 11397,
+      "Id": "DoLiterallyNothing",
+      "BaseEffectiveness": 0.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 9887,
+      "Id": "SOConsumeBossBigTentacle",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 104,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1377,
+      "Id": "spawn_object",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 910,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       1,
+       2
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 910,
+      "Id": "SpawnObject",
+      "HASH16": 46169
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 9871,
+      "Id": "SOConsumeBossBigTentacle",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7400,
+      "Id": "GAConsumeBossTentacleSlam",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 943,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1241,
+      "Id": "geometry_attack",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 806,
+      "ActiveSkillTypes": [
+       31,
+       0
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 806,
+      "Id": "GeometryAttack",
+      "HASH16": 55741
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 2,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7405,
+      "Id": "GAConsumeBossTentacleSlam",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "skill_physical_damage_%_to_convert_to_lightning",
+        "value": 75
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 3563,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": 6625,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 8271,
+      "Id": "EASConsumeBossSummonStalkerOrbs",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1130,
+      "Id": "empty_action_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 732,
+      "ActiveSkillTypes": [
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       2,
+       1
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 732,
+      "Id": "EmptyActionSpell",
+      "HASH16": 18594
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 20000,
+       "AttackTime_ms": 0,
+       "StoredUses": 1,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 8263,
+      "Id": "EASConsumeBossSummonStalkerOrbs",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 9888,
+      "Id": "SOConsumeBossBigTentacle2",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 105,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1377,
+      "Id": "spawn_object",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 910,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       1,
+       2
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 910,
+      "Id": "SpawnObject",
+      "HASH16": 46169
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 9872,
+      "Id": "SOConsumeBossBigTentacle2",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7402,
+      "Id": "GSTangleUltimateNuke",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 944,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1242,
+      "Id": "geometry_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 807,
+      "ActiveSkillTypes": [
+       1,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 807,
+      "Id": "GeometrySpell",
+      "HASH16": 52470
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7407,
+      "Id": "GSTangleUltimateNuke",
+      "BaseEffectiveness": 10.0,
+      "IncrementalEffectiveness": 0.06968999654054642,
+      "constantStats": [
+       {
+        "stat": "monster_penalty_against_minions_damage_+%_final_vs_player_minions",
+        "value": -95
+       },
+       {
+        "stat": "active_skill_area_of_effect_radius_+%_final",
+        "value": 40
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage",
+       "always_shock",
+       "always_freeze",
+       "cannot_be_blocked_or_dodged_or_suppressed"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 500,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7403,
+      "Id": "GAConsumeBossTentacleSlamRetract",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 945,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1241,
+      "Id": "geometry_attack",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 806,
+      "ActiveSkillTypes": [
+       31,
+       0
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 806,
+      "Id": "GeometryAttack",
+      "HASH16": 55741
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 2,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7408,
+      "Id": "GAConsumeBossTentacleSlamRetract",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "skill_physical_damage_%_to_convert_to_lightning",
+        "value": 75
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage",
+       "cannot_stun",
+       "apply_gauntlet_ruin_on_hit"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": -5516,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": -1250,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7404,
+      "Id": "GAConsumeBossTentacleSlamEmerge",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 946,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1241,
+      "Id": "geometry_attack",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 806,
+      "ActiveSkillTypes": [
+       31,
+       0
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 806,
+      "Id": "GeometryAttack",
+      "HASH16": 55741
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 2,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7409,
+      "Id": "GAConsumeBossTentacleSlamEmerge",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "skill_physical_damage_%_to_convert_to_lightning",
+        "value": 75
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage",
+       "apply_gauntlet_ruin_on_hit"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": -1250,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": -1250,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10251,
+      "Id": "GTConsumeBossTentacleDonutUber",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 333,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10234,
+      "Id": "GTConsumeBossTentacleDonutUber",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10264,
+      "Id": "GTConsumeBossTentaclePatternUber",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 336,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10247,
+      "Id": "GTConsumeBossTentaclePatternUber",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 9889,
+      "Id": "SOConsumeBossBigTentacleUber",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 106,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1377,
+      "Id": "spawn_object",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 910,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       1,
+       2
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 910,
+      "Id": "SpawnObject",
+      "HASH16": 46169
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 9873,
+      "Id": "SOConsumeBossBigTentacleUber",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 10265,
+      "Id": "GTConsumeBossTentacleRuckusUber",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 337,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 10248,
+      "Id": "GTConsumeBossTentacleRuckusUber",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 8273,
+      "Id": "EASConsumeBossUberBeam",
+      "CastTime_ms": 2730,
+      "Animation": 33,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1130,
+      "Id": "empty_action_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 732,
+      "ActiveSkillTypes": [
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       2,
+       1
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 732,
+      "Id": "EmptyActionSpell",
+      "HASH16": 18594
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 7000,
+       "AttackTime_ms": 0,
+       "StoredUses": 1,
+       "CooldownGroup": 5,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 8265,
+      "Id": "EASConsumeBossUberBeam",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7382,
+      "Id": "GSConsumeBossDisintegrateBeamTriggered",
+      "CastTime_ms": 2500,
+      "Animation": 34,
+      "SkillID": 925,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1242,
+      "Id": "geometry_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 807,
+      "ActiveSkillTypes": [
+       1,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 807,
+      "Id": "GeometrySpell",
+      "HASH16": 52470
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7387,
+      "Id": "GSConsumeBossDisintegrateBeamTriggered",
+      "BaseEffectiveness": 6.0,
+      "IncrementalEffectiveness": 0.05000000074505806,
+      "constantStats": [
+       {
+        "stat": "shock_minimum_damage_taken_increase_%",
+        "value": 30
+       },
+       {
+        "stat": "active_skill_area_of_effect_radius_+%_final",
+        "value": 50
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage",
+       "action_attack_or_cast_time_uses_animation_length",
+       "always_shock"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 500,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 7401,
+      "Id": "GAConsumeBossTentacleSlamSmall",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 1108,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1241,
+      "Id": "geometry_attack",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 806,
+      "ActiveSkillTypes": [
+       31,
+       0
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 806,
+      "Id": "GeometryAttack",
+      "HASH16": 55741
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 7406,
+      "Id": "GAConsumeBossTentacleSlamSmall",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "skill_physical_damage_%_to_convert_to_lightning",
+        "value": 75
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": -5625,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": -1250,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 12502,
+      "Id": "KalguurAdmiralGeyserDamage",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 650,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1242,
+      "Id": "geometry_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 807,
+      "ActiveSkillTypes": [
+       1,
+       31
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 807,
+      "Id": "GeometrySpell",
+      "HASH16": 52470
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 12436,
+      "Id": "KalguurAdmiralGeyserDamage",
+      "BaseEffectiveness": 2.0,
+      "IncrementalEffectiveness": 0.03999999910593033,
+      "constantStats": [
+       {
+        "stat": "chill_minimum_slow_%",
+        "value": 25
+       },
+       {
+        "stat": "active_skill_chill_duration_+%_final",
+        "value": 100
+       },
+       {
+        "stat": "monster_penalty_against_minions_damage_+%_final_vs_player_minions",
+        "value": -50
+       }
+      ],
+      "implicitStats": [
+       "is_area_damage"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 500,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 12504,
+      "Id": "KalguurAdmiralSpawnGeyser",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 72,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1377,
+      "Id": "spawn_object",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 910,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       1,
+       2
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 910,
+      "Id": "SpawnObject",
+      "HASH16": 46169
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 3,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 12438,
+      "Id": "KalguurAdmiralSpawnGeyser",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 12493,
+      "Id": "KalguurAdmiralSummonGeyserGTOuterBounds",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 448,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 12431,
+      "Id": "KalguurAdmiralSummonGeysersGT",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 12496,
+      "Id": "KalguurAdmiralSummonGeyserGTInner",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 451,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 12431,
+      "Id": "KalguurAdmiralSummonGeysersGT",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 12497,
+      "Id": "KalguurAdmiralSummonGeyserGTCentre",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 452,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1449,
+      "Id": "geometry_trigger",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 959,
+      "ActiveSkillTypes": [
+       31,
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       2,
+       1,
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 959,
+      "Id": "GeometryTrigger",
+      "HASH16": 10221
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 12431,
+      "Id": "KalguurAdmiralSummonGeysersGT",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    }
+   ]
+  },
+  {
+   "row": 9592,
+   "Id": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossTentacle",
+   "Name": "Tentacle",
+   "BaseMonsterTypeIndex": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossTentacle",
+   "LifeMultiplier": 100,
+   "DamageMultiplier": 150,
+   "MovementSpeed": 0,
+   "AttackSpeed": 1500,
+   "BossHealthBar": 0,
+   "AilmentThreshold": 100,
+   "ExperienceMultiplier": 100,
+   "ObjectSize": 3,
+   "Stance": "",
+   "HASH16": 27399,
+   "ACTFiles": [
+    "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossTentacle.act"
+   ],
+   "AOFiles": [
+    "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossTentacle.ao"
+   ],
+   "TagsKeys": [
+    821,
+    752,
+    806,
+    163,
+    791,
+    765,
+    118,
+    125
+   ],
+   "MonsterTypesKey": 3116,
+   "MonsterTypes": {
+    "Id": "AtlasInvadersConsumeBossTentacle",
+    "Accuracy": 100,
+    "Armour": 0,
+    "Evasion": 0,
+    "EnergyShield": 0,
+    "DamageSpread": 0,
+    "Resistances": 0
+   },
+   "MonsterResistances": {
+    "row": 0,
+    "Id": "None",
+    "FireNormal": 0,
+    "ColdNormal": 0,
+    "LightningNormal": 0,
+    "ChaosNormal": 0,
+    "FireCruel": 0,
+    "ColdCruel": 0,
+    "LightningCruel": 0,
+    "ChaosCruel": 0,
+    "FireMerciless": 0,
+    "ColdMerciless": 0,
+    "LightningMerciless": 0,
+    "ChaosMerciless": 0
+   },
+   "MonsterSegments": null,
+   "MonsterSegmentsKey": null,
+   "MonsterArmours": null,
+   "grantedEffectRows": [
+    596,
+    597
+   ],
+   "skillCount": 2,
+   "skills": [
+    {
+     "grantedEffect": {
+      "row": 596,
+      "Id": "ConsumeBossTentacleSlap1",
+      "CastTime_ms": 1000,
+      "Animation": 1,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 108,
+      "Id": "melee",
+      "DisplayedName": "Default Attack",
+      "Description": "Strike your foes down with a powerful blow.",
+      "ActionType": 47,
+      "ActiveSkillTypes": [
+       0,
+       40,
+       57,
+       2,
+       20,
+       23,
+       19,
+       56
+      ],
+      "ActiveSkillTargetTypes": [
+       1,
+       2
+      ],
+      "Icon_DDSFile": "Art/2DArt/SkillIcons/iconbasicattack.dds"
+     },
+     "actionType": {
+      "row": 47,
+      "Id": "Melee",
+      "HASH16": 45448
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 2,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 3,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 4,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 5,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 604,
+      "Id": "ConsumeBossTentacleSlap1",
+      "BaseEffectiveness": 0.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "skill_physical_damage_%_to_convert_to_lightning",
+        "value": 75
+       }
+      ],
+      "implicitStats": [
+       "skill_can_fire_arrows",
+       "skill_can_fire_wand_projectiles",
+       "action_attack_or_cast_time_uses_animation_length",
+       "projectile_uses_contact_position",
+       "use_scaled_contact_offset"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": 10000,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 597,
+      "Id": "ConsumeBossTentacleSlap2",
+      "CastTime_ms": 1000,
+      "Animation": 3,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 108,
+      "Id": "melee",
+      "DisplayedName": "Default Attack",
+      "Description": "Strike your foes down with a powerful blow.",
+      "ActionType": 47,
+      "ActiveSkillTypes": [
+       0,
+       40,
+       57,
+       2,
+       20,
+       23,
+       19,
+       56
+      ],
+      "ActiveSkillTargetTypes": [
+       1,
+       2
+      ],
+      "Icon_DDSFile": "Art/2DArt/SkillIcons/iconbasicattack.dds"
+     },
+     "actionType": {
+      "row": 47,
+      "Id": "Melee",
+      "HASH16": 45448
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 2,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 3,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 4,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      },
+      {
+       "Level": 5,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 605,
+      "Id": "ConsumeBossTentacleSlap2",
+      "BaseEffectiveness": 0.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "skill_physical_damage_%_to_convert_to_lightning",
+        "value": 75
+       }
+      ],
+      "implicitStats": [
+       "skill_can_fire_arrows",
+       "skill_can_fire_wand_projectiles",
+       "action_attack_or_cast_time_uses_animation_length",
+       "projectile_uses_contact_position",
+       "use_scaled_contact_offset"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": 10000,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    }
+   ]
+  },
+  {
+   "row": 9593,
+   "Id": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossSkyscraperTentacle_",
+   "Name": "Giant Tentacle",
+   "BaseMonsterTypeIndex": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossTentacle",
+   "LifeMultiplier": 100,
+   "DamageMultiplier": 150,
+   "MovementSpeed": 0,
+   "AttackSpeed": 1500,
+   "BossHealthBar": 0,
+   "AilmentThreshold": 100,
+   "ExperienceMultiplier": 100,
+   "ObjectSize": 3,
+   "Stance": "",
+   "HASH16": 54306,
+   "ACTFiles": [
+    "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossTentacle.act"
+   ],
+   "AOFiles": [
+    "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossTentacle.ao"
+   ],
+   "TagsKeys": [
+    821,
+    752,
+    806,
+    163,
+    791,
+    765,
+    118,
+    125
+   ],
+   "MonsterTypesKey": 3116,
+   "MonsterTypes": {
+    "Id": "AtlasInvadersConsumeBossTentacle",
+    "Accuracy": 100,
+    "Armour": 0,
+    "Evasion": 0,
+    "EnergyShield": 0,
+    "DamageSpread": 0,
+    "Resistances": 0
+   },
+   "MonsterResistances": {
+    "row": 0,
+    "Id": "None",
+    "FireNormal": 0,
+    "ColdNormal": 0,
+    "LightningNormal": 0,
+    "ChaosNormal": 0,
+    "FireCruel": 0,
+    "ColdCruel": 0,
+    "LightningCruel": 0,
+    "ChaosCruel": 0,
+    "FireMerciless": 0,
+    "ColdMerciless": 0,
+    "LightningMerciless": 0,
+    "ChaosMerciless": 0
+   },
+   "MonsterSegments": null,
+   "MonsterSegmentsKey": null,
+   "MonsterArmours": null,
+   "grantedEffectRows": [
+    8270
+   ],
+   "skillCount": 1,
+   "skills": [
+    {
+     "grantedEffect": {
+      "row": 8270,
+      "Id": "EASConsumeBossOmegaTentacleSlam",
+      "CastTime_ms": 2166,
+      "Animation": 51,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1130,
+      "Id": "empty_action_spell",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 732,
+      "ActiveSkillTypes": [
+       1
+      ],
+      "ActiveSkillTargetTypes": [
+       4,
+       2,
+       1
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 732,
+      "Id": "EmptyActionSpell",
+      "HASH16": 18594
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 8262,
+      "Id": "EASConsumeBossOmegaTentacleSlam",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    }
+   ]
+  },
+  {
+   "row": 9594,
+   "Id": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossStalkerOrb",
+   "Name": "Daemon",
+   "BaseMonsterTypeIndex": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossStalkerOrb",
+   "LifeMultiplier": 100,
+   "DamageMultiplier": 100,
+   "MovementSpeed": 8,
+   "AttackSpeed": 1000,
+   "BossHealthBar": 0,
+   "AilmentThreshold": 100,
+   "ExperienceMultiplier": 100,
+   "ObjectSize": 3,
+   "Stance": "",
+   "HASH16": 42789,
+   "ACTFiles": [
+    "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossStalkerOrb.act"
+   ],
+   "AOFiles": [
+    "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/TheTangle/ao/chasing_orb.ao"
+   ],
+   "TagsKeys": [
+    814,
+    818,
+    791,
+    801
+   ],
+   "MonsterTypesKey": 1155,
+   "MonsterTypes": {
+    "Id": "Daemon",
+    "Accuracy": 100,
+    "Armour": 0,
+    "Evasion": 0,
+    "EnergyShield": 0,
+    "DamageSpread": 0,
+    "Resistances": 0
+   },
+   "MonsterResistances": {
+    "row": 0,
+    "Id": "None",
+    "FireNormal": 0,
+    "ColdNormal": 0,
+    "LightningNormal": 0,
+    "ChaosNormal": 0,
+    "FireCruel": 0,
+    "ColdCruel": 0,
+    "LightningCruel": 0,
+    "ChaosCruel": 0,
+    "FireMerciless": 0,
+    "ColdMerciless": 0,
+    "LightningMerciless": 0,
+    "ChaosMerciless": 0
+   },
+   "MonsterSegments": null,
+   "MonsterSegmentsKey": null,
+   "MonsterArmours": null,
+   "grantedEffectRows": [
+    11442,
+    5739
+   ],
+   "skillCount": 2,
+   "skills": [
+    {
+     "grantedEffect": {
+      "row": 11442,
+      "Id": "DoLiterallyNothing",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 1,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1642,
+      "Id": "do_nothing",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 1073,
+      "ActiveSkillTypes": [],
+      "ActiveSkillTargetTypes": [],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 1073,
+      "Id": "DoNothing",
+      "HASH16": 926
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 11397,
+      "Id": "DoLiterallyNothing",
+      "BaseEffectiveness": 0.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 5739,
+      "Id": "CGEConsumeBossOrbDrippings",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 815,
+      "Id": "monster_cast_ground_effect",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 470,
+      "ActiveSkillTypes": [
+       1,
+       7,
+       6,
+       31,
+       8,
+       71
+      ],
+      "ActiveSkillTargetTypes": [
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 470,
+      "Id": "CastGroundEffect",
+      "HASH16": 19462
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 5746,
+      "Id": "CGEConsumeBossOrbDrippings",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "ground_lightning_art_variation",
+        "value": 5
+       },
+       {
+        "stat": "active_skill_area_of_effect_radius_+%_final",
+        "value": -50
+       }
+      ],
+      "implicitStats": [
+       "infinite_skill_effect_duration"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    }
+   ]
+  },
+  {
+   "row": 9595,
+   "Id": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossStalkerOrbElderGAUNTLET_",
+   "Name": "Daemon",
+   "BaseMonsterTypeIndex": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/Gauntlet/ConsumeBossStalkerOrb",
+   "LifeMultiplier": 100,
+   "DamageMultiplier": 100,
+   "MovementSpeed": 8,
+   "AttackSpeed": 1000,
+   "BossHealthBar": 0,
+   "AilmentThreshold": 100,
+   "ExperienceMultiplier": 100,
+   "ObjectSize": 3,
+   "Stance": "",
+   "HASH16": 15304,
+   "ACTFiles": [
+    "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossStalkerOrb.act"
+   ],
+   "AOFiles": [
+    "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/TheTangle/ao/chasing_orb.ao"
+   ],
+   "TagsKeys": [
+    814,
+    818,
+    791,
+    801
+   ],
+   "MonsterTypesKey": 1155,
+   "MonsterTypes": {
+    "Id": "Daemon",
+    "Accuracy": 100,
+    "Armour": 0,
+    "Evasion": 0,
+    "EnergyShield": 0,
+    "DamageSpread": 0,
+    "Resistances": 0
+   },
+   "MonsterResistances": {
+    "row": 0,
+    "Id": "None",
+    "FireNormal": 0,
+    "ColdNormal": 0,
+    "LightningNormal": 0,
+    "ChaosNormal": 0,
+    "FireCruel": 0,
+    "ColdCruel": 0,
+    "LightningCruel": 0,
+    "ChaosCruel": 0,
+    "FireMerciless": 0,
+    "ColdMerciless": 0,
+    "LightningMerciless": 0,
+    "ChaosMerciless": 0
+   },
+   "MonsterSegments": null,
+   "MonsterSegmentsKey": null,
+   "MonsterArmours": null,
+   "grantedEffectRows": [
+    11442,
+    5739
+   ],
+   "skillCount": 2,
+   "skills": [
+    {
+     "grantedEffect": {
+      "row": 11442,
+      "Id": "DoLiterallyNothing",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 1,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1642,
+      "Id": "do_nothing",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 1073,
+      "ActiveSkillTypes": [],
+      "ActiveSkillTargetTypes": [],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 1073,
+      "Id": "DoNothing",
+      "HASH16": 926
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 11397,
+      "Id": "DoLiterallyNothing",
+      "BaseEffectiveness": 0.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 5739,
+      "Id": "CGEConsumeBossOrbDrippings",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 815,
+      "Id": "monster_cast_ground_effect",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 470,
+      "ActiveSkillTypes": [
+       1,
+       7,
+       6,
+       31,
+       8,
+       71
+      ],
+      "ActiveSkillTargetTypes": [
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 470,
+      "Id": "CastGroundEffect",
+      "HASH16": 19462
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 5746,
+      "Id": "CGEConsumeBossOrbDrippings",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "ground_lightning_art_variation",
+        "value": 5
+       },
+       {
+        "stat": "active_skill_area_of_effect_radius_+%_final",
+        "value": -50
+       }
+      ],
+      "implicitStats": [
+       "infinite_skill_effect_duration"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    }
+   ]
+  },
+  {
+   "row": 9597,
+   "Id": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossStalkerOrbUberMaps__",
+   "Name": "Daemon",
+   "BaseMonsterTypeIndex": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossStalkerOrbUberMaps",
+   "LifeMultiplier": 100,
+   "DamageMultiplier": 100,
+   "MovementSpeed": 8,
+   "AttackSpeed": 1000,
+   "BossHealthBar": 0,
+   "AilmentThreshold": 100,
+   "ExperienceMultiplier": 100,
+   "ObjectSize": 3,
+   "Stance": "",
+   "HASH16": 2949,
+   "ACTFiles": [
+    "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossStalkerOrb.act"
+   ],
+   "AOFiles": [
+    "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/TheTangle/ao/chasing_orb.ao"
+   ],
+   "TagsKeys": [
+    814,
+    818,
+    791,
+    801
+   ],
+   "MonsterTypesKey": 1155,
+   "MonsterTypes": {
+    "Id": "Daemon",
+    "Accuracy": 100,
+    "Armour": 0,
+    "Evasion": 0,
+    "EnergyShield": 0,
+    "DamageSpread": 0,
+    "Resistances": 0
+   },
+   "MonsterResistances": {
+    "row": 0,
+    "Id": "None",
+    "FireNormal": 0,
+    "ColdNormal": 0,
+    "LightningNormal": 0,
+    "ChaosNormal": 0,
+    "FireCruel": 0,
+    "ColdCruel": 0,
+    "LightningCruel": 0,
+    "ChaosCruel": 0,
+    "FireMerciless": 0,
+    "ColdMerciless": 0,
+    "LightningMerciless": 0,
+    "ChaosMerciless": 0
+   },
+   "MonsterSegments": null,
+   "MonsterSegmentsKey": null,
+   "MonsterArmours": null,
+   "grantedEffectRows": [
+    11442,
+    5739
+   ],
+   "skillCount": 2,
+   "skills": [
+    {
+     "grantedEffect": {
+      "row": 11442,
+      "Id": "DoLiterallyNothing",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 1,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 1642,
+      "Id": "do_nothing",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 1073,
+      "ActiveSkillTypes": [],
+      "ActiveSkillTargetTypes": [],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 1073,
+      "Id": "DoNothing",
+      "HASH16": 926
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 11397,
+      "Id": "DoLiterallyNothing",
+      "BaseEffectiveness": 0.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": []
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    },
+    {
+     "grantedEffect": {
+      "row": 5739,
+      "Id": "CGEConsumeBossOrbDrippings",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 815,
+      "Id": "monster_cast_ground_effect",
+      "DisplayedName": "",
+      "Description": "",
+      "ActionType": 470,
+      "ActiveSkillTypes": [
+       1,
+       7,
+       6,
+       31,
+       8,
+       71
+      ],
+      "ActiveSkillTargetTypes": [
+       4
+      ],
+      "Icon_DDSFile": ""
+     },
+     "actionType": {
+      "row": 470,
+      "Id": "CastGroundEffect",
+      "HASH16": 19462
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 5746,
+      "Id": "CGEConsumeBossOrbDrippings",
+      "BaseEffectiveness": 1.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [
+       {
+        "stat": "ground_lightning_art_variation",
+        "value": 5
+       },
+       {
+        "stat": "active_skill_area_of_effect_radius_+%_final",
+        "value": -50
+       }
+      ],
+      "implicitStats": [
+       "infinite_skill_effect_duration"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    }
+   ]
+  },
+  {
+   "row": 9596,
+   "Id": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/PrimordialAltarBossTentacle",
+   "Name": "Tentacle",
+   "BaseMonsterTypeIndex": "Metadata/Monsters/Daemon/PrimorialAltars/PrimordialBossTentacle",
+   "LifeMultiplier": 100,
+   "DamageMultiplier": 150,
+   "MovementSpeed": 0,
+   "AttackSpeed": 1500,
+   "BossHealthBar": 0,
+   "AilmentThreshold": 100,
+   "ExperienceMultiplier": 100,
+   "ObjectSize": 3,
+   "Stance": "",
+   "HASH16": 3067,
+   "ACTFiles": [
+    "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossTentacle.act"
+   ],
+   "AOFiles": [
+    "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossTentacleAltar.ao"
+   ],
+   "TagsKeys": [
+    821,
+    752,
+    806,
+    163,
+    791,
+    765,
+    118,
+    125
+   ],
+   "MonsterTypesKey": 3116,
+   "MonsterTypes": {
+    "Id": "AtlasInvadersConsumeBossTentacle",
+    "Accuracy": 100,
+    "Armour": 0,
+    "Evasion": 0,
+    "EnergyShield": 0,
+    "DamageSpread": 0,
+    "Resistances": 0
+   },
+   "MonsterResistances": {
+    "row": 0,
+    "Id": "None",
+    "FireNormal": 0,
+    "ColdNormal": 0,
+    "LightningNormal": 0,
+    "ChaosNormal": 0,
+    "FireCruel": 0,
+    "ColdCruel": 0,
+    "LightningCruel": 0,
+    "ChaosCruel": 0,
+    "FireMerciless": 0,
+    "ColdMerciless": 0,
+    "LightningMerciless": 0,
+    "ChaosMerciless": 0
+   },
+   "MonsterSegments": null,
+   "MonsterSegmentsKey": null,
+   "MonsterArmours": null,
+   "grantedEffectRows": [
+    407
+   ],
+   "skillCount": 1,
+   "skills": [
+    {
+     "grantedEffect": {
+      "row": 407,
+      "Id": "MeleeAtAnimationSpeed",
+      "CastTime_ms": 1000,
+      "Animation": null,
+      "SkillID": 0,
+      "IsSupport": 0
+     },
+     "activeSkill": {
+      "row": 108,
+      "Id": "melee",
+      "DisplayedName": "Default Attack",
+      "Description": "Strike your foes down with a powerful blow.",
+      "ActionType": 47,
+      "ActiveSkillTypes": [
+       0,
+       40,
+       57,
+       2,
+       20,
+       23,
+       19,
+       56
+      ],
+      "ActiveSkillTargetTypes": [
+       1,
+       2
+      ],
+      "Icon_DDSFile": "Art/2DArt/SkillIcons/iconbasicattack.dds"
+     },
+     "actionType": {
+      "row": 47,
+      "Id": "Melee",
+      "HASH16": 45448
+     },
+     "perLevel": [
+      {
+       "Level": 1,
+       "Cooldown_ms": 0,
+       "AttackTime_ms": 0,
+       "StoredUses": 0,
+       "CooldownGroup": 36,
+       "AttackSpeedMultiplier": 0
+      }
+     ],
+     "statSet": {
+      "row": 409,
+      "Id": "MeleeAtAnimationSpeed",
+      "BaseEffectiveness": 0.0,
+      "IncrementalEffectiveness": 0.0,
+      "constantStats": [],
+      "implicitStats": [
+       "skill_can_fire_arrows",
+       "skill_can_fire_wand_projectiles",
+       "action_attack_or_cast_time_uses_animation_length",
+       "projectile_uses_contact_position",
+       "use_scaled_contact_offset"
+      ]
+     },
+     "statSetPerLevel": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ],
+     "statSet2": {
+      "raw": "[]",
+      "note": "empty list -> single stat set per granted effect"
+     }
+    }
+   ]
+  }
+ ],
+ "derived": {
+  "arena": {
+   "row": 1301,
+   "Id": "MapWorldsPrimordialBoss4",
+   "Name": "Absence of Symmetry and Harmony",
+   "AreaLevel": 84,
+   "Bosses_MonsterVarietiesKeys": [
+    9590
+   ],
+   "IsMapArea": 1,
+   "IsUniqueMapArea": 1
+  },
+  "levels": [
+   84,
+   83
+  ],
+  "raw": {
+   "84": {
+    "DefaultMonsterStats": {
+     "DisplayLevel": "84",
+     "Damage": 821.72998046875,
+     "MonsterLife": 16265,
+     "Armour": 99834,
+     "Evasion": 8120,
+     "Accuracy": 538,
+     "AilmentThreshold": 16265,
+     "Experience": 13250,
+     "MinionLife": 3074,
+     "MinionDamage": 696.9500122070312,
+     "MonsterPhysConversionMulti": 300
+    },
+    "MonsterMapBossDifficulty": {
+     "MapLevel": 84,
+     "BossLifePercentIncrease": 2046,
+     "BossDamagePercentIncrease": 0,
+     "BossAilmentPercentDecrease": -53
+    }
+   },
+   "83": {
+    "DefaultMonsterStats": {
+     "DisplayLevel": "83",
+     "Damage": 782.9400024414062,
+     "MonsterLife": 15319,
+     "Armour": 92477,
+     "Evasion": 7860,
+     "Accuracy": 518,
+     "AilmentThreshold": 15319,
+     "Experience": 13132,
+     "MinionLife": 2919,
+     "MinionDamage": 661.3099975585938,
+     "MonsterPhysConversionMulti": 300
+    },
+    "MonsterMapBossDifficulty": {
+     "MapLevel": 83,
+     "BossLifePercentIncrease": 1864,
+     "BossDamagePercentIncrease": 0,
+     "BossAilmentPercentDecrease": -53
+    }
+   }
+  },
+  "life": {
+   "84": {
+    "DefaultMonsterStats.MonsterLife": 16265,
+    "LifeMultiplier": 1400,
+    "MonsterMapBossDifficulty.BossLifePercentIncrease": 2046,
+    "life_multiplier_fraction": 14.0,
+    "boss_life_factor": 21.46,
+    "MonsterLife x LifeMultiplier/100": 227710.0,
+    "life": 4886656.6,
+    "ailmentThreshold": 22475.0,
+    "ailmentThreshold_arithmetic": "16265 (DefaultMonsterStats.AilmentThreshold) x 294/100 (MonsterVarieties.AilmentThreshold) x (1 + -53/100) (BossAilmentPercentDecrease)"
+   },
+   "83": {
+    "DefaultMonsterStats.MonsterLife": 15319,
+    "LifeMultiplier": 1400,
+    "MonsterMapBossDifficulty.BossLifePercentIncrease": 1864,
+    "life_multiplier_fraction": 14.0,
+    "boss_life_factor": 19.64,
+    "MonsterLife x LifeMultiplier/100": 214466.0,
+    "life": 4212112.2,
+    "ailmentThreshold": 21167.8,
+    "ailmentThreshold_arithmetic": "15319 (DefaultMonsterStats.AilmentThreshold) x 294/100 (MonsterVarieties.AilmentThreshold) x (1 + -53/100) (BossAilmentPercentDecrease)"
+   }
+  },
+  "damage": {
+   "84": {
+    "DTTConsumeBossDash": {
+     "label": "",
+     "grantedEffectRow": 10554,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "DTTConsumeBossDashSlam": {
+     "label": "",
+     "grantedEffectRow": 10555,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "GSConsumeBossDisintegrateBeam": {
+     "label": "beam",
+     "grantedEffectRow": 7381,
+     "BaseEffectiveness": 6.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 6.0 (BaseEffectiveness)",
+     "damagePerHit": 14791.1
+    },
+    "EASConsumeBossOmegaTentacles": {
+     "label": "",
+     "grantedEffectRow": 8269,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "GTConsumeBossTentacleDonut": {
+     "label": "",
+     "grantedEffectRow": 10250,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "SSMAtlasInvadersConsumeBossTentacles": {
+     "label": "",
+     "grantedEffectRow": 3608,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "EASConsumeBossBonked": {
+     "label": "",
+     "grantedEffectRow": 8257,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "GSConsumeBossDashSlam": {
+     "label": "dash slam",
+     "grantedEffectRow": 7383,
+     "BaseEffectiveness": 5.099999904632568,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 5.099999904632568 (BaseEffectiveness)",
+     "damagePerHit": 12572.5
+    },
+    "GSConsumeBossSlam": {
+     "label": "slam",
+     "grantedEffectRow": 7392,
+     "BaseEffectiveness": 5.550000190734863,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 5.550000190734863 (BaseEffectiveness)",
+     "damagePerHit": 13681.8
+    },
+    "ConsumeBossDoomLaser": {
+     "label": "doom laser",
+     "grantedEffectRow": 12193,
+     "BaseEffectiveness": 1.149999976158142,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.149999976158142 (BaseEffectiveness)",
+     "damagePerHit": 2835.0
+    },
+    "SSMAtlasInvadersConsumeBossMegaTentacles": {
+     "label": "",
+     "grantedEffectRow": 3626,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "GTConsumeBossTentaclePattern1": {
+     "label": "",
+     "grantedEffectRow": 10259,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "GTConsumeBossTentaclePattern2": {
+     "label": "",
+     "grantedEffectRow": 10260,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "GTConsumeBossTentaclePattern3": {
+     "label": "",
+     "grantedEffectRow": 10261,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "GTConsumeBossTentaclePattern4": {
+     "label": "",
+     "grantedEffectRow": 10262,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "GTConsumeBossTentaclePattern5": {
+     "label": "",
+     "grantedEffectRow": 10263,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "SOConsumeBossBigTentacle": {
+     "label": "",
+     "grantedEffectRow": 9887,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "GAConsumeBossTentacleSlam": {
+     "label": "tentacle slam",
+     "grantedEffectRow": 7400,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "EASConsumeBossSummonStalkerOrbs": {
+     "label": "",
+     "grantedEffectRow": 8271,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "SOConsumeBossBigTentacle2": {
+     "label": "",
+     "grantedEffectRow": 9888,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "GSTangleUltimateNuke": {
+     "label": "ultimate nuke",
+     "grantedEffectRow": 7402,
+     "BaseEffectiveness": 10.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 10.0 (BaseEffectiveness)",
+     "damagePerHit": 24651.9
+    },
+    "GAConsumeBossTentacleSlamRetract": {
+     "label": "tentacle slam retract",
+     "grantedEffectRow": 7403,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "GAConsumeBossTentacleSlamEmerge": {
+     "label": "tentacle slam emerge",
+     "grantedEffectRow": 7404,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "GTConsumeBossTentacleDonutUber": {
+     "label": "",
+     "grantedEffectRow": 10251,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "GTConsumeBossTentaclePatternUber": {
+     "label": "",
+     "grantedEffectRow": 10264,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "SOConsumeBossBigTentacleUber": {
+     "label": "",
+     "grantedEffectRow": 9889,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "GTConsumeBossTentacleRuckusUber": {
+     "label": "",
+     "grantedEffectRow": 10265,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "EASConsumeBossUberBeam": {
+     "label": "uber beam driver",
+     "grantedEffectRow": 8273,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    },
+    "GSConsumeBossDisintegrateBeamTriggered": {
+     "label": "beam, triggered repeat",
+     "grantedEffectRow": 7382,
+     "BaseEffectiveness": 6.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 6.0 (BaseEffectiveness)",
+     "damagePerHit": 14791.1
+    },
+    "GAConsumeBossTentacleSlamSmall": {
+     "label": "small tentacle slam",
+     "grantedEffectRow": 7401,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 821.72998046875,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "821.72998046875 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2465.2
+    }
+   },
+   "83": {
+    "DTTConsumeBossDash": {
+     "label": "",
+     "grantedEffectRow": 10554,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "DTTConsumeBossDashSlam": {
+     "label": "",
+     "grantedEffectRow": 10555,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "GSConsumeBossDisintegrateBeam": {
+     "label": "beam",
+     "grantedEffectRow": 7381,
+     "BaseEffectiveness": 6.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 6.0 (BaseEffectiveness)",
+     "damagePerHit": 14092.9
+    },
+    "EASConsumeBossOmegaTentacles": {
+     "label": "",
+     "grantedEffectRow": 8269,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "GTConsumeBossTentacleDonut": {
+     "label": "",
+     "grantedEffectRow": 10250,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "SSMAtlasInvadersConsumeBossTentacles": {
+     "label": "",
+     "grantedEffectRow": 3608,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "EASConsumeBossBonked": {
+     "label": "",
+     "grantedEffectRow": 8257,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "GSConsumeBossDashSlam": {
+     "label": "dash slam",
+     "grantedEffectRow": 7383,
+     "BaseEffectiveness": 5.099999904632568,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 5.099999904632568 (BaseEffectiveness)",
+     "damagePerHit": 11979.0
+    },
+    "GSConsumeBossSlam": {
+     "label": "slam",
+     "grantedEffectRow": 7392,
+     "BaseEffectiveness": 5.550000190734863,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 5.550000190734863 (BaseEffectiveness)",
+     "damagePerHit": 13036.0
+    },
+    "ConsumeBossDoomLaser": {
+     "label": "doom laser",
+     "grantedEffectRow": 12193,
+     "BaseEffectiveness": 1.149999976158142,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.149999976158142 (BaseEffectiveness)",
+     "damagePerHit": 2701.1
+    },
+    "SSMAtlasInvadersConsumeBossMegaTentacles": {
+     "label": "",
+     "grantedEffectRow": 3626,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "GTConsumeBossTentaclePattern1": {
+     "label": "",
+     "grantedEffectRow": 10259,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "GTConsumeBossTentaclePattern2": {
+     "label": "",
+     "grantedEffectRow": 10260,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "GTConsumeBossTentaclePattern3": {
+     "label": "",
+     "grantedEffectRow": 10261,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "GTConsumeBossTentaclePattern4": {
+     "label": "",
+     "grantedEffectRow": 10262,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "GTConsumeBossTentaclePattern5": {
+     "label": "",
+     "grantedEffectRow": 10263,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "SOConsumeBossBigTentacle": {
+     "label": "",
+     "grantedEffectRow": 9887,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "GAConsumeBossTentacleSlam": {
+     "label": "tentacle slam",
+     "grantedEffectRow": 7400,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "EASConsumeBossSummonStalkerOrbs": {
+     "label": "",
+     "grantedEffectRow": 8271,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "SOConsumeBossBigTentacle2": {
+     "label": "",
+     "grantedEffectRow": 9888,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "GSTangleUltimateNuke": {
+     "label": "ultimate nuke",
+     "grantedEffectRow": 7402,
+     "BaseEffectiveness": 10.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 10.0 (BaseEffectiveness)",
+     "damagePerHit": 23488.2
+    },
+    "GAConsumeBossTentacleSlamRetract": {
+     "label": "tentacle slam retract",
+     "grantedEffectRow": 7403,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "GAConsumeBossTentacleSlamEmerge": {
+     "label": "tentacle slam emerge",
+     "grantedEffectRow": 7404,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "GTConsumeBossTentacleDonutUber": {
+     "label": "",
+     "grantedEffectRow": 10251,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "GTConsumeBossTentaclePatternUber": {
+     "label": "",
+     "grantedEffectRow": 10264,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "SOConsumeBossBigTentacleUber": {
+     "label": "",
+     "grantedEffectRow": 9889,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "GTConsumeBossTentacleRuckusUber": {
+     "label": "",
+     "grantedEffectRow": 10265,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "EASConsumeBossUberBeam": {
+     "label": "uber beam driver",
+     "grantedEffectRow": 8273,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    },
+    "GSConsumeBossDisintegrateBeamTriggered": {
+     "label": "beam, triggered repeat",
+     "grantedEffectRow": 7382,
+     "BaseEffectiveness": 6.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 6.0 (BaseEffectiveness)",
+     "damagePerHit": 14092.9
+    },
+    "GAConsumeBossTentacleSlamSmall": {
+     "label": "small tentacle slam",
+     "grantedEffectRow": 7401,
+     "BaseEffectiveness": 1.0,
+     "DefaultMonsterStats.Damage": 782.9400024414062,
+     "DamageMultiplier": 300,
+     "damage_multiplier_fraction": 3.0,
+     "arithmetic": "782.9400024414062 (Damage) x 300/100 (DamageMultiplier) x 1.0 (BaseEffectiveness)",
+     "damagePerHit": 2348.8
+    }
+   }
+  },
+  "defence": {
+   "84": {
+    "MonsterTypes.Accuracy_percent": 100,
+    "accuracy": 538.0,
+    "MonsterTypes.Evasion_percent": 0,
+    "evasion": 0.0,
+    "MonsterTypes.Armour_percent": 0,
+    "armour": 0.0,
+    "MonsterTypes.EnergyShield_raw": 100,
+    "energyShield": null,
+    "DefaultMonsterStats.Accuracy": 538,
+    "DefaultMonsterStats.Evasion": 8120,
+    "DefaultMonsterStats.Armour": 99834,
+    "note": "MonsterTypes.Accuracy/Armour/Evasion read as percent of the DefaultMonsterStats row (both are 0 or 100 for this boss, so the reading is untested here). EnergyShield has no DefaultMonsterStats counterpart in this build -> left unresolved."
+   },
+   "83": {
+    "MonsterTypes.Accuracy_percent": 100,
+    "accuracy": 518.0,
+    "MonsterTypes.Evasion_percent": 0,
+    "evasion": 0.0,
+    "MonsterTypes.Armour_percent": 0,
+    "armour": 0.0,
+    "MonsterTypes.EnergyShield_raw": 100,
+    "energyShield": null,
+    "DefaultMonsterStats.Accuracy": 518,
+    "DefaultMonsterStats.Evasion": 7860,
+    "DefaultMonsterStats.Armour": 92477,
+    "note": "MonsterTypes.Accuracy/Armour/Evasion read as percent of the DefaultMonsterStats row (both are 0 or 100 for this boss, so the reading is untested here). EnergyShield has no DefaultMonsterStats counterpart in this build -> left unresolved."
+   }
+  },
+  "perLevelScaling": {
+   "note": "GrantedEffectStatSetsPerLevel holds exactly one row (GemLevel 1) per Eater stat set, with BaseMultiplier=0 and DamageEffectiveness=0 -> the skill does not scale by level; BaseEffectiveness is the complete damage factor.",
+   "skills": [
+    {
+     "grantedEffect": "MeleeAtAnimationSpeedUnique",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "DTTConsumeBossDash",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "DTTConsumeBossDashSlam",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GSConsumeBossDisintegrateBeam",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 500,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "EASConsumeBossOmegaTentacles",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GTConsumeBossTentacleDonut",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "SSMAtlasInvadersConsumeBossTentacles",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "EASConsumeBossBonked",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GSConsumeBossDashSlam",
+     "levels": 2,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GSConsumeBossSlam",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "ConsumeBossDoomLaser",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "SSMAtlasInvadersConsumeBossMegaTentacles",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GTConsumeBossTentaclePattern1",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GTConsumeBossTentaclePattern2",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GTConsumeBossTentaclePattern3",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GTConsumeBossTentaclePattern4",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GTConsumeBossTentaclePattern5",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "DoLiterallyNothing",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "SOConsumeBossBigTentacle",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GAConsumeBossTentacleSlam",
+     "levels": 2,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 3563,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": 6625,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "EASConsumeBossSummonStalkerOrbs",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "SOConsumeBossBigTentacle2",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GSTangleUltimateNuke",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 500,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GAConsumeBossTentacleSlamRetract",
+     "levels": 2,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": -5516,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": -1250,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GAConsumeBossTentacleSlamEmerge",
+     "levels": 2,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": -1250,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": -1250,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GTConsumeBossTentacleDonutUber",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GTConsumeBossTentaclePatternUber",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "SOConsumeBossBigTentacleUber",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GTConsumeBossTentacleRuckusUber",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "EASConsumeBossUberBeam",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GSConsumeBossDisintegrateBeamTriggered",
+     "levels": 1,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": 0,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 500,
+       "AttackCritChance": 0
+      }
+     ]
+    },
+    {
+     "grantedEffect": "GAConsumeBossTentacleSlamSmall",
+     "levels": 2,
+     "rows": [
+      {
+       "GemLevel": 1,
+       "BaseMultiplier": -5625,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      },
+      {
+       "GemLevel": 2,
+       "BaseMultiplier": -1250,
+       "DamageEffectiveness": 0,
+       "SpellCritChance": 0,
+       "AttackCritChance": 0
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "summons": [
+  {
+   "summoner": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss",
+   "summonerRow": 9590,
+   "skill": "SSMAtlasInvadersConsumeBossTentacles",
+   "skillRow": 3608,
+   "mechanism": "stat alternate_minion -> SummonedSpecificMonsters.Id",
+   "alternate_minion": 590,
+   "SummonedSpecificMonsters_row": 573,
+   "SummonedSpecificMonsters_id": 590,
+   "monsterVarietyRow": 9592,
+   "monster": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossTentacle",
+   "monsterName": "Tentacle",
+   "count": 1,
+   "radius_percent": -90,
+   "isMinionFlags": [
+    "summoned_monsters_are_minions",
+    "minion_dies_when_parent_dies",
+    "minion_dies_when_parent_deleted"
+   ]
+  },
+  {
+   "summoner": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss",
+   "summonerRow": 9590,
+   "skill": "SSMAtlasInvadersConsumeBossMegaTentacles",
+   "skillRow": 3626,
+   "mechanism": "stat alternate_minion -> SummonedSpecificMonsters.Id",
+   "alternate_minion": 608,
+   "SummonedSpecificMonsters_row": 591,
+   "SummonedSpecificMonsters_id": 608,
+   "monsterVarietyRow": 9593,
+   "monster": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossSkyscraperTentacle_",
+   "monsterName": "Giant Tentacle",
+   "count": 1,
+   "radius_percent": -99,
+   "isMinionFlags": [
+    "summoned_monsters_are_minions",
+    "minion_dies_when_parent_dies",
+    "minion_dies_when_parent_deleted"
+   ]
+  },
+  {
+   "mechanism": "TableMonsterSpawners.SpawnsMonsters",
+   "spawnerRow": 2691,
+   "spawnerMetadata": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossStalkerOrbSpawner",
+   "areaLevel": 1,
+   "spawns": [
+    {
+     "monsterVarietyRow": 9594,
+     "monster": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossStalkerOrb",
+     "monsterName": "Daemon"
+    }
+   ],
+   "script1": "IfState( permanent, 1, { triggerer.SetStateTo( permanent, 1 ); } ); triggerer.DoAction( Emerge );",
+   "summoner": null,
+   "skill": null
+  }
+ ],
+ "summonsReverseCheck": [
+  {
+   "SummonedSpecificMonsters_row": 573,
+   "Id": 590,
+   "targets": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossTentacle"
+  },
+  {
+   "SummonedSpecificMonsters_row": 585,
+   "Id": 602,
+   "targets": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/PrimordialAltarBossTentacle"
+  },
+  {
+   "SummonedSpecificMonsters_row": 591,
+   "Id": 608,
+   "targets": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossSkyscraperTentacle_"
+  }
+ ],
+ "projectileTables": [
+  {
+   "table": "MonsterProjectileAttack",
+   "rows": 197,
+   "eaterEntries": []
+  },
+  {
+   "table": "MonsterProjectileSpell",
+   "rows": 294,
+   "eaterEntries": []
+  },
+  {
+   "table": "MonsterMortar",
+   "rows": 232,
+   "eaterEntries": []
+  }
+ ],
+ "skillClassification": [
+  {
+   "grantedEffect": "MeleeAtAnimationSpeedUnique",
+   "activeSkill": "melee",
+   "actionType": "Melee",
+   "class": "melee",
+   "isProjectile": true,
+   "implicitStats": [
+    "skill_can_fire_arrows",
+    "skill_can_fire_wand_projectiles",
+    "action_attack_or_cast_time_uses_animation_length",
+    "projectile_uses_contact_position",
+    "use_scaled_contact_offset"
+   ]
+  },
+  {
+   "grantedEffect": "DTTConsumeBossDash",
+   "activeSkill": "dash_to_target",
+   "actionType": "DashToTarget",
+   "class": "dash",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "DTTConsumeBossDashSlam",
+   "activeSkill": "dash_to_target",
+   "actionType": "DashToTarget",
+   "class": "dash",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "GSConsumeBossDisintegrateBeam",
+   "activeSkill": "geometry_spell",
+   "actionType": "GeometrySpell",
+   "class": "area geometry (slam/nova) - geometry_spell",
+   "isProjectile": false,
+   "implicitStats": [
+    "is_area_damage",
+    "action_attack_or_cast_time_uses_animation_length",
+    "always_shock",
+    "apply_gauntlet_ruin_on_hit"
+   ]
+  },
+  {
+   "grantedEffect": "EASConsumeBossOmegaTentacles",
+   "activeSkill": "empty_action_spell",
+   "actionType": "EmptyActionSpell",
+   "class": "empty action (event driver)",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "GTConsumeBossTentacleDonut",
+   "activeSkill": "geometry_trigger",
+   "actionType": "GeometryTrigger",
+   "class": "area geometry (slam/nova) - geometry_trigger",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "SSMAtlasInvadersConsumeBossTentacles",
+   "activeSkill": "summon_specific_monsters_on_target",
+   "actionType": "SummonSpecificMonsters",
+   "class": "summon",
+   "isProjectile": false,
+   "implicitStats": [
+    "summoned_monsters_are_minions",
+    "monster_no_drops_or_experience",
+    "minion_dies_when_parent_dies",
+    "minion_dies_when_parent_deleted"
+   ]
+  },
+  {
+   "grantedEffect": "EASConsumeBossBonked",
+   "activeSkill": "empty_action_spell",
+   "actionType": "EmptyActionSpell",
+   "class": "empty action (event driver)",
+   "isProjectile": false,
+   "implicitStats": [
+    "action_attack_or_cast_time_uses_animation_length"
+   ]
+  },
+  {
+   "grantedEffect": "GSConsumeBossDashSlam",
+   "activeSkill": "geometry_spell",
+   "actionType": "GeometrySpell",
+   "class": "area geometry (slam/nova) - geometry_spell",
+   "isProjectile": false,
+   "implicitStats": [
+    "is_area_damage",
+    "always_shock",
+    "apply_gauntlet_ruin_on_hit"
+   ]
+  },
+  {
+   "grantedEffect": "GSConsumeBossSlam",
+   "activeSkill": "geometry_spell",
+   "actionType": "GeometrySpell",
+   "class": "area geometry (slam/nova) - geometry_spell",
+   "isProjectile": false,
+   "implicitStats": [
+    "is_area_damage",
+    "action_attack_or_cast_time_uses_animation_length",
+    "apply_gauntlet_ruin_on_hit"
+   ]
+  },
+  {
+   "grantedEffect": "ConsumeBossDoomLaser",
+   "activeSkill": "single_ground_laser",
+   "actionType": "SingleGroundLaser",
+   "class": "beam (ground laser)",
+   "isProjectile": false,
+   "implicitStats": [
+    "is_area_damage",
+    "infinite_skill_effect_duration",
+    "cannot_stun"
+   ]
+  },
+  {
+   "grantedEffect": "SSMAtlasInvadersConsumeBossMegaTentacles",
+   "activeSkill": "summon_specific_monsters_on_target",
+   "actionType": "SummonSpecificMonsters",
+   "class": "summon",
+   "isProjectile": false,
+   "implicitStats": [
+    "summoned_monsters_are_minions",
+    "monster_no_drops_or_experience",
+    "minion_dies_when_parent_dies",
+    "minion_dies_when_parent_deleted"
+   ]
+  },
+  {
+   "grantedEffect": "GTConsumeBossTentaclePattern1",
+   "activeSkill": "geometry_trigger",
+   "actionType": "GeometryTrigger",
+   "class": "area geometry (slam/nova) - geometry_trigger",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "GTConsumeBossTentaclePattern2",
+   "activeSkill": "geometry_trigger",
+   "actionType": "GeometryTrigger",
+   "class": "area geometry (slam/nova) - geometry_trigger",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "GTConsumeBossTentaclePattern3",
+   "activeSkill": "geometry_trigger",
+   "actionType": "GeometryTrigger",
+   "class": "area geometry (slam/nova) - geometry_trigger",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "GTConsumeBossTentaclePattern4",
+   "activeSkill": "geometry_trigger",
+   "actionType": "GeometryTrigger",
+   "class": "area geometry (slam/nova) - geometry_trigger",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "GTConsumeBossTentaclePattern5",
+   "activeSkill": "geometry_trigger",
+   "actionType": "GeometryTrigger",
+   "class": "area geometry (slam/nova) - geometry_trigger",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "DoLiterallyNothing",
+   "activeSkill": "do_nothing",
+   "actionType": "DoNothing",
+   "class": "no-op (animation driver)",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "SOConsumeBossBigTentacle",
+   "activeSkill": "spawn_object",
+   "actionType": "SpawnObject",
+   "class": "spawn object",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "GAConsumeBossTentacleSlam",
+   "activeSkill": "geometry_attack",
+   "actionType": "GeometryAttack",
+   "class": "area geometry (slam/nova) - geometry_attack",
+   "isProjectile": false,
+   "implicitStats": [
+    "is_area_damage"
+   ]
+  },
+  {
+   "grantedEffect": "EASConsumeBossSummonStalkerOrbs",
+   "activeSkill": "empty_action_spell",
+   "actionType": "EmptyActionSpell",
+   "class": "empty action (event driver)",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "SOConsumeBossBigTentacle2",
+   "activeSkill": "spawn_object",
+   "actionType": "SpawnObject",
+   "class": "spawn object",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "GSTangleUltimateNuke",
+   "activeSkill": "geometry_spell",
+   "actionType": "GeometrySpell",
+   "class": "area geometry (slam/nova) - geometry_spell",
+   "isProjectile": false,
+   "implicitStats": [
+    "is_area_damage",
+    "always_shock",
+    "always_freeze",
+    "cannot_be_blocked_or_dodged_or_suppressed"
+   ]
+  },
+  {
+   "grantedEffect": "GAConsumeBossTentacleSlamRetract",
+   "activeSkill": "geometry_attack",
+   "actionType": "GeometryAttack",
+   "class": "area geometry (slam/nova) - geometry_attack",
+   "isProjectile": false,
+   "implicitStats": [
+    "is_area_damage",
+    "cannot_stun",
+    "apply_gauntlet_ruin_on_hit"
+   ]
+  },
+  {
+   "grantedEffect": "GAConsumeBossTentacleSlamEmerge",
+   "activeSkill": "geometry_attack",
+   "actionType": "GeometryAttack",
+   "class": "area geometry (slam/nova) - geometry_attack",
+   "isProjectile": false,
+   "implicitStats": [
+    "is_area_damage",
+    "apply_gauntlet_ruin_on_hit"
+   ]
+  },
+  {
+   "grantedEffect": "GTConsumeBossTentacleDonutUber",
+   "activeSkill": "geometry_trigger",
+   "actionType": "GeometryTrigger",
+   "class": "area geometry (slam/nova) - geometry_trigger",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "GTConsumeBossTentaclePatternUber",
+   "activeSkill": "geometry_trigger",
+   "actionType": "GeometryTrigger",
+   "class": "area geometry (slam/nova) - geometry_trigger",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "SOConsumeBossBigTentacleUber",
+   "activeSkill": "spawn_object",
+   "actionType": "SpawnObject",
+   "class": "spawn object",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "GTConsumeBossTentacleRuckusUber",
+   "activeSkill": "geometry_trigger",
+   "actionType": "GeometryTrigger",
+   "class": "area geometry (slam/nova) - geometry_trigger",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "EASConsumeBossUberBeam",
+   "activeSkill": "empty_action_spell",
+   "actionType": "EmptyActionSpell",
+   "class": "empty action (event driver)",
+   "isProjectile": false,
+   "implicitStats": []
+  },
+  {
+   "grantedEffect": "GSConsumeBossDisintegrateBeamTriggered",
+   "activeSkill": "geometry_spell",
+   "actionType": "GeometrySpell",
+   "class": "area geometry (slam/nova) - geometry_spell",
+   "isProjectile": false,
+   "implicitStats": [
+    "is_area_damage",
+    "action_attack_or_cast_time_uses_animation_length",
+    "always_shock"
+   ]
+  },
+  {
+   "grantedEffect": "GAConsumeBossTentacleSlamSmall",
+   "activeSkill": "geometry_attack",
+   "actionType": "GeometryAttack",
+   "class": "area geometry (slam/nova) - geometry_attack",
+   "isProjectile": false,
+   "implicitStats": [
+    "is_area_damage"
+   ]
+  }
+ ],
+ "findings": [
+  "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossStalkerOrbElderGAUNTLET_ (MonsterVarieties row 9595) is targeted by no SummonedSpecificMonsters row and by no TableMonsterSpawners row -> the client tables carry no summon link for it",
+  "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossStalkerOrbUberMaps__ (MonsterVarieties row 9597) is targeted by no SummonedSpecificMonsters row and by no TableMonsterSpawners row -> the client tables carry no summon link for it",
+  "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/PrimordialAltarBossTentacle (MonsterVarieties row 9596) is targeted by no SummonedSpecificMonsters row and by no TableMonsterSpawners row -> the client tables carry no summon link for it",
+  "MonsterProjectileAttack has no row whose Id matches an Eater monster (0 entries)",
+  "MonsterProjectileSpell has no row whose Id matches an Eater monster (0 entries)",
+  "MonsterMortar has no row whose Id matches an Eater monster (0 entries)"
+ ]
+}

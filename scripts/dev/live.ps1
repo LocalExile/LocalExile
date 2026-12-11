@@ -1,4 +1,4 @@
-﻿# One run against the official client (see Agents/GettingStarted.md):
+# One run against the official client (see Agents/GettingStarted.md):
 #   checks the one-time setup, stops this checkout's servers and patched client, builds Auth, Patch and Gateway,
 #   starts all three (logs in logs/live-*.log) and launches Client/Game.patched.exe through the local patching server.
 #   The previous run's logs move to logs/archive/<time>/ (the newest 10 full runs are kept), and the Gateway writes each
@@ -274,7 +274,7 @@ function Start-SessionLauncher([string]$session, [string]$folder, [string]$recor
     }
     Write-Output "client pid $($r.pid) (session $session, $folder; launcher $($r.launcher)$(if ($nullifier) { '; Null renderer' }))"
 }
-$script:LauncherTimeout = 60
+$script:LauncherTimeout = 40
 
 # Session clients start through scripts/dev/nullifier.py (Start-Client), which records its own PID and start time in the
 # session's record (launcher, launcherStarted). A launcher counts only when its PID, start time and command line agree:
@@ -574,10 +574,10 @@ if ($Stop) {
     $stoppedServers = @($parts.Keys | Where-Object { $_ -in 'Auth', 'Patch', 'Gateway' -and $parts[$_].Count })
     $serverPorts = @($stoppedServers | ForEach-Object { $ports[$_] })
     $stoppedIds = @($stopping | ForEach-Object { [int]$_.ProcessId })
-    $deadline = (Get-Date).AddSeconds(10)
+    $deadline = (Get-Date).AddSeconds(7)
     while (@($serverPorts | Where-Object { @(Get-NetTCPConnection -LocalPort $_ -State Listen -ErrorAction SilentlyContinue |
             Where-Object { [int]$_.OwningProcess -in $stoppedIds }).Count }).Count) {
-        if ((Get-Date) -gt $deadline) { throw 'servers still listening after 10 s' }
+        if ((Get-Date) -gt $deadline) { throw 'servers still listening after 7 s' }
         Start-Sleep -Milliseconds 200
     }
     $what = @($parts.Keys | Where-Object { $parts[$_].Count })
@@ -782,14 +782,14 @@ if ($servers -contains 'Gateway') {
     Step 'waiting for the Gateway to load the game data and modules ...'
     $waitStart = Get-Date
     $script:nextReport = 10
-    $deadline = (Get-Date).AddMinutes(3)
+    $deadline = (Get-Date).AddMinutes(2)
     $gatewayLog = Join-Path $out 'live-gateway.log'
     while (-not ((Test-Path $gatewayLog) -and (Select-String -Path $gatewayLog -Pattern '\[gateway\] listening on' -Quiet))) {
         if ((Get-Date) -gt $deadline) { throw 'the Gateway did not start (logs\live-gateway.log, logs\live-gateway.err)' }
         $err = Join-Path $out 'live-gateway.err'
         if ((Test-Path $err) -and (Get-Item $err).Length -gt 0) { throw "the Gateway failed to start (logs\live-gateway.err):`n$(Get-Content $err -Raw)" }
         Report-Wait 'the Gateway' $waitStart $gatewayLog
-        Start-Sleep -Milliseconds 500
+        Start-Sleep -Milliseconds 330
     }
     Step "Gateway listening after $([int]((Get-Date) - $waitStart).TotalSeconds) s"
 }
@@ -799,7 +799,7 @@ if ($servers -contains 'Patch') {
     Step 'waiting for the patch server to read the client data ...'
     $waitStart = Get-Date
     $script:nextReport = 10
-    $deadline = (Get-Date).AddSeconds(30)
+    $deadline = (Get-Date).AddSeconds(20)
     # The log appears a moment after the server starts: until then there is nothing to read (with $ErrorActionPreference
     # Stop, Select-String on a missing file would end the script even with -ErrorAction SilentlyContinue).
     $patchLog = Join-Path $out 'live-patch.log'
@@ -809,10 +809,10 @@ if ($servers -contains 'Patch') {
             throw "patch server did not start (logs\live-patch.err):`n$err"
         }
         Report-Wait 'the patch server' $waitStart $patchLog
-        Start-Sleep -Milliseconds 300
+        Start-Sleep -Milliseconds 200
     }
 }
-Start-Sleep -Seconds 1
+Start-Sleep -Milliseconds 700
 foreach ($name in ($servers | Where-Object { $_ -ne 'Patch' } | ForEach-Object { $_.ToLower() })) {
     $err = (Get-Content (Join-Path $out "live-$name.err") -ErrorAction SilentlyContinue) -join "`n"
     if ($err) { throw "$name failed to start (logs\live-$name.err):`n$err" }

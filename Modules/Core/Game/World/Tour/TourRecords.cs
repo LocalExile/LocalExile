@@ -29,16 +29,25 @@ public static class TourRecords
         {
             try
             {
-                using var p = Process.Start(new ProcessStartInfo("git", args) { RedirectStandardOutput = true, UseShellExecute = false })!;
+                using var p = Process.Start(new ProcessStartInfo("git", args)
+                {
+                    RedirectStandardOutput = true,
+                    // git reports "not a git repository" on stderr for a path outside the checkout; that is a normal
+                    // answer here, not a startup failure, and live.ps1 treats any stderr as one.
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                })!;
                 string output = p.StandardOutput.ReadToEnd().Trim();
+                p.StandardError.ReadToEnd();
                 p.WaitForExit(5000);
                 return output;
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return ""; }
         }
         string head = Git("rev-parse --short HEAD");
-        // Changes not committed yet (the Gateway runs what is in the working tree).
-        return Git("status --porcelain --untracked-files=no -- src F:/LocalExile-RE-Database/scripts/re/levelgen").Length > 0 ? head + "+dirty" : head;
+        // Changes not committed yet (the Gateway runs what is in the working tree). The level generator lives in the
+        // reverse-engineering project, outside this checkout, so git cannot answer for it: ask only when it is inside.
+        return Git("status --porcelain --untracked-files=no -- src").Length > 0 ? head + "+dirty" : head;
     }
 
     /// <summary>Appends the record of one stop: <paramref name="outcome"/> is captured, not captured or client failed.</summary>

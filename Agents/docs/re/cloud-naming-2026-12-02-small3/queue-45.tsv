@@ -1,0 +1,401 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslot	table
+0x142c99fb0	398	71	7	4	unable to free OS memory (error: %d (0x%x), size: 0x%zx bytes, address: %p)\n		'failed to reserve %zu GiB huge pages\n' handler; 'trying to free an already freed arena block: %p, size %zu\n' handler; thread-local allocator teardown: resets TLS and caches or releases per-thread metadata		
+0x142c9a140	393	78	1	4	unable to free OS memory (error: %d (0x%x), size: 0x%zx bytes, address: %p)\n				
+0x142c9a2d0	229	40	1	2			reports a failed aligned OS memory allocation with the size, error code and alignment		
+0x142c9a3c0	145	36	6	0			'cannot commit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' fills memory		
+0x142c9a4b0	176	47	1	4	using %zd numa regions\n				
+0x142c9a5e0	312	68	2	8	cannot reset OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n		purge aligned 64-KiB segment blocks and update two 512-bit tracking masks		
+0x142c9a720	332	68	1	8	cannot reset OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n				
+0x142c9a870	219	39	3	4	cannot reset OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n				
+0x142c9a950	165	29	1	2	cannot reuse OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n	ClientItemDisplayCase reader			
+0x142c9aa70	359	52	4	6	unable to allocate OS memory (error: %d (0x%x), addr: %p, size: 0x%zx bytes, align: 0x%zx, commit: %d, allow large: %d)\n	'cannot commit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n' fills memory	'failed to reserve %zu GiB huge pages\n' handler; 'the arena size is too small (memory at %p with size %zu)\n' handler; OpenSSL: unable to allocate thread local heap metadata (%zu bytes)\n		
+0x142c9abe0	206	39	2	3	cannot decommit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n				
+0x142c9af60	260	37	1	4	unable to allocate OS memory (error: %d (0x%x), addr: %p, size: 0x%zx bytes, align: 0x%zx, commit: %d, allow large: %d)\n		'unable to free OS memory (error: %d (0x%x), size: 0x%zx bytes, address: %p)\n' handler		
+0x142c9b3a0	246	64	1	2			Frees memory		
+0x142c9b8c0	221	75	1	0					
+0x142c9b9a0	375	102	1	1					
+0x142c9bb90	413	131	3	0			'trying to free an already freed arena block: %p, size %zu\n' handler		
+0x142c9bf40	510	141	1	1					
+0x142c9c3a0	194	51	2	5	v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Shader: 'v:\\devel\\projects\\oodle2\\core\\rrlzh_lzhlw_shared.cpp' handler; debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2; optional global hook dispatch: tail-call the registered callback when present	Oodle incremental LZ decoder: dispatches chunk and quantum decoding with safety, progress and size checks; OodleLZ_Decompress: validate buffers and decode a complete stream through incremental decoder calls		
+0x142c9c480	250	47	1	4		Oodle: out-of-memory error reporter for Oodle_Core_Malloc_Failed	OodleLZ_Decompress: validate buffers and decode a complete stream through incremental decoder calls		
+0x142c9c580	274	60	3	3	v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp	debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2; optional global hook dispatch: tail-call the registered callback when present	Oodle incremental LZ decoder: dispatches chunk and quantum decoding with safety, progress and size checks; OodleLZ_Decompress: validate buffers and decode a complete stream through incremental decoder calls		
+0x142c9df60	483	85	2	5	v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp	Oodle: v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp; debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2; optional global hook dispatch: tail-call the registered callback when present	Oodle: v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp; OodleLZ_Decompress: validate buffers and decode a complete stream through incremental decoder calls		
+0x142c9e6c0	173	35	2	5	v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Shader: 'v:\\devel\\projects\\oodle2\\core\\rrlzh_lzhlw_shared.cpp' handler; debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2; optional global hook dispatch: tail-call the registered callback when present	Oodle: v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp		
+0x142c9e7f0	221	60	5	0			Oodle: throws the length error; Reads a byte range of shader data through Oodle: decompresses the covering 256 KB pages into the output vector; chunk adapter: reads indexed input span, caps logical size at 0x40000, forwards processed bytes and frees scratch		
+0x142c9f760	260	55	1	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Printf-style formatter: parses flags, width, precision and string, integer and floating-point conversions			
+0x142c9f880	244	53	1	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Printf-style formatter: parses flags, width, precision and string, integer and floating-point conversions	debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2		
+0x142ca1920	407	77	2	5	v:\\devel\\projects\\oodle2\\core\\rrlzh_lzhlw_shared.cpp	debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2; optional global hook dispatch: tail-call the registered callback when present	Oodle incremental LZ decoder: dispatches chunk and quantum decoding with safety, progress and size checks; Oodle: v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp		
+0x142ca1ae0	390	77	2	5	v:\\devel\\projects\\oodle2\\core\\rrlzh_lzhlw_shared.cpp	debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2; optional global hook dispatch: tail-call the registered callback when present	Oodle incremental LZ decoder: dispatches chunk and quantum decoding with safety, progress and size checks; Oodle: v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp		
+0x142ca1c80	198	50	1	0			Oodle incremental LZ decoder: dispatches chunk and quantum decoding with safety, progress and size checks		
+0x142ca36c0	449	91	6	5	v:\\devel\\projects\\oodle2\\core\\newlz_arrays.inl	Oodle: v:\\devel\\projects\\oodle2\\core\\newlz_arrays.cpp; debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks; optional global hook dispatch: tail-call the registered callback when present	Decodes Oodle multiarrays and reconstructs output arrays from indexed source intervals; Oodle LZ block decoder: expands 1/2..0xf/0x10..0x2f/0x30..0xcf match arms with memset fill, re-splits below 0x71 bytes; Oodle: lz.cpp		
+0x142cb73a0	220	49	1	0					
+0x142cb85b0	170	15	0	0					
+0x142cb8660	173	15	0	0					
+0x142cb8780	170	16	0	0					
+0x142cb8830	170	16	0	0					
+0x142cb88e0	261	19	0	0					
+0x142cb8a60	361	21	0	0					
+0x142cb8bd0	275	19	0	0					
+0x142cb8d40	275	19	0	0					
+0x142cb8eb0	275	19	0	0					
+0x142cbadf0	246	35	0	0					
+0x142cbbb60	372	54	1	2		Decodes Oodle multiarrays and reconstructs output arrays from indexed source intervals	Oodle: v:\\devel\\projects\\oodle2\\core\\newlz_arrays.cpp		
+0x142cca960	498	135	1	3	v:\\devel\\projects\\oodle2\\core\\newlzf_sse4.cpp	debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2; optional global hook dispatch: tail-call the registered callback when present	newlzf chunk preparation: decodes component arrays and 16-bit offsets with compressed-input and scratch bounds checks		
+0x142cceb3e	142	50	0	0			packed-bit accumulator reader: applies 1/2/3-bit fields to byte lanes and advances the input bit cursor		
+0x142ccebcc	133	50	0	0			packed-bit accumulator reader: applies 1/2/3-bit fields to byte lanes and advances the input bit cursor		
+0x142cced40	283	67	2	0			Decode packed byte-lane deltas, then scatter run-selected byte symbols through per-lane write offsets; Oodle tANS count reader: decodes symbol counts and rejects invalid bit widths, repeated symbols and count sums		
+0x142cd00a0	213	68	1	0			Oodle tANS count reader: decodes symbol counts and rejects invalid bit widths, repeated symbols and count sums		
+0x142cd0640	251	51	2	5		CRT invalid parameter no-information failure followed by Watson termination; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC std::string assign from counted bytes: reuses storage or grows geometrically and appends a NUL; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path	MSVC STL: CRT free wrapper		
+0x142cd09c0	202	47	1	1		memcmp: unsigned bytewise ordering of bounded memory ranges	'unordered_map/set too long' handler		
+0x142cd0d40	393	78	1	3		thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	SPIR-V OpConstantNull builder: recursively materializes array and structure constants		
+0x142cd1140	508	73	1	5		thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure			
+0x142cd1340	292	62	22	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	SPIR-V OpConstantNull builder: recursively materializes array and structure constants; SPIR-V instruction parser: dispatches opcodes, registers extension imports and tracks function/block scope; spirv_cross::ObjectPool<SPIRBlock> allocate: constructs a zero-initialized block with empty vectors		
+0x142cd1470	132	32	5	0			'invalid hash bucket count' raises the invalid-parameter failure; 0x18-byte-node hash container clear: deletes nodes and resets the retained sentinel and buckets; Qword buffer grow-or-fill: fills existing length or allocates exact count, 0x1000-byte alignment threshold		
+0x142cd1500	491	101	1	8		Fill qword sequence with a repeated value; replace storage at requested length only when it exceeds current size; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; memcmp: unsigned bytewise ordering of bounded memory ranges; string copy constructor: copies inline up to 15 bytes or allocates rounded heap storage for longer strings			
+0x142cd16f0	128	33	1	4	Bad cast	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException	MSVC C++/CLI: constant expression evaluator that reports an unresolvable expression type		
+0x142cd1850	128	33	3	4	Bad cast	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException	'Querying size for object with opaque size.' raises a C++ exception; MSVC C++/CLI: constant expression evaluator that reports an unresolvable expression type; scalar specialization constant evaluation: validates type and dimensions before resolving the indexed value		
+0x142cd1910	128	33	1	4	Bad cast	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException	MSVC C++/CLI: constant expression evaluator that reports an unresolvable expression type		
+0x142cd19d0	128	33	1	4	Bad cast	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException	instruction visitor: dispatches 12-byte records and optionally traverses opcode 0x39 function operands		
+0x142cd1a90	128	33	13	4	Bad cast	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException	'Querying size for object with opaque size.' raises a C++ exception; ID display-name builder: follows eligible type aliases, copies stored names or formats a numeric fallback; MSVC C++/CLI: constant expression evaluator that reports an unresolvable expression type		
+0x142cd2620	272	46	1	3		CRT invalid parameter no-information failure followed by Watson termination; thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path	D3D12: CRT free wrapper		
+0x142cd2840	240	46	3	2		Fill qword sequence with a repeated value; replace storage at requested length only when it exceeds current size; thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator	buffer decoration bitset builder: unions ID decorations with decorations common to all structure members; member decoration intersection: returns mask bits and overflow keys present on every member; member metadata vector reserve: doubles capacity and move-constructs 0x170-byte elements		
+0x142cd2cd0	496	101	2	4		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	SPIR-V OpConstantNull builder: recursively materializes array and structure constants; SPIR-V instruction parser: dispatches opcodes, registers extension imports and tracks function/block scope		
+0x142cd2ed0	454	64	1	6		'unordered_map/set too long' handler; Qword buffer grow-or-fill: fills existing length or allocates exact count, 0x1000-byte alignment threshold; thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142cd3270	132	33	0	2		CRT invalid parameter no-information failure followed by Watson termination; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path			
+0x142cd3300	184	38	0	2		CRT invalid parameter no-information failure followed by Watson termination; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path			
+0x142cd3420	144	26	1	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine			
+0x142cd34b0	139	27	0	3		fill a qword range from a referenced value, using rep stosq only when the source does not overlap the range			
+0x142cd35b0	319	67	3	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	'SPIR-V instruction goes out of bounds.' frees the CRT block		
+0x142cd36f0	320	67	2	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure			
+0x142cd3840	281	41	1	6		'invalid hash bucket count' handler; MSVC STL: CRT invalid parameter	SPIR-V instruction parser: dispatches opcodes, registers extension imports and tracks function/block scope		
+0x142cd4560	422	53	0	7		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; Destroy qword-indexed narrow-string list: free index vector, destroy 0x38-byte nodes and free sentinel; Destructor frees the +0x18 pointer vector, then 0x18-byte list nodes and the sentinel at +8; Vulkan: frees the CRT block		slot 0 of 0x142f81960	
+0x142cd4710	171	33	0	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; CRT invalid parameter no-information failure followed by Watson termination; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		slot 0 of 0x142f818d8	
+0x142cd4ad0	148	29	2	1			'unordered_map/set too long' handler		
+0x142cd50b0	175	30	1	2		'invalid hash bucket count' raises the invalid-parameter failure	'unordered_map/set too long' handler		
+0x142cd55b0	246	51	0	4		thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure		slot 1 of 0x142f818a8	
+0x142cd6020	215	38	3	1			MSVC STL: Binding Set (; Vulkan: builds the byte buffer		
+0x142cd6100	164	25	0	5		ID name getter: returns the stored metadata name or the shared empty string; MSVC STL: CRT free wrapper; string copy constructor: copies inline up to 15 bytes or allocates rounded heap storage for longer strings		slot 3 of 0x142f81960	
+0x142cd65a0	174	40	2	0			SPIR-V resource reflection: classify variables by storage/type and enumerate built-in interface members		
+0x142cd6650	161	31	1	5	Entry point does not exist.	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException	D3D12: Too many storage buffers		
+0x142cd6a40	394	60	0	6		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; MSVC __chkstk: probes each stack page down to the requested allocation without moving the caller stack pointer; MSVC __security_check_cookie: verifies the stack cookie and its zero high word		slot 2 of 0x142f81960	
+0x142cd7580	231	52	2	4	Array size for CullDistance must not be unsized.	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x142cd7780	237	42	2	7	Only Input, Output variables and Uniform constants are part of a shader linking interface.	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; throws a C++ exception: fills the exception record and raises it through RaiseException	SPIR-V resource reflection: classify variables by storage/type and enumerate built-in interface members; entry-point analysis setup: clears working containers and visits the selected function and initialized variables		
+0x142cd7870	169	28	1	2			SPIR-V resource reflection: classify variables by storage/type and enumerate built-in interface members		
+0x142cd7920	328	92	2	1		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	SPIR-V OpConstantNull builder: recursively materializes array and structure constants; SPIR-V instruction parser: dispatches opcodes, registers extension imports and tracks function/block scope		
+0x142cd7d10	432	77	1	10		Fill qword sequence with a repeated value; replace storage at requested length only when it exceeds current size; ID decoration presence predicate: tests the low-64 mask or the overflow-key set; thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x142cd7ec0	207	50	10	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	Frees the CRT block; MSVC C++/CLI: constant expression evaluator that throws on a null operand; SPIR-V OpConstantNull builder: recursively materializes array and structure constants		
+0x142cd7f90	175	42	24	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	SPIR-V OpConstantNull builder: recursively materializes array and structure constants; SPIR-V instruction parser: dispatches opcodes, registers extension imports and tracks function/block scope; spirv_cross::ObjectPool release: destroys an object and appends its address to the free-pointer array		
+0x142cd8bd0	206	47	2	5	Bad cast	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; instruction visitor: dispatches 12-byte records and optionally traverses opcode 0x39 function operands; throws a C++ exception: fills the exception record and raises it through RaiseException	entry-point analysis setup: clears working containers and visits the selected function and initialized variables; instruction visitor: dispatches 12-byte records and optionally traverses opcode 0x39 function operands		
+0x142cdadc0	162	38	18	0			'Querying size for object with opaque size.' raises a C++ exception; ID decoration presence predicate: tests the low-64 mask or the overflow-key set; ID decoration u32 getter: zero when absent, one for flag-only decorations		
+0x142cdbb10	158	57	2	0			ID name setter: assigns the metadata name and tracks names matching reserved numeric patterns; member name setter: grows member metadata, assigns its string and conditionally tracks the object ID		
+0x142cdfd20	195	44	2	0			SPIR-V instruction parser: dispatches opcodes, registers extension imports and tracks function/block scope; typed-ID tag-3 factory: allocates a 0x170-byte pool object and installs it under the requested ID		
+0x142cdfdf0	174	40	0	0					
+0x142ce00b0	494	84	2	3		Fill qword sequence with a repeated value; replace storage at requested length only when it exceeds current size; thunk to malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; u32 small-vector move assignment: steals heap storage or copies inline elements and clears the source	SPIR-V instruction parser: dispatches opcodes, registers extension imports and tracks function/block scope; u32-key unordered map emplace: constructs 0xe8-byte values and discards duplicate nodes		
+0x142ce0590	143	31	0	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; CRT invalid parameter no-information failure followed by Watson termination; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path			
+0x142ce0620	460	100	1	4		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	Frees the CRT block		
+0x142ce07f0	299	44	0	2		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		slot 0 of 0x142f82058	
+0x142ce09a0	305	44	0	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		slot 0 of 0x142f82070	
+0x142ce0b30	128	29	0	2		CRT invalid parameter no-information failure followed by Watson termination; thunk to thunk to free: finds the heap that owns the block and hands it back to that heap's free path		slot 0 of 0x142f81ff8	
+0x142ce0bc0	175	30	2	2		u32-key hash container rehash: rounds bucket count to a power of two and relinks nodes	u32-key unordered map emplace: constructs 0xe8-byte values and discards duplicate nodes; u32-key unordered map find-or-insert: constructs 0xe8-byte values in 0x100-byte nodes		
+0x142ce0cb0	144	31	2	0					
+0x142ce0d40	246	50	0	4		spirv_cross::SPIRBlock copy constructor: copies scalar state and embedded small vectors; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure		slot 1 of 0x142f82058	
+0x142ce0e40	312	58	0	4		thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure		slot 1 of 0x142f82010	
+0x142ce0f80	267	55	0	3		thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure		slot 1 of 0x142f82028	
+0x142ce1090	246	50	0	4		Frees the CRT block; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure		slot 1 of 0x142f82070	
+0x142ce1190	303	57	0	4		thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure		slot 1 of 0x142f82040	
+0x142ce12c0	274	53	0	4		string copy constructor: copies inline up to 15 bytes or allocates rounded heap storage for longer strings; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure		slot 1 of 0x142f81ff8	
+0x142ce13e0	267	55	0	3		thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure		slot 1 of 0x142f81fe0	
+0x142ce14f0	292	62	1	5	String was not terminated before EOF	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; MSVC byte string constructor from terminated text: count bytes and construct owned small or heap storage; string growth append-character helper: reallocates and writes a byte at the former length; throws a C++ exception: fills the exception record and raises it through RaiseException	SPIR-V instruction parser: dispatches opcodes, registers extension imports and tracks function/block scope		
+0x142ce4440	249	56	1	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	SPIR-V instruction parser: dispatches opcodes, registers extension imports and tracks function/block scope		
+0x142ce4590	209	50	2	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	SPIR-V instruction parser: dispatches opcodes, registers extension imports and tracks function/block scope; spirv_cross::SPIRBlock copy constructor: copies scalar state and embedded small vectors		
+0x142ce4670	225	56	3	3		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	SPIR-V instruction parser: dispatches opcodes, registers extension imports and tracks function/block scope; spirv_cross::SPIRBlock copy constructor: copies scalar state and embedded small vectors		
+0x142ce4760	301	55	2	3		IR variant getter: returns a non-null tag-1 object or throws for null and wrong type; memcmp: unsigned bytewise ordering of bounded memory ranges	SPIR-V instruction parser: dispatches opcodes, registers extension imports and tracks function/block scope		
+0x142ce4dd0	223	102	1	4		MSVC __chkstk: probes each stack page down to the requested allocation without moving the caller stack pointer; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	WMI system info reader: caches OS name, processor name and maximum clock speed		
+0x142ce4eaf	146	25	0	5		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine			
+0x142ce5068	133	24	0	2					
+0x142ce51fc	311	75	1	0					
+0x142ce5400	208	48	6	2			Raises a C++ exception		
+0x142ce54f4	304	72	2	2			Raises a C++ exception		
+0x142ce5628	361	72	2	1			Raises a C++ exception		
+0x142ce5794	259	45	2	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	Raises a C++ exception		
+0x142ce5898	287	44	1	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142ce59b8	450	83	1	0					
+0x142ce5c64	134	26	1	2					
+0x142ce5cec	191	37	1	3					
+0x142ce6420	277	68	20	5		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	'', trying to retrieve '' raises the invalid-parameter failure; 'ValueNames' raises a C++ exception; Builds a ThisPointer-prefixed key and forwards it with a fixed descriptor through virtual slot 1		
+0x142ce6658	175	65	1	0					
+0x142ce6850	488	246	10	0			'bytes' reports a diagnostic; 'mimalloc_' handler; 'sha256//' frees the CRT block		
+0x142ce6ba4	191	51	1	6		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; MSVC CRT: __vcrt_FlsGetValue fiber-local storage slot read; MSVC CRT: __vcrt_FlsSetValue fiber-local storage slot write			
+0x142ce6e34	237	40	2	0					
+0x142ce6f24	503	122	1	6		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142ce7124	506	122	1	6		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142ce7328	186	50	1	5					
+0x142ce73e8	187	49	1	5					
+0x142ce74ac	209	42	2	4			Raises a C++ exception		
+0x142ce7580	209	40	2	4			Raises a C++ exception		
+0x142ce858c	317	84	2	2			Raises a C++ exception		
+0x142ce86cc	331	74	1	2			Raises a C++ exception		
+0x142ce8d38	130	39	2	1			Raises a C++ exception		
+0x142ce8dbc	228	51	3	0			Raises a C++ exception		
+0x142ce8ea0	250	56	0	4					
+0x142ce8f9a	240	52	0	4					
+0x142ce908c	335	72	0	6					
+0x142ce91d6	252	56	0	4					
+0x142ce92dc	404	89	3	0			Raises a C++ exception		
+0x142ce9470	131	27	2	1					
+0x142ce9524	284	66	2	6					
+0x142ce99b8	150	31	1	5			Raises a C++ exception		
+0x142ce9a50	236	51	2	4			Raises a C++ exception		
+0x142ce9b40	136	42	2	2		__std_type_info_compare	Raises a C++ exception		
+0x142ce9bc8	156	39	3	0					
+0x142ce9c64	206	57	1	1					
+0x142ce9d34	176	39	1	1					
+0x142cea024	149	40	11	1			MSVC demangler: emits the type name for char8_t/char16_t/char32_t, __int128, __w64 and decltype(auto); MSVC undecorator type qualifier decoder: prepends const when qualifier bit 0 is set; UCRT undname: emits the volatile qualifier and the std::nullptr_t type name into the DName tree		
+0x142cea0bc	149	38	3	2					
+0x142cea154	177	50	2	1			UCRT undname: emits the `template-parameter- and `generic-type- placeholder names; mangled name decoder: turns operator codes into names prefixed with operator		
+0x142cea234	129	38	2	1					
+0x142cea2b8	162	40	1	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142cea35c	136	33	3	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142ceb830	143	42	1	3		UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names	UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names		
+0x142ceb8c0	387	80	1	8		UCRT undname: emits the volatile qualifier and the std::nullptr_t type name into the DName tree			
+0x142ceba44	331	61	2	3	,<ellipsis>; <ellipsis>		MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes; MSVC undecorator function-indirection type decoder for 6-9 and _A-_D encodings		
+0x142cebb90	154	42	1	3		UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names	UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names		
+0x142cebc2c	208	56	1	5		UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names			
+0x142cebf58	246	60	3	6			MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes; MSVC undecorator function-indirection type decoder for 6-9 and _A-_D encodings; MSVC undecorator type qualifier decoder: prepends const when qualifier bit 0 is set		
+0x142cec650	287	46	2	2			MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes; MSVC undecorator function-indirection type decoder for 6-9 and _A-_D encodings		
+0x142ced0b8	273	59	4	5	void	MSVC undecorator type qualifier decoder: prepends const when qualifier bit 0 is set; UCRT undname: emits the volatile qualifier and the std::nullptr_t type name into the DName tree	mangled name decoder: turns operator codes into names prefixed with operator		
+0x142ced4b4	328	83	7	5			MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes; MSVC demangler: emits the type name for char8_t/char16_t/char32_t, __int128, __w64 and decltype(auto); UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names		
+0x142ced65c	505	110	1	7	`unknown ecsu'; class ; coclass ; cointerface		MSVC demangler: emits the type name for char8_t/char16_t/char32_t, __int128, __w64 and decltype(auto)		
+0x142ced858	295	67	1	3	char ; long ; short ; unsigned				
+0x142cedbec	192	44	1	5		MSVC undecorator type qualifier decoder: prepends const when qualifier bit 0 is set	MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes		
+0x142cedcac	358	60	1	6		snprintf-style variadic narrow formatting: enable standard truncation behavior and normalize negative results	UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names		
+0x142cee434	147	39	1	4		UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names; UCRT undname: emits the `template-parameter- and `generic-type- placeholder names	UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names		
+0x142cee4c8	142	47	23	1			MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes; MSVC undecorator function-indirection type decoder for 6-9 and _A-_D encodings; UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names		
+0x142ceefb4	245	49	1	5		UCRT undname: emits the `template-parameter- and `generic-type- placeholder names; mangled name decoder: turns operator codes into names prefixed with operator	UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names		
+0x142cef530	485	94	2	8		MSVC undecorator function-indirection type decoder for 6-9 and _A-_D encodings; MSVC undecorator pointer and reference data type decoder; MSVC undecorator type qualifier decoder: prepends const when qualifier bit 0 is set	MSVC demangler: emits the type name for char8_t/char16_t/char32_t, __int128, __w64 and decltype(auto); UCRT undname: emits the volatile qualifier and the std::nullptr_t type name into the DName tree		
+0x142cef718	474	114	2	5			MSVC decorated-name formatter: applies access/storage prefixes and formats thunk/helper suffixes; MSVC undecorator function-indirection type decoder for 6-9 and _A-_D encodings		
+0x142cefde0	321	63	3	5		UCRT undname: emits the `template-parameter- and `generic-type- placeholder names; mangled name decoder: turns operator codes into names prefixed with operator	UCRT undname: emits the volatile qualifier and the std::nullptr_t type name into the DName tree		
+0x142ceff24	134	35	4	3			UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names; UCRT undname: emits the `template-parameter- and `generic-type- placeholder names; mangled name decoder: turns operator codes into names prefixed with operator		
+0x142cf00bc	269	59	2	2			mangled name decoder: turns operator codes into names prefixed with operator		
+0x142cf01cc	143	35	2	2			UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names		
+0x142cf0cc8	360	69	5	9	`template-parameter	MSVC __security_check_cookie: verifies the stack cookie and its zero high word; UCRT undname: emits the volatile qualifier and the std::nullptr_t type name into the DName tree	UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names		
+0x142cf1210	350	85	1	4					
+0x142cf1370	213	48	2	6		UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names; UCRT undname: emits the `template-parameter- and `generic-type- placeholder names	UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names		
+0x142cf1504	385	85	3	8		UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names	UCRT undname: emits lambda and the template-type-parameter / generic-class-parameter names; mangled name decoder: turns operator codes into names prefixed with operator		
+0x142cf1c54	277	64	1	4					
+0x142cf1d94	237	40	1	5		initializes two 0x58-byte state records with leading -1 and zeroed tails, publishes records and arguments			
+0x142cf23a0	347	61	1	6					
+0x142cf257c	152	42	1	2					
+0x142cf2660	155	58	37	3			CRT multibyte character classification: converts to UTF-16 and calls GetStringTypeW		
+0x142cf26fc	245	55	3	2					
+0x142cf27fc	154	32	1	3					
+0x142cf2898	224	44	1	3					
+0x142cf2a18	138	38	6	2					
+0x142cf2aa4	209	60	2	5					
+0x142cf2c64	164	37	1	7		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142cf2d08	152	42	20	2			'Set-Cookie:' frees the CRT block; 'sha256//' frees the CRT block; Acquires Schannel outbound credentials from certificate, protocol and cipher settings		
+0x142cf2da0	128	22	1	4					
+0x142cf2e20	393	84	4	5		MSVC __security_check_cookie: verifies the stack cookie and its zero high word	wide printf conversion dispatcher: selects conversion type, prefixes sign/base and emits width padding		
+0x142cf2fac	154	42	1	2					
+0x142cf309c	328	73	1	3		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142cf31e4	313	80	1	3					
+0x142cf3380	159	40	1	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142cf3870	431	104	2	4		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; CRT narrow format parser: handles flags, dynamic width and precision, conversions and bounded byte output; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142cf3a20	438	106	2	4		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142cf3bd8	168	35	5	2		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure; CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142cf3c80	172	35	3	2		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure; CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142cf4774	485	104	2	4			CRT narrow format conversion dispatcher with sign and radix prefixes, field padding and wide-text conversion; printf conversion dispatcher: emits sign/radix prefixes, space or zero padding, and narrow or wide text		
+0x142cf495c	491	105	2	4			wide printf conversion dispatcher: selects conversion type, prefixes sign/base and emits width padding; wide printf conversion emitter: dispatches type, writes sign/base prefix, and applies field padding		
+0x142cf4b48	485	104	2	4			CRT narrow format conversion dispatcher with sign and radix prefixes, field padding and wide-text conversion; printf conversion dispatcher: emits sign/radix prefixes, space or zero padding, and narrow or wide text		
+0x142cf4d30	491	105	2	4			wide printf conversion dispatcher: selects conversion type, prefixes sign/base and emits width padding; wide printf conversion emitter: dispatches type, writes sign/base prefix, and applies field padding		
+0x142cf4f1c	485	104	2	4			CRT narrow format conversion dispatcher with sign and radix prefixes, field padding and wide-text conversion; printf conversion dispatcher: emits sign/radix prefixes, space or zero padding, and narrow or wide text		
+0x142cf5104	491	105	2	4			wide printf conversion dispatcher: selects conversion type, prefixes sign/base and emits width padding; wide printf conversion emitter: dispatches type, writes sign/base prefix, and applies field padding		
+0x142cf536c	136	32	1	0					
+0x142cf53f4	166	38	1	0					
+0x142cf549c	183	38	1	0					
+0x142cf5554	140	39	1	0					
+0x142cf55e0	164	39	1	0					
+0x142cf5700	136	32	1	0					
+0x142cf5788	172	38	1	0					
+0x142cf5834	189	38	1	0					
+0x142cf58f4	140	39	1	0					
+0x142cf5980	164	39	1	0					
+0x142cf5a24	284	58	1	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; CRT narrow stream format parser: handles printf flags, dynamic widths, conversions and multibyte literals; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142cf5b40	284	58	1	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142cf5cc8	141	32	3	1			CRT narrow format parser: handles flags, dynamic width and precision, conversions and bounded byte output; CRT narrow printf state machine: parses flags, width, precision and dispatches conversions to a byte sink; CRT narrow stream format parser: handles printf flags, dynamic widths, conversions and multibyte literals		
+0x142cf5d58	142	32	3	1		wide-character cursor 32-bit integer parser with radix autodetection and signed/unsigned saturation			
+0x142cf70e4	388	112	1	2		printf conversion dispatcher: emits sign/radix prefixes, space or zero padding, and narrow or wide text	CRT narrow stream format parser: handles printf flags, dynamic widths, conversions and multibyte literals		
+0x142cf7268	388	112	2	2		CRT narrow format conversion dispatcher with sign and radix prefixes, field padding and wide-text conversion	CRT narrow format parser: handles flags, dynamic width and precision, conversions and bounded byte output; CRT narrow printf state machine: parses flags, width, precision and dispatches conversions to a byte sink		
+0x142cf73ec	426	109	1	2		wide printf conversion dispatcher: selects conversion type, prefixes sign/base and emits width padding			
+0x142cf7598	426	109	2	2		wide printf conversion emitter: dispatches type, writes sign/base prefix, and applies field padding			
+0x142cf8e10	195	53	2	1			CRT narrow format conversion dispatcher with sign and radix prefixes, field padding and wide-text conversion; printf conversion dispatcher: emits sign/radix prefixes, space or zero padding, and narrow or wide text		
+0x142cf8ed4	194	56	2	3			wide printf conversion dispatcher: selects conversion type, prefixes sign/base and emits width padding; wide printf conversion emitter: dispatches type, writes sign/base prefix, and applies field padding		
+0x142cf8f98	180	60	4	2			CRT narrow format conversion dispatcher with sign and radix prefixes, field padding and wide-text conversion; printf conversion dispatcher: emits sign/radix prefixes, space or zero padding, and narrow or wide text; wide printf conversion dispatcher: selects conversion type, prefixes sign/base and emits width padding		
+0x142cf904c	151	40	2	2			CRT narrow format conversion dispatcher with sign and radix prefixes, field padding and wide-text conversion; printf conversion dispatcher: emits sign/radix prefixes, space or zero padding, and narrow or wide text		
+0x142cf90e4	152	41	2	3			wide printf conversion dispatcher: selects conversion type, prefixes sign/base and emits width padding; wide printf conversion emitter: dispatches type, writes sign/base prefix, and applies field padding		
+0x142cf9278	154	48	2	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	CRT narrow stream format parser: handles printf flags, dynamic widths, conversions and multibyte literals		
+0x142cf9460	203	39	1	1			printf conversion dispatcher: emits sign/radix prefixes, space or zero padding, and narrow or wide text		
+0x142cf952c	220	39	1	1			wide printf conversion dispatcher: selects conversion type, prefixes sign/base and emits width padding		
+0x142cf9608	292	89	1	3					
+0x142cf972c	292	89	1	3					
+0x142cf9850	471	119	1	3					
+0x142cf9a28	473	119	1	3					
+0x142cf9e58	273	76	1	3					
+0x142cfa1c8	273	76	1	3					
+0x142cfa328	269	55	2	7		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142cfa438	431	91	1	7		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142cfa640	287	54	0	3		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC CRT: InitializeCriticalSectionEx wrapper with a spin count			
+0x142cfa924	156	44	1	2					
+0x142cfa9c0	509	93	2	6		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x142cfabc0	161	42	6	2			Writes source bytes through stream-buffer capacity, virtual overflow and fallback output, returning the count written		
+0x142cfacf0	231	61	1	4		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142cfadd8	312	84	2	3					
+0x142cfaf94	288	77	1	4		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142cfb10c	248	51	6	7		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Raises the invalid-parameter failure; Vulkan: raises the invalid-parameter failure		
+0x142cfb5a4	148	31	1	6		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142cfb638	298	61	1	7		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142cfb764	289	48	1	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142cfb8c0	148	23	2	4					
+0x142cfb954	228	43	1	1					
+0x142cfba38	214	52	1	4					
+0x142cfbb10	152	42	4	2					
+0x142cfbba8	155	42	8	2			'Cannot rewind mime/post data' reports a diagnostic; 'sha256//' frees the CRT block; Acquires Schannel outbound credentials from certificate, protocol and cipher settings		
+0x142cfbe60	155	42	2	2			CRT invalid parameter no-information failure followed by Watson termination; CRT invalid-parameter handling without diagnostic information		
+0x142cfbefc	206	30	61	4			CRT narrow format parser: handles flags, dynamic width and precision, conversions and bounded byte output; CRT narrow printf state machine: parses flags, width, precision and dispatches conversions to a byte sink; CRT narrow stream format parser: handles printf flags, dynamic widths, conversions and multibyte literals		
+0x142cfc490	242	34	1	1			Wide strftime directive expander with locale names, recursive composite formats, ISO weeks and time zones		
+0x142cfd46c	340	73	1	0			Wide strftime directive expander with locale names, recursive composite formats, ISO weeks and time zones		
+0x142cfdad8	394	84	2	5		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure; CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails	':Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday' frees the CRT block		
+0x142cfdc64	394	84	2	5		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure; CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails	':Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday' frees the CRT block		
+0x142cfe4d0	393	90	3	4		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; Wide strftime directive expander with locale names, recursive composite formats, ISO weeks and time zones			
+0x142cfe6a4	165	53	1	4		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142cfe74c	165	53	1	4		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142cfe7f4	165	53	1	4		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142cfe89c	165	53	1	4		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142cfe944	158	46	1	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Narrow floating-point lexer: sign, decimal/hex significand digits, locale radix and signed exponent			
+0x142cfe9e4	158	46	1	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Narrow floating-point lexer: sign, decimal/hex significand digits, locale radix and signed exponent			
+0x142cfea84	158	46	1	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; parses wide decimal or hexadecimal floating-point text into sign, mantissa digits, and exponent			
+0x142cfeb24	158	47	1	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; parses wide decimal or hexadecimal floating-point text into sign, mantissa digits, and exponent			
+0x142cfff68	345	82	1	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Narrow floating-point lexer: sign, decimal/hex significand digits, locale radix and signed exponent		
+0x142d000c4	393	84	1	2	NITY; nity	CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	parses wide decimal or hexadecimal floating-point text into sign, mantissa digits, and exponent		
+0x142d00250	487	113	1	4		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Narrow floating-point lexer: sign, decimal/hex significand digits, locale radix and signed exponent		
+0x142d00778	367	79	3	2		Converts decimal significands into IEEE-754 floating-point values			
+0x142d008e8	478	84	3	2		Converts decimal significands into IEEE-754 floating-point values			
+0x142d00ed8	351	83	1	1		Pack binary significand, exponent and sign into float or double, with rounding and range status	Converts decimal significands into IEEE-754 floating-point values		
+0x142d02ea0	172	48	2	1		Pack binary significand, exponent and sign into float or double, with rounding and range status			
+0x142d04adc	177	49	18	2			'0123456789abcdef' frees the CRT block; 'Connecting to port: %d' frees the CRT block; 'Invalid IPv6 address format' frees the CRT block		
+0x142d04b90	179	49	1	2					
+0x142d04c44	177	49	11	2			'(non-permanent)' reports a diagnostic; 'Local port: %hu' reports a diagnostic; 'Weirdly formatted EPSV reply' frees the CRT block		
+0x142d04cf8	179	49	2	2			content-hash diff read: parses the .dat name into 16-byte name and contents hashes, compares them with the stored entry		
+0x142d04dac	177	49	15	2		wide-character 32-bit integer parser: base 0 or 2–36, Unicode decimal digits, signed and unsigned saturation	Nonnegative decimal integer parser: validates wide text and throws dedicated sign and character errors; SoundEvents reader; UTF-16 tokenizer building nested token groups		
+0x142d04e60	179	49	8	2		wide-string 64-bit integer parser with radix autodetection and overflow checks	'/2DArt/Shop/item/SaleNoText' fetches a caption; Micros colour select ctor: interns the bg, hover and selected textures and resolves the MTXTypeGameSpecific.dat row; calls the cache getters of Hideouts + MTXTypeGameSpecific (+1 more) (247 calls)		
+0x142d04f14	177	49	12	2		wide-character 32-bit integer parser: base 0 or 2–36, Unicode decimal digits, signed and unsigned saturation	'invalid stoul argument' handler; AOSet key reader: parses weighted and fixed AOs and random_orientation; rejects mixing random and fixed AOs; D3D12: 'invalid stoul argument' handler		
+0x142d04fc8	179	49	1	2		wide-string 64-bit integer parser with radix autodetection and overflow checks	uses the MTXTypeGameSpecific table (7 calls)		
+0x142d050e4	377	78	7	6		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure; CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d05260	281	57	2	4		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d05384	322	74	1	5		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure; CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d054d0	341	80	1	5		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure; CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d05650	361	84	2	8		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure; CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d057e0	171	35	3	3			'.pathofexile.com' domain name builder; MSVC STL: aligned allocation		
+0x142d05890	166	35	15	3			'Old format .tdt detected' raises a C++ exception; Fetches a caption; MSVC STL: tier:		
+0x142d05940	166	35	1	3					
+0x142d059f0	171	35	1	3			MSVC STL: CRT invalid parameter		
+0x142d05aa0	166	35	21	3			'invalid stof argument' raises the invalid-parameter failure; Allocates aligned memory; Fragment source parser: dispatches directives and updates fragment interface metadata		
+0x142d05b50	166	35	2	3					
+0x142d05c00	171	35	1	3			Trims and lowercases the +0x3a8 control's text, keeps only hexadecimal digits and returns the wide string		
+0x142d05cac	164	31	2	0			NPC dialogue render step: draws the NPC Dialogue RT pass with the DialogueTextFadeSubtractionMask		
+0x142d05d58	307	62	1	3		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d05e8c	307	62	1	3		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d06020	226	68	1	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC CRT: AreFileApisANSI wrapper	Log file open: builds a timestamped .txt path under logs, opens it and writes ' ***** KAKAO LOG FILE OPENING *****'		
+0x142d0613c	197	42	1	3					
+0x142d06208	197	47	3	4		MSVC CRT: managed process exit that calls mscoree.dll CorExitProcess			
+0x142d064c4	156	43	0	3					
+0x142d06ba8	166	46	1	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Narrow decimal/hex floating-literal scanner with locale radix and exponent			
+0x142d06c50	166	46	1	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word; Narrow decimal/hex floating-literal scanner with locale radix and exponent			
+0x142d074dc	454	105	1	1			Narrow decimal/hex floating-literal scanner with locale radix and exponent		
+0x142d07e2c	254	68	1	2		CRT narrow-character 64-bit integer parser with radix detection, sign handling and overflow saturation			
+0x142d07f2c	163	57	1	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d07fd0	165	57	1	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d08078	428	111	2	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d08224	477	119	2	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d084bc	454	106	1	5					
+0x142d08684	153	76	4	0					
+0x142d08720	241	68	1	4		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d08814	286	99	1	7					
+0x142d089a4	182	56	1	3					
+0x142d08a5c	130	45	1	1					
+0x142d08ae0	182	67	1	3					
+0x142d08b98	137	48	1	4					
+0x142d08c24	422	126	1	1					
+0x142d08dcc	159	44	1	1					
+0x142d08e6c	309	89	1	0					
+0x142d08fa4	414	113	1	0					
+0x142d09144	150	45	1	2					
+0x142d09254	292	86	2	6		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d097f4	300	75	1	3					
+0x142d0995c	270	68	1	4		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d09a6c	243	55	1	2					
+0x142d09b68	408	73	1	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d09d00	240	47	1	1					
+0x142d0a274	336	105	5	0			Vulkan device initializer: selects queues and extensions, creates device and saves graphics and transfer queue handles; Vulkan instance factory: filters advertised extensions, creates an instance, and loads its dispatch table		
+0x142d0a3c4	470	121	8	0					
+0x142d0a840	238	48	1	3			Temporal rendering job setup: submits accumulation, luma, frame-info and previous-depth clear descriptors		
+0x142d0aa24	239	87	4	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d0ab14	268	61	1	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Converts flagged float4 color channels between linear and sRGB transfer curves		
+0x142d0ac20	366	70	1	7					
+0x142d0ad90	130	49	3	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	DXGI adapter enumerator: logs 'Enumerated adapter: ' and appends ' (#%d)' when adapter names collide; MSVC CRT: LC_COLLATE and LC_CTYPE category reader for the current locale		
+0x142d0ae14	176	44	2	2		wide-character 32-bit integer parser: base 0 or 2–36, Unicode decimal digits, signed and unsigned saturation			
+0x142d0aec4	176	44	14	2			'StartData' handler; 'Switch to %s' frees the CRT block; MSVC STL: CRT invalid parameter		
+0x142d0af74	141	28	1	4					
+0x142d0b070	332	66	2	6					
+0x142d0b1bc	344	54	1	3					
+0x142d0b314	386	65	1	5		MSVC __chkstk: probes each stack page down to the requested allocation without moving the caller stack pointer; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d0b4f0	154	42	1	2					
+0x142d0b594	152	42	3	2			'sha256//' frees the CRT block; Acquires Schannel outbound credentials from certificate, protocol and cipher settings		
+0x142d0b658	185	41	1	6		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d0b714	201	41	0	6		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d0b868	156	37	1	6	Visual C++ CRT: Not enough memory to complete call to strerror.	CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails	mdb_strerror: 'Successful return: 0' for 0, the LMDB error table for -30799..-30769, then CRT strerror or FormatMessageA		
+0x142d0b908	288	73	1	2					
+0x142d0bd68	182	57	1	2					
+0x142d0be20	154	42	1	2					
+0x142d0bebc	292	75	1	2					
+0x142d0bfe0	508	107	1	5					
+0x142d0c1dc	168	43	1	2					
+0x142d0c410	212	44	5	9		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Worker-state constructor: initializes two state blocks and starts a thread with the new object's pointer; worker-thread singleton: starts a thread once, retains its handle and ID, and registers shutdown cleanup		
+0x142d0c5bc	181	57	1	4		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d0c674	413	78	1	11		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d0c814	427	116	2	10		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d0c9c0	159	33	1	4		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d0ca60	315	63	2	2	.bat; .cmd; .com				
+0x142d0cc00	163	49	1	0					
+0x142d0cca4	272	63	1	7		CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d0cdb4	229	64	3	4		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	'Can't get the size of %s' reports a diagnostic; 'Content-Length: %lld\r\n' reports a diagnostic; Frees the CRT block		
+0x142d0ce9c	258	72	1	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC CRT: AreFileApisANSI wrapper			
+0x142d0d028	295	66	1	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d0d160	354	175	12	0			'Loop??' handler; 'host:%s' frees the CRT block; 'path contains control characters' frees the CRT block		
+0x142d0d314	132	22	1	3					
+0x142d0d398	420	96	4	4			curl: # Netscape HTTP Cookie File\n# https://curl.se/docs/http-cookies.html\n# This file was generated by libcurl!; curl: # Your alt-svc cache. https://curl.se/docs/alt-svc.html\n# This file was generated by libcurl! Edit at your own; curl: %d%02d%02d %02d:%02d:%02d		
+0x142d0d950	157	44	1	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d0ddb8	191	48	1	2		MSVC __security_check_cookie: verifies the stack cookie and its zero high word			
+0x142d0e2dc	239	67	1	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC CRT: AreFileApisANSI wrapper			
+0x142d0e3cc	176	44	1	4		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d0e47c	195	47	1	4		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d0e540	195	47	1	4		CRT invalid-parameter handling without diagnostic information; CRT wide-path file open: decodes sharing options, calls CreateFileW, and fills the file-descriptor table; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d0ea88	193	48	1	5		CRT unlocked file-descriptor read with lookahead and UTF-16 console CRLF/control-Z translation; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	CRT wide-path file open: decodes sharing options, calls CreateFileW, and fills the file-descriptor table		
+0x142d0eb70	283	63	2	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; CRT wide-path file open: decodes sharing options, calls CreateFileW, and fills the file-descriptor table; MSVC CRT: AreFileApisANSI wrapper			
+0x142d0f0e4	203	50	0	6		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d0f1b8	294	43	1	4					
+0x142d0f2e0	169	33	2	4					
+0x142d0f38c	154	42	3	2			'Content-Length: %lld\r\n' reports a diagnostic		
+0x142d0f430	154	42	7	2			CRT unlocked file-descriptor read with lookahead and UTF-16 console CRLF/control-Z translation		
+0x142d0fd10	129	32	2	3		thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure			
+0x142d0fe80	385	100	1	2					
+0x142d10004	447	136	1	1					
+0x142d10224	390	86	1	8		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			
+0x142d10490	270	70	1	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d105a0	282	70	1	5		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d10700	222	39	1	4		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d107e0	186	37	1	4		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d10a10	432	86	1	2		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC CRT _recalloc_base: checks count multiplication, reallocates, and zeroes newly added bytes			
+0x142d10bc0	288	71	1	2		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			
+0x142d11120	222	53	1	0					
+0x142d11200	314	70	1	7		UCRT locale: reads the LC_COLLATE and LC_CTYPE category data for the current locale			

@@ -1,0 +1,51 @@
+va	size	lines	callers	callees	strings
+0x140004610	1362	153	0	2	AffectsAllies; AffectsCorpses; AffectsEnemies; AffectsFriendlyNPCs; AffectsLinkedTargets; AffectsOwner
+0x140004e60	1362	153	0	2	AffectsAllies; AffectsCorpses; AffectsEnemies; AffectsFriendlyNPCs; AffectsLinkedTargets; AffectsOwner
+0x140005db0	1362	153	0	2	AffectsAllies; AffectsCorpses; AffectsEnemies; AffectsFriendlyNPCs; AffectsLinkedTargets; AffectsOwner
+0x140006420	1362	153	0	2	AffectsAllies; AffectsCorpses; AffectsEnemies; AffectsFriendlyNPCs; AffectsLinkedTargets; AffectsOwner
+0x140064be0	610	73	0	2	Action; AnimatedObject; BaseEventsStatic; Function; GameObject; Integer
+0x140065190	801	176	0	5	GetGroupSize; Negate; ToFloat; VariableExists
+0x14008fe70	892	103	0	2	Dagger; NotWeapon; OneHandAxe; OneHandMace; OneHandSword; OneHandSwordThrusting
+0x1400f4de0	1393	279	2	20	language; prev-proc-id; success-event
+0x140100ad0	1432	259	1	24	POEWindowClass; PathOfExileSingleInstance
+0x14010c460	1262	196	2	13	Cooldown; NoLife; NoMana
+0x140225570	864	147	1	10	MercenaryTemporaryMinionDisplayPopup; ercenaryPermanentMinionDisplayPopup
+0x140243f00	1246	172	2	17	HUDQuestDisplay; InfoFont
+0x140296b20	793	127	1	6	Middle; Repeat
+0x1402d06b0	966	183	0	10	HinekorasLockFail; HinekorasLockFutureSight; HinekorasLockLoop
+0x140332210	718	134	1	11	temSelector::entries_container; temSelector::scrollable_frame
+0x140342a00	570	87	1	6	AncestralGeneralPickup; ncestralPlanningSelectFieldItem; ncestralPlanningSelectWarrior
+0x1403a30b0	573	112	3	12	StringGreen; StringRed; StringYellow
+0x1403acfb0	1052	137	1	17	BlightCraftingSlot; aalOilSlot
+0x1403bd090	785	166	1	4	BreachBombFail; BreachBombSucceed; BreachSucceed
+0x1403e44e0	846	197	2	6	CrucibleInventoryPopup; rucibleInventoryPopupOpen
+0x140596a00	667	139	0	4	LakeLeagueConfirm; LakeLeaguePortalOpenTone; LakeLeagueSelect
+0x140648540	1031	172	4	7	SanctumLeagueMerchantOpen; SanctumLeagueOfferOpen; SanctumLeaguePactOpen
+0x1406be090	1567	235	1	22	BattlePassWindow; RewardClaimedLargeBanner; aimed_frame; ewardClaimedLabel; laimed_label
+0x1406e5c00	1521	249	1	19	ass_cover; tem_container; tem_icon; tem_popup
+0x1407f52d0	1421	215	1	26	lEnvironmentLore; lOptionalDialogue; lOptionalQuests; lWaypoints
+0x1407fe8b0	1414	214	1	26	lEnvironmentLore; lOptionalDialogue; lOptionalQuests; lWaypoints
+0x14088ae90	1063	294	1	4	description; domain; pseudoMods
+0x14095c6b0	758	146	0	10	amepad_UI; er_input_mode; mepad_prompt_art; to_input_method_switching
+0x1409a1b10	1114	97	1	3	AllocatePassive; AtlasPassiveTreeConfirmSelection; AtlasPassiveTreeDeselect; AtlasPassiveTreeMouseOver; AtlasPassiveTreeRefund; AtlasPassiveTreeRefundAccept
+0x140afdc50	824	137	2	8	AsyncTradeSoldItemInAnotherLeagueNotification; AsyncTradeSoldItemInAnotherLeagueNotificationShort; syncTradeSoldItemNotification; syncTradeSoldItemNotificationShort
+0x140d04370	1235	205	1	19	gateway_auto_select; gateway_id; hashed_password; username
+0x140d7e9c0	1558	245	0	18	CTF_AllyFlagTaken; CTF_EnemyFlagTaken; CTF_FlagDropped; CTF_FlagReturned
+0x140dcd180	1565	248	0	17	CTF_AllyFlagTaken; CTF_EnemyFlagTaken; CTF_FlagDropped; CTF_FlagReturned
+0x140ddb350	1900	332	0	21	how_damage_numbers; ntre_widescreen_hud; ocket_notch_type
+0x140ecc620	527	59	1	1	BINORMAL; BLENDWEIGHT; NORMAL; POSITIONT; SAMPLE; TANGENT
+0x140edcc60	1515	229	1	2	FSR3-ACCUMULATE; FSR3-ACCUM_SHARP; FSR3-DEBUG-VIEW; FSR3-GEN_REACTIVE; FSR3-LUMA-INSTABILITY; FSR3-LUMA-PYRAMID
+0x140f1e0b0	1219	195	1	6	BUFFER; CustomData; Layout; TEXTURE1D; TEXTURE2D; TEXTURE3D
+0x140f1e720	613	84	2	5	Allocations; Suballocations; TotalBytes; UnusedBytes; UnusedRanges
+0x140f32310	994	151	2	8	ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT; SAMPLER; SHADER_VISIBILITY_ALL; SHADER_VISIBILITY_PIXEL; SHADER_VISIBILITY_VERTEX
+0x140f41e50	952	177	1	8	CreateShaderResourceView; CreateTexture2D; CreateUnorderedAccessView
+0x140f4bd00	1490	351	0	6	CreateComputeShader; CreatePixelShader; CreateVertexShader
+0x140f80ed0	1066	107	1	1	byteBuffer; float2; float2x2; float3; float3x3; float4
+0x140f81460	996	152	3	2	cs_5_0; cs_agc; cs_dx12; cs_gnm; cs_metal; cs_null
+0x140f891e0	1111	147	2	18	DxcCreateInstance; dxcompiler.dll; dxcompiler_x.dll; dxcompiler_xs.dll
+0x140f9a890	819	162	1	10	SPV_GOOGLE_decorate_string; SPV_GOOGLE_hlsl_functionality1; SPV_GOOGLE_user_type
+0x141014b30	555	96	0	4	b780b65f8caa2115.bin; b780b65f8caa2116.bin; c05b0206dea4349e.bin; c05b0206dea4349f.bin
+0x1410c8450	1370	144	1	4	Clusters; Entity2::Culling; Entity2::RecordTransientClusters; atherActiveTypes; entDraws; ntMeshes
+0x1411007d0	696	145	2	5	float2; float3; float4; float4x4; spline5; splineColour
+0x141107440	849	115	1	4	G_GraphHash; SV_POSITION; transform_shader_in_cur; transform_shader_in_prev
+0x141109680	830	110	1	3	ENABLE_FOG; GBUFFER_BLENDMODE; RAYTRACING_BLENDMODE

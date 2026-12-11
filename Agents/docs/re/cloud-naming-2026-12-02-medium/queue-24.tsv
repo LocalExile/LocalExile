@@ -1,0 +1,121 @@
+va	size	lines	callers	callees	strings
+0x140143160	716	129			unordered_map/set too long
+0x1401648f0	542	109			\n\n<red>{
+0x14016f4f0	1448	247			Art/2DArt/UIImages/Common/ButtonBackgroundTwo
+0x1401800e0	1230	236			 \t\r\n
+0x1401a6c20	703	127			unordered_map/set too long
+0x1401e5b30	1080	169			Art/2DArt/UIImages/InGame/Charges
+0x1401f65e0	1781	267			Art/2DArt/UIImages/InGame/SkillLevelBar
+0x1401fbea0	1219	167			Art/2DArt/UIImages/InGame/Console/CircleHighlight
+0x140200870	544	96			Audio/Sound Effects/UI/Hideout/Alternate_$(#).oggSG
+0x140203030	1576	344			Audio/Sound Effects/UI/Hideout/DeSelect_$(#).oggSG; Audio/Sound Effects/UI/Hideout/Select_$(#).oggSG
+0x140204210	807	187			Audio/Sound Effects/UI/Hideout/Delete.ogg
+0x140205df0	571	123			Art/2DArt/UIImages/InGame/SoulLinkFrameBlock; Art/2DArt/UIImages/InGame/SoulLinkFrameCrit; Art/2DArt/UIImages/InGame/SoulLinkFrameFire; Art/2DArt/UIImages/InGame/SoulLinkFrameLeech; Art/2DArt/UIImages/InGame/SoulLinkFrameSoul; Art/2DArt/UIImages/InGame/SoulLinkFrameTrigger
+0x140209710	709	111			Art/2DArt/UIImages/Common/DefaultIconFrame; Art/2DArt/UIImages/Common/MTX/SupporterIconFrame
+0x140217bf0	659	116			Art/2DArt/UIImages/InGame/LocalPlayerEnergyShieldFill; Art/2DArt/UIImages/InGame/LocalPlayerLifeFill; Art/2DArt/UIImages/InGame/LocalPlayerReservedOverlay; Art/2DArt/UIImages/InGame/LocalPlayerReservedTrim
+0x140218640	1690	249			Art/2DArt/UIImages/InGame/BgSkillLevel; Art/2DArt/UIImages/InGame/SkillLevelBar
+0x140229840	1372	215			Art/2DArt/UIImages/InGame/Console/ShopHoverBorderLeft
+0x14023d100	692	87			Art/2DArt/UIImages/InGame/CharacterLevelDown; Art/2DArt/UIImages/InGame/CharacterLevelDownBG; Art/2DArt/UIImages/InGame/MonsterDanger; Art/2DArt/UIImages/InGame/MonsterDangerBG
+0x14023dd20	538	68			Art/2DArt/Cubemaps/delta_2_1k_diffuse.dds; Art/2DArt/Cubemaps/delta_2_1k_specular.dds
+0x140242030	1300	203			Art/2DArt/UIImages/InGame/MapModHide; Art/2DArt/UIImages/InGame/MapModView; Down
+0x140274520	1474	198			Art/2DArt/UIImages/InGame/Console/PartyMenuBotBg; Art/2DArt/UIImages/InGame/Console/PartyMenuFillBg; Art/2DArt/UIImages/InGame/Console/PartyMenuTopBgGeneric
+0x140275d70	801	147			Art/2DArt/UIImages/Common/AccountIconPartyInvite
+0x140278390	1523	250			Art/2DArt/UIImages/InGame/AncestralTrial/MatchSelection/ButtonAncestralHoverLeft; Art/2DArt/UIImages/InGame/AncestralTrial/MatchSelection/ButtonAncestralHoverMiddle; Art/2DArt/UIImages/InGame/AncestralTrial/MatchSelection/ButtonAncestralHoverRight; Art/2DArt/UIImages/InGame/AncestralTrial/MatchSelection/ButtonAncestralNormalLeft; Art/2DArt/UIImages/InGame/AncestralTrial/MatchSelection/ButtonAncestralNormalMiddle; Art/2DArt/UIImages/InGame/AncestralTrial/MatchSelection/ButtonAncestralNormalRight
+0x140279a30	1711	223			Art/2DArt/UIImages/InGame/Console/ErrorBottomLeftCorner; Art/2DArt/UIImages/InGame/Console/ErrorBottomRightCorner; Art/2DArt/UIImages/InGame/Console/ErrorMiddleBottomFrame; Art/2DArt/UIImages/InGame/Console/ErrorMiddleTopFrame; Art/2DArt/UIImages/InGame/Console/ErrorTopLeftCorner
+0x14027b6b0	1445	192			Art/2DArt/UIImages/InGame/Console/ErrorBottomLeftCorner; Art/2DArt/UIImages/InGame/Console/ErrorBottomRightCorner; Art/2DArt/UIImages/InGame/Console/ErrorMiddleBottomFrame; Art/2DArt/UIImages/InGame/Console/ErrorMiddleTopFrame; Art/2DArt/UIImages/InGame/Console/ErrorTopLeftCorner
+0x140286a90	888	146			Art/2DArt/UIImages/InGame/Console/InventoryItemBorderBottomRight; Art/2DArt/UIImages/InGame/Console/InventoryItemBorderBottomTriangle
+0x1402897f0	639	81			Art/2DArt/UIImages/InGame/AdaptationFireActive; Art/2DArt/UIImages/InGame/AdaptationFrame; Art/2DArt/UIImages/InGame/AdaptationIceActive; Art/2DArt/UIImages/InGame/AdaptationLightningActive; [HC]This popup text needs re-enabling
+0x1402a1bc0	967	103			troller/ShoulderButtonRight
+0x1402a3940	1507	205			Art/2DArt/UIImages/InGame/Console/GemLevelUpBackground
+0x1402b13e0	1472	199			Art/2DArt/UIImages/InGame/Console/InstructionBackground
+0x1402b40b0	1472	199			Art/2DArt/UIImages/InGame/Console/InstructionBackground
+0x1402c2c00	625	106			Art/2DArt/UIImages/InGame/MTX/Ward/OlrothsResolveF1; Art/2DArt/UIImages/InGame/MTX/Ward/OlrothsResolveF2; Art/2DArt/UIImages/InGame/MTX/Ward/OlrothsResolveF3; Art/2DArt/UIImages/InGame/MTX/Ward/OlrothsResolveF4; Art/2DArt/UIImages/InGame/MTX/Ward/OlrothsResolveF5
+0x1402c31f0	550	98			Art/2DArt/UIImages/InGame/Console/HUD_WardOverlayActiver; Art/2DArt/UIImages/InGame/Mobile/HUD/WardOverlayActiver; Art/2DArt/UIImages/InGame/WardOverlayActiver
+0x1402cdea0	672	124			Audio/Sound Effects/UI/GenericFail/GenericFail.ogg
+0x1402cfd40	957	186			Art/2DArt/UIImages/InGame/AncestralTrial/HinekoraLock/HinekoraLockVoid; Art/2DArt/UIImages/InGame/AncestralTrial/HinekoraLock/HinekoraLockVoid2x2
+0x1402d37e0	741	136			12x5; Art/2DArt/UIImages/Common/
+0x1402dbaa0	637	135			tadata/Items/DivinationCards/DivinationCardDeck
+0x1402e6420	759	110			Audio/Sound Effects/UI/GenericFail/GenericFail.ogg
+0x1402ee950	557	90			Art/2DArt/UIImages/InGame/Console/PrimordialConsoleHighlight
+0x1402f0400	591	89			Art/2DArt/UIImages/InGame/Console/PrimordialConsoleHighlight
+0x140301ab0	515	67			Art/2DArt/UIImages/InGame/MTX/CurrencyStash/Currency1x1Slot; Art/2DArt/UIImages/InGame/MTX/CurrencyStash/CurrencyCentreSlot
+0x14031fff0	658	105			Art/2DArt/UIImages/InGame/Ritual/SuspensionFrameBottomLeft; Art/2DArt/UIImages/InGame/Ritual/SuspensionFrameBottomRight; Art/2DArt/UIImages/InGame/Ritual/SuspensionFrameTopLeft; Art/2DArt/UIImages/InGame/Ritual/SuspensionFrameTopRight
+0x1403220f0	831	155			Art/2DArt/UIImages/InGame/Console/ConsoleDroneSlotHighlight; Art/2DArt/UIImages/InGame/Sentinel/DronePassiveTree/DroneSlotHighlight
+0x140322bf0	803	102			Art/Videos/LuckyCharm_Reveal.bk2
+0x14033b020	1121	171			rt/2DArt/UIImages/InGame/AncestralTrial/FightPhase/TournamentLoss
+0x140343310	1240	206			Art/2DArt/UIImages/Common/InventoryGlowBottom; Art/2DArt/UIImages/Common/InventoryGlowRight; Art/2DArt/UIImages/Common/InventoryGlowTopLeft; Art/2DArt/UIImages/Common/InventoryGlowTopRight; rt/2DArt/UIImages/Common/InventoryGlowBottomRight
+0x140344050	891	134			Art/2DArt/UIImages/Common/InventoryGlowBottom; Art/2DArt/UIImages/Common/InventoryGlowRight; Art/2DArt/UIImages/Common/InventoryGlowTopLeft; Art/2DArt/UIImages/Common/InventoryGlowTopRight; rt/2DArt/UIImages/Common/InventoryGlowBottomRight
+0x1403797b0	830	127			Art/2DArt/UIImages/InGame/Azmeri/SmallAzmeriRespcBGBottom; Art/2DArt/UIImages/InGame/Azmeri/SmallAzmeriRespcBGMiddle; Art/2DArt/UIImages/InGame/Azmeri/SmallAzmeriRespcBGTop
+0x14038ee10	769	105			Art/2DArt/UIImages/InGame/Betrayal/FillLine; Art/2DArt/UIImages/InGame/Betrayal/LabEvidenceDropShadow
+0x14038fad0	1214	175			Art/2DArt/UIImages/InGame/Betrayal/TextDropShadow
+0x1403ae3e0	831	137			Art/2DArt/UIImages/InGame/Blight/MirrorOilSlot; Art/2DArt/UIImages/InGame/Blight/VaalOilSlot
+0x1403b6ea0	1195	156			Art/2DArt/UIImages/InGame/Blight/ChestUnopened; Art/2DArt/UIImages/InGame/Blight/PortalActive; Art/2DArt/UIImages/InGame/Blight/PortalInActive; rt/2DArt/UIImages/InGame/Blight/PortalBossActive; rt/2DArt/UIImages/InGame/Blight/PortalBossInActive
+0x1403b8e20	1392	173			Art/2DArt/UIImages/InGame/Blight/HammerIcon; Art/2DArt/UIImages/InGame/Blight/ResourceBG
+0x1403bb9e0	1143	134			Art/2DArt/UIImages/InGame/BreachLeague/BreachActiveBarBG; Art/2DArt/UIImages/InGame/BreachLeague/BreachActiveBarCap; Art/2DArt/UIImages/InGame/BreachLeague/BreachActiveBarFill; Art/2DArt/UIImages/InGame/BreachLeague/BreachActiveBossBarFill; Art/2DArt/UIImages/InGame/BreachLeague/BreachActiveTransparentFill
+0x1403bfc30	543	69			Art/2DArt/UIImages/InGame/BreachLeague/IconBreachSymbol
+0x1403d3090	769	154			Art/2DArt/UIImages/InGame/BreachLeague/BreachJuiceBarBG; Art/2DArt/UIImages/InGame/BreachLeague/BreachJuiceBarFill
+0x1403d3d80	1264	187			1337 Points Left; Art/2DArt/UIImages/InGame/BreachLeague/NodeTextBacking
+0x1403d4270	902	105			Art/2DArt/UIImages/InGame/BreachLeague/BreachRadialMainButtonDefault; Art/2DArt/UIImages/InGame/BreachLeague/BreachRadialMainButtonHover
+0x1403ecbe0	1568	232			Art/2DArt/UIImages/InGame/Crucible/CrucibleEncounter/CrucibleEncounterLeft; Art/2DArt/UIImages/InGame/Crucible/CrucibleEncounter/CrucibleEncounterMiddle; Art/2DArt/UIImages/InGame/Crucible/CrucibleEncounter/CrucibleEncounterRight
+0x1403f0c90	808	129			\n<skillextrainfo>{
+0x1403fd910	887	140			<unmet>{; <valuedefault>{; Art/2DArt/UIImages/InGame/Deepwater/
+0x1403fdc90	538	91			Art/2DArt/UIImages/InGame/Deepwater/; Faded
+0x140413a10	971	145			Controller/Button3
+0x140424aa0	1087	160			Art/2DArt/UIImages/InGame/Market/CurrencyExchangeInventoryDefault; Controller/TriggerRight
+0x140430290	566	79			Art/2DArt/UIImages/InGame/Delve/DelveGaugeUsed
+0x140431140	1097	183			Art/2DArt/DelveMap/DelveMapMask.dds
+0x140436150	1486	269			Art/2DArt/DelveMap/MinesGround; Art/2DArt/DelveMap/MinesShortcutGround; Art/2DArt/UIImages/InGame/Delve/MapBiomes/Mines
+0x1404368f0	764	123			Art/2DArt/UIImages/InGame/Delve/MapBiomes/
+0x140437bd0	821	126			Art/2DArt/UIImages/InGame/Delve/MapIcons/RobotStartLeft; Art/2DArt/UIImages/InGame/Delve/MapIcons/RobotStartRight
+0x14045d570	1485	183			Art/2DArt/UIImages/InGame/Delve/ResourceIcons/AzuriteGained; Art/2DArt/UIImages/InGame/Delve/ResourceIcons/DynamiteGained; Art/2DArt/UIImages/InGame/Delve/ResourceIcons/FlareGained; Art/2DArt/UIImages/InGame/Delve/ResourceIcons/SulphuriteGained
+0x14045dd10	939	99			Art/2DArt/UIImages/InGame/Delve/UpgradePanel/ConsoleButtonSelector
+0x140472a60	1166	163			Art/2DArt/UIImages/InGame/Expedition/Map/ExpeditionMainSlot
+0x140477b80	1116	186			Art/2DArt/UIImages/InGame/Expedition/ExplosiveHover
+0x14047a590	878	123			Art/2DArt/UIImages/InGame/Expedition/PlaceExplosiveButtonDefault; Art/2DArt/UIImages/InGame/Expedition/PlaceExplosiveButtonPressed; rt/2DArt/UIImages/InGame/Expedition/PlaceExplosiveButtonHighlight
+0x140481770	937	136			Art/2DArt/UIImages/InGame/Faridun/PortalButtonFrame
+0x14048bee0	703	111			Art/2DArt/UIImages/InGame/Harvest/RewardUIBaseSimplified
+0x1404921c0	1092	224			Art/2DArt/UIImages/InGame/Harvest/InfrastructureButtons/InventoryButtonDefault; Art/2DArt/UIImages/InGame/Harvest/InfrastructureButtons/InventoryButtonHighlight; Art/2DArt/UIImages/InGame/Harvest/InfrastructureButtons/InventoryButtonPressed; Art/2DArt/UIImages/InGame/Harvest/InfrastructureButtons/StashButtonDefault; Art/2DArt/UIImages/InGame/Harvest/InfrastructureButtons/StashButtonHighlight; Art/2DArt/UIImages/InGame/Harvest/InfrastructureButtons/StashButtonPressed
+0x140492de0	837	109			t/2DArt/UIImages/InGame/Heist/ActiveNPCs/KarstIcon
+0x1404931b0	1086	167			\n<magic>{
+0x1404946a0	1275	153			Art/2DArt/UIImages/InGame/Heist/Blueprints/MapRevealPopupBottom; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapRevealPopupMiddle; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapRevealPopupSmall; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapRevealPopupTop
+0x140495000	708	121			Art/2DArt/UIEffects/Heist/HeistMapBackground.dds; Shaders/HeistFogEffect.hlsl
+0x140495840	1355	209			Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HiddenRoomBackgroundColour; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HiddenRoomBottomLeft; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HiddenRoomRight; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HiddenRoomTop; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HiddenRoomTopLeft; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HiddenRoomTopRight
+0x140495e10	1108	145			Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HiddenRoomBackgroundColour; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HiddenRoomBottomLeft; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HiddenRoomRight; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HiddenRoomTop; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HiddenRoomTopLeft; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HiddenRoomTopRight
+0x140499e30	1213	238			Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/EntranceExitAsset; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HeistMapConnection; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HeistMapConnectionEnd; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HeistMapConnectionStart; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/HiddenMapConnection
+0x14049bed0	853	128			Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/MapDoorFilled; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapGeneration/RedMapDoor
+0x14049e030	1567	190			Art/2DArt/UIEffects/Heist/HeistMapBackground.dds
+0x1404a7480	1337	197			Art/2DArt/UIImages/InGame/Heist/Blueprints/BlueprintMapSlotBase; Art/2DArt/UIImages/InGame/Heist/ContractScrollInventorySlot
+0x1404a8df0	1010	135			Art/2DArt/UIImages/InGame/Heist/Blueprints/MapCharacterFrameLeft; Art/2DArt/UIImages/InGame/Heist/Blueprints/MapCharacterFrameRight
+0x1404a9cb0	966	146			\n<magic>{
+0x1404bff00	1750	219			Art/2DArt/UIImages/InGame/Heist/WaxSealStamped; heist
+0x1404c8b00	1561	252			Art/2DArt/UIImages/InGame/Heist/Inventory/HeistInventoryPanelBackground
+0x1404cc1e0	896	110			Art/2DArt/UIImages/InGame/Heist/SkillBarBackground
+0x1404dd3f0	1426	232			Art/2DArt/UIImages/InGame/Hellscape/HellscapeEncounterButtonGlowPulse; Art/2DArt/UIImages/InGame/Hellscape/HellscapeEncounterButtonHighlight; Art/2DArt/UIImages/InGame/Hellscape/HellscapeEncounterButtonUnavailable; Art/2DArt/UIImages/InGame/Hellscape/HellscapeEncounterCooldown
+0x1404e4320	1819	232			Art/2DArt/UIImages/InGame/ReputationBG; Art/Videos/ProgressBar_End.bk2; Art/Videos/ProgressBar_Fill.bk2
+0x1404e6000	984	143			Art/2DArt/UIImages/InGame/CraftingWindow/Incursion/SacrificeBench_1; Art/2DArt/UIImages/InGame/CraftingWindow/Incursion/SacrificeBench_2; Art/2DArt/UIImages/InGame/CraftingWindow/Incursion/SacrificeBench_3; Title
+0x1404e7c20	868	128			Art/2DArt/UIImages/InGame/CraftingWindow/Incursion/SacrificeBench_1; Art/2DArt/UIImages/InGame/CraftingWindow/Incursion/SacrificeBench_2; Art/2DArt/UIImages/InGame/CraftingWindow/Incursion/SacrificeBench_3
+0x1404eafa0	1179	174			Art/2DArt/UIImages/InGame/AtlasMapHighlighted
+0x1404ee400	1413	242			Art/2DArt/UIImages/InGame/Incursion/IncursionArchitectSwap; Art/2DArt/UIImages/InGame/Incursion/IncursionArchitectUpgrade; \n<magic>{
+0x1404f05d0	1241	183			Art/2DArt/UIImages/InGame/Incursion/IncursionPyramid; Art/2DArt/UIImages/InGame/Incursion/IncursionRoomConnectors; Art/Videos/IncursionRoomMorph.bk2
+0x14051ae70	1045	183			Art/2DArt/UIImages/InGame/Village/VillageMap/HoverInfoTavern; Art/2DArt/UIImages/InGame/Village/VillageMap/HoverInfoThreeLines
+0x140532710	1014	165			/2DArt/UIImages/InGame/Village/Upgrade/CumulativeUpgradeLinesMiddle; Art/2DArt/UIImages/InGame/Village/Upgrade/CumulativeUpgradeLinesBottom; Art/2DArt/UIImages/InGame/Village/Upgrade/CumulativeUpgradeLinesTop
+0x140537a50	1038	142			rt/2DArt/UIImages/InGame/Village/Upgrade/BuildCompleteButtonDefault; rt/2DArt/UIImages/InGame/Village/Upgrade/BuildCompleteButtonHover; rt/2DArt/UIImages/InGame/Village/Upgrade/BuildCompleteButtonPressed
+0x140588430	1156	203			Art/2DArt/UIImages/InGame/Console/LakeSkillBarHover
+0x1405892e0	1492	262			Art/2DArt/UIImages/InGame/Lake/LakeButtonFrameGlowFrame
+0x14058a3b0	862	112			Art/2DArt/UIImages/InGame/Lake/LakeBanishButtonDefault; Art/2DArt/UIImages/InGame/Lake/LakeBanishButtonHighlight; Art/2DArt/UIImages/InGame/Lake/LakeBanishButtonPressed; Art/2DArt/UIImages/InGame/Lake/LakeCancelButtonDefault
+0x14058aa20	610	85			\n<fg:rgb(160,10,10)>{
+0x14058dc10	1432	214			\n<size:-2>{<italic>{<grey>{
+0x140597fc0	1045	143			Art/2DArt/UIImages/InGame/Lake/LakeBlockedTile; Art/2DArt/UIImages/InGame/Lake/LakeBlockedTileDiamond
+0x1405b7370	622	118			\n\n<red>{
+0x1405e90a0	646	97			Art/2DArt/UIImages/InGame/ItemsHeaderNecropolisLeft; Art/2DArt/UIImages/InGame/ItemsHeaderNecropolisMiddle; Art/2DArt/UIImages/InGame/ItemsHeaderNecropolisRight
+0x1405f4010	1127	197			Art/2DArt/UIImages/InGame/Necropolis/GraveyardCrafting/NecropolisCraftContentsButtonHighlight
+0x1405f6270	740	131			Art/2DArt/UIImages/InGame/Necropolis/GraveyardCrafting/NecropolisCraftContentsButtonHighlight
+0x140616890	1071	133			Art/2DArt/UIImages/InGame/Ritual/KillPointsBase
+0x1406210e0	1519	189			Art/2DArt/UIImages/InGame/Sanctum/GoldCounterInventory; Art/2DArt/UIImages/InGame/Sanctum/GoldIcon
+0x140636a40	603	75			Art/2DArt/UIImages/InGame/Sanctum/RoomConnectionAvailable; Art/2DArt/UIImages/InGame/Sanctum/RoomConnectionDefault; Art/2DArt/UIImages/InGame/Sanctum/RoomConnectionTaken
+0x140641aa0	1194	237			Art/2DArt/UIImages/InGame/Sanctum/MerchantWindows/MerchantMajorBoonTypeFrame; Art/2DArt/UIImages/InGame/Sanctum/MerchantWindows/MerchantMajorCurseTypeFrame; Art/2DArt/UIImages/InGame/Sanctum/MerchantWindows/MerchantRegularBoonTypeFrame; Art/2DArt/UIImages/InGame/Sanctum/MerchantWindows/MerchantRegularCurseTypeFrame
+0x14064e4c0	1002	121			Art/2DArt/UIImages/InGame/Console/InventoryItemBorderBottomTriangle; Art/2DArt/UIImages/InGame/Console/SmallInventoryItemBorderBottom; Art/2DArt/UIImages/InGame/Console/SmallInventoryItemBorderBottomRight; Art/2DArt/UIImages/InGame/Console/SmallInventoryItemBorderTopRight; t/2DArt/UIImages/InGame/Console/SmallInventoryItemBorderBottomLeft
+0x140657980	1189	179			Art/2DArt/UIImages/InGame/Sentinel/DroneCrafting/SentinelLockerButtonClicked; Art/2DArt/UIImages/InGame/Sentinel/DroneCrafting/SentinelLockerButtonDefault
+0x14065e010	1105	198			etadata/Items/Sentinel/SentinelA6
+0x14065e8d0	970	161			Art/2DArt/UIImages/InGame/Sentinel/LaunchButtonBaseLeft; Art/2DArt/UIImages/InGame/Sentinel/LaunchButtonBaseMiddle; Art/2DArt/UIImages/InGame/Sentinel/LaunchButtonBaseRight; Art/2DArt/UIImages/InGame/Sentinel/LaunchButtonDivider
+0x14065f430	662	109			Art/2DArt/UIImages/InGame/Sentinel/SentinelInventorySlot; Art/2DArt/UIImages/InGame/Sentinel/SentinelInventorySlotRedBorder

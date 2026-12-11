@@ -1,0 +1,43 @@
+va	queue	row	size	lines	callers	callees	strings
+0x142d17f84	queue-3.tsv	485	112	22	4	3	InitializeCriticalSectionEx
+0x142d17ff4	queue-3.tsv	486	99	24	1	2	IsValidLocaleName
+0x142d18058	queue-3.tsv	487	130	21	2	3	LCIDToLocaleName
+0x142d180dc	queue-3.tsv	488	236	24	2	4	LCMapStringEx
+0x142d181c8	queue-3.tsv	489	93	21	6	3	LocaleNameToLCID
+0x142d18228	queue-3.tsv	490	74	19	1	1	RoInitialize
+0x142d18274	queue-3.tsv	491	61	18	1	2	RoUninitialize
+0x142d182b4	queue-3.tsv	492	88	20	1	2	SystemFunction036
+0x142d18310	queue-3.tsv	493	46	12	1	1	CompareStringEx
+0x142d18340	queue-3.tsv	494	346	26	3	1	AreFileApisANSI; CompareStringEx; EnumSystemLocalesEx; GetDateFormatEx; GetLocaleInfoEx; GetTimeFormatEx
+0x142d24d00	queue-3.tsv	495	32	10	1	1	log10f
+0x142d25ea0	queue-3.tsv	496	95	29	1	0	tt-cmaps
+0x142d25f50	queue-3.tsv	497	217	45	1	0	glyph-dict
+0x142d2b1f0	queue-3.tsv	498	471	86	1	6	truetype
+0x142d36970	queue-3.tsv	499	119	19	0	1	interpreter-version
+0x142d369f0	queue-3.tsv	500	72	16	0	1	interpreter-version
+0x142d3f760	queue-3.tsv	501	133	30	1	2	DFKaiSho-SB
+0x142d44ca0	queue-3.tsv	502	108	25	0	1	pshinter
+0x142d44d10	queue-3.tsv	503	143	27	0	2	pshinter
+0x142d44da0	queue-3.tsv	504	139	27	0	1	pshinter
+0x142d455e0	queue-3.tsv	505	87	22	0	1	pshinter
+0x142d474d0	queue-3.tsv	506	376	59	0	4	pshinter
+0x142d47650	queue-3.tsv	507	151	35	0	1	pshinter
+0x142d476f0	queue-3.tsv	508	408	63	0	4	pshinter
+0x142d47890	queue-3.tsv	509	366	55	1	3	pshinter
+0x142d47a00	queue-3.tsv	510	94	22	0	1	pshinter
+0x142d486c0	queue-3.tsv	511	225	52	0	1	postscript-cmaps
+0x142d48af0	queue-3.tsv	512	121	26	0	2	postscript-font-name
+0x142d48b70	queue-3.tsv	513	137	26	0	2	tt-cmaps
+0x142d48d30	queue-3.tsv	514	303	70	0	1	darkening-parameters; hinting-engine; no-stem-darkening
+0x142d48e60	queue-3.tsv	515	214	33	0	1	darkening-parameters; hinting-engine; no-stem-darkening
+0x142d522e0	queue-3.tsv	516	87	22	0	1	pshinter
+0x142d52340	queue-3.tsv	517	108	25	0	1	pshinter
+0x142d523b0	queue-3.tsv	518	154	30	0	1	pshinter
+0x142d52450	queue-3.tsv	519	120	24	0	2	pshinter
+0x142d53880	queue-3.tsv	520	402	87	1	2	CIDFontName; CIDFontVersion
+0x142d57f10	queue-3.tsv	521	56	16	0	1	truetype
+0x142d591f0	queue-3.tsv	522	480	86	1	3	FontDirectory; Notice; ersion
+0x142d60930	queue-3.tsv	523	147	33	5	1	Ascender; AxisLabel; AxisType
+0x142d6afa0	queue-3.tsv	524	136	27	0	1	CHARSET_ENCODING; CHARSET_REGISTRY
+0x142f41d70	queue-3.tsv	525	12	10	0	1	crucible
+0x142f42850	queue-3.tsv	526	33	13	0	1	disabled

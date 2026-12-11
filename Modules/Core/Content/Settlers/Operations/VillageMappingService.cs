@@ -144,6 +144,29 @@ public sealed class VillageMappingService(IOperationsHost host)
         return states;
     }
 
+    /// <summary>
+    /// Returns the selected map grid cell for the client countdown: the low nibble is the active
+    /// map slot (X), and the high nibble is the map-device index (Y). The client indexes its grid
+    /// as <c>width * y + x</c>.
+    /// </summary>
+    public static (byte NibbleLo, byte NibbleHi) GetRunningMapGridCell(VillageStore.TownSnapshot snap)
+    {
+        foreach (var d in snap.MapDevices)
+        {
+            if (d.State != DeviceStateRunning || d.DeviceIndex is < 0 or >= OperationsData.MapDeviceCount)
+                continue;
+            var slot = d.ActiveMapSlot;
+            if (slot is < 0 or >= 12) continue;
+            return ((byte)slot, (byte)d.DeviceIndex);
+        }
+        return (0, 0);
+    }
+
+    /// <summary>
+    /// Hostage selector for the status byte's bits 5-7. It must name a kidnapped device only:
+    /// <c>FUN_1424c32e0</c> skips the row whose index matches those bits, so writing a normally
+    /// running device here removes its own row from the list the countdown reads.
+    /// </summary>
     public static (byte Slot1Based, byte Flag) GetMapKidnapState(VillageStore.TownSnapshot snap)
     {
         foreach (var d in snap.MapDevices)

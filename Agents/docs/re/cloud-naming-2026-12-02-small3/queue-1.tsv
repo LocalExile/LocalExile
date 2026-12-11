@@ -1,0 +1,401 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslot	table
+0x1400012b0	154	182	0	0					
+0x1400015a0	497	107	0	0					
+0x140004d20	149	39	0	0					
+0x140004dc0	149	39	0	0					
+0x14000daf0	430	49	0	0					
+0x1400122e0	149	39	0	0					
+0x140015160	324	82	0	1					
+0x1400152b0	324	82	0	1					
+0x140015400	324	82	0	1					
+0x140015550	320	82	0	1					
+0x140015690	330	82	0	1					
+0x1400157e0	324	82	0	1					
+0x140015930	324	82	0	1					
+0x140015a80	318	82	0	1					
+0x140015bc0	316	84	0	1					
+0x140015d00	320	82	0	1					
+0x140015e40	326	82	0	1					
+0x140015f90	316	84	0	1					
+0x1400160d0	324	84	0	1					
+0x140016220	324	84	0	1					
+0x140016370	324	82	0	1					
+0x1400164c0	324	82	0	1					
+0x140016610	322	82	0	1					
+0x140016760	334	82	0	1					
+0x1400168b0	334	82	0	1					
+0x140017670	303	69	0	0					
+0x14001b270	460	42	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure			
+0x14001b510	431	42	0	1		atexit registration: registers the handler and returns 0 on success or -1 on failure			
+0x14001bc90	140	23	0	2	SMAA BlendingWeightCalculation; SMAA EdgeDetection; SMAA NeighborhoodBlending	atexit registration: registers the handler and returns 0 on success or -1 on failure; wstring assign from a wide literal: keeps up to 7 characters inline, otherwise allocates and copies			
+0x14001c1a0	225	27	0	0					
+0x140020880	136	29	0	0					
+0x140020910	136	29	0	0					
+0x1400209a0	136	29	0	0					
+0x140020a30	136	29	0	0					
+0x140023f50	136	29	0	0					
+0x140023fe0	136	29	0	0					
+0x140024070	136	29	0	0					
+0x140025520	136	29	0	0	rent				
+0x140025e30	136	29	0	0					
+0x1400367e0	136	29	0	0					
+0x14003b060	191	40	0	3	20_10; 30_20; 40_30; 50_40	aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; atexit registration: registers the handler and returns 0 on success or -1 on failure; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			
+0x14003dd60	136	29	0	0					
+0x140044110	136	29	0	0					
+0x1400441a0	136	29	0	0					
+0x1400443c0	136	29	0	0					
+0x1400445e0	136	29	0	0					
+0x140045ff0	136	29	0	0					
+0x1400484c0	136	29	0	0					
+0x140048550	136	29	0	0	next				
+0x1400485e0	136	29	0	0					
+0x140048670	136	29	0	0					
+0x140048700	136	29	0	0					
+0x140048790	136	29	0	0					
+0x140049790	136	29	0	0					
+0x14004ab60	136	29	0	0					
+0x14004b9d0	136	29	0	0					
+0x14004e030	136	29	0	0					
+0x14004f350	136	29	0	0					
+0x140052370	136	29	0	0					
+0x140052d10	136	29	0	0					
+0x140052da0	136	29	0	0					
+0x140058ea0	136	29	0	0	next				
+0x140058f30	136	29	0	0					
+0x140058fc0	136	29	0	0					
+0x14005a6b0	136	29	0	0	next				
+0x14005dc80	136	29	0	0					
+0x14005dd10	136	29	0	0					
+0x14005dda0	136	29	0	0					
+0x14005de30	136	29	0	0					
+0x14005e050	136	29	0	0					
+0x14005ed30	136	29	0	0					
+0x140067ff0	136	29	0	0					
+0x140068080	136	29	0	0					
+0x1400686d0	136	29	0	0					
+0x140068a00	136	29	0	0					
+0x140068a90	136	29	0	0					
+0x1400696a0	136	29	0	0					
+0x140087570	136	29	0	0	left				
+0x140087600	136	29	0	0	right				
+0x1400a8190	307	80	0	1		registers a stat calculator: key, evaluator, dependency keys			
+0x1400eba50	476	98	0	1					
+0x1400ec5e0	216	28	20	2			'Failed to retrieve shop' refreshes the table-cache stamp; Attaches the object to the table cache; Mutex-guarded threshold loop: wait for the +0x128 minus +0x130 count while checking stop and status fields		
+0x1400ed0b0	146	35	30	3		??1_Lockit@std@@QEAA@XZ; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine	lazily creates a 0x20-byte collation facet from a locale name and stores it through an empty slot		
+0x1400ed230	453	117	1	8	bad locale name	??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x1400ed400	191	38	0	1				slot 6 of 0x142f70738	
+0x1400ed670	162	31	0	1				slot 9 of 0x142f70738	
+0x1400ed780	437	111	1	8	bad locale name	??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x1400edac0	477	126	1	9	bad locale name	??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x1400edee0	153	30	0	1				slot 11 of 0x142f70790	
+0x1400edfc0	145	29	0	1				slot 13 of 0x142f70790	
+0x1400eed80	470	120	1	1					
+0x1400eef60	140	48	2	2		MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet	0x1b8-byte scalar deleting destructor: releases +0x80 shared state and destroys +0x178 callable		
+0x1400ef3d0	413	76	1	5		empty `ret` (no-op slot)			
+0x1400ef570	271	59	2	1		Callback dispatcher: runs mode -1 inline and schedules other nonempty callbacks	set byte +0x170, lock +0x20, preserve state 4 or set state 3 before follow-up work		
+0x1400f00a0	277	39	61	1			'aux_core' requests the animation row; 'jnt_spine_01' joint status read: hashes the path and asks the controller for the joint's status; 4x4 matrix AABB transform: transforms eight corners and recomputes axis-aligned bounds		
+0x1400f0250	356	56	3	0			4x4 float matrix inverse through cofactors and reciprocal determinant		
+0x1400f06b0	318	64	32	0			'BlightEndGamePlugin' picks the smaller float; 'HeistPlugin' component lookup handler; 'HeistPlugin' component tagged value producer		
+0x1400f08e0	240	24	51	2		MSVC ios base destruction helper: honor stream references and release the locale wrapper	'HASH:' reports through the event bus; 'Metadata/Effects/Spells/steel_shard/shattered_weapons/shards/S' resolves the animation property; Builds the byte buffer		
+0x1400f1190	169	31	1	4		CRT invalid parameter no-information failure followed by Watson termination; thunk to free: finds the heap that owns the block and hands it back to that heap's free path; wstring assign from a wide literal: keeps up to 7 characters inline, otherwise allocates and copies			
+0x1400f1610	434	73	8	13	Start	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide basic_iostream constructor: binds the supplied stream buffer and installs virtual-base vtables; MSVC wide basic_streambuf constructor: clears buffer state, points accessors at inline fields and allocates locale state	'--login-port' raises the invalid-parameter failure; D3D12: CRT invalid parameter; D3D12: event fanout		
+0x1400f19a0	194	43	12	4		MSVC vector reallocate-and-insert for four-byte elements, with geometric capacity growth	'Hideout File (*.hideout)' raises the invalid-parameter failure; Client patch coordinator: installs and launches a temporary executable or processes update batches; MSVC STL: [RENDER] Resource GC		
+0x1400f2130	336	54	5	1		MSVC wide string assignment: copy counted text, grow geometrically when needed, and append a terminator	Render settings change propagation with frame limits and resource-state resets; Render settings reconfiguration: resizes the window, restarts the swap chain, and clears changed descriptor sets; Vulkan: opens the thread-safe static init		
+0x1400f3300	142	29	18	2		UI hierarchical position: accumulate parent offsets and reconcile scales before adding local coordinates; select a mode-specific global or unit scale pair and optionally multiply by the object scale	'SkillGem' refreshes the table-cache stamp; Entity marker and label rendering: collects positions and separates overlapping text rectangles; Toggles the element's visibility		
+0x1400f3f60	337	120	1	0					
+0x1400f43a0	145	64	3	0					
+0x1400f4440	181	70	3	0			Binds the observer		
+0x1400f56f0	256	52	2	4	tags/3.29.3c	Adjust narrow string capacity while retaining contents, with geometric growth and heap to inline shrink; MSVC byte string append: copy counted text at the old end and grow storage geometrically when needed; Thread-safe accessor: initializes three 0x20-byte records and registers their atexit cleanup	Allocates aligned memory; EOS SDK Epic-build platform init: EOS_Initialize, log callback, -epiclocale, platform create, launcher check, auth login		
+0x1400f57f0	153	36	2	2			Startup phase '[STARTUP] Device': times it with a scope, starts the render device, and adjusts the window style/rect; Vulkan: opens the thread-safe static init		
+0x1400f58f0	361	64	2	3			Startup phase '[STARTUP] Device': times it with a scope, starts the render device, and adjusts the window style/rect; Vulkan: opens the thread-safe static init		
+0x1400f5ef0	452	137	1	5		shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides; state stack membership test: compares the supplied object pointer with each retained entry; state stack singleton; states by id byte (`+0x209`) at `+0x48 + id×0x10` ([09](09-area-change.md) §6); thread-safe options registry singleton: initialize synchronization, containers, keys, and exit cleanup			
+0x1400fa1d0	147	19	1	2		Destructor: restores aliased external range and length, conditionally cleans state, releases +0x60 node; MSVC ios base destruction helper: honor stream references and release the locale wrapper			
+0x1400fb180	510	79	1	1			console option parser: sets the --nosound, --no-nv and --no-device-recovery flags in the settings block		
+0x140101890	147	19	1	2		MSVC ios base destruction helper: honor stream references and release the locale wrapper; destructor restoring external buffer pointers from +0x88/+0x90 and releasing the owned +0x60 wrapper			
+0x140101930	147	20	15	2		MSVC ios base destruction helper: honor stream references and release the locale wrapper; destructor restoring external buffer pointers from +0x88/+0x90 and releasing the owned +0x60 wrapper	Allocates aligned memory; Crypto++: [SHADER] Failed to open file; D3D12: CRT invalid parameter		
+0x140103490	150	44	0	2		0xa60-byte object cleanup: clears +0xa50/+0x280 pairs, destroys four 8-byte elements at +0x670, then frees; Eight-byte element vector range assignment with geometric capacity growth and exact requested length			
+0x140103610	198	38	0	6		Reads graphics options from the DISPLAY section into settings fields; thread-safe options registry singleton: initialize synchronization, containers, keys, and exit cleanup; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state			
+0x140103a60	402	68	1	11	--crash-upload-crash; --crash-upload-startup; Global\\PoERunMutexCrashUpload	CRT invalid parameter no-information failure followed by Watson termination; Hotcool distribution predicate: true for cached mode 2 or 3 with thread-safe initialization; memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table; thunk to free: finds the heap that owns the block and hands it back to that heap's free path			
+0x140103e10	443	101	15	1		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator	C→S 0x0018 sender (character screen): the swapped id alone, inside a 3.9 KB function; Destructor wrapper for a UI view: runs the 0xf78-byte teardown then frees the object; Game context switch: snapshots input bindings, drops mouse capture, rebinds the renderer and detaches cosmetics		
+0x140106200	477	163	0	7		CRT invalid parameter no-information failure followed by Watson termination; UTF-8 to wide-string constructor: queries MultiByteToWideChar size, allocates output and throws on conversion failure; byte-string buffer constructor: keeps lengths up to 15 inline, otherwise allocates, copies and adds a zero terminator; thunk to free: finds the heap that owns the block and hands it back to that heap's free path			
+0x140106610	342	83	1	6		Tree iterator increment: descend to the right subtree minimum or climb parents to the next in-order node; inventory lookup by id (409 call sites); pointer-keyed index lookup: return selected pointer-array object +0x68 or sentinel 0x68 on miss; refreshes the component's table-cache stamp at +0xe8 or +0xf0 and returns the field at +0x28			
+0x1401074c0	348	91	1	4		table-cache map lookup returning a zero pair or row/owner handle with reference increment; uses the BaseItemTypes table (3 calls); uses the TalkingPetAudioEvents table (5 calls)			
+0x140107f90	224	52	1	2		Releases each non-null pointer's 16-byte block and frees the non-inline buffer allocation			
+0x140108070	468	93	1	2			Inserts into the hash table		
+0x14010a630	477	74	1	8		Copy-construct two wide strings at +0/+0x20, scalar fields and the 0x10-byte-element vector at +0x70; MSVC qword vector insertion growth: allocate geometrically and copy ranges around the inserted value; called by item-use UI callbacks → native audio submission (BaseItemTypes use sound when override is empty); constructor: moves a wide string to +0, initializes an empty string at +0x20, mode 5 and unit scales	Refreshes the table-cache stamp		
+0x14010dcf0	480	129	1	7		4-byte vector reallocation: allocate requested capacity, copy active bytes, and replace storage preserving size; MSVC scalar vector storage cleanup: free the allocation and clear the pointer triplet; MSVC vector reallocate-and-insert for four-byte elements, with geometric capacity growth; state-stack field getter: returns dword +0x92c from the +0x88 shared state, or zero when null	fills a 4-wstring CharacterEventTextAudio record from Data/CharacterEventTextAudio.dat, or from a random candidate row		
+0x14010fc60	423	98	3	4		clears entries via virtual +8/+0 calls, nulls linked +8 fields and resets the entry buffer to inline storage; lazy shared singleton accessor: initializes a 0x360-byte aggregate and returns a retained pointer/control pair; packed record removal: destroy an entry, rebase tracked pointers, and compact the remaining buffer	Removes the packed record; construct the Steam client manager: sets its eight interface vtables, pools, listener lists and a Steam callback		
+0x140110320	140	27	1	2		bilinearly interpolates neighboring overlay-aware terrain cell heights at a world position			
+0x140111670	182	32	2	3		renderer state setter: selects supplied or static-default state and writes pointers at +0x758/+0x2f0	Inserts into the hash table		
+0x140111d00	366	44	0	10	Steam stats not stored. Error: ; Steam stats stored	CRT current time: convert system file time to Unix seconds and optionally store the result; MSVC iostream-derived object destructor: restore virtual-base tables and destroy stream state; MSVC wide ostream integer insertion: formats through the locale facet and propagates stream failures; MSVC wide string stream constructor: initialize the virtual base and embedded stream buffer			
+0x140113f00	281	58	2	0			Entry text control build: name line plus second line, 14-entry index colour, 'Points' and 'Coming Soon' fallbacks; uses the MTXTypeGameSpecific table (15 calls)		
+0x140114070	186	37	2	4		16-byte table-handle vector destructor: decrements owner references, frees storage and clears the pointer triplet; matched-object predicate: row index 0 accepts, 1 returns +0x10, 2 returns +0x11	Toggles the element's visibility; update the Kirac's Vault Pass unclaimed-reward count, localized tooltip, and notification visibility		
+0x1401141b0	237	68	1	3		BattlePassRewards table request: retains the cache entry and attaches its generation stamp; Table-cache equal-range adapter: returns two retained iterators for a qword key in 0x18-byte records	Toggles the element's visibility		
+0x1401142a0	234	65	2	3		Allocates aligned memory; BattlePassRewards table request: retains the cache entry and attaches its generation stamp; Table-cache equal-range adapter: returns two retained iterators for a qword key in 0x18-byte records	Toggles the element's visibility		
+0x140114390	434	111	1	3		Allocates aligned memory; BattlePassRewards table request: retains the cache entry and attaches its generation stamp; Table-cache equal-range adapter: returns two retained iterators for a qword key in 0x18-byte records	VaultPass reward unlock: checks the VaultPassRewardUnlockPoint rows and plays the unlock sound		
+0x140114590	505	94	1	9		CRT invalid parameter no-information failure followed by Watson termination; allocate a 16-byte payload-owner record, append its pointer to the owner array and return it via output; lazy shared singleton accessor: initializes a 0x360-byte aggregate and returns a retained pointer/control pair; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x140115630	184	41	1	1		Action dispatcher: gates action IDs and selects UI or interaction handlers from a 64-entry table	Action id dispatch: forwards ids 0x00-0x43 to UI manager virtual handlers with per-action press/release gating		
+0x1401160e0	206	38	0	3		Binds the observer; Observer handle assignment: detaches old target and registers a 0x20-byte callback at new target +0xc8; packed record removal: destroy an entry, rebase tracked pointers, and compact the remaining buffer			
+0x140116500	237	34	0	1					
+0x140117b70	190	37	0	3		Binds the observer; Observer handle assignment: detaches old target and registers a 0x20-byte callback at new target +0xc8; packed record removal: destroy an entry, rebase tracked pointers, and compact the remaining buffer			
+0x140117c30	506	74	0	3		UI hierarchical position: accumulate parent offsets and reconcile scales before adding local coordinates; select a mode-specific global or unit scale pair and optionally multiply by the object scale			
+0x140119b70	474	95	4	8		Binds the observer; Observer handle assignment: detaches old target and registers a 0x20-byte callback at new target +0xc8; packed record removal: destroy an entry, rebase tracked pointers, and compact the remaining buffer; return a selected pointer field after releasing temporary shared ownership	panel kind 0x74 mode action: resets active mode 1 or submits ClientStrings 0x0e48 with failure audio		
+0x14011a070	488	113	0	5		C→S 0x0158 sender: walks 21 dword ids and sends the two-byte id the action handler accepts; Top-state predicate: calls virtual slot +0x68 on the last stack entry when it differs from the argument; state stack singleton; states by id byte (`+0x209`) at `+0x48 + id×0x10` ([09](09-area-change.md) §6)			
+0x14011a260	218	39	0	3		Binds the observer; Observer handle assignment: detaches old target and registers a 0x20-byte callback at new target +0xc8; packed record removal: destroy an entry, rebase tracked pointers, and compact the remaining buffer			
+0x14011b890	486	103	0	5		Skill use handler: logs the SkillTown event on a town cast, then queues the skill with its ActiveSkillType flags; flush / send (cipher slot 1); return a selected pointer field after releasing temporary shared ownership; send message (vtable slot 1 on the stream)			
+0x14011ba80	139	26	0	3		register UI always_highlight bool option: selector 2 chooses the gamepad key; forwards caller default			
+0x14011bb10	146	27	2	3		Attaches the object to the table cache; OpenSSL: Audio/Sound Effects/UI/Hideout/Select_$(#).oggSG; dispatches a packed callback list using a tracked cursor that tolerates mutation during calls	UI event dispatcher: routes pointer input and panel/action state changes; uses the Dances table (59 calls)		
+0x14011d3c0	368	56	3	1		Observer handle assignment: detaches old target and registers a 0x20-byte callback at new target +0xc8	Replace owner +0x338 and +0x330 helpers with newly allocated 0xe0-byte and 0x190-byte objects; initializer: allocates a 0x1b0-byte map object and two 0x108-byte helper objects, then chains into the shared setup		
+0x14011d730	212	33	0	4		Binds the observer; Input action dispatcher: tracks targets and 0x30-byte action records across six result codes; component lookup by interned key: resolve registry index and return the component or null; return a selected pointer field after releasing temporary shared ownership			
+0x14011d810	322	67	0	1		return a selected pointer field after releasing temporary shared ownership			
+0x14011e020	266	34	0	5		Looks the component up by interned key; compacts 0x30-byte entries whose predicate is false and returns the new end; return a selected pointer field after releasing temporary shared ownership			
+0x14011e210	503	122	3	5		Allocates aligned memory; Observer handle assignment: detaches old target and registers a 0x20-byte callback at new target +0xc8; looks up an unsigned key in the primary tree and then the fallback tree, returning the mapped pointer or null; removes the observer node that names this object and this callback from the list at +0xc8	skill-use call wrapper: passes 0x0266, nested +0x88, a zero qword, flag word 0x0800 and a zero byte		
+0x14011e710	295	110	1	1			Looks the component up by interned key		
+0x140120bf0	140	46	1	0			Binds the observer		
+0x140120c80	364	82	2	2		Looks the component up by interned key; component lookup by interned key: resolve registry index and return the component or null	Binds the observer		
+0x140121820	494	68	2	8		Observer handle assignment: detaches old target and registers a 0x20-byte callback at new target +0xc8; attaches the object to the table cache: stores the cache's generation stamp at +0xf0 or +0xe8 and then registers it; narrow string destructor: frees the heap buffer above capacity 15 and resets to the empty inline state; tests a nonzero relation-table cell for masked +0x1e0 ids, then unregisters and clears the input observer			
+0x140123810	448	127	1	0			NPC-aware flag update: sets 0x400, conditionally 0x1, and adds 0x200 while Alt is held		
+0x1401239d0	239	48	1	2		AreaTransition key-presence test, also true for either of two fixed table +8 values; weak-reference predicate: gates on +0xb0/+0xb1, type code +0x42 and component state			
+0x140123b30	414	95	2	4		refreshes the component's table-cache stamp at +0xe8 or +0xf0 and returns the field at +0x28; return a selected pointer field after releasing temporary shared ownership; uint64-keyed dense hash map find: hashes the eight key bytes, indexes the bucket and compares the stored key	Refreshes the table-cache stamp; Validated object-target skill request: checks shared actor and sends actor +0x40 skill to target +0x88		
+0x140123eb0	445	123	5	0			Binds the observer		
+0x140124670	207	46	2	0			Binds the observer		
+0x140126340	249	83	0	0					
+0x140126440	182	41	0	3		return a raw table lookup pointer after releasing the temporary shared ownership; return a selected pointer field after releasing temporary shared ownership; skill has ActiveSkillType (row + 1)			
+0x140126500	277	78	0	2					
+0x140126630	206	56	3	0			Skill placement cell: most modes offset the caster by the skill vector, 4/5 target the nearest Monster, 1 spawns spread		
+0x140126700	302	67	0	3		Resolves the animation property; skill request: send a movement update, choose object or position targeting, and optionally reset input state			
+0x140126830	141	34	0	1					
+0x140126b80	504	113	1	6		C→S lockstep 0x0195 (release), also 0x0199; Observer handle assignment: detaches old target and registers a 0x20-byte callback at new target +0xc8; Resolves the animation property; return a selected pointer field after releasing temporary shared ownership			
+0x140127350	499	78	1	8		refreshes the component's table-cache stamp at +0xe8 or +0xf0 and returns the field at +0x28; return a selected pointer field after releasing temporary shared ownership; returns the first element of the temporary collection filled by virtual slot 0x130, then frees the buffer; target action dispatch by +0x1d8 type at +0x4d0, with ancestry gates and child scans for 0x51b3/0x244e	Fetches a caption		
+0x140127b40	467	123	1	2		skill request: send a movement update, choose object or position targeting, and optionally reset input state			
+0x1401280b0	135	44	0	3					
+0x1401281b0	222	77	0	1					
+0x140128520	133	34	0	4		return a raw table lookup pointer after releasing the temporary shared ownership; return a selected pointer field after releasing temporary shared ownership; skill has ActiveSkillType (row + 1)			
+0x140128850	297	60	0	4		Observer handle assignment: detaches old target and registers a 0x20-byte callback at new target +0xc8; skill-use sender adapter: forwards the u16 at object +0x40 and releases the passed shared handle; tests a zero relation-table cell for masked +0x1e0 ids, then unregisters and clears the input observer			
+0x140128fb0	434	117	1	2		action-code bit mapping: 1/2/4/5/6 become 1/2/4/8/16, with fallback 0x20			
+0x14012a050	189	39	0	1				slot 12 of 0x142f70890	
+0x14012a110	187	42	0	2				slot 11 of 0x142f70890	
+0x14012a1d0	234	49	0	3				slot 10 of 0x142f70890	
+0x14012a740	251	44	0	1				slot 4 of 0x142f70890	
+0x14012a840	434	80	0	2				slot 3 of 0x142f70890	
+0x14012ab60	382	76	17	0			Callback initialization: store float parameters and either retain observer targets or invoke on each nonnull target; Constructs a UI element; ExecuteGEAL action constructor		
+0x14012ada0	147	32	3	0					
+0x14012b060	195	43	2	1			Looks the component up by interned key		
+0x14012b420	248	103	1	1		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	`CharacterAudioController` QuestFlags update listener (vtable `0x143027020` +0x10): diffs `0x2bc` quest flags against `+0xe1` and plays the first matching `CharacterAudioEvents` row		
+0x14012c010	196	42	2	3		CRT invalid parameter no-information failure followed by Watson termination; thunk to free: finds the heap that owns the block and hands it back to that heap's free path			
+0x14012ca00	183	42	0	2				slot 11 of 0x142f706b8	
+0x14012cac0	229	49	0	3				slot 10 of 0x142f706b8	
+0x14012d170	225	44	0	1				slot 4 of 0x142f706b8	
+0x14012d260	405	78	0	2				slot 3 of 0x142f706b8	
+0x14012d550	464	71	14	6	ios_base::badbit set; ios_base::eofbit set; ios_base::failbit set	basic_ios initializer: attaches buffer at +0x48, clears tie and sets badbit for a null buffer; throws a C++ exception: fills the exception record and raises it through RaiseException	'ETrade/search_query_save.json' raises the invalid-parameter failure; BinkStreamer cache writer: writes queued blocks to a temporary file and renames it into place; Build/filter file import: normalizes the source path, selects a matching filename, and copies into the local folder		
+0x14012d920	300	70	0	0					
+0x14012da50	397	94	0	0					
+0x14012e130	248	31	107	2		constructor: initialize empty pointer/count slots with internal links and retain global locale at +0x60	'HASH:' reports through the event bus; 'Metadata/Effects/Spells/steel_shard/shattered_weapons/shards/S' resolves the animation property; .rs room loader: parses the room file, classifies each tile entry and throws with the bad rooms		
+0x14012e2b0	368	153	1	1			Build/filter file import: normalizes the source path, selects a matching filename, and copies into the local folder		
+0x14012e420	149	142	0	0					
+0x14012e4b5	277	139	0	5	ios_base::badbit set; ios_base::eofbit set; ios_base::failbit set	ostream unitbuf suffix: synchronizes the stream buffer and raises badbit failure on a sync error; throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x14012e650	316	69	0	0					
+0x14012e790	439	93	0	0					
+0x14012ef10	226	36	1	1			Item popup helper: builds child UI and applies title styles		
+0x14012f180	318	100	10	2			'seconds' releases the UI asset; OpenSSL: CRT invalid parameter; Raises the invalid-parameter failure		
+0x14012f2be	209	54	0	5	ios_base::badbit set; ios_base::eofbit set; ios_base::failbit set	ostream unitbuf suffix: synchronizes the stream buffer and raises badbit failure on a sync error; throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x14012f4cb	210	54	0	5	ios_base::badbit set; ios_base::eofbit set; ios_base::failbit set	ostream unitbuf suffix: synchronizes the stream buffer and raises badbit failure on a sync error; throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x14012f6da	210	54	0	5	ios_base::badbit set; ios_base::eofbit set; ios_base::failbit set	ostream unitbuf suffix: synchronizes the stream buffer and raises badbit failure on a sync error; throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x14012ffe0	198	62	0	0					
+0x1401316e0	151	22	0	2				slot 3 of 0x142f70c68	
+0x140131cc0	275	53	0	2				slot 6 of 0x142f70c68	
+0x140131de0	275	53	0	2				slot 7 of 0x142f70c68	
+0x140131f00	263	50	0	2				slot 8 of 0x142f70c68	
+0x140132010	263	50	0	2				slot 9 of 0x142f70c68	
+0x1401331d0	128	29	7	0			stream constructor: initializes the embedded buffer at +8 and invokes it with mode 0x22		
+0x140133250	210	40	3	1					
+0x140133330	266	57	1	2			Destructor: restores aliased external range and length, conditionally cleans state, releases +0x60 node		
+0x140133440	418	65	1	6	ios_base::badbit set; ios_base::eofbit set; ios_base::failbit set	Wide basic_ios initialization: stores buffer at +0x48, clears tie +0x50 and sets badbit for a null buffer; throws a C++ exception: fills the exception record and raises it through RaiseException	Game command-line argument builder: merges supplied tokens with entries read from command_line.txt		
+0x140133910	208	39	3	1					
+0x1401339e0	206	42	8	1			stream constructor: initializes the embedded buffer at +8 and invokes it with mode 0x22		
+0x140133ab0	262	57	9	2			Build/filter file import: normalizes the source path, selects a matching filename, and copies into the local folder; Builds crash-report jobs from metadata and diagnostic attachments, creating a process dump when needed; Populates online item filter entries from ten-line file headers and optional metadata		
+0x140133d00	167	38	40	1		MSVC std::string assign from counted bytes: reuses storage or grows geometrically and appends a NUL	'HASH:' reports through the event bus; 'Metadata/Effects/Spells/steel_shard/shattered_weapons/shards/S' resolves the animation property; Builds the byte buffer		
+0x140133db0	169	43	2	0					
+0x140133e60	153	21	7	1		basic_ios initializer: attaches buffer at +0x48, clears tie and sets badbit for a null buffer	ISO-8601 timestamp parser: splits at T/Z/+ , substitutes '-' and ':' with spaces, then builds a tm via get_time; Raises the invalid-parameter failure; Skeleton socket configuration parser: dispatches socket properties and attachment groups or bones		
+0x140134320	336	68	95	0			'Art/2DArt/UIImages/InGame/BreachLeague/BreachJuiceBarFill' updates the callback binding; 0x1b7 relocation / immediate glide cancellation: clears movement durations +0x240/+0x280; projectile impact endpoint (static 3.29.3c evidence); 0x48-byte callable wrapper builder: move std::function into +8 and clean remaining temporary ownership		
+0x140134f70	165	46	3	0			Vulkan: raises the invalid-parameter failure		
+0x140135590	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x1401356a0	258	40	1	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x1401357b0	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x1401359c0	258	40	1	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140135ad0	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140135ca0	262	50	3	3			'ios_base::badbit set' raises a C++ exception; stream buffer operation: passes mode 0x22, updates stream state and throws for masked error bits		
+0x140135db0	132	28	3	1		MSVC wide basic_streambuf constructor: clears buffer state, points accessors at inline fields and allocates locale state	'ios_base::badbit set' raises a C++ exception		
+0x140135f30	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140136040	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140136150	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140136260	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140136370	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140136480	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140136590	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x1401366a0	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x1401367b0	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x1401368c0	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x1401369d0	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140136ae0	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140136bf0	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140136d00	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140136e10	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140136f20	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140137030	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140137140	258	40	2	1		eight-byte-element vector growth: allocates geometric capacity, zero-fills new elements and copies the old range			
+0x140137290	256	43	3	1		eight-byte-element vector growth: zero-fills the added tail, preserves old qwords and installs geometric capacity			
+0x140137390	135	43	2	0					
+0x1401374f0	169	34	2	4			stream constructor: builds the +0x18 buffer, passes a wide path with flag 0x40 and handles stream failure bits		
+0x1401375a0	132	28	7	1		constructor: initialize empty pointer/count slots with internal links and retain global locale at +0x60	stream constructor: builds the +0x18 buffer, passes a wide path with flag 0x40 and handles stream failure bits; stream constructor: initializes the embedded buffer at +8 and invokes it with mode 0x22		
+0x140137784	202	55	0	5	ios_base::badbit set; ios_base::eofbit set; ios_base::failbit set	ostream unitbuf suffix: synchronizes the stream buffer and raises badbit failure on a sync error; throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x140137900	158	29	2	1		basic_ios initializer: attaches buffer at +0x48, clears tie and sets badbit for a null buffer			
+0x14013af30	441	82	9	8		CRT invalid parameter no-information failure followed by Watson termination; UTF-16 buffer insertion: copies a prefix, inserts repeated characters and copies the suffix with its terminator; aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks	Collects row labels and tags duplicated names with a numbered range; Control-string template decoder: walks a 4-char operator string (' ', '$', '+', 'v') over a count and text field; Escape selected UTF-16 characters by inserting backslashes, then move the string to the output		
+0x14013bd50	213	46	21	6		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	'0123456789-' raises the invalid-parameter failure; MSVC STL: 0123456789ABCDEFabcdef-+Xx; Monetary input parser: converts locale currency patterns into signed decimal digit strings		
+0x14013bf70	195	44	8	1			'locale=' reads the lazy language cache; Allocates aligned memory; Ground type flag parser: HideRoof, HasWater, SynthesisBackground, Pool and Water properties		
+0x14013c86f	208	55	0	5	ios_base::badbit set; ios_base::eofbit set; ios_base::failbit set	ostream unitbuf suffix: synchronizes the stream buffer and raises badbit failure on a sync error; throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x14013cc30	214	55	0	5	ios_base::badbit set; ios_base::eofbit set; ios_base::failbit set	ostream unitbuf suffix: synchronizes the stream buffer and raises badbit failure on a sync error; throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x14013cee8	208	55	0	5	ios_base::badbit set; ios_base::eofbit set; ios_base::failbit set	ostream unitbuf suffix: synchronizes the stream buffer and raises badbit failure on a sync error; throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x14013d230	380	71	8	3		Inline-capable qword vector grower: uses power-of-two growth with a requested minimum and preserves live elements; free: finds the heap that owns the block and hands it back to that heap's free path; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks	Refreshes the table-cache stamp; Toggles the element's visibility		
+0x14013d980	213	46	46	6		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	'0123456789-' raises the invalid-parameter failure; Builds the wiki path ladder that maps a game release version string to a passive-skill-tree URL; C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale		
+0x14013da60	374	66	4	3		free: finds the heap that owns the block and hands it back to that heap's free path; growable byte buffer: double capacity plus increment, honor requested size and retain caller-owned storage; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks	MSVC STL: ClientStrings getter; composes a three-row ClientStrings message around the supplied name and pushes the text to the UI panel		
+0x14013de70	484	160	1	1			Button input handler: dispatches cursor actions through five button masks and target-type gates		
+0x14013f300	440	68	1	3		Raises a C++ exception; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator	builds every state (login id 7 `0x140d0c8f0`, character select id 9 `0x140d12170`, in game id 4 `0x140d53100`)		
+0x14013f7e0	458	86	2	4		MSVC STL vectorized find over pointer-sized elements with a scalar tail; aligned allocation: takes the per-thread heap and the size and hands them to the aligned allocator; free: finds the heap that owns the block and hands it back to that heap's free path; thunk to free: finds the heap that owns the block and hands it back to that heap's free path	Rebuild +0x90 subscriptions: clears old links and registers this on active entries component +0x20 lists		
+0x14013fca0	180	55	4	1		thread-local random bit generation: advance a linear congruential state and concatenate masked output chunks	Attaches the object to the table cache; Picks the nearest TalkingPetNPCAudio entry and queues it, logging '[InGameAudioManager] Queuing TalkingPetAudio'; calls the cache getters of AncestralTrialDialogue + AncestralTrialDialogueEvents (35 calls)		
+0x1401407d0	305	63	10	1		shop: uses the MTXTypeGameSpecific table (77 calls)	Builds an ornate panel with supplied title, image and body text and a close button; Constructs a UI element; Entry text control build: name line plus second line, 14-entry index colour, 'Points' and 'Coming Soon' fallbacks		
+0x140140c80	465	139	1	8		InitOnce-protected global accessor with thread-safe static cleanup registration and fatal failure paths; deleting destructor: releases control +0x128, destroys callable +0xe0, optionally frees 0x130 bytes; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; takes the handle pair out of the source and releases the pair this object held	Reaches the table cache		
+0x140140e60	299	71	1	4		global hash table lookup: 64-bit key, 24-byte entries, FNV-1a byte hash; packed record removal: destroy an entry, rebase tracked pointers, and compact the remaining buffer	Detaches the callback		
+0x140141df0	219	33	5	2		Looks the component up by interned key; signed rectangle division: round the lower bounds down and clamp the rounded upper bounds	Floors the float; Looks the component up by interned key; Vulkan: looks the component up by interned key		
+0x140141f40	423	88	1	5		rectangle clamping: bound both corners to the current rectangle and prevent inverted extents; signed rectangle division: round the lower bounds down and clamp the rounded upper bounds	Input-target evaluator: checks local-player and candidate components to produce a result code and tracked entity		
+0x140143430	213	46	3	6		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale		
+0x140143660	213	46	6	6		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	Populate char locale facets by category: ctype, codecvt, num_get, num_put and numpunct; record mask and name; stream constructor: initializes the embedded buffer at +8 and invokes it with mode 0x22		
+0x140143890	213	46	12	6		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale; MSVC wide ostream 64-bit integer insertion: sentry, locale num_put dispatch and badbit propagation; MSVC wide ostream integer insertion: formats through the locale facet and propagates stream failures		
+0x140143e10	238	54	82	0			'Could not find file' raises a C++ exception; 'Function List:' raises the invalid-parameter failure; 'Spawner' reaches the table cache		
+0x140144930	213	46	9	6		??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ	C++ locale facet population by category mask, constructing defaults or reusing facets from a source locale; Normalizes wide floating-point input into a narrow token and validates locale grouping; Shader: allocates aligned memory		
+0x140145200	232	43	35	4		MSVC std::function move: relocates the inline callable or steals its heap pointer, then clears the source; MSVC wide string move assignment: release old heap storage, steal the source state, and empty the source; wide string destructor: frees the heap buffer above capacity 7 and resets to the empty inline state	Action handler setter: builds three entries keyed by action id, canvas id and redirect, then dispatches on the caster; Action-flask text-block builder: label + wide arg + ClientStrings 0x3e hint, dispatched via vtable slot 0x378; BaseItemTypes lookup helper: resolves a base item type row for two caller string ids and reports it via vtable +0x378		
+0x1401452f0	134	39	3	0			Looks the component up by interned key; compacts 0x30-byte entries whose predicate is false and returns the new end		
+0x140145520	392	109	1	4		malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; standard tree node insertion: links the new node, maintains extrema, and restores red-black balance; state-stack field getter: returns dword +0x92c from the +0x88 shared state, or zero when null; throws std::length_error('map/set too long') when a map or set would exceed its maximum size	by `CharacterAudioEvents` row (applies `+0x18` delay ms, `+0x1c` cooldown ms via `0x140145d10`)		
+0x1401456b0	396	82	2	6		atexit registration: registers the handler and returns 0 on success or -1 on failure; inserts an entry into the 8-bucket hash table: allocates the first bucket block when the list is empty and links it; lazy shared singleton accessor: initializes a 0x360-byte aggregate and returns a retained pointer/control pair; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator	by `CharacterAudioEvents` row (applies `+0x18` delay ms, `+0x1c` cooldown ms via `0x140145d10`)		
+0x140145b30	396	82	2	6		atexit registration: registers the handler and returns 0 on success or -1 on failure; inserts an entry into the 8-bucket hash table: allocates the first bucket block when the list is empty and links it; lazy shared singleton accessor: initializes a 0x360-byte aggregate and returns a retained pointer/control pair; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator	Queue or directly dispatch optional wide-string payloads from +0x20 and +0x28; by `CharacterAudioEvents` row (applies `+0x18` delay ms, `+0x1c` cooldown ms via `0x140145d10`)		
+0x140145ea0	396	82	3	6		atexit registration: registers the handler and returns 0 on success or -1 on failure; inserts an entry into the 8-bucket hash table: allocates the first bucket block when the list is empty and links it; lazy shared singleton accessor: initializes a 0x360-byte aggregate and returns a retained pointer/control pair; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator	Attaches the object to the table cache; by `CharacterAudioEvents` row (applies `+0x18` delay ms, `+0x1c` cooldown ms via `0x140145d10`); in-game listener (instance +0x240): joins global and trade after entering an area (once, flag +0xa08)		
+0x140146070	419	99	1	8	bad locale name	??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x140146220	411	99	1	7	bad locale name	??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x1401463c0	411	98	1	7	bad locale name	??0_Lockit@std@@QEAA@H@Z; ??1_Lockit@std@@QEAA@XZ; CRT free wrapper: forwards the allocation pointer to the HeapFree-backed release routine; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator			
+0x140146560	159	24	1	2		MSVC shared-ownership range destruction: releases control blocks at +0x10 in 0x18-byte records; free: finds the heap that owns the block and hands it back to that heap's free path	Allocates aligned memory		
+0x140146d80	404	105	18	7		global hash table lookup: 64-bit key, 24-byte entries, FNV-1a byte hash; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; null-safe virtual deleting wrapper: tail-calls vtable slot 2 with deletion flag 1	Callback-record vtable slot: updates +0xc0, stores +0x308 argument and appends a 0x20-byte record; CreateCharacterScreen setup: compiles layout, binds form widgets, and registers button callbacks; C→S 0x0018 sender (character screen): the swapped id alone, inside a 3.9 KB function		
+0x140147060	404	105	60	7		global hash table lookup: 64-bit key, 24-byte entries, FNV-1a byte hash; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; null-safe virtual deleting wrapper: tail-calls vtable slot 2 with deletion flag 1	0x28-byte callback record appender with object at +0x8, callback at +0x10 and zero qword at +0x20; Append a 0x28-byte bound-callback record, growing packed storage as needed; Append a polymorphic 0x20-byte record after variable-size entries, growing the packed backing buffer when needed		
+0x140147340	404	105	12	7		global hash table lookup: 64-bit key, 24-byte entries, FNV-1a byte hash; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator; null-safe virtual deleting wrapper: tail-calls vtable slot 2 with deletion flag 1	Append a 0x20-byte polymorphic entry with context and 16-byte payload plus an 8-byte null-table terminator; Detaches the callback; Inserts into the hash table		
+0x140147d6b	210	54	0	5	ios_base::badbit set; ios_base::eofbit set; ios_base::failbit set	ostream unitbuf suffix: synchronizes the stream buffer and raises badbit failure on a sync error; throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x140148440	494	71	2	7		Bresenham line check against a threshold; component lookup by interned key: resolve registry index and return the component or null; refreshes the component's table-cache stamp at +0xe8 or +0xf0 and returns the field at +0x28; uint64-keyed dense hash map find: hashes the eight key bytes, indexes the bucket and compares the stored key	Component-gated forwarding: tests +0x1a8, +0x121 and fallback flags before passing all three arguments; Looks the component up by interned key		
+0x140148630	445	103	25	2	invalid hash bucket count	Fill qword sequence with a repeated value; replace storage at requested length only when it exceeds current size; throws a length error carrying the caller's message	'unordered_map/set too long' allocates memory; 'unordered_map/set too long' binds the observer; 'unordered_map/set too long' handler		
+0x140148fd0	329	98	0	1					
+0x1401495e0	423	107	1	3		Unlink red-black tree node, rebalance colors and rotations, update extrema and count, return removed node; thunk to free: finds the heap that owns the block and hands it back to that heap's free path			
+0x140149f1d	218	56	0	5	ios_base::badbit set; ios_base::eofbit set; ios_base::failbit set	ostream unitbuf suffix: synchronizes the stream buffer and raises badbit failure on a sync error; throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x14014a2b0	337	100	57	3		Wide string push_back: appends one UTF-16 character, grows capacity when full, and preserves a terminator	'Could not read atlas filename' raises a C++ exception; 'orphan' reaches the table cache; AOSet key reader: parses weighted and fixed AOs and random_orientation; rejects mixing random and fixed AOs		
+0x14014a401	211	55	0	3	ios_base::badbit set; ios_base::eofbit set; ios_base::failbit set	throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x14014a4e0	468	138	25	1			'HASH:' reports through the event bus; D3D12 diagnostic builder: stores Breadcrumbs/History and Memory JSON, stripping D3D12_AUTO_BREADCRUMB_OP_; D3D12 root-signature text: RootFlags, DescriptorTable, CBV ranges and SHADER_VISIBILITY_* into the stream		
+0x14014a6b4	224	56	0	5	ios_base::badbit set; ios_base::eofbit set; ios_base::failbit set	ostream unitbuf suffix: synchronizes the stream buffer and raises badbit failure on a sync error; throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x14014a7a0	160	34	10	2			Attaches the object to the table cache; Opens the thread-safe static init; Queue completion dispatcher: drains to a matching entry, reports a status callback and atomically sets state 2		
+0x14014a890	488	91	1	2		inserts an entry into the 8-bucket hash table: allocates the first bucket block when the list is empty and links it; lazy shared singleton accessor: initializes a 0x360-byte aggregate and returns a retained pointer/control pair	builds every state (login id 7 `0x140d0c8f0`, character select id 9 `0x140d12170`, in game id 4 `0x140d53100`)		
+0x14014ac90	361	53	46	4		inline-capacity record array cleanup: invoke element cleanup in reverse and free owned overflow storage	'VectorMap key not found' raises a C++ exception; 'delete_on_sleep_if_counting' looks the component up by interned key; Act-boss kill sound trigger: is_act_boss property picks act-group, magic-property and component-type audio events		
+0x14014b040	157	46	2	2		Observer handle assignment: detaches old target and registers a 0x20-byte callback at new target +0xc8; thread-local random bit generation: advance a linear congruential state and concatenate masked output chunks	Dispatches the observer; uses the TalkingPetNPCAudio table (18 calls)		
+0x14014b260	387	114	1	1					
+0x14014b780	449	94	1	2		refreshes the component's table-cache stamp at +0xe8 or +0xf0 and returns the field at +0x28; uint64-keyed dense hash map find: hashes the eight key bytes, indexes the bucket and compares the stored key	Divides the signed rectangle		
+0x14014c4a0	473	99	11	5		CRT invalid parameter no-information failure followed by Watson termination; aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; throws the bad-array-new-length exception: builds it and hands it to the C++ throw helper; throws the length error for a container that would exceed its maximum size	Client log file factory: creates logs/DebugTerrainGeneration/Client.txt, stores the process id at +0x28, registers it; Particle effect property reader: maps 'Explosion' and 'Vortex' to shape codes; Scourge state update decoder: plays forward/backward sounds and applies the waypoint_end animation		
+0x140150a50	430	69	1	6		CRT invalid parameter no-information failure followed by Watson termination; aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks; throws std::length_error('string too long') when a string's requested length exceeds max_size	wide string insertion: preserves aliased source ranges while shifting the suffix and growing storage as needed		
+0x140150f60	286	76	0	2		action-code bit mapping: 1/2/4/5/6 become 1/2/4/8/16, with fallback 0x20			
+0x140151100	330	79	0	2		skill request: send a movement update, choose object or position targeting, and optionally reset input state			
+0x1401519a0	137	25	0	4		thread-safe singleton accessor: allocate the static wrapper payload and register exit cleanup			
+0x1401526d0	178	44	7	0			MSVC wide istream string extraction: reads a width-limited token and propagates stream failures		
+0x140152790	333	52	14	2			Attaches the object to the table cache; Frees aligned memory; Raises the invalid-parameter failure		
+0x140153190	334	117	21	3			MSVC istream numeric extraction: invokes the locale num_get facet and propagates stream errors and exception state; MSVC wide istream locale-facet extraction: sentry, num_get dispatch and stream-state propagation; MSVC wide istream string extraction: reads a width-limited token and propagates stream failures		
+0x1401532de	180	45	0	3	ios_base::badbit set; ios_base::eofbit set; ios_base::failbit set	throws a C++ exception: fills the exception record and raises it through RaiseException			
+0x1401533f0	427	80	11	2		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table	Attaches the object to the table cache; Bitmask predicate list: per 0x10-byte slot picks key 0x88/0x49/0x4a/0x4b and appends membership or bit-order result; Blueprint UI layout pass: switching to the wide layout logs '[Blueprint UI] Re-organising to a wide layout'		
+0x140153c40	398	62	1	3		Corpse predicate: usability, Player veto, life, spectre restriction and stat-9525 fallback; component lookup by interned key: resolve registry index and return the component or null			
+0x140153ff0	507	94	1	2		refreshes the component's table-cache stamp at +0xe8 or +0xf0 and returns the field at +0x28; uint64-keyed dense hash map find: hashes the eight key bytes, indexes the bucket and compares the stored key	Divides the signed rectangle		
+0x140154270	227	69	27	0			Composite tree insertion: clones two wide strings around a 0x90-byte-record vector into node+0x20; Conditional wide-key tree insertion: copies a key and dword payload, returns node plus inserted flag; Copy-on-write deep merge of a stat cache object: merges ten sorted maps and one nested child subtree by key		
+0x1401543e0	362	110	1	1			Copies memory		
+0x140154550	506	78	1	4		MurmurHash2 over the characters of a wide string, seeded with (len*2 ^ seed) - the hash behind every Loaders:: table request; aligned allocation: takes the per-thread heap and the size and hands them to the aligned allocator; string assign: capacity check, then the small-string or heap path (48 lines); table loader constructor: installs the loader vtable, moves the loader name into the entry	Hashes the byte range		
+0x1401568b0	495	117	8	4		Replace narrow-string vector storage: destroy old 0x20-byte elements, free and install begin/size/capacity; aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; throws the bad-array-new-length exception: builds it and hands it to the C++ throw helper; throws the length error for a container that would exceed its maximum size	'GEAL::`anonymous-namespace'::QueueAnimationsByName' raises a C++ exception; MSVC STL: CRT invalid parameter; MSVC STL: resolves the 'Animated' property		
+0x140156ab0	496	117	58	4		Replace wide-string vector storage: destroy old 0x20-byte elements, free and install begin/size/capacity; aligned allocation: returns a 32-byte aligned block with the raw pointer kept just before it; throws the bad-array-new-length exception: builds it and hands it to the C++ throw helper; throws the length error for a container that would exceed its maximum size	'accessible' raises the invalid-parameter failure; Allocates aligned memory; Azmeri dungeon rooms: parses targetroom1/targetroom2 plus the clearing and accessible room states		
+0x140156d40	169	53	2	0			by `CharacterAudioEvents` row (applies `+0x18` delay ms, `+0x1c` cooldown ms via `0x140145d10`); wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer		
+0x1401573f0	248	48	1	2					
+0x1401574f0	141	23	1	4		Eight-byte element vector range assignment with geometric capacity growth and exact requested length; MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet; release vector storage at +0x40, intrusive reference at +0x18, and shared ownership at +0x8			
+0x140157590	188	40	1	0			Copies memory		
+0x140157650	323	96	1	0					
+0x1401577a0	506	78	1	4	ShopResource>(void)	MurmurHash2 over the characters of a wide string, seeded with (len*2 ^ seed) - the hash behind every Loaders:: table request; aligned allocation: takes the per-thread heap and the size and hands them to the aligned allocator; string assign: capacity check, then the small-string or heap path (48 lines); table loader constructor: installs the loader vtable, moves the loader name into the entry	Hashes the byte range		
+0x1401583d0	331	60	1	0			MSVC STL: throws a C++ exception		
+0x140158650	272	43	7	3			Mutex-guarded threshold loop: wait for the +0x128 minus +0x130 count while checking stop and status fields; Reaches the table cache; Shop price label refresh: writes guild/personal mtx coin price text (Loading fallback) to BattlePassWindow PriceLabel		
+0x140158760	503	110	1	7		Copy-constructs a leading qword and a separately allocated qword vector at +0x8; Eight-byte element vector range assignment with geometric capacity growth and exact requested length; MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet; empty `ret` (no-op slot)			
+0x140158f90	157	39	0	4		CRT invalid parameter no-information failure followed by Watson termination; MonsterPacks row reader: parses a d0-byte row of keyed wide fields and bools from the blob at param_1; thunk to free: finds the heap that owns the block and hands it back to that heap's free path; wstring assign from a wide literal: keeps up to 7 characters inline, otherwise allocates and copies			
+0x14015ade0	224	48	3	1					
+0x14015bc40	374	101	2	0			UTF-8 scalar append: emits UTF-16 surrogate pairs for non-BMP values and throws on invalid input		
+0x14015be40	504	56	16	0			'invalid type specifier' raises a C++ exception; Format-argument writer: switches on the 15 way type byte at spec+0x10 and appends its value to the wide builder; Formats a decimal significand and exponent in fixed or scientific notation with precision and fill padding		
+0x14015c040	242	51	3	2		Locked global locale getter: create the C locale on first use and optionally acquire another reference	'number is too big' raises a C++ exception		
+0x14015c1c0	190	45	1	0					
+0x14015c280	313	79	1	0			Big-number to decimal string: converts a 32-bit-limb integer to a radix-10 digit string with colon carry handling		
+0x14015c3c0	219	49	1	3		Raises the invalid-parameter failure	Big-number to decimal string: converts a 32-bit-limb integer to a radix-10 digit string with colon carry handling		
+0x14015c9c0	322	57	1	0					
+0x14015cb10	354	59	1	0			Binary64 decimal conversion: produce a rounded integer coefficient and base-10 exponent		
+0x14015d670	283	76	5	0			Action dispatcher: gates action IDs and selects UI or interaction handlers from a 64-entry table; Map device action availability check: three hourglass map device variants in area or visible UI; Reaches the table cache		
+0x14015dd60	346	34	5	1			Asset and text row layout from +0x668/+0x680 arrays with 0x20/0x330 strides; Lay out and render visible text rows with optional leading or trailing icons; Status strip renderer: caps layout at three slots and draws proportional bars, labels, icons and alpha overlays		
+0x14015e1f0	169	44	9	0			Begin UI pointer capture on hit: set active state and replace the current capture owner; Options Variables table update: selects the indexed entry and inserts it into the keyed map; UI target transition: validate eligibility, cache prior bounds, invoke transition hooks, and signal change		
+0x14015e3c0	154	31	36	2		UI hierarchical position: accumulate parent offsets and reconcile scales before adding local coordinates; select a mode-specific global or unit scale pair and optionally multiply by the object scale	Begin UI pointer capture on hit: set active state and replace the current capture owner; Constructs a UI element; Fetches a caption		
+0x14015e4e0	131	40	3	2		looks up a shared container by key under an exclusive lock and optionally inserts an empty container			
+0x14015e570	131	40	44	2		looks up a shared container by key under an exclusive lock and optionally inserts an empty container	Begin UI pointer capture on hit: set active state and replace the current capture owner; Hide element and mark event handled when point +0xc/+0x10 lies outside the scaled +0x2a0 child rectangle; Hides when input +0xc/+0x10 lies outside scaled child bounds; sets event byte and clears +0x2c8		
+0x14015e600	131	40	5	2		looks up a shared container by key under an exclusive lock and optionally inserts an empty container			
+0x14015f620	303	65	2	2		Locked global locale getter: create the C locale on first use and optionally acquire another reference	Chat input autocomplete handler: maps the typed text first character to a channel and completes to the first match; wide-string tree insert-if-absent: allocate a 0x40-byte node and return node plus insertion flag		
+0x14015f760	187	45	2	0			Action dispatcher: gates action IDs and selects UI or interaction handlers from a 64-entry table; Sentinel drone slot UI refresh: derives state bytes from drone availability and updates visibility		
+0x14015f850	312	51	2	1		component lookup by interned key: resolve registry index and return the component or null	Action dispatcher: gates action IDs and selects UI or interaction handlers from a 64-entry table; map device variant deployed check: switch on variant id, 11 MapDevice paths loaded and matched against area entities		
+0x140161190	495	85	0	5		flag set test `(set, bit)`; map-device variant fanout: passes check result and input value to non-null entries in two vectors; uses the QuestFlags table (6 calls)			
+0x140161560	208	43	3	2					
+0x140166240	218	38	0	3		Binds the observer; Observer handle assignment: detaches old target and registers a 0x20-byte callback at new target +0xc8; packed record removal: destroy an entry, rebase tracked pointers, and compact the remaining buffer			
+0x140166a70	298	65	2	4		Actor selectability predicate: gates a target by components, life, corpse state and a keyboard-layout key binding test	Binds the observer; Resolves the render property		
+0x140167180	337	57	0	3		Binds the observer; Observer handle assignment: detaches old target and registers a 0x20-byte callback at new target +0xc8; packed record removal: destroy an entry, rebase tracked pointers, and compact the remaining buffer			
+0x1401672e0	351	53	0	4		Binds the observer; Observer handle assignment: detaches old target and registers a 0x20-byte callback at new target +0xc8; component lookup by interned key: resolve registry index and return the component or null; packed record removal: destroy an entry, rebase tracked pointers, and compact the remaining buffer			
+0x1401697e0	267	48	0	0					
+0x14016b850	284	44	0	4		Binds the observer; Observer handle assignment: detaches old target and registers a 0x20-byte callback at new target +0xc8; packed record removal: destroy an entry, rebase tracked pointers, and compact the remaining buffer			
+0x14016b980	276	24	0	0					
+0x14016bb10	195	32	0	1		Attaches the object to the table cache			
+0x14016bbe0	184	28	0	0					
+0x14016bd80	131	28	0	0					
+0x14016c240	244	44	0	4		Actor selectability predicate: gates a target by components, life, corpse state and a keyboard-layout key binding test; Binds the observer; Observer handle assignment: detaches old target and registers a 0x20-byte callback at new target +0xc8; packed record removal: destroy an entry, rebase tracked pointers, and compact the remaining buffer			
+0x14016c8d0	484	89	36	3		Qword buffer fill: replaces undersized storage with an exact-size aligned block, else fills the existing range	Ancestral trial match selection row ctor: builds fight-line art, entry icons and optional loss indicator; Build preview UI from item components, formatted mod lines or retained input data; Constructs a UI element		
+0x14016fcb0	442	53	0	6		CRT float sine: reduces by half pi and chooses sine or cosine polynomials using the quadrant; Linked-block allocator: 0x40000-byte payload blocks with an 8-byte length header per request; MSVC vector reallocate-and-insert for four-byte elements, with geometric capacity growth; UI asset rectangle dispatcher: placement modes at +0x295 include centering and aspect-preserving fit			
+0x140170b90	393	76	1	6		MSVC STL vectorized find over pointer-sized elements with a scalar tail; Releases the UI asset; growable byte buffer: choose geometric capacity, copy stored data, and preserve borrowed buffers; malloc: takes the per-thread heap out of the TEB local slot and hands the size to the allocator	uses the AzmeriWoodsDustType table (97 calls)		
+0x140173320	495	69	0	2		alignment placement: offsets the element against its parent, storing rounded x at +0x150 and y at +0x154; shows or hides the element through bit 11 of +0x1e8, releasing hover capture when it hides			
+0x140174ea0	486	82	1	5		MSVC STL vectorized find over pointer-sized elements with a scalar tail; UI teardown: release +0x3f0 asset and destroy tagged values at +0x3a0, +0x358, and +0x310; registry detach: under its critical section, finds this pointer in the owner array and clears its slot; releases a UI asset entry: decrements its reference count under the asset lock and erases it when the count reaches zero			
+0x140175960	453	97	1	6		UI asset handle constructor: resolves a path or retains the shared default entry, then cleans up temporaries; UI asset handle copy construction: retain the entry under the asset lock and load it when allowed; loads a UI asset entry on first use: under the asset lock it hashes the entry path and reads the asset when unloaded; releases a UI asset entry: decrements its reference count under the asset lock and erases it when the count reaches zero	uses the BestiaryNets table (6 calls)		
+0x140175b30	453	89	3	6		Base component lookup through the component-name index; returns null for a missing or invalid index; Tree iterator increment: descend to the right subtree minimum or climb parents to the next in-order node; inventory lookup by id (409 call sites); return a selected pointer field after releasing temporary shared ownership	uses the BestiaryNets table (6 calls)		
+0x1401782d0	272	32	94	3		8-handle UI asset bundle clone: allocates 0xa0 bytes with a 0x10-byte header and copy-constructs the 0x90-byte bundle; Constructs a UI element; UI asset handle copy construction: retain the entry under the asset lock and load it when allowed	'ItemControls::ItemView' raises a C++ exception; 'control clone of "{:s}" detected' constructs a UI element; 0x298-byte UI control clone factory with source-size mismatch diagnostic		
+0x14017cce0	211	41	2	6		thread-safe options registry singleton: initialize synchronization, containers, keys, and exit cleanup	Handle slash commands and submit chat text with linked items and a 512-character limit; MSVC STL: ClientStrings getter		
+0x14017e5b0	164	30	0	4		MSVC STL: ClientStrings getter; Toggles the element's visibility; UI target transition: validate eligibility, cache prior bounds, invoke transition hooks, and signal change			
+0x14017ebf0	505	93	2	5		0x18-byte vector storage initializer: allocates aligned accounted storage and sets empty bounds; 0x20-byte element vector allocation: creates empty begin/end with requested capacity and a 0x10-byte header; throws the length error for a container that would exceed its maximum size; wstring copy constructor: keeps up to 7 characters inline, otherwise allocates twice the length plus a terminator	Allocates aligned memory; Reads the hierarchical position		
+0x140181d00	142	26	5	2		MSVC STL: CRT invalid parameter; dirty text refresh: select original, mask-filled or transformed UTF-16 view and update cached text and records	MSVC STL: CRT invalid parameter; MSVC STL: ClientStrings getter; Raises the invalid-parameter failure		
+0x1401833d0	216	57	0	4		chat-box font-size option reader: map the configured wide value to one of two indexes, defaulting to 1; descriptor update: stores +0x468 and rebuilds every +0x430 list member with the input low word; maps size selector 0/1 to Small/Normal and returns scoped lookup u16 value; thread-safe options registry singleton: initialize synchronization, containers, keys, and exit cleanup			
+0x1401840c0	464	84	1	3		UI object constructor: initialize base and interface tables, empty asset storage, and default scalar state; inserts an entry into the 8-bucket hash table: allocates the first bucket block when the list is empty and links it	Constructs a UI element		
+0x140184300	228	35	0	2		UI target transition: validate eligibility, cache prior bounds, invoke transition hooks, and signal change			
+0x1401863d0	228	44	2	3		dispatches a packed callback list using a tracked cursor that tolerates mutation during calls	Fetches a caption		
+0x1401864c0	187	33	4	2		UI target transition: validate eligibility, cache prior bounds, invoke transition hooks, and signal change; dirty text refresh: select original, mask-filled or transformed UTF-16 view and update cached text and records	Fetches a caption		
+0x1401872f0	421	46	0	2		Text record dispatcher: refreshes cached text and submits primary and auxiliary spans with transformed integer bounds			
+0x140187d80	196	38	0	2		Timed UI-entry update: expires list nodes, fades child alpha and synchronizes visibility flags			
+0x140187e50	348	60	0	2		tree ancestry predicate: validate flags and branch membership while walking parents to the context root			
+0x140188400	158	29	0	1		uses the MTXTypeGameSpecific table (8 calls)			
+0x1401887a0	358	68	1	5		Four-byte vector copy assignment: reserve when capacity is insufficient, copy source elements and reset end; MSVC STL: ClientStrings getter; MSVC scalar vector storage cleanup: free the allocation and clear the pointer triplet; memcmp: unsigned bytewise ordering of bounded memory ranges			
+0x14018a290	292	37	1	2		first common u16 finder: index of the first range value present in the given list, bitmap fast path below 0x100			
+0x14018a860	204	54	1	1					
+0x14018b550	428	91	1	8		UI asset handle copy assignment: releases the old entry, retains the new entry under lock and loads it if needed; loads a UI asset entry on first use: under the asset lock it hashes the entry path and reads the asset when unloaded; refreshes the component's table-cache stamp at +0xe8 or +0xf0 and returns the field at +0x28; releases a UI asset entry: decrements its reference count under the asset lock and erases it when the count reaches zero	Fills a quest item element: copies the row, colours it from its flags and applies the questitem colour and Normal font		
+0x14018b7d0	503	66	3	3		'unordered_map/set too long' allocates memory; select a mode-specific global or unit scale pair and optionally multiply by the object scale			
+0x14018b9d0	234	69	0	1					
+0x14018bb10	478	49	0	3		UI asset rectangle wrapper: build four offset-adjusted corners, obtain cached crop bounds and forward; lazily caches the Art/2DArt/UIImages/InGame/Achievement1 image float field +0x68 plus 8.0 into a static; select a mode-specific global or unit scale pair and optionally multiply by the object scale			
+0x14018bcf0	151	28	0	2		UI target transition: validate eligibility, cache prior bounds, invoke transition hooks, and signal change			
+0x14018bd90	263	53	0	1					
+0x14018c420	345	45	2	8		Destroys a 0xd8-byte element vector, frees its capacity-sized allocation and zeros its three pointers; MSVC vector storage cleanup: free pointer-sized element storage and clear its pointer triplet; Remove predicate-selected children, clear the +0x730 table and destroy the +0x6c0 range of 0x50-byte records; UI teardown: clean embedded state at +0x240, release asset +0x238, then destroy the UI element			
+0x14018c580	166	29	2	1		Child-link removal: searches the parent list, removes a matching child and frees the 0xf0-byte node	Handle slash commands and submit chat text with linked items and a 512-character limit		
+0x14018cb00	465	73	1	4		UI hierarchical position: accumulate parent offsets and reconcile scales before adding local coordinates; select a mode-specific global or unit scale pair and optionally multiply by the object scale			
+0x14018d5c0	417	77	0	2		select a mode-specific global or unit scale pair and optionally multiply by the object scale			
+0x14018e6e0	297	48	2	0			Timed UI-entry update: expires list nodes, fades child alpha and synchronizes visibility flags; Toggles the element's visibility		
+0x14018e810	163	34	4	2		Remove predicate-selected children, clear the +0x730 table and destroy the +0x6c0 range of 0x50-byte records	'list too long' handler; Raises the invalid-parameter failure; chat message formatter and panel dispatcher: WhisperArrived notification and premiumchat/premiumchatoutline styles		
+0x14018f950	327	103	1	1		inventory lookup by id (409 call sites)	uses the MTXTypeGameSpecific table (8 calls)		
+0x14018fb70	221	76	1	0					

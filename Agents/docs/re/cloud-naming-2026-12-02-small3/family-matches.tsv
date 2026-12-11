@@ -1,0 +1,937 @@
+va	name	literals	family_size	kind
+0x14019f560	fmt wide vformat_to: fast-paths a single replacement field, otherwise parses the format string	1	1	literal
+0x14019f9d0	fmt wide vformat_to: fast-paths a single replacement field, otherwise parses the format string	1	1	literal
+0x1401b8df0	'number is too big' raises a C++ exception	4	1	literal
+0x1401c6410	'0123456789abcdef' frees the CRT block	1	1	literal
+0x1401c6db0	'0123456789abcdef' frees the CRT block	1	1	literal
+0x1401c8fb0	'0123456789abcdef' frees the CRT block	1	1	literal
+0x1401cb9e0	'argument not found' raises a C++ exception	3	1	literal
+0x1401d1000	'0123456789abcdef' frees the CRT block	1	1	literal
+0x1401d3170	'0123456789abcdef' frees the CRT block	1	1	literal
+0x1401d9f70	logs the timed scope's name and QPC elapsed seconds between the ' in ' and ' seconds' literals	1	1	literal
+0x14031aff0	sanctum: uses the Inventories table (13 calls)	1	1	literal
+0x14041f310	MSVC STL: Metadata/StatDescriptions/map_stat_descriptions.txt	1	3	literal
+0x140485ce0	ground-mask path update: builds a fixed-prefix path, submits it to the asset operation, and stores a double	1	1	literal
+0x1404d8fa0	'invalid map<K, T> key' reads the hierarchical position	1	3	literal
+0x140562b60	'number is too big' raises a C++ exception	1	6	literal
+0x140562da0	'number is too big' raises a C++ exception	1	6	literal
+0x1405e7e90	Crafting option error label rebuild: shows ClientStrings [this+0x420] or fixed id 0x5c7 plus a red separator	1	1	literal
+0x14067eda0	'invalid map<K, T> key' reads the hierarchical position	1	3	literal
+0x140711470	'Art/2DArt/UIImages/InGame/MTX/HourglassMapDevice/BlackHourglassMapDeviceTimer' updates the callback binding	2	1	literal
+0x14071fdc0	colour parser: packs three RGB or four RGBA integer components, otherwise returns the fallback colour	1	1	literal
+0x140772420	Passive skill screen connection-art setter: installs +0x4c0 into +0x4b0, stamps the panel colour, redraws connection art	1	2	literal
+0x140cb8ff0	Ultimatum hover prompt rebuild: single or double line backing, controller button hint, five bound handlers, centred	2	1	literal
+0x140d28a40	'Animation::AnimatedObjectType>(void)' allocates aligned memory	1	1	literal
+0x140d9b550	'Art/2DArt/UIImages/InGame/Console/StashPanelBackground' releases the UI asset	1	1	literal
+0x140d9b9a0	'Art/2DArt/UIImages/InGame/Console/StashPanelBackground' releases the UI asset	1	1	literal
+0x140df33c0	Opens the account verification-email web page with the configured host and localized URL	1	1	literal
+0x140df3460	Opens the account verification-email web page with the configured host and localized URL	1	1	literal
+0x140e32a90	Reports through the event bus	1	1	literal
+0x140e9f9d9	Command-list reset wrapper: handles device removal, binds two descriptor heaps, and throws on other failures	1	1	literal
+0x140f12450	D3D12: CreateDescriptorHeap failed (	1	1	literal
+0x140f19372	GenerationD3D12::Push: resets two command allocators and two command lists, throwing diagnostic errors on failure	1	1	literal
+0x140f194ef	GenerationD3D12::Push: closes both command lists, tolerates device-removed, else throws 'CommandList::Close failed ('	1	1	literal
+0x140f8a920	D3D12: [COMPILER D3D12] Failed to initialise compiler interface	1	1	literal
+0x140fa15f0	D3D12: 'Another node fragment is already using the uniform "' raises a C++ exception	1	1	literal
+0x140fa220c	Named fragment factory: allocate 0x2c0 bytes, copy its name and reject duplicates	1	2	literal
+0x140fcc190	sub-scene record setter: writes one of four 0x5c-byte records and marks it active	1	1	literal
+0x1410af4a0	Shader: 'Downsampled pass color pyramid' hashes the byte range	1	1	literal
+0x1411482d0	Tiled Normal label adapter: converts the optional wide name to UTF-8, prepends the label, and forwards object data	1	1	literal
+0x1411484c0	Tiled Ground label builder: converts the optional wide span to UTF-8 and prepends its label	1	1	literal
+0x1412463e0	'Metadata/Particles/spectral_weapon_throw/weapon_effects/large_weapon.epk' reaches the table cache	1	2	literal
+0x1412fae00	'Metadata/Effects/Microtransactions/Spells/elemental_hit/rainbow/light/melee/light_enchant_R_unarmed.epk' handler	23	1	literal
+0x14134f6a0	'Metadata/Effects/Spells/monsters_effects/League_Expedition/general/EPKs/end_epk.epk' resolves the animation property	2	1	literal
+0x1413ba170	Lightning Blade cleanup: removes its effect pack and clears the retained object unless property 0x312 equals one	1	1	literal
+0x1413c6a10	Essence ancestor weapon cleanup: removes its effect pack and releases the held object when property 0x15d equals two	1	1	literal
+0x14148d010	Resource collector: passes value 7 to a helper and appends cache handle from a 0x30-unit literal view	1	1	literal
+0x141571e00	Passive skill screen connection-art setter: installs +0x4c0 into +0x4b0, stamps the panel colour, redraws connection art	1	2	literal
+0x14157c7a0	Creates a Hinekora lock idle shader effect with a muddle lookup texture	1	1	literal
+0x14158c800	'Art/2DArt/UIEffects/ConquerorItems/ItemInfluenceMask.dds' returns the thread-safe singleton	2	1	literal
+0x1417313a0	Grow an owned-pointer vector and insert the Maven monster-death effect pack, moving handles and clearing sources	1	1	literal
+0x141732190	Grow an owned-pointer vector and insert the Maven monster-death effect pack, moving handles and clearing sources	1	1	literal
+0x1417cfd30	'Attempted to get invalid index for 'm_Weights'' raises a C++ exception	1	1	literal
+0x14191a920	use_stash_affinities bool option registrar in mode zero; mode one forwards the supplied boolean	1	1	literal
+0x141a5ac30	append _start to the narrow string at +0x320 and pass the temporary with member +0x318	1	1	literal
+0x141ae4f30	Selects Frenzy arrow or wand projectile metadata, with Arcane variant when row id 0x15d equals 1	4	1	literal
+0x141d97b56	graph edge insertion: links both endpoints in four-slot adjacency lists and appends to the owner edge vector	1	2	literal
+0x141de8260	'Animation::AnimatedObjectType>(void)' allocates aligned memory	1	1	literal
+0x141de8460	'Animation::AnimatedObjectType>(void)' allocates aligned memory	1	1	literal
+0x141ded570	'Attempted to remove variable '{}' on read-only variable container {}' reports through the event bus	1	2	literal
+0x141f4e2f0	room-suitability dispatcher: filters candidate rooms for a graph node, picks the next room and advances	1	1	literal
+0x141f52c96	Dispatches paired-room layout with file-group candidates and a compatible earlier floor	1	1	literal
+0x141f55356	graph edge insertion: links both endpoints in four-slot adjacency lists and appends to the owner edge vector	1	2	literal
+0x142002d13	Returns the neighbour tile's grid slot index (row*3+col in its edge) or throws Neighbour does not exist	2	1	literal
+0x142002dcf	Returns the neighbour tile's grid slot index (row*3+col in its edge) or throws Neighbour does not exist	2	1	literal
+0x142002e8b	Returns the neighbour tile's grid slot index (row*3+col in its edge) or throws Neighbour does not exist	2	1	literal
+0x142078780	'force' handler	1	3	literal
+0x142085290	Numeric comparison argument parser: stores a 32-bit number and comparison code, defaulting plain numbers to equality	1	2	literal
+0x142085760	Parses an exact level, level-plus or level range and constructs a criterion	2	1	literal
+0x142105472	'Room overlap detected at room' attaches the object to the table cache	1	1	literal
+0x1421408a0	'number is too big' raises a C++ exception	1	6	literal
+0x142140ae0	'number is too big' raises a C++ exception	1	6	literal
+0x142141020	'invalid format string' handler	2	3	literal
+0x142141200	'invalid format string' handler	2	3	literal
+0x1423f92b0	BackendErrors cache-handle initializer: requests, retains and refreshes the table	1	2	literal
+0x14241a4c0	PrisonMapKillLeaderboardCounter ctor: ClientStrings 0x1ffb title, four {:d} counters +0x368..+0x380, image on +0x228	1	1	literal
+0x142436bc0	one mod read (u16 Mods.dat HASH16 + a compact per stat)	1	1	literal
+0x1429a61e0	argument packet writer: u8 qword count and u8 string count, then tagged compact ints and wide strings in turn	1	1	literal
+0x1429b9dcf	Custom-fragment parameter parser: reads type and name, ':' default and quoted body, and maps the type to a 29-name id	1	1	literal
+0x142a01a90	wide token flag parser: skips M and E prefixes and throws a contextual error on conversion failure	2	1	literal
+0x142c14e50	Frees the CRT block	1	1	literal
+0x142c24060	zlib: Error while processing content unencoding: %s	3	1	literal
+0x142c24ba0	zlib: Error while processing content unencoding: %s	2	1	literal
+0x142c48af0	'bind() failed; %s' reports a diagnostic	1	1	literal
+0x142c4dde0	'0123456789abcdef' frees the CRT block	1	1	literal
+0x142c92840	Thread-local free-list allocator: obtain a block and replenish cached lists	1	1	literal
+0x142d2d770	'type1' handler	1	1	literal
+0x142de53c3	Payment-package parse exception handler: logs error, clears results, sets state 2 and a deadline 60 seconds ahead	1	1	literal
+0x1400ed230	'bad locale name' frees the CRT block	4	1	callee
+0x1400ed780	'bad locale name' frees the CRT block	4	1	callee
+0x1400edac0	'bad locale name' frees the CRT block	4	1	callee
+0x140111d00	Steam stats load completion: failure logs 'Unable to load steam stats. Achievements will not work. Error: ' plus code	9	1	callee
+0x14012d550	stream constructor: initializes the embedded buffer at +8 and invokes it with mode 0x22	2	3	callee
+0x14013f300	64-byte factory: initializes 1432-byte child at +0x28; clears qwords +0x18/+0x20/+0x30/+0x38	2	1	callee
+0x140141f40	Divides the signed rectangle	2	2	callee
+0x140145520	Per-key deadline gate: rejects early retries, then stores the current state value plus the row interval	4	1	callee
+0x140146070	'bad locale name' frees the CRT block	4	1	callee
+0x140146220	'bad locale name' frees the CRT block	4	1	callee
+0x1401463c0	'bad locale name' frees the CRT block	4	1	callee
+0x14014a890	Inserts into the hash table	2	3	callee
+0x140153c40	nearest usable corpse selector: enforce radius and exclusions, optionally reject corpses that cannot be destroyed	3	1	callee
+0x1401568b0	Grows a narrow-string vector, default constructs appended strings and moves existing elements into new aligned storage	4	1	callee
+0x140156ab0	Grows a wide-string vector, initializes new empty strings, moves existing strings, and replaces storage.	4	1	callee
+0x140174ea0	Tear down a UI control: detach listener nodes and registry entry, release two assets and destroy the base	5	1	callee
+0x140175960	UI asset handle assignment: copy the source or retain the global asset entry when the source is null	4	1	callee
+0x1401b94b0	Create a hidden 0x2b8-byte UI container with a plain child stored at +0x2a8	7	1	callee
+0x1401bddd0	Runs the UI target transition	2	1	callee
+0x1401c25b0	copy a UTF-16 range, run two virtual transforms and move the resulting wide string into the output	5	1	callee
+0x1401c5e00	u32 decimal formatter: generate digit pairs and write the resulting range to a byte buffer	2	1	callee
+0x1401d0f40	u32 decimal formatter: generate digit pairs and write the resulting range to a byte buffer	2	1	callee
+0x1401d8750	UI asset handle constructor: resolves a path or retains the shared default entry, then cleans up temporaries	4	1	callee
+0x1401e4600	SmartHover entry insertion: consume the content handle, create its popup and append the popup to UI children	4	1	callee
+0x140200470	Re-parent or duplicate hook: unlinks the ten registered slots of one owner and re-registers them under the other	2	1	callee
+0x1402051f0	Reaches the state stack	2	1	callee
+0x140212160	Shader: 'invalid hash bucket count' handler	2	1	callee
+0x14023aa30	Reads the locked global key	3	2	callee
+0x1402483d0	'Art/2DArt/UIImages/InGame/InfoFrameTop' releases the UI asset	3	1	callee
+0x14024c970	Toggles the element's visibility	3	1	callee
+0x14024f040	UI asset rectangle dispatcher: placement modes at +0x295 include centering and aspect-preserving fit	3	2	callee
+0x14025b790	UI color-swatch renderer: draws palette squares with optional gray surrounds and black insets	3	3	callee
+0x140260ea0	merge 0x50-byte records by descending unsigned qword +0x20 then ascending signed dword +0x30	4	2	callee
+0x1402656a0	Pending UI text dispatch: forwards the +0x348 wide text through state UI slot 165 and clears +0x340	2	1	callee
+0x140266370	merge 0x50-byte records by descending unsigned qword +0x20 then ascending signed dword +0x30	4	2	callee
+0x140278d20	Runs the UI target transition	2	1	callee
+0x14027e810	Register a moved callable in a global keyed packed list with a separately allocated 0x40-byte payload	4	1	callee
+0x140284760	'bad locale name' frees the CRT block	4	1	callee
+0x14029f360	sacrifice_map_for_zana_craft and sacrifice_map_for_master_missions bench option: needs a map item (class lookup 0x62)	2	1	callee
+0x1402a1a20	sacrifice_map_for_zana_craft and sacrifice_map_for_master_missions bench option: needs a map item (class lookup 0x62)	2	1	callee
+0x1402be280	Allocates aligned memory	3	1	callee
+0x1402fc100	UI target transition dispatcher: four modes with eligibility and rectangle-overlap tests	4	1	callee
+0x140301920	0x50-byte entry list UI refresh: gates nonempty visibility and controls capacity at byte +0x281	3	1	callee
+0x1403023a0	UI color-swatch renderer: draws palette squares with optional gray surrounds and black insets	3	3	callee
+0x140302980	UI color-swatch renderer: draws palette squares with optional gray surrounds and black insets	3	3	callee
+0x14030c230	UI asset group move: exchanges reference fields when +0x80 is 1, otherwise destroys the destination and copies them	2	1	callee
+0x140311800	Charged Compass state handler: resolve the indexed state, notify its active owner, and release retained references	3	1	callee
+0x14037f970	Construct a retained PassiveSkills table handle and attach its temporary to the cache	2	1	callee
+0x1403af4f0	Fetches a caption	5	1	callee
+0x1403b46a0	Comparator-driven three-way partition of 0xa0-byte records, returning the equal-range bounds	4	1	callee
+0x1403c0d40	Tests the tree ancestry	2	2	callee
+0x1403c4d00	Type-11 descriptor initialization: fetches ClientStrings row 0xac5, inserts key 15, and imports a callback	4	1	callee
+0x1403d75f0	Re-parent or duplicate hook: unlinks the ten registered slots of one owner and re-registers them under the other	2	1	callee
+0x1403e1510	UI element cleanup wrapper: releases callback, vector, child and asset state, then frees on flag bit 0	7	1	callee
+0x1403e1b70	Re-parent or duplicate hook: unlinks the ten registered slots of one owner and re-registers them under the other	2	1	callee
+0x14040a450	two-byte vector insertion: grows capacity by half and builds the inserted pair from two separate byte sources	5	1	callee
+0x140421bd0	releases state references and dispatches state event 0x0c	2	1	callee
+0x14042ca10	mode-2 target dispatcher: probes two lists, calls slot 0x438, and removes temporary callback bindings	4	2	callee
+0x140449e40	12-byte vector growth: allocate geometric capacity, zero new elements, copy old entries, and replace storage	3	1	callee
+0x14044abc0	12-byte vector growth: allocate geometric capacity, zero new elements, copy old entries, and replace storage	3	1	callee
+0x1404734d0	Places the UI element	4	4	callee
+0x1404a18b0	Crypto++: UI hierarchical position	5	1	callee
+0x1404b2f50	Appends Take Item text for type 0x29 or Move Item text for types zero and 0x54 with ExpeditionSaga	7	2	callee
+0x1404b6c60	Returns the lazy singleton	6	1	callee
+0x1404c5440	replaces +0x3a0 binding: removes the old child's +0x2a8 registration and applies the new nonnull pointer	3	1	callee
+0x1404cc6a0	Places the UI element	4	4	callee
+0x1404e3a30	UI destructor: removes tagged 0x2d0 callback and unregisters handles at +0x310/+0x308	6	1	callee
+0x1404face0	green "+N%" wide-string builder: " <rgb(30,108,0)>{" prefix, "%}" suffix, empty below 10	6	1	callee
+0x14055a930	'bad locale name' frees the CRT block	4	1	callee
+0x140589b30	Updates the Toggle Town Map label, appending the action key in brackets in input mode one	12	1	callee
+0x140594840	Lake device UI update: resolves an inventory item and passes its device state to the panel refresh	2	1	callee
+0x1405bd780	append a 0x18-byte buffer record with separately allocated 0x10-byte callback state	3	1	callee
+0x1405fedf0	Runs the UI target transition	2	1	callee
+0x140602ce0	Runs the UI target transition	2	1	callee
+0x1406080e0	Tests the tree ancestry	2	2	callee
+0x14063fd40	Tests the tree ancestry	2	2	callee
+0x14065db40	Sentinel drone control refresh: updates availability, scalar, child visibility and transition state	5	1	callee
+0x140661070	Updates the Toggle Town Map label, appending the action key in brackets in input mode one	12	1	callee
+0x140666490	Allocates aligned memory	3	1	callee
+0x14066b910	Shader: 'invalid hash bucket count' handler	2	1	callee
+0x140673da0	Begin UI pointer capture on hit: set active state and replace the current capture owner	7	3	callee
+0x140673f50	Begin UI pointer capture on hit: set active state and replace the current capture owner	7	3	callee
+0x140676050	Toggles the element's visibility	5	2	callee
+0x14067c6a0	Places the UI element	4	4	callee
+0x14067cdd0	Runs the UI target transition	2	1	callee
+0x14068d2b0	Toggles the element's visibility	5	2	callee
+0x14068e1d0	Flag-gated UI asset rectangle draws using cached dimensions and position +0x740/+0x744	2	4	callee
+0x1406a1b10	inventory binding setter: replaces the +0x38c inventory id and rebinds the +0x3a8 observer	5	6	callee
+0x1406a6c50	UI key handler: flag bit 11 gates empty-string callbacks and target transitions	2	2	callee
+0x1406a6e00	Filter UI child visibility by a wide label and alternate visible-entry colors	4	1	callee
+0x1406a6fb0	Runs the UI target transition	2	1	callee
+0x1406b7de0	UI asset rectangle dispatcher: placement modes at +0x295 include centering and aspect-preserving fit	3	2	callee
+0x1406d1bc0	UI asset handle assignment: copy the source or retain the global asset entry when the source is null	4	1	callee
+0x1406fa890	Runs the UI target transition	2	1	callee
+0x140702fe0	Runs the UI target transition	2	1	callee
+0x1407161d0	Runs the UI target transition	2	1	callee
+0x140720140	ClientStrings dispatch: resolves a nonzero u16 text id and passes it with an empty wide string to slot +0xb60	4	2	callee
+0x1407202d0	ClientStrings dispatch: resolves a nonzero u16 text id and passes it with an empty wide string to slot +0xb60	4	2	callee
+0x1407203f0	ClientStrings dispatch: resolves a nonzero u16 text id and passes it with an empty wide string to slot +0xb60	4	2	callee
+0x140728870	Remove child by index from the +0x308 vector, compact entries, update count and repair active indices	2	1	callee
+0x14072db40	reverses a range of 0x60-byte records through move assignments and temporary resource cleanup	3	2	callee
+0x14072f090	Runs the UI target transition	2	1	callee
+0x140742a70	Resolves the UI asset geometry	5	1	callee
+0x14075ac30	Assigns the table-selected UI asset and sets the +0x2b8 child's extent to 60 times its aspect ratio	5	1	callee
+0x14075bc20	Close-panel UI action update: remove the existing keyed entry and register Close when enabled	6	4	callee
+0x14075c9c0	Places the UI element	4	4	callee
+0x140768d40	Allocates aligned memory	3	1	callee
+0x14076e5e0	Tests the tree ancestry	3	1	callee
+0x14076f620	open the map device window (modes 0xd, 0x5e, 0x56; lists +0x1778, +0x17f8, +0x1878)	2	3	callee
+0x1407732b0	Re-parent or duplicate hook: unlinks the ten registered slots of one owner and re-registers them under the other	2	1	callee
+0x1407a78c0	Runs the UI target transition	2	1	callee
+0x1407c8730	'Audio/Sound Effects/UI/click_01_down.ogg' returns the thread-safe singleton	7	1	callee
+0x1407d2b10	Inline array constructor: seeds a wide-string array and an 8-byte byte-and-dword record array	4	1	callee
+0x1407d5e50	Shader: 'invalid hash bucket count' handler	2	1	callee
+0x1407d6e40	0x40-byte handle-record vector growth: moves owned fields into a larger aligned buffer and frees old storage	3	1	callee
+0x1407e4150	Toggles the element's visibility	3	5	callee
+0x1407f12e0	Toggles the element's visibility	3	1	callee
+0x140836f40	Allocates aligned memory	5	1	callee
+0x1408562d0	Bestiary captured-monster row visibility: search text matches seven fields or attached vector, sets widget visibility	4	2	callee
+0x14089b6c0	nested vector move assignment: destroys old 0x18-byte elements, frees header-backed storage and clears the source	2	1	callee
+0x14089f090	callback detachment: find the matching context and function in packed records and remove it	2	1	callee
+0x1408a9660	'bad locale name' frees the CRT block	4	1	callee
+0x1408b06c0	Allocates aligned memory	3	1	callee
+0x1408b08c0	Allocates aligned memory	3	1	callee
+0x1408b5760	Shader: 'invalid hash bucket count' handler	2	1	callee
+0x1408b9580	Activate the trade-market stats search UI, bind its callback and apply the localized quick-search stats label	5	1	callee
+0x1408baba0	Runs the UI target transition	2	1	callee
+0x1408d1290	Create event-league character logout confirmation with Yes and No choices	5	1	callee
+0x1408fa990	Reads the hierarchical position	3	3	callee
+0x140907c30	UI list cleanup: destroys row strings, resets +0x320, and clears +0x3a8 and row child lists	3	1	callee
+0x1409315c0	Allocates aligned memory	4	2	callee
+0x140963fc0	Fetches a caption	5	1	callee
+0x140965410	Fetches a caption	5	1	callee
+0x1409699c0	reads the UI 'chat_box_width' option and parses it as a number	3	1	callee
+0x140982e40	Construct a retained PassiveSkills table handle and attach its temporary to the cache	2	1	callee
+0x140995b80	Qword range fill with r8 value: replaces ranges shorter than 16 entries with a 0x80-byte allocation	3	1	callee
+0x1409c3260	Copy-construct a UI asset bundle containing repeated handle triples and six additional reference pairs	2	2	callee
+0x1409c52d0	Allocates aligned memory	6	1	callee
+0x1409ccda0	reads the UI 'chat_box_width' option and parses it as a number	3	1	callee
+0x1409cf550	Detaches the callback	3	1	callee
+0x1409dae60	passes three 16-bit options and an object-capturing callback to the current manager	3	1	callee
+0x1409e5330	Runs the UI target transition	2	1	callee
+0x1409eac30	selection setter at +0x2c2: switches indexed visual and +0x48/+0x50 text, then mirrors the child flag	4	1	callee
+0x140a028a5	Returns the thread-safe singleton	3	1	callee
+0x140a03670	Returns the thread-safe singleton	3	1	callee
+0x140a09030	Reaches the state stack	3	1	callee
+0x140a0df30	16-byte element vector resize: zero-fills the new elements, moves the old range, replaces the storage	4	1	callee
+0x140a0e0f0	16-byte element vector resize: zero-fills the new elements, moves the old range, replaces the storage	4	1	callee
+0x140a10e60	Opens the account verification-email web page with the configured host and localized URL	3	1	callee
+0x140a10fb0	predicate: compare source row id and mode to stored key, delegating only when they differ	2	1	callee
+0x140a4f820	extracts a wide string from the +0x318 variant: copies the direct or resolved string, or returns an empty string	3	1	callee
+0x140a62480	returns 1 when the wide-string fields at +0x1b8 differ, otherwise 0	3	1	callee
+0x140a62640	returns 1 when the wide-string fields at +0x1b8 differ, otherwise 0	3	1	callee
+0x140a8ec40	Label updater: formats ClientStrings 0x344 with a computed float and invokes the +0x3f8 text callback	7	1	callee
+0x140a9cdb0	Reads the hierarchical position	4	2	callee
+0x140aae330	Flag-gated UI asset rectangle draws using cached dimensions and position +0x740/+0x744	2	4	callee
+0x140ab8c00	FMOD custom bank loader: prefixes FMOD/Desktop/ and supplies open, close, read and seek callbacks	3	2	callee
+0x140abada0	0x3a0 UI scalar deleting destructor: destroys ten asset handles at +0x298, state +0x240 and asset +0x238	5	1	callee
+0x140abd5e0	Reads the locked global key	3	2	callee
+0x140abfae0	16-byte polymorphic-record vector growth: initialize empty entries, move payloads, and replace storage	4	1	callee
+0x140aefbe0	UI asset rectangle dispatcher: placement modes at +0x295 include centering and aspect-preserving fit	3	2	callee
+0x140af26a0	Close-panel UI action update: remove the existing keyed entry and register Close when enabled	6	4	callee
+0x140b085a0	factory: allocates 0x18 bytes, stores owner at +8 and a lookup result at +0x10	2	1	callee
+0x140b121a0	'invalid hash bucket count' handler	2	1	callee
+0x140b1ab80	UI asset rectangle dispatcher: placement modes at +0x295 include centering and aspect-preserving fit	3	2	callee
+0x140b23f00	trade-market Clean Ignore List confirmation dialog	3	2	callee
+0x140b391e0	Allocates aligned memory	3	1	callee
+0x140b393c0	Allocates aligned memory	4	1	callee
+0x140b39a90	Allocates aligned memory	3	1	callee
+0x140b66970	Runs the UI target transition	2	1	callee
+0x140b7e380	Shader: allocates aligned memory	3	1	callee
+0x140b837a0	Keep a child vertical span inside the scroll range with a two-unit margin and notify callbacks	3	1	callee
+0x140b83b10	Reads the locked global key	3	2	callee
+0x140bdb330	UI event handler: hide on codes 4/5/11 or dispatch registered handlers for 10/12/13	4	1	callee
+0x140c074c0	Reaches the state stack	3	1	callee
+0x140c11b20	Re-parent or duplicate hook: unlinks the ten registered slots of one owner and re-registers them under the other	2	1	callee
+0x140c21290	UI cleanup: removes the +0x2d8 registration, resets +0x2a8 through a live weak owner and disposes +0x2d0	3	1	callee
+0x140c2dad0	Wide path construction: concatenates a base, a 22-character subpath and two single-character views	2	1	callee
+0x140c97c50	Toggles the element's visibility	3	1	callee
+0x140cbaca0	Inserts into the hash table	3	1	callee
+0x140cc50d0	Resolves the UI asset geometry	4	1	callee
+0x140cd5b00	Begin UI pointer capture on hit: set active state and replace the current capture owner	7	3	callee
+0x140cf0b90	Inserts into the hash table	2	2	callee
+0x140cf1cc0	panel visibility coordinator: hides the prior panel, raises +0xa08 overlay and tracks the panel at +0xad0	3	2	callee
+0x140cfb3d0	Close-panel UI action update: remove the existing keyed entry and register Close when enabled	6	4	callee
+0x140d01970	Vulkan: raises the invalid-parameter failure	4	1	callee
+0x140d04850	gateway label predicate: match either supplied name or the localized auto-selected form	8	1	callee
+0x140d25850	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	28	callee
+0x140d6ab30	refresh 13 shared handles at +0xea8 by binary-searching word keys at +0x40 against the +0xc7d8 array	3	1	callee
+0x140d6af90	parent-relative float +0x150: recursive accumulation with optional +0x138 and scale conversion	2	1	callee
+0x140d7c120	C→S branch: emit empty 0x0085 or zero-payload 0x00b1 according to two child visibility bits	5	1	callee
+0x140d7e330	panel-selection callback: resets a three-byte mask to ff ff 1f and selects panel +0x3a0	3	1	callee
+0x140d8aa30	UI panel switch: gates +0x6b0 on nested count above one and sets context bytes +0x2f3 to 255, 255, 31	5	1	callee
+0x140d9d770	factory `0x140d9ea40` (the only caller of the ctor `0x140512680`).	7	1	callee
+0x140d9d9b0	factory `0x140d9ea40` (the only caller of the ctor `0x140512680`).	7	1	callee
+0x140d9db80	factory `0x140d9ea40` (the only caller of the ctor `0x140512680`).	7	1	callee
+0x140d9de40	factory `0x140d9ea40` (the only caller of the ctor `0x140512680`).	7	1	callee
+0x140d9dfc0	factory `0x140d9ea40` (the only caller of the ctor `0x140512680`).	7	1	callee
+0x140d9e140	factory `0x140d9ea40` (the only caller of the ctor `0x140512680`).	7	1	callee
+0x140d9e2c0	factory `0x140d9ea40` (the only caller of the ctor `0x140512680`).	7	1	callee
+0x140d9e440	factory `0x140d9ea40` (the only caller of the ctor `0x140512680`).	7	1	callee
+0x140d9e740	factory `0x140d9ea40` (the only caller of the ctor `0x140512680`).	7	1	callee
+0x140d9e8c0	factory `0x140d9ea40` (the only caller of the ctor `0x140512680`).	7	1	callee
+0x140db7a70	parent-relative float +0x150: recursive accumulation with optional +0x138 and scale conversion	2	1	callee
+0x140dcb9c0	Rebind the optional +0x2c0 observer through the +0x2b0/+0xc278 chain	3	1	callee
+0x140dd5f30	Sets +0xd01 on a matching +0x40 word, otherwise toggles the flag	2	1	callee
+0x140dda480	Reads the locked global key	3	2	callee
+0x140deaed0	toggles +0x628 panel on zero input byte and forwards arguments to +0x948 child	5	1	callee
+0x140dfdc10	D3D12: frees aligned memory	4	1	callee
+0x140dfdd00	D3D12: frees aligned memory	4	1	callee
+0x140e03550	Crypto++: Aligned allocation free	5	2	callee
+0x140e03740	Crypto++: Aligned allocation free	5	2	callee
+0x140e63cf0	Formats a byte span as zero-padded hexadecimal through a stream, then restores decimal formatting	4	1	callee
+0x140e9e269	GPU queue signal: signals fence +0x120 through queue +0x118 with the counter +0x128; throws 'Queue Signal failed ('	5	1	callee
+0x140eb8a70	Vulkan physical-device extension enumeration: retries incomplete results and returns 260-byte extension records	4	1	callee
+0x140eb94f0	D3D12: allocates aligned memory	8	1	callee
+0x140ecb650	Command 0x1b builder: copies count-scaled 0x34-byte and 0x50-byte arrays into linked-block storage	3	1	callee
+0x140f16ec0	dense hash map insert of a 4-byte key: FNV-1a hash, bucket probe, grow on overflow, returns {entry, inserted}	2	3	callee
+0x140f1d0fd	GPU queue signal: signals fence +0x120 through queue +0x118 with the counter +0x128; throws 'Queue Signal failed ('	5	1	callee
+0x140f1d484	GPU queue signal: signals fence +0x120 through queue +0x118 with the counter +0x128; throws 'Queue Signal failed ('	5	1	callee
+0x140f342a0	12-byte vector growth: allocate geometric capacity, zero new elements, copy old entries, and replace storage	3	1	callee
+0x140f3caf9	GPU queue signal: signals fence +0x120 through queue +0x118 with the counter +0x128; throws 'Queue Signal failed ('	5	1	callee
+0x140f3cc0b	GPU queue signal: signals fence +0x120 through queue +0x118 with the counter +0x128; throws 'Queue Signal failed ('	5	1	callee
+0x140f3cd1f	GPU queue signal: signals fence +0x120 through queue +0x118 with the counter +0x128; throws 'Queue Signal failed ('	5	1	callee
+0x140f3ce31	GPU queue signal: signals fence +0x120 through queue +0x118 with the counter +0x128; throws 'Queue Signal failed ('	5	1	callee
+0x140f3ceba	GPU queue signal: signals fence +0x120 through queue +0x118 with the counter +0x128; throws 'Queue Signal failed ('	5	1	callee
+0x140f95320	Container cleanup: frees +0x18 pointer storage, destroys 0x100-byte linked nodes and frees sentinel	5	1	callee
+0x140f95e90	MSVC STL: Binding Set (	7	1	callee
+0x140f96022	Vulkan: ') for CS (max' raises a C++ exception	6	1	callee
+0x140f9a71b	Vulkan: ') for CS (max' raises a C++ exception	6	1	callee
+0x140f9a7d3	Vulkan: ') for CS (max' raises a C++ exception	6	1	callee
+0x140f9f680	optional byte-string assignment at +0x140 with flag copies to +0x1c9/+0x290/+0x291	3	1	callee
+0x140fab040	Allocates aligned memory	3	1	callee
+0x140fabac0	Allocates aligned memory	3	1	callee
+0x140fcf710	byte-parameter pack builder: appends 8/4/8/4/1-byte payloads with keyed 0x18-byte descriptors	2	3	callee
+0x140fcf7e0	byte-parameter pack builder: appends 8/4/8/4/1-byte payloads with keyed 0x18-byte descriptors	2	3	callee
+0x140fcf8b0	byte-parameter pack builder: appends 8/4/8/4/1-byte payloads with keyed 0x18-byte descriptors	2	3	callee
+0x140fcf980	byte-parameter pack builder: appends 8/4/8/4/1-byte payloads with keyed 0x18-byte descriptors	2	3	callee
+0x140fcfa50	byte-parameter pack builder: appends 8/4/8/4/1-byte payloads with keyed 0x18-byte descriptors	2	3	callee
+0x140fcfb20	byte-parameter pack builder: appends 8/4/8/4/1-byte payloads with keyed 0x18-byte descriptors	2	3	callee
+0x140fe1770	Allocates aligned memory	3	1	callee
+0x140ff2370	Dense hash insertion finalizer: appends a 0x10-byte record, grows or shifts buckets and returns entry plus true	2	4	callee
+0x140ff2570	Dense hash insertion finalizer: appends a 0x10-byte record, grows or shifts buckets and returns entry plus true	2	4	callee
+0x140ff7b70	Destroy buffer owner: clear nested storage, free three buffer triples and release the shared handle	3	1	callee
+0x140ff9430	Audio name update: compare wide names, clear the prior token under a lock, submit a nonempty replacement	6	1	callee
+0x1410005d0	Dense hash insertion finalizer: appends a 0x10-byte record, grows or shifts buckets and returns entry plus true	2	4	callee
+0x141001fe0	12-byte vector growth: allocate geometric capacity, zero new elements, copy old entries, and replace storage	3	1	callee
+0x141029330	wide text hash constructor: store a seeded hash and pass the view to an auxiliary helper	2	1	callee
+0x14102e210	Allocates aligned memory	3	1	callee
+0x14103e860	optional wide string storage assignment with view refresh	3	1	callee
+0x141046270	Allocates aligned memory	3	1	callee
+0x141048320	wide stream constructor: initialize virtual ios and the embedded buffer before delegated source setup	2	1	callee
+0x141050d80	conditionally initialize owner-derived state at +0x90 and exhaust true then false processing modes	2	1	callee
+0x141075670	Convert an owned UTF-8 label to wide text, build a compound record and append it to a 0x70-byte record vector	6	1	callee
+0x141076caf	Reports through the event bus	9	1	callee
+0x14107e610	'bad locale name' frees the CRT block	4	1	callee
+0x1410812a0	byte-parameter pack builder: appends 8/4/8/4/1-byte payloads with keyed 0x18-byte descriptors	2	3	callee
+0x1410a6e20	byte-parameter pack builder: appends 8/4/8/4/1-byte payloads with keyed 0x18-byte descriptors	2	3	callee
+0x1410a9e60	Fsr3Uniform/Fsr3BindingSet/Fsr3DescriptorSet key lookup: hashes object fields and resolves matching entries	2	4	callee
+0x1410a9f40	Fsr3Uniform/Fsr3BindingSet/Fsr3DescriptorSet key lookup: hashes object fields and resolves matching entries	2	4	callee
+0x1410aa640	Fsr3Uniform/Fsr3BindingSet/Fsr3DescriptorSet key lookup: hashes object fields and resolves matching entries	2	4	callee
+0x1410aadc0	Fsr3Uniform/Fsr3BindingSet/Fsr3DescriptorSet key lookup: hashes object fields and resolves matching entries	2	4	callee
+0x1410df680	Fsr3Uniform/Fsr3BindingSet/Fsr3DescriptorSet key lookup: hashes object fields and resolves matching entries	2	4	callee
+0x1411318e0	Allocates aligned memory	4	1	callee
+0x141186e70	GetFullPathNameW adapter: sizes a wide buffer, resolves the path and passes slash to the result helper	5	1	callee
+0x1411fd650	Bink video opener: builds the path from a supplied prefix and decimal identifier	7	1	callee
+0x14120e130	0x30-byte element vector growth: constructs new tail, copies old elements and replaces storage	5	2	callee
+0x14121fcb0	Unsigned integer to decimal narrow string: prepends remainder digits and returns zero as a single digit	5	1	callee
+0x1412201f0	D3D12: frees aligned memory	4	1	callee
+0x141220290	D3D12: frees aligned memory	4	1	callee
+0x1412280c0	Frees aligned memory	3	1	callee
+0x14122d200	Unsigned integer to decimal narrow string: prepends remainder digits and returns zero as a single digit	5	1	callee
+0x14122e240	0x58-byte linked wrapper factory: copies payload and transfers the previous owner handle to +0x18	2	1	callee
+0x1412330d0	Shader: frees the CRT block	3	1	callee
+0x141281b60	Melee-derived factory selector: tests indexed alternatives before constructing a 0x550-byte action with cleared tail	6	1	callee
+0x141281d20	Melee-derived factory selector: tests indexed alternatives before constructing a 0x550-byte action with cleared tail	6	1	callee
+0x1412ce870	derived object copy constructor: copies fields through +0x480, retains +0x360 and clears +0x398 observer	2	1	callee
+0x1412d1290	three-predicate dispatch factory with a 0x338-byte fallback object and enabled trailing state	6	1	callee
+0x1412d1460	three-predicate dispatch factory with a 0x338-byte fallback object and enabled trailing state	6	1	callee
+0x1412d9530	Client effect spawn: create Metadata/Effects/Effect, apply the Animated descriptor and update location	11	1	callee
+0x1412df170	Summon Storms resource collector: select Goatmen or standard art and append an indexed extra resource	6	5	callee
+0x1412e39f0	Resolves the render property	2	1	callee
+0x1412f6c20	Dispatches the observer	2	1	callee
+0x141310a80	bounded blob reader: three dwords at +0x344/+0x348/+0x34c and two bytes through pointer +0x350	3	1	callee
+0x141312360	Binds the observer	5	1	callee
+0x141317710	world update: lockstep runs the queued server frames (deque `+0x9c0`, count `+0x9d8`), catching up × 1.01–5	2	1	callee
+0x141326740	prophecy raise-zombie resource collector: adds buff visual and conditional ZombieFallingSubmerge effect	9	2	callee
+0x141326c50	Requests the animation row	14	2	callee
+0x141327820	Requests the animation row	14	2	callee
+0x14132e020	world update: lockstep runs the queued server frames (deque `+0x9c0`, count `+0x9d8`), catching up × 1.01–5	2	1	callee
+0x141331c10	Set the FixedMesh flag, notify AnimatedRender on change, and store its inverse at +0xa	5	1	callee
+0x1413352a0	Resolves the render property	2	1	callee
+0x141343270	Looks the component up by interned key	2	1	callee
+0x141343e40	Animation cleanup: optionally plays 'disappear' then detaches observer at +0x3b0	5	1	callee
+0x14134eea0	Requests the animation row	14	2	callee
+0x14134f0a0	Requests the animation row	14	2	callee
+0x141353c30	Binds the observer	5	1	callee
+0x141357310	0x360-byte copy factory: deep-copy the dword vector at +0x328, copy trailing fields and clear +0x358 observer	4	1	callee
+0x1413587d0	derived object copy constructor: copies fields through +0x480, retains +0x360 and clears +0x398 observer	2	1	callee
+0x141359b00	Removes the packed record	2	1	callee
+0x141361580	Looks the component up by interned key	2	1	callee
+0x1413728d0	Binds the observer	2	1	callee
+0x141379330	Set the FixedMesh flag, notify AnimatedRender on change, and store its inverse at +0xa	5	1	callee
+0x141393270	derived object copy constructor: copies fields through +0x480, retains +0x360 and clears +0x398 observer	2	1	callee
+0x1413940e0	Divides the signed rectangle	2	2	callee
+0x1413a1080	Removes the packed record	2	1	callee
+0x1413a88e0	Summon Storms resource collector: select Goatmen or standard art and append an indexed extra resource	6	5	callee
+0x1413a99f0	Summon Storms resource collector: select Goatmen or standard art and append an indexed extra resource	6	5	callee
+0x1413bc500	Render handler: creates a client-side effect at the matched entity's location	3	1	callee
+0x1413c2590	Store a weak handle and result index when the selected Render entry returns variant tag two	2	1	callee
+0x1413f4f80	Requests the animation row	6	2	callee
+0x1413f6120	Looks the component up by interned key	2	1	callee
+0x1413f8880	Builds the float pair	6	4	callee
+0x14140e330	Looks the component up by interned key	2	1	callee
+0x141413cf0	Play the +0x378 object's first animation, pass it to the parent component and clear the owned handle	6	1	callee
+0x14141f390	Dispatches the observer	2	1	callee
+0x14141fd90	derived object copy constructor: copies fields through +0x480, retains +0x360 and clears +0x398 observer	2	1	callee
+0x141432890	world update: lockstep runs the queued server frames (deque `+0x9c0`, count `+0x9d8`), catching up × 1.01–5	2	1	callee
+0x141448a20	Requests the animation row	14	2	callee
+0x141448be0	Requests the animation row	14	2	callee
+0x1414498c0	Dispatches the observer	2	1	callee
+0x14144ff90	Removes the packed record	2	1	callee
+0x141453200	Removes the packed record	2	1	callee
+0x141453ca0	Binds the observer	5	1	callee
+0x14147be10	Resolves the render property	6	1	callee
+0x141482c80	the line test `0x141d8a7f0` and the endpoint test `0x141d888f0`), and the timer below at `	2	1	callee
+0x141485920	Removes the packed record	2	1	callee
+0x141489390	derived object copy constructor: copies fields through +0x480, retains +0x360 and clears +0x398 observer	2	1	callee
+0x14148f6b0	Removes the packed record	2	1	callee
+0x1414a9980	Resolves the animation property	12	1	callee
+0x1414ac270	Removes the packed record	2	1	callee
+0x1414cf160	Storm cloud effect end: plays storm_end/storm_endcharged and stormcloudaoe_end, then removes two tracked world objects	9	1	callee
+0x1414cf3a0	Summon Storms resource collector: select Goatmen or standard art and append an indexed extra resource	6	5	callee
+0x1414d2eb0	Removes the packed record	2	1	callee
+0x1414d5de0	Removes the packed record	2	1	callee
+0x1414dcd60	Looks the component up by interned key	2	1	callee
+0x1414e1af0	world update: lockstep runs the queued server frames (deque `+0x9c0`, count `+0x9d8`), catching up × 1.01–5	2	1	callee
+0x1414f3b40	Melee-derived factory: allocates 0x540 bytes, copies +0x311 to +0x538 and sets +0x330 to 5	2	1	callee
+0x1414fcb00	Render-property resource hand-off: resolves a particle handle and forwards it with the +0xe8 context	4	1	callee
+0x141500750	Binds the observer	5	1	callee
+0x1415072e0	Removes the packed record	2	1	callee
+0x1415114f0	Player-keyed map check: compares the found entry with map end and passes its flag with row +0x260	4	1	callee
+0x141511e60	derived object copy constructor: copies fields through +0x480, retains +0x360 and clears +0x398 observer	2	1	callee
+0x141512640	Resolves the animation property	9	1	callee
+0x1415145a0	derived object copy constructor: copies fields through +0x480, retains +0x360 and clears +0x398 observer	2	1	callee
+0x141514770	derived object copy constructor: copies fields through +0x480, retains +0x360 and clears +0x398 observer	2	1	callee
+0x141517290	derived object copy constructor: copies fields through +0x480, retains +0x360 and clears +0x398 observer	2	1	callee
+0x1415182c0	derived object copy constructor: copies fields through +0x480, retains +0x360 and clears +0x398 observer	2	1	callee
+0x14151fd60	world update: lockstep runs the queued server frames (deque `+0x9c0`, count `+0x9d8`), catching up × 1.01–5	2	1	callee
+0x14155d850	launcher success cleanup: builds stage-specific success paths and frees saved string-pair data after game start	3	1	callee
+0x14158ddd0	Stable merge pass for 28-byte records ordered by signed +0x16 values in referenced table rows	2	2	callee
+0x1415e41b0	appends intermediate 2D arc samples at 0x2000 angular steps; sets the context +0x8 changed flag	2	1	callee
+0x141625040	UI scalar deleting destructor: clears +0x310/+0x390/+0x410 stores and conditionally frees 0x628 bytes	3	1	callee
+0x141657380	wide-string forwarding adapter: optionally transform input, copy the selected text, and forward remaining arguments	4	1	callee
+0x14165a5a0	Binds the observer	2	1	callee
+0x1416747b0	Binds the observer	4	2	callee
+0x1416757d0	Raises the length error	3	1	callee
+0x141677360	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	28	callee
+0x141697440	Allocates aligned memory	3	1	callee
+0x141697600	Allocates aligned memory	3	1	callee
+0x14169f370	wide-name table cache handle constructor: count terminated text and retain the shared cache entry	2	1	callee
+0x1416a46a0	2D transform table initializer: four quarter-turn rotations and four X-reflected variants about (125,125)	3	1	callee
+0x1416a61c0	Plays a named animation only when its name differs from the current animation	7	1	callee
+0x1416b48d0	Observer-handle array growth: transfers each handle with callback registration and preserves element count	4	1	callee
+0x1416c91d0	Wide-string batch transform: append each result and a two-code-unit separator to +0x1330	2	2	callee
+0x141700d00	locked link registration: appends a 16-byte link to the context vector and replaces +0x2f8	5	1	callee
+0x1417150b0	Dual weak-handle invocation adapter with variant temporary cleanup	3	1	callee
+0x1417159d0	Dual weak-handle invocation adapter with variant temporary cleanup	3	1	callee
+0x141726330	bit-vector position update: writes one Boolean bit and returns its word-pointer and bit-offset iterator	2	1	callee
+0x14172abc0	RaiseSkeleton: the SoundEvents entry resolved, then the 67-character Raise_Skelleton_0(#).oggSG sound played on it	8	1	callee
+0x141754e50	Allocates aligned memory	3	1	callee
+0x14175d660	RaiseSkeleton: the SoundEvents entry resolved, then the 67-character Raise_Skelleton_0(#).oggSG sound played on it	8	1	callee
+0x141779d70	Player-keyed map check: compares the found entry with map end and passes its flag with row +0x260	4	1	callee
+0x14177c3b0	clears 16-byte observer-entry vector at +0x20: unregisters each entry and resets +0x28	3	1	callee
+0x14177e230	ctor tag 0xbc65: install observer interface at +0x18 and register a two-pointer node with source owner	5	1	callee
+0x14178d9d0	0x40-byte vector grow-and-resize reallocation: zero-initializes added entries, copies old bytes, and adopts storage	6	1	callee
+0x141793ad0	Reads past the blob end	4	1	callee
+0x141798470	Divides the signed rectangle	2	2	callee
+0x1417a2240	Binds the observer	2	1	callee
+0x1417aed70	Animation request callback: hashes the supplied name, resolves its animation index, plays it, and removes the observer	8	1	callee
+0x1417b0e20	Three-way partition of 0x18-byte records by squared 2D distance; returns equal-key bounds	2	1	callee
+0x1417bdcc0	Raises the invalid-parameter failure	3	1	callee
+0x1417c9450	Player-keyed map check: compares the found entry with map end and passes its flag with row +0x260	4	1	callee
+0x141806520	numeric expression cache refresh: evaluate dirty id, convert integer/float/byte result, and queue the cache	5	1	callee
+0x14180f3f0	Animated attachment removal: resolves a tagged target and detaches the context's retained object	9	1	callee
+0x141840400	Returns the lazy singleton	2	2	callee
+0x141852540	ScriptCPtoX wrapper: build a temporary word cluster map, convert a character position and return success	2	1	callee
+0x1418587c0	script-cache deleting destructor: frees per-entry USP10 caches under two SRW locks, then tears down storage	3	1	callee
+0x141864f20	Allocates aligned memory	3	1	callee
+0x141865e80	Allocates aligned memory	3	1	callee
+0x141883908	packet deserialization failure reporter: formats packet PID, cause, and last PID before throwing	2	1	callee
+0x141888430	0x68-byte record vector copy constructor: retains two cache owners and deep-copies two dword vectors per record	3	1	callee
+0x141890b10	Text input navigation and deletion key handler with Ctrl/Shift selection behavior	2	1	callee
+0x141894e40	descriptor update: set +0x48, install a default shared value, then apply +0x340 descriptor or fallback at this-0x548	3	1	callee
+0x1418a9760	Raises the invalid-parameter failure	4	1	callee
+0x1418af590	Filtered pointer traversal: walks +0x13d0 entries and invokes the +0x38 callback on accepted inner items	3	1	callee
+0x1418ca460	UI object constructor: move asset into +0x2a0 and derive dimensions when the alternate asset is absent	5	2	callee
+0x1418f3ac0	Begin UI pointer capture on hit: set active state and replace the current capture owner	7	3	callee
+0x141927780	wide-string vector destructive reserve: destroys existing strings and allocates an empty geometrically grown buffer	6	28	callee
+0x141937c00	wide-string vector at +0x448: removes the matching entry and inserts the value before the last element	3	1	callee
+0x141944880	Computes a normalized position angle, using deterministic TinyMT sampling when both positions coincide	5	1	callee
+0x141949510	Vulkan: looks the component up by interned key	3	1	callee
+0x1419638a0	Looks the component up by interned key	2	1	callee
+0x141964520	Looks the component up by interned key	2	1	callee
+0x141966940	Looks the component up by interned key	2	1	callee
+0x1419c3830	Builds the float pair	5	2	callee
+0x1419c93e0	Divides the signed rectangle	2	2	callee
+0x1419c9780	Divides the signed rectangle	2	2	callee
+0x1419c9950	Divides the signed rectangle	2	2	callee
+0x1419cd2b0	Binds the observer	4	2	callee
+0x1419cd490	Binds the observer	4	2	callee
+0x1419cf7b0	Looks the component up by interned key	3	1	callee
+0x1419dc340	Builds the float pair	5	3	callee
+0x1419dd6a0	Divides the signed rectangle	2	2	callee
+0x1419dd850	Divides the signed rectangle	2	2	callee
+0x1419e79e0	square overlap test on four axes with relative-coordinate dispatch	5	3	callee
+0x1419ea300	Build an animation request and choose animation-start or playback dispatch	5	1	callee
+0x1419ead70	Looks the component up by interned key	4	1	callee
+0x1419f2fa0	conditional state snapshot: copies scalar fields and a byte string, runs the update path and sets flag +0x548	3	1	callee
+0x1419f5c50	Looks the component up by interned key	2	1	callee
+0x1419f7f90	Looks the component up by interned key	2	1	callee
+0x1419f8050	Looks the component up by interned key	2	1	callee
+0x1419f9490	Looks the component up by interned key	2	1	callee
+0x141a0fbb0	Takes the quadrant-aware arctangent	2	1	callee
+0x141a1ac40	Weighted reservoir selection with weights one or ten after eligibility and line checks	6	1	callee
+0x141a1c740	Dispatches the observer	2	1	callee
+0x141a258f0	Looks the component up by interned key	2	1	callee
+0x141a25af0	Looks the component up by interned key	2	1	callee
+0x141a26090	Divides the signed rectangle	2	2	callee
+0x141a2b9e0	Looks the component up by interned key	4	1	callee
+0x141a31df0	Looks the component up by interned key	8	1	callee
+0x141a39830	Looks the component up by interned key	2	1	callee
+0x141a3e9f0	Looks the component up by interned key	2	1	callee
+0x141a3fe70	action motion start: +0x180 factor 1 + query 0x57f/100 times distance over the record rate, then the motion setup	7	1	callee
+0x141a40c20	the line test `0x141d8a7f0` and the endpoint test `0x141d888f0`), and the timer below at `	2	1	callee
+0x141a41410	Action motion setup: divide terrain-aware 3D distance by indexed-record float +0xc	6	2	callee
+0x141a42ec0	the line test `0x141d8a7f0` and the endpoint test `0x141d888f0`), and the timer below at `	2	1	callee
+0x141a44080	packed-position adjustment: normalizes the delta from a selected origin and rebases it to the owner position	3	1	callee
+0x141a44e50	Builds the float pair	5	2	callee
+0x141a44fa0	Divides the signed rectangle	2	1	callee
+0x141a49a80	Looks the component up by interned key	2	1	callee
+0x141a59390	Dispatches the observer	2	1	callee
+0x141a7c040	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	37	callee
+0x141a806d0	Divides the signed rectangle	2	2	callee
+0x141a80880	Divides the signed rectangle	2	2	callee
+0x141a85cd0	returns truncated XY distance when slot +0x310 returns 2, otherwise indexed handle query 0x1b2b	2	1	callee
+0x141a89420	conditional state snapshot: copies scalar fields and a byte string, runs the update path and sets flag +0x548	3	1	callee
+0x141a8da90	named row resolver: looks up a virtual wide name and returns a retained row, or falls back without a name	3	1	callee
+0x141a91430	three-way partition of 0x18-byte observer handles around a sampled pivot	3	1	callee
+0x141a92d20	Dispatches the observer	2	1	callee
+0x141aa9a70	Dispatches the observer	2	1	callee
+0x141aadb20	median-based three-way partition of 24-byte observer records by float field +0x10, returning equal-range bounds	2	5	callee
+0x141ab12b0	Count predicate: compares +0x370 with projectile count for key 0x25c8; otherwise checks floats or byte +0x36d	4	1	callee
+0x141ab8ff0	Divides the signed rectangle	2	2	callee
+0x141abc640	Looks the component up by interned key	2	1	callee
+0x141abc710	Looks the component up by interned key	2	1	callee
+0x141ac33d0	Removes the observer node	6	3	callee
+0x141ac3a30	Removes the observer node	6	3	callee
+0x141ac6c10	Vulkan: looks the component up by interned key	3	1	callee
+0x141acab50	MSVC STL: No hit event in blade flurry	3	1	callee
+0x141ace030	Divides the signed rectangle	2	2	callee
+0x141ad7d60	Dispatches the observer	2	1	callee
+0x141ae0b00	derived object constructor: query an indexed table value for the base and clear a trailing flag	2	1	callee
+0x141ae0ba0	derived object copy constructor: copies fields through +0x480, retains +0x360 and clears +0x398 observer	2	1	callee
+0x141ae16e0	Divides the signed rectangle	2	2	callee
+0x141ae24b0	Divides the signed rectangle	2	2	callee
+0x141ae48a0	the line test `0x141d8a7f0` and the endpoint test `0x141d888f0`), and the timer below at `	2	1	callee
+0x141ae6a40	the line test `0x141d8a7f0` and the endpoint test `0x141d888f0`), and the timer below at `	2	1	callee
+0x141ae93d0	Dispatches the observer	2	1	callee
+0x141aeca60	Resource collector: append Maven FBB orb and outer-orb animations plus a linked row-index 410 handle	6	1	callee
+0x141aefaf0	Divides the signed rectangle	2	2	callee
+0x141af5240	Looks the component up by interned key	2	1	callee
+0x141b05890	Divides the signed rectangle	2	2	callee
+0x141b0c3a0	Dispatches the observer	2	1	callee
+0x141b131b0	Property predicate: rejects 0x1d06, conditionally compares lookup 0x9b8d float +0xc against related +0x24	3	1	callee
+0x141b168f0	Rebind Buffs component subscription: replace the token at +0x2b0 and cache the component at +0x2b8	7	1	callee
+0x141b19840	Dispatches the observer	2	1	callee
+0x141b1de90	Divides the signed rectangle	2	2	callee
+0x141b26710	median-based three-way partition of 24-byte observer records by float field +0x10, returning equal-range bounds	2	5	callee
+0x141b2a890	Dispatches the observer	2	1	callee
+0x141b2f2e0	line-filtered target collector: rejects recorded ids and appends targets accepted by local spell avoidance	5	1	callee
+0x141b2fd40	Removes the observer node	6	3	callee
+0x141b38910	Spark angle update: sample a full turn or quarter-turn arc, bias side alternation and wrap into one turn	4	1	callee
+0x141b3ae70	Divides the signed rectangle	2	2	callee
+0x141b3b020	Divides the signed rectangle	2	2	callee
+0x141b3b1d0	Divides the signed rectangle	2	2	callee
+0x141b43be0	Divides the signed rectangle	2	2	callee
+0x141b44690	Looks the component up by interned key	8	1	callee
+0x141b44b00	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	37	callee
+0x141b52e30	Divides the signed rectangle	2	2	callee
+0x141b53800	Looks the component up by interned key	8	5	callee
+0x141b576a0	Looks the component up by interned key	2	1	callee
+0x141b5af60	Initializes target direction, perpendicular offsets and a wrapped heading from two positions	4	1	callee
+0x141b62310	Spatial action update: query a 24-percent radius, dispatch results, advance stage and update flag +0x311	5	1	callee
+0x141b628f0	movement-target predicate: requires positive Pathfinding speed, a changed cell and a secondary gate	4	1	callee
+0x141b65800	Divides the signed rectangle	2	2	callee
+0x141b70260	the line test `0x141d8a7f0` and the endpoint test `0x141d888f0`), and the timer below at `	2	1	callee
+0x141b71ab0	combines four virtual float results with property 0x3952 through clamp and maximum selectors	2	1	callee
+0x141b78fe0	Looks the component up by interned key	2	1	callee
+0x141b79f30	Dispatches the observer	2	1	callee
+0x141b7a890	Dispatches the observer	2	1	callee
+0x141b7aca0	Dispatches the observer	2	1	callee
+0x141b80020	Swaps observer-bearing records: exchanges targets, +8 handles, dwords +0x10/+0x14 and byte +0x18	3	1	callee
+0x141b84750	the line test `0x141d8a7f0` and the endpoint test `0x141d888f0`), and the timer below at `	2	1	callee
+0x141b86040	the line test `0x141d8a7f0` and the endpoint test `0x141d888f0`), and the timer below at `	2	1	callee
+0x141b8f8f0	Takes the quadrant-aware arctangent	2	1	callee
+0x141b94440	Dispatches the observer	2	1	callee
+0x141b97680	Dispatches the observer	2	1	callee
+0x141b9e1c0	Region query dispatch: invokes slot +0x518 for collected entries, then +0x528 for the input point	6	2	callee
+0x141ba87b0	explode animation name selector: seeds TinyMT from action fields, chooses an index and returns null for an empty name	4	1	callee
+0x141ba8a00	explode animation name selector: seeds TinyMT from action fields, chooses an index and returns null for an empty name	4	1	callee
+0x141bbff00	Dispatches the observer	2	1	callee
+0x141bc0870	Looks the component up by interned key	2	1	callee
+0x141bc0930	Looks the component up by interned key	2	1	callee
+0x141bc1020	Looks the component up by interned key	2	1	callee
+0x141bc5760	0x30-byte-element vector insertion: reallocates with geometric growth and inserts a zeroed element	5	1	callee
+0x141bcab80	Dispatches the observer	2	1	callee
+0x141bd6780	Dispatches the observer	2	1	callee
+0x141bdb400	Dispatches the observer	2	1	callee
+0x141bdbda0	Dispatches the observer	2	1	callee
+0x141bdc8b0	Dispatches the observer	2	1	callee
+0x141bdd670	Divides the signed rectangle	2	2	callee
+0x141bddce0	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	37	callee
+0x141bde960	Divides the signed rectangle	2	2	callee
+0x141bdeb10	Divides the signed rectangle	2	2	callee
+0x141bdecc0	Divides the signed rectangle	2	2	callee
+0x141bdee70	Divides the signed rectangle	2	2	callee
+0x141be07d0	Choose the nearest candidate passing directional dot-product and Bresenham obstruction tests	5	1	callee
+0x141be7d30	Contact descriptor dispatch: code 0x9b8d via virtual +0x140 after bracketing virtual +0xf8 with flag +0x1e8	7	1	callee
+0x141bf4890	candidate selector: filter self and blocked objects, compare per-ID score, squared distance and descending ID	2	3	callee
+0x141bf7b10	Builds the float pair	5	3	callee
+0x141bf9610	Looks the component up by interned key	2	1	callee
+0x141bfa060	'Metadata/Effects/Microtransactions/Spells/winter_orb/celestial/aura_channeling.epk' requests the animation row	8	1	callee
+0x141bfa870	Looks the component up by interned key	3	1	callee
+0x141c03360	Dispatches the observer	2	1	callee
+0x141c034a0	Dispatches the observer	2	1	callee
+0x141c08400	Dispatches the observer	2	1	callee
+0x141c088c0	Refresh target-relative 2D position and cached query fields using a persistent +0x334 offset	2	1	callee
+0x141c0b8b0	Divides the signed rectangle	2	2	callee
+0x141c0d630	Looks the component up by interned key	2	1	callee
+0x141c10840	Vulkan: looks the component up by interned key	3	1	callee
+0x141c116f0	Looks the component up by interned key	2	1	callee
+0x141c11790	Looks the component up by interned key	2	1	callee
+0x141c18820	advances Pathfinding distance countdown and emits position samples at eight-unit intervals	5	1	callee
+0x141c189f0	Looks the component up by interned key	2	1	callee
+0x141c1c350	Looks the component up by interned key	2	1	callee
+0x141c209c0	Divides the signed rectangle	2	2	callee
+0x141c286c0	median-based three-way partition of 24-byte observer records by float field +0x10, returning equal-range bounds	2	5	callee
+0x141c294a0	Looks the component up by interned key	2	1	callee
+0x141c2dde0	Dispatches the observer	2	1	callee
+0x141c2f6c0	conditional state snapshot: copies scalar fields and a byte string, runs the update path and sets flag +0x548	3	1	callee
+0x141c3c580	Dispatches the observer	2	1	callee
+0x141c3d640	Dispatches the observer	2	1	callee
+0x141c3f470	Looks the component up by interned key	3	1	callee
+0x141c427b0	Dispatches the observer	2	1	callee
+0x141c43e30	Divides the signed rectangle	2	2	callee
+0x141c44e30	Region query dispatch: invokes slot +0x518 for collected entries, then +0x528 for the input point	6	2	callee
+0x141c58a60	Dispatches the observer	2	1	callee
+0x141c5ab40	Appends filtered object pointers when their grid line check is false and dispatches a callback	8	37	callee
+0x141c5ecb0	Dispatches the observer	2	1	callee
+0x141c627c0	Dispatches the observer	2	1	callee
+0x141c64000	Dispatches the observer	2	1	callee
+0x141c66df0	median-based three-way partition of 24-byte observer records by float field +0x10, returning equal-range bounds	2	5	callee
+0x141c66ee0	median-based three-way partition of 24-byte observer records by float field +0x10, returning equal-range bounds	2	5	callee
+0x141c6fd70	Looks the component up by interned key	2	1	callee
+0x141c77e70	Divides the signed rectangle	2	2	callee
+0x141c80110	Dispatches the observer	2	1	callee
+0x141c88610	Looks the component up by interned key	6	1	callee
+0x141c8b860	Looks the component up by interned key	2	1	callee
+0x141c8efa0	Looks the component up by interned key	3	1	callee
+0x141c91180	Divides the signed rectangle	2	2	callee
+0x141c91330	Divides the signed rectangle	2	2	callee
+0x141c947a0	Looks the component up by interned key	2	1	callee
+0x141c97fa0	keyed boolean propagation: select a source result flag and set the corresponding destination variable	3	1	callee
+0x141ca60e0	Looks the component up by interned key	8	3	callee
+0x141cb1870	the line test `0x141d8a7f0` and the endpoint test `0x141d888f0`), and the timer below at `	2	1	callee
+0x141cb83b0	Divides the signed rectangle	2	2	callee
+0x141cb91b0	Divides the signed rectangle	2	2	callee
+0x141cc22f0	Dispatches the observer	2	1	callee
+0x141cc3770	Dispatches the observer	2	1	callee
+0x141cc6160	Divides the signed rectangle	2	2	callee
+0x141cc6320	Divides the signed rectangle	2	2	callee
+0x141cc9770	Dispatches the observer	2	1	callee
+0x141cca2b0	Dispatches the observer	2	1	callee
+0x141ccd400	Looks the component up by interned key	2	1	callee
+0x141ccda80	Gates a tail call on property 0x0ce6 > -100, property 3 != 6, and changed +0x130/+0x134 coordinates	2	1	callee
+0x141cd16b0	Divides the signed rectangle	2	2	callee
+0x141cd82e0	Looks the component up by interned key	2	1	callee
+0x141cdb830	Looks the component up by interned key	2	1	callee
+0x141cdee90	Divides the signed rectangle	2	2	callee
+0x141ce4310	Runs a point-centered spatial query and consumes the collected objects local hit results	3	1	callee
+0x141ce6930	Vulkan: looks the component up by interned key	3	1	callee
+0x141ce6cc0	Looks the component up by interned key	2	1	callee
+0x141ce7070	Looks the component up by interned key	2	1	callee
+0x141ce7110	Looks the component up by interned key	2	1	callee
+0x141ce72b0	Looks the component up by interned key	2	1	callee
+0x141ce7350	Vulkan: looks the component up by interned key	3	1	callee
+0x141cec1b0	Dispatches the observer	2	1	callee
+0x141cf6ab0	Dispatches the observer	2	1	callee
+0x141d02b90	Looks the component up by interned key	3	1	callee
+0x141d06bd0	Dispatches the observer	2	1	callee
+0x141d14450	Looks the component up by interned key	2	1	callee
+0x141d15630	Looks the component up by interned key	2	1	callee
+0x141d15f60	Looks the component up by interned key	2	1	callee
+0x141d16040	Looks the component up by interned key	2	1	callee
+0x141d17650	Dispatches the observer	2	1	callee
+0x141d19020	Dispatches the observer	2	1	callee
+0x141d1e8f0	Looks the component up by interned key	2	1	callee
+0x141d1fb30	Dispatches the observer	2	1	callee
+0x141d21760	Divides the signed rectangle	2	2	callee
+0x141d26c80	base predicate gated by query 0x7a7 and absence of another matching entity with component +0x1a8 > 0	2	1	callee
+0x141d32ed0	Dispatches the observer	2	1	callee
+0x141d3bcf0	Divides the signed rectangle	2	2	callee
+0x141d3bea0	Divides the signed rectangle	2	2	callee
+0x141d42910	Region query dispatch: invokes slot +0x518 for collected entries, then +0x528 for the input point	6	1	callee
+0x141d43780	Dispatches the observer	2	1	callee
+0x141d462b0	Dispatches the observer	2	1	callee
+0x141d49f80	Divides the signed rectangle	2	2	callee
+0x141d4b8d0	Looks the component up by interned key	2	1	callee
+0x141d4bde0	Looks the component up by interned key	2	1	callee
+0x141d4bed0	Looks the component up by interned key	2	1	callee
+0x141d4e290	Looks the component up by interned key	2	1	callee
+0x141d4f690	Looks the component up by interned key	2	1	callee
+0x141d4fa90	Vulkan: looks the component up by interned key	3	1	callee
+0x141d56850	Refreshes the table-cache stamp	6	1	callee
+0x141d572b0	validate Mods and Base prerequisites, six empty slots, and a minimum +0x2b8 value of 68	6	1	callee
+0x141d57410	validate Mods and Base prerequisites, six empty slots, and a minimum +0x2b8 value of 68	6	1	callee
+0x141d5c5e0	change_gem bench option: needs the item's SkillGem component (0x4c5) and rejects a corrupted item (0x1902)	3	1	callee
+0x141d5fef0	sacrifice_map_for_zana_craft and sacrifice_map_for_master_missions bench option: needs a map item (class lookup 0x62)	2	1	callee
+0x141d713e0	16-byte vector insertion with reallocation: transfers the leading qword and copies the dword at +8	4	1	callee
+0x141d715b0	16-byte vector insertion with reallocation: transfers the leading qword and copies the dword at +8	4	1	callee
+0x141d71760	16-byte vector insertion with reallocation: transfers the leading qword and copies the dword at +8	4	1	callee
+0x141d71930	Allocates aligned memory	4	1	callee
+0x141d7f2c3	Raises a C++ exception	6	1	callee
+0x141d88cd0	Returns the neighbour tile's grid slot index (row*3+col in its edge) or throws Neighbour does not exist	10	2	callee
+0x141d983e0	Prepare adjacent 16-byte sorted ranges for buffered merge with heap scratch or a 256-record stack fallback	2	1	callee
+0x141d99550	Allocates aligned memory	3	1	callee
+0x141da1f90	wide stream constructor: initialize virtual ios and the embedded buffer before delegated source setup	2	1	callee
+0x141da62b9	Raises a C++ exception	6	1	callee
+0x141dc7bb0	'atlas_skill_book' refreshes the table-cache stamp	3	1	callee
+0x141ddc640	0x20-byte vector insertion: grows storage, copies a u16 and moves a three-qword payload into the new slot	4	1	callee
+0x141ddd940	Allocates aligned memory	3	2	callee
+0x141de9040	runs a nonempty 0x60-byte record list with a temporary tagged-value context and optional TLS +0x718 restoration	4	1	callee
+0x141dfa770	'Unexpected token:' raises a C++ exception	6	1	callee
+0x141e13e70	finds the first list entry whose +0x26 stat reference exists in the Stats table and returns the entry with its position	2	1	callee
+0x141e2e9d0	Grow a tracked vector of 32-byte records and insert a word key with empty qword members at +8/+0x10/+0x18	3	1	callee
+0x141e430d0	Grows the byte buffer	2	1	callee
+0x141e465d0	Chest info formatter: appends level byte +0x16c, open byte +0x168 and locked byte +0x169	3	1	callee
+0x141e55580	row processing: dispatch +0x62 and optional wide name +0x72, append cache handles from +0x52/+0x28	4	1	callee
+0x141e5a010	weighted-entry selection wrapper: retain the named table and descriptor, then select with the final flag set	2	1	callee
+0x141e67b00	Allocates aligned memory	6	4	callee
+0x141e67d00	0x20-byte vector insertion: grows storage, copies a u16 and moves a three-qword payload into the new slot	4	1	callee
+0x141e72a80	'Cell:' handler	3	1	callee
+0x141e7cf60	Inventory search: selects an item by Base-record hash and copies its entry to the output	3	1	callee
+0x141e87530	world update: lockstep runs the queued server frames (deque `+0x9c0`, count `+0x9d8`), catching up × 1.01–5	2	1	callee
+0x141ee83c0	scalar deleting destructor: destroys the +0x58 array, releases intrusive references, and optionally frees 0x80 bytes	3	1	callee
+0x141ee97f0	Allocates aligned memory	3	1	callee
+0x141ee9920	std::function vector reallocation insert: moves one callable into 0x40-byte storage and relocates both ranges	6	1	callee
+0x141eea150	24-byte vector growth: reallocates geometrically, zero-initializes new records, and moves existing ownership	4	9	callee
+0x141ef46d0	returns or creates a cached passive-skill entry, resolving its table row and initializing the payload	3	1	callee
+0x141f0e440	Attaches the object to the table cache	3	1	callee
+0x141f127ab	Raises a C++ exception	6	1	callee
+0x141f13e51	Raises a C++ exception	6	1	callee
+0x141f13eee	Raises a C++ exception	6	1	callee
+0x141f13f72	Raises a C++ exception	6	1	callee
+0x141f1f110	predicate: compare source row id and mode to stored key, delegating only when they differ	2	1	callee
+0x141f272e0	Reallocate a 0x70-byte vector for insertion, construct the new element and relocate both sides	3	1	callee
+0x141f56470	Fisher-Yates shuffle of 24-byte counted-handle records using bounded Mersenne Twister draws	2	1	callee
+0x141f60bd0	Prepare adjacent 16-byte sorted ranges for buffered merge with heap scratch or a 256-record stack fallback	2	1	callee
+0x141f6b480	wide-name table cache handle constructor: count terminated text and retain the shared cache entry	2	1	callee
+0x141f81c20	two-byte vector insertion: grows capacity by half and builds the inserted pair from two separate byte sources	5	1	callee
+0x141f81e00	Allocates aligned memory	3	1	callee
+0x141f86950	Inventory target validator: gates on Base row +0x70, Mods flags +0xb0/+0x2df/+0x2db and state +0xb4	4	1	callee
+0x141f8ffb0	Inventory target validator: gates on Base row +0x70, Mods flags +0xb0/+0x2df/+0x2db and state +0xb4	4	1	callee
+0x141f925f0	world update: lockstep runs the queued server frames (deque `+0x9c0`, count `+0x9d8`), catching up × 1.01–5	2	1	callee
+0x141fac430	instance S→C 0x8c writer: u32 at +0x28, u16 at +0x2c, u8 at +0x2e, u32 vector at +0x10, records at +0x30; 13+ bytes	6	1	callee
+0x141faef70	two-byte vector insertion: grows capacity by half and builds the inserted pair from two separate byte sources	5	1	callee
+0x141fb6e40	Takes the quadrant-aware arctangent	2	1	callee
+0x141fbe820	Accumulate mod stats from a grid cell when the mod applies to adjacent deepwater charts	5	1	callee
+0x141fc3e00	Takes the quadrant-aware arctangent	2	1	callee
+0x141fc4cc0	Takes the quadrant-aware arctangent	2	1	callee
+0x141fd1370	Runs the Bresenham line check	2	1	callee
+0x141fd87e0	Allocates aligned memory	3	1	callee
+0x142000040	samples a bounded integer from the thread-local Mersenne Twister, returning zero when disabled	3	1	callee
+0x1420389a0	appends intermediate 2D arc samples at 0x2000 angular steps; sets the context +0x8 changed flag	2	1	callee
+0x14203e6f0	Fisher-Yates shuffle of 24-byte counted-handle records using bounded Mersenne Twister draws	2	1	callee
+0x142040250	Allocates aligned memory	6	1	callee
+0x142058380	grow a 20-byte element vector with zero-filled new entries while preserving previous elements	3	1	callee
+0x142077930	String-and-float argument ctor: owns string at +0x8, stores parsed float +0x28 and sets kind 0xd	4	1	callee
+0x14207b090	action factory: variable payload with default-true copy-animation, copy-speed and copy-progress flags	4	1	callee
+0x14207e4d0	runs a nonempty 0x60-byte record list with a temporary tagged-value context and optional TLS +0x718 restoration	4	1	callee
+0x14207ec70	runs a nonempty 0x60-byte record list with a temporary tagged-value context and optional TLS +0x718 restoration	4	1	callee
+0x1420806b0	runs a nonempty 0x60-byte record list with a temporary tagged-value context and optional TLS +0x718 restoration	4	1	callee
+0x142086890	Build a type-13 tagged value with a 0x58-byte polymorphic payload holding a moved inline-or-heap array	4	1	callee
+0x1420894a0	single-argument constructor: converts through MonsterVarieties and builds a self-backed type-13 shared value	2	1	callee
+0x14208a270	Wide substring predicate: search a tag-1/2 object name for the supplied counted wide string	3	1	callee
+0x1420930d0	Build a type-13 tagged value with a 0x58-byte polymorphic payload holding a moved inline-or-heap array	4	1	callee
+0x1420963b0	Build a type-13 tagged value with a 0x58-byte polymorphic payload holding a moved inline-or-heap array	4	1	callee
+0x14209b490	Build a type-13 tagged value with a 0x58-byte polymorphic payload holding a moved inline-or-heap array	4	1	callee
+0x1420a4560	', expected a numeric value' raises a C++ exception	7	1	callee
+0x1420a48b0	', expected a numeric value' raises a C++ exception	7	1	callee
+0x1420abdc0	runs a nonempty 0x60-byte record list with a temporary tagged-value context and optional TLS +0x718 restoration	4	1	callee
+0x1420ac4b0	runs a nonempty 0x60-byte record list with a temporary tagged-value context and optional TLS +0x718 restoration	4	1	callee
+0x1420b0800	Resolves the animation property	11	1	callee
+0x1420b7930	Create a 0x58-byte Animated observer with a tagged-binding snapshot and child-component registration	6	3	callee
+0x1420b8000	Create a 0x58-byte Animated observer with a tagged-binding snapshot and child-component registration	6	3	callee
+0x1420ba910	0x60-byte observer factory: snapshots requested values and registers at component +0x2e8 before handoff	5	1	callee
+0x1420bf6c0	snapshot-backed object factory: binds an owner payload, stores two flags and delegates submission	6	2	callee
+0x1420bfaa0	snapshot-backed object factory: binds an owner payload, stores two flags and delegates submission	6	2	callee
+0x1420bfe80	snapshot-backed object factory: binds an owner payload, stores two flags and delegates submission	6	2	callee
+0x1420c0080	snapshot-backed object factory: binds an owner payload, stores two flags and delegates submission	6	2	callee
+0x1420e74f0	Game Object relocation adapter: converts integer coordinates and selects immediate or validated location update	4	1	callee
+0x1420ea550	Brackets keyed-action adapter: requires the component and dispatches stored key with the row +0xd4 byte	7	1	callee
+0x1421265c0	counted 0x68-byte record append: copies mode-selected fields and accumulates the count at +0x18	5	1	callee
+0x14212f960	Fisher-Yates shuffle of 24-byte counted-handle records using bounded Mersenne Twister draws	2	1	callee
+0x14212ff10	Fisher-Yates shuffle of 24-byte counted-handle records using bounded Mersenne Twister draws	2	1	callee
+0x142169940	C→S 0x0138 sender: builds and sends 0x0138, then flushes	8	1	callee
+0x14217b0c0	set<wstring> erase by iterator: unlinks the node, destroys its key wstring and frees the 0x40-byte block	3	1	callee
+0x142184430	Callable result swap: invokes the +0x118 callable, installs its pair at +0x10 and runs vtable +0x28 under the lock	4	1	callee
+0x142190a50	record copy constructor: wide strings at +0/+0x20/+0x40, member +0x60, narrow string +0x88, scalar tail	3	1	callee
+0x142198970	Player query adapter: validates +0x130, builds a tagged value from +0x130/+0x138/+0x140 and forwards it	3	1	callee
+0x1421c2e10	copy constructor: duplicates four wide strings, a vector of 16-byte records, and scalar flags	4	1	callee
+0x1421c3100	0x28-byte record vector copy constructor: copies leading 12 bytes and nested 0x38-byte record vectors	3	1	callee
+0x1421c50f0	Reallocate a vector to insert one 0x58-byte record, construct the new element, and relocate both ranges	4	1	callee
+0x1421c5530	0x28-byte vector insertion with reallocation: transfers the inserted record's three-qword payload at +0x10	4	1	callee
+0x1421c68a0	Grow a vector of 0x68-byte records and insert a default record with empty wide and narrow strings	4	1	callee
+0x1421ca070	observer factory: initialize a 0x40-byte object and attach its +0x10 interface under the selected registry lock	4	1	callee
+0x1421e7970	Sample statistics dump writer: writes samples, highest, lowest, average and stddev lines	3	1	callee
+0x1421e9220	Allocates aligned memory	3	1	callee
+0x1421f0f00	24-byte vector growth: reallocates geometrically, zero-initializes new records, and moves existing ownership	4	9	callee
+0x1421f1310	16-byte vector insertion with reallocation: transfers the leading qword and copies the dword at +8	4	1	callee
+0x142204520	Socket filter empty-message lookup: picks the ETradeMarketRed/GreenSocketFilterEmptyMessage ClientString	3	1	callee
+0x14220f4e0	Allocates aligned memory	3	1	callee
+0x142214320	game user-directory builder: appends My Games\Path of Exile under shell folder 5 and normalizes separators	4	1	callee
+0x1422556e0	0x48-byte row relocation: rebases text and resolves four MiscAnimated row handles	4	3	callee
+0x142281ec0	composite key hash: folds +0x10 and attached +0x28 qwords, then XOR-combines with the base key hash	2	1	callee
+0x1422df320	Load packed 0x1c-byte records, relocate their blob pointer and bind MiscAnimated row handles	3	3	callee
+0x14230f180	Packed 0x1a-row fixup: resolves leading row indices at stride 0xcd and rebases +0x10 into the auxiliary span	3	1	callee
+0x1423512a0	48-byte packed-row loader: relocates data pointers and expands MiscAnimated plus a second indexed reference	6	1	callee
+0x142358080	composite key hash: folds +0x10 and attached +0x28 qwords, then XOR-combines with the base key hash	2	1	callee
+0x142368a60	composite key hash: folds +0x10 and attached +0x28 qwords, then XOR-combines with the base key hash	2	1	callee
+0x14236ed30	32-byte table record fixup: rebases data offsets and resolves retained 244-byte table handles	3	1	callee
+0x1423a1070	table row fixup: relocates leading pointers and resolves handles at +0x10, +0x20, and +0x30 in 0x40-byte rows	6	1	callee
+0x14241e960	Erase all signed-int-key matches from a red-black tree of 0x20-byte nodes and return the removed count	3	1	callee
+0x14241eaf0	Erase all signed-int-key matches from a red-black tree of 0x20-byte nodes and return the removed count	3	1	callee
+0x142420700	initializes an aggregate from a wide literal and 16-byte value, with an empty second wstring and zero flag	2	2	callee
+0x1424261f0	reallocate and insert one 0x80-byte record into a vector while preserving insertion position	3	2	callee
+0x14247b7e0	Interval range free: erases the interval-tree node for the index, coalesces neighbours, throws 'Invalid deallocation'	3	1	callee
+0x14247d809	Raises a C++ exception	6	1	callee
+0x14247e38c	Raises a C++ exception	6	1	callee
+0x14247e42b	Raises a C++ exception	6	1	callee
+0x14247e4ca	Raises a C++ exception	6	1	callee
+0x14247e569	Raises a C++ exception	6	1	callee
+0x14247e775	Raises a C++ exception	6	1	callee
+0x14247e8e6	Raises a C++ exception	6	1	callee
+0x142484140	component string-keyed dense-map lookup: returns matched +0x10 payload and retains the component handle	2	1	callee
+0x142493560	copies 0x2c-byte rows, rebases data pointers, and resolves PreloadGroups references	3	1	callee
+0x1424a3ed0	world update: lockstep runs the queued server frames (deque `+0x9c0`, count `+0x9d8`), catching up × 1.01–5	2	1	callee
+0x1424ab140	wide-string vector at +0x448: removes the matching entry and inserts the value before the last element	3	1	callee
+0x1424b23d0	Reads the world area row	4	2	callee
+0x1424b4640	Allocates aligned memory	6	1	callee
+0x1424bbbb0	Entity predicate: tests Base and Mods flags, Mods +0xb4 limit, no Transformed entry, and six empty slots	5	1	callee
+0x1424c9080	item Map component read	5	1	callee
+0x1424cc830	wide-string output adapter: appends a nonempty generated string to the output vector and frees temporary storage	3	1	callee
+0x1424cfe40	Append a nonempty generated wide string to the output vector and release its temporary buffers	5	1	callee
+0x1424d0010	Output adapter: appends a nonempty wide string and its companion array to separate vectors	5	1	callee
+0x1424d63a0	observer factory: initialize a 0x40-byte object and attach its +0x10 interface under the selected registry lock	4	1	callee
+0x1424de690	0x40-byte handle-record vector growth: moves owned fields into a larger aligned buffer and frees old storage	3	1	callee
+0x1425154a0	destroys a ring of 0xd8-byte records with string +8, string-pair vector +0x28 and tagged payload +0x50	5	1	callee
+0x142518a50	'Unable to MapViewOfFile in MapChunk' raises a C++ exception	3	1	callee
+0x142518f90	'Unable to MapViewOfFile in MapChunk' raises a C++ exception	3	1	callee
+0x1428ffc50	copy constructor: duplicates four wide strings, a vector of 16-byte records, and scalar flags	4	1	callee
+0x14290ef70	Owning pointer array growth: transfers eight-byte entries and nulls old slots before cleanup	3	1	callee
+0x142928c90	12-byte vector growth: allocate geometric capacity, zero new elements, copy old entries, and replace storage	3	1	callee
+0x14294c700	Allocates aligned memory	3	1	callee
+0x14296e130	Allocates aligned memory	3	1	callee
+0x142971140	Allocates aligned memory	3	1	callee
+0x14297cb40	Allocates aligned memory	3	1	callee
+0x142987aa0	'hide_parent_base_mesh' and 'inherit_non_local_parent_hides' mesh visibility property setter	2	1	callee
+0x142988920	Allocates aligned memory	4	3	callee
+0x1429e6fac	'links' must be an array error thrower	5	1	callee
+0x1429f9c9e	Raises a C++ exception	6	1	callee
+0x1429f9e16	Raises a C++ exception	6	1	callee
+0x1429f9f25	Raises a C++ exception	6	1	callee
+0x1429fa031	Raises a C++ exception	6	1	callee
+0x1429fa1bd	Raises a C++ exception	6	1	callee
+0x1429fa9c3	Raises a C++ exception	6	1	callee
+0x1429fab60	Allocates aligned memory	4	3	callee
+0x142a01791	Raises a C++ exception	6	1	callee
+0x142a051f2	Raises a C++ exception	6	1	callee
+0x142a2102a	Raises a C++ exception	6	1	callee
+0x142a210c0	Raises a C++ exception	6	1	callee
+0x142a24836	Raises a C++ exception	6	1	callee
+0x142a2fff0	GenericStoF shared factory: sets the SSS signature and retains the object in an owning pointer vector	6	3	callee
+0x142a301e0	GenericStoF shared factory: sets the SSS signature and retains the object in an owning pointer vector	6	3	callee
+0x142a303d0	GenericStoF shared factory: sets the SSS signature and retains the object in an owning pointer vector	6	3	callee
+0x142a30bf0	GenericStoF shared factory: sets the SSS signature and retains the object in an owning pointer vector	6	3	callee
+0x142bba170	Three-way partition of 0x70-byte records by qwords +0x40/+0x30/+0x28, then narrow string	2	1	callee
+0x142bc7e90	wide-path table-cache adapter: measures UTF-16 path, forwards acquired handle and byte flag, releases handle	2	1	callee
+0x142bc8070	wide-path table-cache adapter: measures UTF-16 path, forwards acquired handle and byte flag, releases handle	2	1	callee
+0x142bc8ce0	Owning pointer array growth: transfers eight-byte entries and nulls old slots before cleanup	3	1	callee
+0x142bd80b0	Build seven transform matrices, including three inverse pairs, and copy position and basis vectors	2	2	callee
+0x142bf7230	SoundParameterDistance: throws 'has no FMOD parameter specified' when a 0x30-byte parameter's +0x20 FMOD is null	4	1	callee
+0x142bf9276	Raises a C++ exception	6	1	callee
+0x142c0d140	OpenSSL: algorithm OID to name mapping for the DSA and DSA-with-SHA1 identifiers	3	1	callee
+0x142c119d0	Frees the CRT block	2	1	callee
+0x142c20b50	'connect, init' handler	2	1	callee
+0x142c39760	OpenSSL: STARTTLS	2	1	callee
+0x142c399a0	curl: FTP LOGOUT command sender that then releases the transfer state	2	1	callee
+0x142c3e700	'FTP response timeout' reports a diagnostic	3	1	callee
+0x142c47bb0	libcurl multi_wait: transfer and extra-fd poll with optional Winsock wakeup	4	1	callee
+0x142c4f030	Frees the CRT block	3	1	callee
+0x142c4f1c0	Frees the CRT block	3	1	callee
+0x142c50980	nw_in_read helper: calls recv, maps would-block to error 0x51 and other receive failures to 0x38	3	1	callee
+0x142c51e10	'getpeername() failed with errno %d: %s' reports a diagnostic	3	1	callee
+0x142c52010	'Skipping time comparison' handler	2	1	callee
+0x142c542d0	curl: CONNECT tunnel setup that negotiates the tunnel protocol	2	1	callee
+0x142c56d80	Frees the CRT block	2	1	callee
+0x142c57230	OpenSSL: algorithm OID to name mapping for the DSA and DSA-with-SHA1 identifiers	3	1	callee
+0x142c62e20	OpenSSL: algorithm OID to name mapping for the DSA and DSA-with-SHA1 identifiers	3	1	callee
+0x142c8c720	unlinks via +0xe0 and frees a node, skipping null, a global sentinel and the owner's +0x10 node	2	1	callee
+0x142c939c0	thread-local allocator teardown: resets TLS and caches or releases per-thread metadata	2	1	callee
+0x142c9c3a0	Oodle: v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp	4	1	callee
+0x142c9df60	Oodle: v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp	3	1	callee
+0x142c9e6c0	Oodle: v:\\devel\\projects\\oodle2\\core\\oodlelzcompressors.cpp	4	1	callee
+0x142cd2840	mask-and-hash-container default constructor: zero mask, eight buckets and unit load factor	2	1	callee
+0x142cf3bd8	MSVC CRT: LC_COLLATE and LC_CTYPE category reader for the current locale	2	1	callee
+0x142cf3c80	MSVC CRT: LC_COLLATE and LC_CTYPE category reader for the current locale	2	1	callee
+0x142cfdad8	MSVC CRT: LC_COLLATE and LC_CTYPE category reader for the current locale	2	1	callee
+0x142cfdc64	MSVC CRT: LC_COLLATE and LC_CTYPE category reader for the current locale	2	1	callee
+0x142cfe4d0	Wide strftime directive expander with locale names, recursive composite formats, ISO weeks and time zones	3	1	callee
+0x142d05384	MSVC CRT: LC_COLLATE and LC_CTYPE category reader for the current locale	2	1	callee
+0x142d054d0	MSVC CRT: LC_COLLATE and LC_CTYPE category reader for the current locale	2	1	callee
+0x142d05650	CRT unlocked file-descriptor read with lookahead and UTF-16 console CRLF/control-Z translation	4	1	callee
+0x142d09254	Generic in-place quicksort with median-of-three partitioning and selection sort for partitions of at most eight elements	3	2	callee
+0x142d0b314	debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2	2	1	callee
+0x142d139d8	debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2	2	1	callee
+0x142d13adc	debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2	2	1	callee
+0x142d13bf8	debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2	2	1	callee
+0x142d173e4	MSVC CRT: LC_COLLATE and LC_CTYPE category reader for the current locale	2	1	callee
+0x142d1c3b8	Generic in-place quicksort with median-of-three partitioning and selection sort for partitions of at most eight elements	3	2	callee
+0x142d1e144	MSVC CRT: LC_COLLATE and LC_CTYPE category reader for the current locale	2	1	callee
+0x142d23880	Generic in-place quicksort with median-of-three partitioning and selection sort for partitions of at most eight elements	3	2	callee
+0x142d25610	Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays	2	5	callee
+0x142d65930	debug logging: formats into a 0x1000-byte buffer and calls OutputDebugStringA for levels below 2	2	1	callee
+0x142e2220c	packet deserialization failure reporter: formats packet PID, cause, and last PID before throwing	2	1	callee
+0x142e2262c	packet deserialization failure reporter: formats packet PID, cause, and last PID before throwing	2	1	callee
+0x142e264c0	Reports through the event bus	9	1	callee
+0x142f14a6c	Raises a C++ exception	6	1	callee
+0x142f3b05d	installs a shared global handle through a helper, then releases temporary strong and weak references	2	1	callee

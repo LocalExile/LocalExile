@@ -1,0 +1,663 @@
+{
+  "meta": {
+    "subject": "The Maven (MavenBoss / TheCollector) - arena, phase structure, variant transition, brain, map-support role",
+    "build": "3.29.3c",
+    "sources": {
+      "tables": "F:/local exile/data/client.db (1000 decoded client tables)",
+      "ot_files": "F:/LocalExile-RE-Database/Tools/re/out/maven_ggpk/ (ggdump from Content.ggpk)",
+      "code": "F:/LocalExile-RE-Database/data/decomp.db + F:/LocalExile-RE-Database/data/re.db",
+      "existing_protocol_findings": [
+        "Agents/docs/protocol/address-index.md:370",
+        "Agents/docs/protocol/21-hideouts.md:1062"
+      ]
+    },
+    "evidence_classes": ["read-in-build", "read-in-disassembler", "inferred-from-caller", "not-established"],
+    "headline": "The client has no phase sequence for the Maven: her .ot StateMachine is an empty block and no set_state exists in the chain. Phases are a server-side ruleset (Rulesets row 112 MavenBossFightRules), delivered as S->C 0x02c9 sub-id 0 = u8 state + 4x f32."
+  },
+
+  "arena": {
+    "primary": {
+      "evidence": "read-in-build",
+      "worldAreaRow": 1797,
+      "id": "MavenBoss",
+      "name": "Absence of Mercy and Empathy",
+      "act": 11,
+      "areaLevel": 84,
+      "hash16": 32043,
+      "isMapArea": 1,
+      "isUniqueMapArea": 1,
+      "maxLevel": 100,
+      "topologiesKeys": [2530],
+      "topology": {
+        "row": 2530,
+        "id": "MavenHub_alt",
+        "dgrFile": "Metadata/Terrain/EndGame/MapAtlasMaven/Graphs/mapatlas_maven_alt.dgr",
+        "masterTsi": "Metadata/Terrain/EndGame/MapAtlasMaven/master_alt.tsi",
+        "roomSet": "Metadata/Terrain/EndGame/MapAtlasMaven/generate.rs"
+      },
+      "environmentsKey": 1269,
+      "modsKeys": [7490],
+      "tagsKeys": [697],
+      "tagsResolved": ["no_possessed_foe"],
+      "loadingScreens": ["Art/Textures/Interface/LoadingImages/Maven.dds"],
+      "endQuestFlags": [59],
+      "questState": 1911,
+      "bossesMonsterVarietiesKeys": [9018, 9021],
+      "bossesResolved": [
+        "Metadata/Monsters/MavenBoss/TheMaven",
+        "Metadata/Monsters/MavenBoss/MavenBrainBoss"
+      ],
+      "note": "Exactly one WorldAreas row references any of the 17 Metadata/Monsters/MavenBoss/* varieties, by JSON-array parse of Bosses_MonsterVarietiesKeys / Monsters_MonsterVarietiesKeys. Rows 9019, 9020, 9022-9040 appear in no area list."
+    },
+    "hub_not_the_fight": {
+      "evidence": "read-in-build",
+      "worldAreaRow": 1796,
+      "id": "MavenHub",
+      "name": "The Maven's Crucible",
+      "areaLevel": 68,
+      "topologiesKeys": [2529],
+      "topologyDgr": "Metadata/Terrain/EndGame/MapAtlasMaven/Graphs/mapatlas_maven.dgr",
+      "bosses": []
+    },
+    "uber": {
+      "evidence": "read-in-build",
+      "worldAreaRow": 285,
+      "id": "UberMavenVault",
+      "name": "Shiny Reliquary",
+      "areaLevel": 87,
+      "topologiesKeys": [1904],
+      "topologyDgr": "Metadata/Terrain/Leagues/Classic/Graphs/classic_treasury_maven.dgr",
+      "tagsKeys": [61, 221],
+      "tagsResolved": ["indoors_area", "no_leaguestone"],
+      "isUniqueMapArea": 1,
+      "bosses": [],
+      "entry": {
+        "clientStringRow": 5660,
+        "id": "ItemDescriptionVaultKeyMaven",
+        "text": "Travel to the Shiny Reliquary by using this item in a personal Map Device. Can only be used once. While viewing your Atlas, Right-click this item to pinpoint its location."
+      },
+      "quest": {
+        "clientStringRow": 6392,
+        "id": "QuestUberMavenDefeated",
+        "text": "kill The Uber Maven"
+      },
+      "spawningMonster": "not-established"
+    },
+    "mavenFights": {
+      "evidence": "read-in-build",
+      "rows": 11,
+      "doesNotNameArena": true,
+      "comment": "No column of MavenFights resolves to WorldAreas 1797. __col3 (974-983), __col8 (2333/2334) and __col11 (2297-2304, 2348-2350) resolve into neither WorldAreas nor BaseItemTypes. __col9 resolves into WorldAreas but to implausible targets and is treated as unresolved.",
+      "fights": [
+        {"id": "Void1", "witnessesRequired": 4, "areaLevel": 83, "minMapTier": 0, "baseItemType": 4125, "baseItemTypeId": "Metadata/Items/MapFragments/Maven/MavenMapVoid1New", "name": "Maven's Invitation: The Formed", "witnessAreas": [1252, 1254, 1253, 1251], "witnessAreasResolved": ["MapWorldsHydra", "MapWorldsMinotaur", "MapWorldsPhoenix", "MapWorldsChimera"]},
+        {"id": "Void2", "witnessesRequired": 4, "areaLevel": 83, "minMapTier": 0, "baseItemType": 4126, "baseItemTypeId": "Metadata/Items/MapFragments/Maven/MavenMapVoid2New", "name": "Maven's Invitation: The Twisted", "witnessAreas": [1801, 1800, 1798, 1799], "witnessAreasResolved": ["MavenElderGuardian4", "MavenElderGuardian3", "MavenElderGuardian1", "MavenElderGuardian2"]},
+        {"id": "Void3", "witnessesRequired": 4, "areaLevel": 83, "minMapTier": 0, "baseItemType": 4127, "baseItemTypeId": "Metadata/Items/MapFragments/Maven/MavenMapVoid3New", "name": "Maven's Invitation: The Forgotten", "witnessAreas": [462, 460, 459, 461], "witnessAreasResolved": ["Synthesis_MapGuardian4", "Synthesis_MapGuardian2", "Synthesis_MapGuardian1", "Synthesis_MapGuardian3"]},
+        {"id": "Void4", "witnessesRequired": 3, "areaLevel": 83, "minMapTier": 0, "baseItemType": 4128, "baseItemTypeId": "Metadata/Items/MapFragments/Maven/MavenMapVoid4New", "name": "Maven's Invitation: The Remembered", "witnessAreas": [1281, 1282, 1283], "witnessAreasResolved": ["MapWorldsCourtyardOfWasting", "MapWorldsChambersOfImpurity", "MapWorldsTheatreOfLies"]},
+        {"id": "Void5", "witnessesRequired": 5, "areaLevel": 83, "minMapTier": 0, "baseItemType": 4129, "baseItemTypeId": "Metadata/Items/MapFragments/Maven/MavenMapVoid5New", "name": "Maven's Invitation: The Feared", "witnessAreas": [458, 1700, 1306, 1255, 1296], "witnessAreasResolved": ["Synthesis_MapBoss (Cortex)", "AtlasExilesBoss5 (Eye of the Storm)", "MapWorldsMemoryBoss3", "MapWorldsShapersRealm", "MapWorldsElderArena"]},
+        {"id": "Void6", "witnessesRequired": 4, "areaLevel": 83, "minMapTier": 0, "baseItemType": 4130, "baseItemTypeId": "Metadata/Items/MapFragments/Maven/MavenMapVoid6New", "name": "Maven's Invitation: The Elderslayers", "witnessAreas": [1802, 1803, 1804, 1805], "witnessAreasResolved": ["MavenAtlasExile1 (Baran)", "MavenAtlasExile2 (Veritania)", "MavenAtlasExile3 (Al-Hezmin)", "MavenAtlasExile4 (Drox)"]},
+        {"id": "Atlas1", "witnessesRequired": 3, "areaLevel": 73, "minMapTier": 6, "baseItemType": 4131, "baseItemTypeId": "Metadata/Items/MapFragments/Maven/MavenMapAtlas1", "name": "Maven's Invitation: The Atlas", "witnessAreas": []},
+        {"id": "Atlas2", "witnessesRequired": 4, "areaLevel": 75, "minMapTier": 8, "baseItemType": 4132, "baseItemTypeId": "Metadata/Items/MapFragments/Maven/MavenMapAtlas2", "name": "Maven's Invitation: The Atlas", "witnessAreas": []},
+        {"id": "Atlas3", "witnessesRequired": 5, "areaLevel": 78, "minMapTier": 10, "baseItemType": 4133, "baseItemTypeId": "Metadata/Items/MapFragments/Maven/MavenMapAtlas3", "name": "Maven's Invitation: The Atlas", "witnessAreas": []},
+        {"id": "Atlas4", "witnessesRequired": 6, "areaLevel": 80, "minMapTier": 12, "baseItemType": 4134, "baseItemTypeId": "Metadata/Items/MapFragments/Maven/MavenMapAtlas4", "name": "Maven's Invitation: The Atlas", "witnessAreas": []},
+        {"id": "Atlas5", "witnessesRequired": 10, "areaLevel": 83, "minMapTier": 14, "baseItemType": 4136, "baseItemTypeId": "Metadata/Items/MapFragments/Maven/MavenMapAtlas5New", "name": "Maven's Invitation: The Atlas", "witnessAreas": []}
+      ]
+    },
+    "atlasExileBossArenas": {
+      "evidence": "read-in-build",
+      "note": "Conquerors only. No Maven row. The Maven is not one of the four Atlas Exiles in this build.",
+      "rows": [
+        {"conqueror": 0, "worldArea": 1693},
+        {"conqueror": 1, "worldArea": 1695},
+        {"conqueror": 2, "worldArea": 1697},
+        {"conqueror": 3, "worldArea": 1699}
+      ]
+    },
+    "atlasExileInfluence": {
+      "evidence": "read-in-build",
+      "note": "Conquerors only, no Maven row.",
+      "rows": [
+        {"conqueror": 0, "sets": [0, 1, 2, 3]},
+        {"conqueror": 1, "sets": [4, 5, 6, 7]},
+        {"conqueror": 2, "sets": [8, 9, 10, 11]},
+        {"conqueror": 3, "sets": [12, 13, 14, 15]}
+      ]
+    },
+    "shrinkingPlatformAndVoidGround": {
+      "present": true,
+      "evidence": "read-in-build",
+      "rings": [
+        {
+          "file": "metadata/terrain/endgame/mapatlasmaven/objects/mavenplatform_base.ot",
+          "extends": "nothing",
+          "globals": "globals.rings += this;",
+          "serverOnly": true,
+          "positioned": {"object_size": 0, "blocking": false},
+          "sharedState": "forcefield;",
+          "clientEffects": {
+            "forcefield_1": "AddEffectPack('.../Maven/platform_epk/epk/corrupt.epk')",
+            "forcefield_0": "RemoveEffectPack(corrupt.epk); AddEffectPack('.../Maven/platform_epk/epk/uncorrupt.epk')"
+          }
+        },
+        {
+          "file": "metadata/terrain/endgame/mapatlasmaven/objects/mavenplatform_1.ot",
+          "extends": "Metadata/Terrain/EndGame/MapAtlasMaven/Objects/MavenPlatform_Base",
+          "global": "globals.inner_ring = this;",
+          "triggerableBlockage": {"start_blocked": true, "save_as_diff": true},
+          "animatedObject": "Metadata/Terrain/Doodads/EndGame/Maven/MavenPlatform_01.ao",
+          "animations": ["fadein", "fadeout", "idle_01_on", "idle_01_off"],
+          "note": "the only ring that starts closed"
+        },
+        {
+          "file": "metadata/terrain/endgame/mapatlasmaven/objects/mavenplatform_2.ot",
+          "global": "globals.middle_ring = this;",
+          "triggerableBlockage": {"start_blocked": false, "save_as_diff": true},
+          "animatedObject": "Metadata/Terrain/Doodads/EndGame/Maven/MavenPlatform_02.ao"
+        },
+        {
+          "file": "metadata/terrain/endgame/mapatlasmaven/objects/mavenplatform_3.ot",
+          "global": "globals.outer_ring = this;",
+          "triggerableBlockage": null,
+          "animatedObject": "Metadata/Terrain/Doodads/EndGame/Maven/MavenPlatform_03.ao"
+        }
+      ],
+      "voidGround": {
+        "file": "metadata/monsters/thecollector/voidsand.ot",
+        "entireFile": "version 3\nextends \"Metadata/Effects/Spells/ground_effects/VisibleServerGroundEffect\"",
+        "matchingMonsters": [
+          "Metadata/Monsters/MavenBoss/MavenBrainVoidsandDaemon",
+          "Metadata/Monsters/MavenBoss/MavenBrainVoidsandDaemonGauntlet_"
+        ],
+        "dialogueTrigger": {"table": "MavenDialog", "row": 33, "id": "MavenVoidZones"}
+      },
+      "centrePiece": {
+        "file": "metadata/terrain/endgame/mapatlasmaven/objects/mavenbossrushobject.ot",
+        "extends": "nothing",
+        "positioned": {"object_size": 8, "blocking": true, "scale": 175},
+        "serverOnly": true,
+        "animatedObject": "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Maven/CentrePiece/CentrePiece.ao",
+        "targetable": {"required_quest_flag": "IsMapOwner"},
+        "worldDescription": {
+          "title": "MavenBossRushObjectDescriptionTitle -> ClientStrings 5557 = \"The Maven's Challenge\"",
+          "body": "MavenBossRushObjectDescriptionBody -> ClientStrings 5558 = \"Interact to begin the challenge\"",
+          "passivesTitle": "ClientStrings 5559 = \"The Maven's Gift\"",
+          "passivesBody": "ClientStrings 5560 = \"Interact to allocate Atlas passive points\""
+        }
+      },
+      "caveat": "area_topology_transitions is unreliable for these topologies: it names MapBarrows/tomb_* rooms for 2530 and MapCemetary/despair_boss.arm for 2529, neither consistent with master_alt.tsi / master.tsi. Nothing in this report uses it."
+    }
+  },
+
+  "phases": {
+    "clientStateMachineExists": false,
+    "answer": "The phase sequence is a server-side rule. The Maven's own StateMachine block is literally empty, no set_state / set_shared_state exists anywhere in the chain, and the Rulesets row that owns the fight (112 MavenBossFightRules) has empty content columns in the client table.",
+    "mavensOwnStateMachine": {
+      "evidence": "read-in-build",
+      "file": "metadata/monsters/thecollector/thecollectorbase.ot",
+      "raw": "StateMachine {}",
+      "comment": "empty block; the only content in the whole 11720-byte file's state machinery is a define_shared_state string and client-side reaction handlers"
+    },
+    "mavenSharedStateNames": {
+      "evidence": "read-in-build",
+      "file": "metadata/monsters/thecollector/thecollectorbase.ot",
+      "rawDefineSharedState": "\"zoom; pre_emerge_fx=1; recreating; robe;\"",
+      "transitions": 0,
+      "handlers": [
+        "on_state_zoom_1 = { SetCustomCameraSpeed(0.5); CreateCameraZoomNode(0,60,1.5); Delay(10.0,{SetCustomCameraSpeed(0.0);}); }",
+        "create_state_zoom_1 = { CreateCameraZoomNode(0,60,1.5); }",
+        "on_or_create_state_recreating_1 = { AddEffectPack('.../Maven/brain/revive_maven/revive_maven.epk'); }",
+        "on_state_recreating_0 = { RemoveEffectPack('.../Maven/brain/revive_maven/revive_maven.epk'); }",
+        "create_state_pre_emerge_fx_1 = { AddEffectPack('.../Maven/idle_relaxed_01/fx_attachment.epk'); }",
+        "on_exit_state_pre_emerge_fx_1 = { RemoveEffectPack('.../Maven/idle_relaxed_01/fx_attachment.epk'); }",
+        "on_state_robe_1 = { AddAttached('.../attachments/TheCollectorRobe.ao', hip_jntBnd); ... }",
+        "create_state_robe_1 = { AddAttached('.../attachments/TheCollectorRobe.ao', hip_jntBnd); }"
+      ],
+      "interpretation": "all four names are cosmetic (camera zoom, robe attachment, pre-emerge FX) plus 'recreating' whose effect pack is revive_maven.epk"
+    },
+    "brainsSharedStateNames": {
+      "evidence": "read-in-build",
+      "file": "metadata/monsters/mavenboss/mavenbrainboss.ot",
+      "rawDefineSharedState": "\"emerged; life_threshold; bodyfx=1; pause_orbit; fast_turning; shield; despawn; envoy_shield; flappy_bird;\"",
+      "transitions": 3,
+      "handlers": [
+        "on_state_pause_orbit_1 = { StopMoving(); }",
+        "on_or_create_state_fast_turning_1 = { SetAnimatedTurnDuration(0.2); }",
+        "on_or_create_state_fast_turning_0 = { SetAnimatedTurnDuration(2.0); }",
+        "on_state_shield_0/1/2 and create_state_shield_1/2 (client half) -> '.../Maven/brain/beam_shield/BrainBeamShield.ao' + '.../Maven/brain/beam_down_phase/epk/energy_epk.epk'"
+      ],
+      "notable": "life_threshold is declared but has no handler; the 'shield' effect pack path spells beam_down_phase"
+    },
+    "setStateSearch": {
+      "evidence": "read-in-build",
+      "result": "zero hits for set_state or set_shared_state across every extracted .ot in the Maven chain"
+    },
+    "rulesets": {
+      "evidence": "read-in-build",
+      "rows": [
+        {"row": 111, "id": "MavenProvingGroundRules", "col1": [], "col2": []},
+        {"row": 112, "id": "MavenBossFightRules", "col1": [], "col2": []},
+        {"row": 113, "id": "MavenCaptureBossRules", "col1": [], "col2": []}
+      ],
+      "comment": "the ruleset names are in the client; the ruleset contents are not"
+    },
+    "rulesetEventDispatch": {
+      "evidence": "read-in-build",
+      "file": "metadata/monsters/mavenboss/mavenbrainboss.ot",
+      "raw": "Functions { StartRings = { DispatchRulesetEvent( maven_boss_start_rings ); }  StopRings = { DispatchRulesetEvent( maven_boss_stop_rings ); } }",
+      "stringInBinary": {"evidence": "read-in-disassembler", "va": "0x14348aa20", "text": "maven_boss_start_rings", "users": 1}
+    },
+    "stateChannel": {
+      "evidence": "read-in-disassembler",
+      "function": "FUN_141731a60",
+      "va": "0x141731a60",
+      "role": "reader for Rulesets row 112 MavenBossFightRules (VA is the project's existing finding, address-index.md:370)",
+      "wire": "S->C 0x02c9 sub-id 0 = u8 state + 4x f32 LE; sub-id 1 = stop rings; sub-id 2 = start rings (Agents/docs/protocol/21-hideouts.md:1062)",
+      "instanceLayout": {
+        "+0x40": "ring structure object, reset by sub-tag 1 via FUN_141fcf450",
+        "+0x58": "u32 - the state byte from sub-tag 0; forced to 2 by sub-tag 2",
+        "+0x5c": "f32 (sub-tag 0)",
+        "+0x60": "f32 (sub-tag 0)",
+        "+0x64": "f32 (sub-tag 0); set to 0x3d20d97c by sub-tag 2",
+        "+0x68": "f32 (sub-tag 0)",
+        "+0x6c": "f32 - mirror of +0x68; zeroed by sub-tag 2"
+      },
+      "ringStringsMessage": "S->C 0x001e carries \"maven_boss_start_rings\" / \"maven_boss_stop_rings\""
+    },
+    "segmentsAndConditions": {
+      "monsterSegmentsKey": {
+        "9018": null, "9019": null, "9020": null, "9021": null, "9022": null,
+        "evidence": "read-in-build",
+        "note": "MonsterSegments is rig-shape randomisation, not phase segmentation (row 0 'Bandit' = bandit_legs_0Shape1,bandit_legs_0Shape2,... ! bandit_head_0Shape5,...). Absence of a key means no alternate rig shapes, not 'no phases'."
+      },
+      "monsterConditionalEffectPacksKey": {"9018": null, "9019": null, "9020": null, "9021": null, "9022": null, "9026": null, "9027": null, "9028": null, "9029": null},
+      "monsterConditionalEffectPacksRows": ["HeistRedBloodEPK", "HeistRobotNoEmissive", "HeistCultistNoEmissive", "HeistRedBloodAndCultistNoEmissive", "IceSaplingBosses", "BeheehiveBehemothAlive", "TormentedSpiritFadeIn", "RitualAtziri", "SupporterSkeletons"],
+      "monsterConditionsReferencedBy": ["MonsterDeathAchievements.NearbyMonsterConditionsKeys", "MonsterVarieties.MonsterConditionalEffectPacksKey"],
+      "conclusion": "no client-side enrage condition; no conditional effect pack can be the transition trigger"
+    },
+    "arenaPhaseEnum": {
+      "evidence": "read-in-build",
+      "file": "metadata/terrain/endgame/mapatlasmaven/objects/mavenbossrushobject.ot",
+      "raw": "StateMachine { // current_state: 0 = ready to start fight / 1 = hidden, fight active / 2 = finished / 3 = finished but interaction disabled (passives already received)  define_shared_state = \"current_state;\"  on_or_create_state_current_state_1 = { RemoveCollidability(); } ... }",
+      "comment": "the closest thing to a phase enum in the client, and it is the challenge pedestal, not the Maven; it still contains no set_state - the server picks current_state"
+    }
+  },
+
+  "variants": [
+    {
+      "evidence": "read-in-build",
+      "row": 9018,
+      "id": "Metadata/Monsters/MavenBoss/TheMaven",
+      "name": "The Maven",
+      "monsterTypesKey": 2984,
+      "monsterTypesId": "TheMaven",
+      "lifeMultiplier": 1755,
+      "damageMultiplier": 150,
+      "objectSize": 4,
+      "modelSizeMultiplier": 120,
+      "movementSpeed": 40,
+      "attackSpeed": 1500,
+      "bossHealthBar": 1,
+      "ailmentThreshold": 504,
+      "baseMonsterTypeIndex": "Metadata/Monsters/TheCollector/TheCollector",
+      "actFile": "Metadata/Monsters/TheCollector/TheCollector.act",
+      "aoFile": "Metadata/Monsters/TheCollector/TheCollector.ao",
+      "aisFile": "Metadata/Monsters/TheCollector/TheCollector.ais",
+      "tagsKeys": [34, 767, 752, 804, 766, 71, 48, 791, 141, 807, 768, 30, 32, 118],
+      "otFile": "metadata/monsters/thecollector/thecollector.ot",
+      "otSizeBytes": 142,
+      "otExtends": "Metadata/Monsters/TheCollector/TheCollectorBase",
+      "grantedEffectsCount": 20,
+      "grantedEffects": [
+        {"row": 6810, "id": "TeleportMaven", "activeSkill": 1113, "activeSkillId": "teleport", "castTime": 1500},
+        {"row": 6811, "id": "TeleportMavenToCentre", "activeSkill": 1113, "activeSkillId": "teleport", "castTime": 2500},
+        {"row": 11748, "id": "MavenProjectile"},
+        {"row": 11742, "id": "MavenLaserBarrageMoveDaemon1"},
+        {"row": 11743, "id": "MavenLaserBarrageMoveDaemon2"},
+        {"row": 11744, "id": "MavenLaserBarrageMoveDaemon3"},
+        {"row": 11745, "id": "MavenLaserBarrageMoveDaemon4"},
+        {"row": 11746, "id": "MavenLaserBarrageMoveDaemon5"},
+        {"row": 11747, "id": "MavenLaserBarrageMoveDaemon6"},
+        {"row": 11739, "id": "MavenEASLaserBarrage"},
+        {"row": 11736, "id": "MavenMemoryGame", "activeSkill": 1697, "activeSkillId": "maven_memory_game", "actionType": 1100, "castTime": 7500},
+        {"row": 11740, "id": "MavenEASCannon"},
+        {"row": 11741, "id": "MavenEASCircleSlam"},
+        {"row": 11725, "id": "MavenCircleSlam"},
+        {"row": 11749, "id": "MavenCannonColdProjectile"},
+        {"row": 11750, "id": "MavenSuperFireProjectile"},
+        {"row": 11751, "id": "MavenSuperFireProjectileImpact"},
+        {"row": 11761, "id": "MavenCollapseVolatiles", "activeSkill": 1357, "activeSkillId": "execute_geal"},
+        {"row": 11737, "id": "MavenMemoryGame2", "activeSkill": 1697, "activeSkillId": "maven_memory_game"},
+        {"row": 11738, "id": "MavenMemoryGame3", "activeSkill": 1697, "activeSkillId": "maven_memory_game"}
+      ]
+    },
+    {
+      "evidence": "read-in-build",
+      "row": 9019,
+      "id": "Metadata/Monsters/MavenBoss/TheMavenEnraged_",
+      "name": "The Maven",
+      "monsterTypesKey": 2985,
+      "monsterTypesId": "TheMavenEnraged",
+      "lifeMultiplier": 3240,
+      "damageMultiplier": 150,
+      "objectSize": 4,
+      "modelSizeMultiplier": 120,
+      "movementSpeed": 40,
+      "attackSpeed": 1500,
+      "bossHealthBar": 1,
+      "ailmentThreshold": 504,
+      "baseMonsterTypeIndex": "Metadata/Monsters/TheCollector/TheCollectorEnraged",
+      "actFile": "Metadata/Monsters/TheCollector/TheCollector.act",
+      "aoFile": "Metadata/Monsters/TheCollector/TheCollector.ao",
+      "aisFile": "Metadata/Monsters/TheCollector/TheCollector.ais",
+      "tagsKeys": [34, 767, 752, 804, 766, 71, 48, 791, 141, 807, 768, 30, 32, 118],
+      "otFile": "metadata/monsters/thecollector/thecollectorenraged.ot",
+      "otSizeBytes": 142,
+      "otExtends": "Metadata/Monsters/TheCollector/TheCollectorBase",
+      "grantedEffectsCount": 21,
+      "deltaVs9018": [
+        {"row": 11734, "id": "MavenRotatingBeams", "activeSkill": 1696, "activeSkillId": "maven_rotating_beams", "actionType": 1099, "castTime": 1000}
+      ],
+      "lifeRatioVs9018": 1.8466,
+      "inAnyArea": false,
+      "inAnySummonTable": false
+    },
+    {
+      "evidence": "read-in-build",
+      "row": 9020,
+      "id": "Metadata/Monsters/MavenBoss/TheMavenEnragedGauntlet",
+      "name": "The Maven",
+      "monsterTypesKey": 2985,
+      "monsterTypesId": "TheMavenEnraged",
+      "lifeMultiplier": 3240,
+      "bossHealthBar": 1,
+      "baseMonsterTypeIndex": "Metadata/Monsters/TheCollector/TheCollectorEnragedGauntlet",
+      "aisFile": "Metadata/Monsters/TheCollector/TheCollectorEnragedGauntlet.ais",
+      "actFile": "Metadata/Monsters/TheCollector/TheCollector.act",
+      "aoFile": "Metadata/Monsters/TheCollector/TheCollector.ao",
+      "otFile": "metadata/monsters/thecollector/thecollectorenragedgauntlet.ot",
+      "otSizeBytes": 142,
+      "otExtends": "Metadata/Monsters/TheCollector/TheCollectorBase",
+      "grantedEffectsCount": 22,
+      "deltaVs9019": [
+        {"row": 11735, "id": "MavenRotatingBeamsBackwards", "activeSkill": 1696, "activeSkillId": "maven_rotating_beams", "actionType": 1099, "castTime": 1000, "note": "same active skill and action type as MavenRotatingBeams; 'backwards' is a server-side parameter only"}
+      ],
+      "inAnyArea": false,
+      "inAnySummonTable": false
+    },
+    {
+      "evidence": "read-in-build",
+      "row": 9023,
+      "id": "Metadata/Monsters/MavenBoss/MavenBrainOrbitDaemon",
+      "name": "Volatile Core",
+      "monsterTypesKey": 1688,
+      "monsterTypesId": "VolatileCore",
+      "monsterCategory": 2,
+      "grantedEffects": [
+        {"row": 406, "id": "Melee"},
+        {"row": 11757, "id": "MavenBrainOrbitDaemonExplode", "castTime": 1000},
+        {"row": 11758, "id": "MavenBrainOrbitDaemonExplodeEnraged", "castTime": 750},
+        {"row": 11759, "id": "MavenVolatileExplodeNoCast"},
+        {"row": 11760, "id": "MavenVolatileExplodeNoCastPurple"}
+      ],
+      "note": "one entity holds BOTH the normal and the enraged explode - a same-entity state switch, the counter-pattern to the Maven body's variant swap",
+      "inAnyArea": false,
+      "inAnySummonTable": false
+    },
+    {
+      "evidence": "read-in-build",
+      "row": 9024,
+      "id": "Metadata/Monsters/MavenBoss/MavenBrainVoidsandDaemon",
+      "name": "Volatile Core",
+      "monsterCategory": 2,
+      "grantedEffects": [{"row": 8844, "id": "MavenBrainVoidsand"}, {"row": 11755, "id": "MavenBrainDeceleratingProjectileExplode"}],
+      "inAnyArea": false,
+      "inAnySummonTable": false
+    },
+    {
+      "evidence": "read-in-build",
+      "row": 9025,
+      "id": "Metadata/Monsters/MavenBoss/MavenBrainVoidsandDaemonGauntlet_",
+      "name": "Volatile Core",
+      "grantedEffects": [{"row": 8847, "id": "MavenBrainVoidsandGauntlet"}, {"row": 11755, "id": "MavenBrainDeceleratingProjectileExplode"}],
+      "inAnyArea": false,
+      "inAnySummonTable": false
+    },
+    {
+      "evidence": "read-in-build",
+      "row": 9026,
+      "id": "Metadata/Monsters/MavenBoss/TheMavenMap",
+      "name": "The Maven",
+      "role": "map-support (witnessed map boss)",
+      "monsterTypesKey": 2986,
+      "lifeMultiplier": 1200,
+      "movementSpeed": 0,
+      "objectSize": 4,
+      "bossHealthBar": 0,
+      "baseMonsterTypeIndex": "Metadata/Monsters/TheCollector/TheCollectorMap",
+      "actFile": "Metadata/Monsters/TheCollector/TheCollectorMap.act",
+      "otFile": "metadata/monsters/thecollector/thecollectormap.ot",
+      "otHighlights": [
+        "Stats { set_immune_to_cheats = 1 }",
+        "Pathfinding { immobile = true }",
+        "Positioned { blocking = true }",
+        "StateMachine { define_shared_state = \"addepk; removeepk; collision = 1;\"  on_state_collision_0 = { RemoveCollidability(); } }",
+        "client StateMachine handlers call clone.AddEffectPack('.../Maven/buffs/cosmic_double/EPKs/cosmic_double_fadein.epk')",
+        "Preload: preload_buff_visual = \"maven_clone_visual\"; preload_misc_beam MavenMapGuardBeam / MavenMapSpaceVines / MavenMapHealBeam / MavenMapInfusedWeaponBeam"
+      ],
+      "grantedEffects": [
+        {"row": 8215, "id": "EASMavenBossNewMonsterWave", "activeSkill": 1248, "animation": 34, "castTime": 2500},
+        {"row": 8207, "id": "EASMavenBossHeal", "activeSkill": 1130, "animation": 23, "castTime": 2500},
+        {"row": 10617, "id": "MavenMapQuickGuardAlly"},
+        {"row": 9722, "id": "EGMavenMapSpaceVines", "activeSkill": 1357, "animation": 27, "castTime": 2500},
+        {"row": 8214, "id": "EASMavenMapBossDecayBuff", "activeSkill": 1246, "animation": 23, "castTime": 2500},
+        {"row": 3574, "id": "SSMMavenMapChillOrbs"},
+        {"row": 3575, "id": "SSMMavenMapDegenOrbs"},
+        {"row": 3576, "id": "SSMMavenMapVolatileOrbs"},
+        {"row": 3577, "id": "SSMMavenMapBeamOrbs"},
+        {"row": 5901, "id": "FaceLastTarget"},
+        {"row": 11769, "id": "EASMavenMapSpawnClone", "activeSkill": 1247, "animation": 66, "castTime": 2500},
+        {"row": 8216, "id": "EASMavenSpawnKeystoneBoss", "activeSkill": 1249, "animation": 35, "castTime": 2500}
+      ]
+    },
+    {
+      "evidence": "read-in-build",
+      "row": 9028,
+      "id": "Metadata/Monsters/MavenBoss/TheMavenMapSupporter",
+      "name": "The Maven",
+      "role": "map-support (alt variant)",
+      "monsterTypesKey": 2987,
+      "lifeMultiplier": 1200,
+      "movementSpeed": 40,
+      "objectSize": 2,
+      "bossHealthBar": 0,
+      "baseMonsterTypeIndex": "Metadata/Monsters/TheCollector/TheCollectorMapSupporter",
+      "actFile": "Metadata/Monsters/TheCollector/TheCollectorMapSupporter.act",
+      "aoFile": "Metadata/Monsters/TheCollector/TheCollectorSupporter.ao",
+      "otFile": "metadata/monsters/thecollector/thecollectormapsupporter.ot",
+      "otHighlights": ["Stats { set_immune_to_cheats = 1  base_phasing_without_visual = 1 }", "Positioned { blocking = false }", "StateMachine { define_shared_state = \"addepk; removeepk;\" }"],
+      "note": "this is the variant with MovementSpeed 40; TheMavenMap / ...Gauntlet / ...ProvingGrounds are the MovementSpeed-0 ones"
+    },
+    {
+      "evidence": "read-in-build",
+      "row": 9027,
+      "id": "Metadata/Monsters/MavenBoss/TheMavenMapSupporterGauntlet",
+      "monsterTypesKey": 2986,
+      "movementSpeed": 0,
+      "objectSize": 4,
+      "bossHealthBar": 0,
+      "baseMonsterTypeIndex": "Metadata/Monsters/TheCollector/Gauntlet/TheCollectorMapSupporter"
+    },
+    {
+      "evidence": "read-in-build",
+      "row": 9029,
+      "id": "Metadata/Monsters/MavenBoss/TheMavenProvingGrounds",
+      "monsterTypesKey": 2986,
+      "movementSpeed": 0,
+      "objectSize": 4,
+      "bossHealthBar": 0,
+      "aisFile": "Metadata/Monsters/TheCollector/TheCollectorProvingGrounds.ais",
+      "grantedEffectsCount": 11
+    }
+  ],
+
+  "transitionMechanism": {
+    "established": [
+      {"class": "read-in-build", "fact": "9018 and 9019 are different MonsterVarieties rows with different MonsterTypesKey (2984 vs 2985) and different BaseMonsterTypeIndex; a single entity cannot change its MonsterTypesKey, so they are different monsters."},
+      {"class": "read-in-build", "fact": "All three Maven stubs are 142 bytes and extend the same Metadata/Monsters/TheCollector/TheCollectorBase; the .ot layer does not distinguish them at all - the entire difference is the dat row."},
+      {"class": "read-in-build", "fact": "The only granted-effect delta on the enraged Maven is 11734 MavenRotatingBeams, and 11735 MavenRotatingBeamsBackwards (gauntlet) resolves to the SAME ActiveSkill 1696 maven_rotating_beams and same ActionType 1099 - the client cannot tell direction apart."},
+      {"class": "read-in-build", "fact": "Per-entity phase state is one u8 + four floats on Rulesets row 112 (S->C 0x02c9 sub-id 0), with sub-ids 1/2 = stop/start rings."},
+      {"class": "read-in-build", "fact": "The arena rings are cut off by TriggerableBlockage and switch forcefield state; the brain dispatches maven_boss_start_rings / maven_boss_stop_rings."},
+      {"class": "read-in-build", "fact": "9023 MavenBrainOrbitDaemon is granted BOTH 11757 Explode and 11758 ExplodeEnraged - for the daemons the enrage is a same-entity skill switch."},
+      {"class": "read-in-build", "fact": "TheMavenEnraged appears in client.db only in MonsterTypes 2985, MonsterVarieties 9019, and three project-derived tables; no WorldAreas list, no MonsterPacks/MonsterPackEntries, no SummonedSpecificMonsters, no SummonedSpecificMonstersOnDeath."}
+    ],
+    "inferred": [
+      {"class": "inferred-from-caller", "claim": "The brain revives the Maven as the enraged variety for the second half.", "basis": "brain has set_cannot_die = 1 and is immobile; the Maven has a shared state named 'recreating' whose effect pack is '.../Maven/brain/revive_maven/revive_maven.epk'. Asset name plus flags, not an encoded transition."}
+    ],
+    "notEstablished": "Whether 9018 -> 9019 is a kill-and-spawn, an in-place variety swap, or a brain-driven revive. No client row links the two."
+  },
+
+  "brain": {
+    "evidence": "read-in-build",
+    "row": 9021,
+    "id": "Metadata/Monsters/MavenBoss/MavenBrainBoss",
+    "name": "Nucleus of the Maven",
+    "monsterTypesKey": 2988,
+    "monsterTypesId": "MavenBrainBoss",
+    "objectSize": 12,
+    "modelSizeMultiplier": 70,
+    "lifeMultiplier": 3600,
+    "damageMultiplier": 150,
+    "movementSpeed": 40,
+    "bossHealthBar": 0,
+    "baseMonsterTypeIndex": "Metadata/Monsters/MavenBoss/MavenBrainBoss",
+    "actFile": "Metadata/Monsters/MavenBoss/MavenBrainBoss.act",
+    "aoFile": "Metadata/Monsters/ShaperCthulhuBoss/TheCollectorBrain.ao",
+    "aisFile": "Metadata/Monsters/MavenBoss/MavenBrainBoss.ais",
+    "otFile": "metadata/monsters/mavenboss/mavenbrainboss.ot",
+    "otStats": ["set_monster_uses_map_boss_difficulty_scaling = 1", "set_cannot_die = 1", "set_reduce_enemy_elemental_resistance_% = 5"],
+    "otPathfinding": {"immobile": true},
+    "otPositioned": {"force_placement": true, "update_max_entity_size": true},
+    "global": "globals.brain_boss = this;",
+    "mavenGlobal": "globals.maven_boss = this;",
+    "whenUsed": "From area creation, in the fight arena only: WorldAreas 1797 Bosses_MonsterVarietiesKeys = [9018, 9021]. It is not summoned.",
+    "role": "indestructible immobile controller: owns StartRings/StopRings ruleset dispatch and the shield/despawn/envoy_shield/life_threshold shared states while having no health bar",
+    "grantedEffects": [
+      {"row": 11723, "id": "MavenBrainChargeBeam", "activeSkill": 1695, "castTime": 3000},
+      {"row": 11724, "id": "MavenBrainIonCannon", "activeSkill": 1448, "castTime": 6000},
+      {"row": 11726, "id": "MavenBrainBeamBlast", "activeSkill": 1448, "animation": 24, "castTime": 4000},
+      {"row": 11727, "id": "MavenBrainProjectileBlast", "activeSkill": 1246, "animation": 25, "castTime": 3000},
+      {"row": 11728, "id": "MavenBrainLargeProjectileBarrage", "activeSkill": 1247, "animation": 20, "castTime": 8000},
+      {"row": 11729, "id": "MavenBrainSmallProjectileBarrage", "activeSkill": 1433, "animation": 20, "castTime": 4000},
+      {"row": 11730, "id": "MavenBrainProjectileBlastMPS", "activeSkill": 474},
+      {"row": 11731, "id": "MavenBrainLargeProjectileBarrageMPS", "activeSkill": 474},
+      {"row": 11732, "id": "MavenBrainSmallProjectileBarrageMPS", "activeSkill": 474},
+      {"row": 11733, "id": "MavenBrainLargeProjectileImpactGS", "activeSkill": 1242},
+      {"row": 11752, "id": "MavenBrainDeceleratingProjectile", "activeSkill": 1215},
+      {"row": 11756, "id": "MavenBrainProjectileBarrageExplode", "activeSkill": 1242},
+      {"row": 11762, "id": "MavenBrainBeamVolatileExplode", "activeSkill": 1357},
+      {"row": 11763, "id": "MavenBrainIonCannonVolatileExplode", "activeSkill": 1357},
+      {"row": 11753, "id": "MavenBrainDeceleratingProjectile2", "activeSkill": 1215},
+      {"row": 11754, "id": "MavenBrainDeceleratingProjectile3", "activeSkill": 1215}
+    ],
+    "skillOverlapWithMavenBody": 0,
+    "gauntletVariant": {"row": 9022, "id": "Metadata/Monsters/MavenBoss/MavenBrainBossGauntlet_", "identicalSkills": true, "aisFile": "Metadata/Monsters/MavenBoss/MavenBrainBossGauntlet.ais", "inAnyArea": false}
+  },
+
+  "summon_graph": [
+    {"from": "WorldAreas 1797 MavenBoss", "relation": "bosses", "to": "MonsterVarieties 9018 TheMaven", "evidence": "read-in-build", "anchor": "WorldAreas.Bosses_MonsterVarietiesKeys = [9018,9021]"},
+    {"from": "WorldAreas 1797 MavenBoss", "relation": "bosses", "to": "MonsterVarieties 9021 MavenBrainBoss", "evidence": "read-in-build", "anchor": "WorldAreas.Bosses_MonsterVarietiesKeys = [9018,9021]"},
+    {"from": "MonsterVarieties 9021 MavenBrainBoss", "relation": "dispatches-ruleset-event", "to": "maven_boss_start_rings / maven_boss_stop_rings", "evidence": "read-in-build", "anchor": "mavenbrainboss.ot Functions { StartRings = { DispatchRulesetEvent(maven_boss_start_rings); } }"},
+    {"from": "MonsterVarieties 9021 MavenBrainBoss", "relation": "controls", "to": "mavenplatform_1/2/3 rings (globals.inner_ring/middle_ring/outer_ring/rings)", "evidence": "inferred-from-caller", "anchor": "ring ot files register the globals; the ruleset events named start/stop rings are dispatched only by the brain"},
+    {"from": "MonsterVarieties 9018 TheMaven", "relation": "no-edge", "to": "MonsterVarieties 9019 TheMavenEnraged_", "evidence": "not-established", "anchor": "no client table links them"},
+    {"from": "MonsterVarieties 9023 MavenBrainOrbitDaemon", "relation": "grants-both", "to": "11757 MavenBrainOrbitDaemonExplode + 11758 MavenBrainOrbitDaemonExplodeEnraged", "evidence": "read-in-build", "anchor": "MonsterVarieties 9023 GrantedEffectsKeys = [406,11757,11758,11759,11760]"},
+    {"from": "MonsterVarieties 9026/9028 TheMavenMap / TheMavenMapSupporter", "relation": "grants", "to": "3574 SSMMavenMapChillOrbs", "evidence": "read-in-build"},
+    {"from": "3574 SSMMavenMapChillOrbs", "relation": "summons", "to": "MonsterVarieties 9036 TheMavenMapChillOrb", "evidence": "inferred-from-caller", "anchor": "SummonedSpecificMonsters _row 527 Id 544 MonsterVarietiesKey 9036 GameObjectRegisterKey 147; name match only"},
+    {"from": "3575 SSMMavenMapDegenOrbs", "relation": "summons", "to": "MonsterVarieties 9037 TheMavenMapDegenOrb", "evidence": "inferred-from-caller", "anchor": "SummonedSpecificMonsters _row 528 Id 545"},
+    {"from": "3576 SSMMavenMapVolatileOrbs", "relation": "summons", "to": "MonsterVarieties 9038 TheMavenMapVolatileOrb", "evidence": "inferred-from-caller", "anchor": "SummonedSpecificMonsters _row 529 Id 546"},
+    {"from": "3577 SSMMavenMapBeamOrbs", "relation": "summons", "to": "MonsterVarieties 9039 TheMavenMapBeamOrb", "evidence": "inferred-from-caller", "anchor": "SummonedSpecificMonsters _row 530 Id 547"},
+    {"from": "3577 SSMMavenMapBeamOrbs", "relation": "summons", "to": "MonsterVarieties 9040 TheMavenMapBeamOrbSmall", "evidence": "inferred-from-caller", "anchor": "SummonedSpecificMonsters _row 532 Id 549 (GameObjectRegisterKey 147, __col13 20)"},
+    {"from": "unknown", "relation": "no-edge", "to": "MonsterVarieties 9024/9025 MavenBrainVoidsandDaemon(_Gauntlet)", "evidence": "not-established", "anchor": "no area list, no summon row, no on-death row"},
+    {"from": "unknown", "relation": "no-edge", "to": "MonsterVarieties 9023 MavenBrainOrbitDaemon", "evidence": "not-established", "anchor": "no area list, no summon row, no on-death row"}
+  ],
+
+  "summonTableFacts": {
+    "evidence": "read-in-build",
+    "summonedSpecificMonstersRowsForMaven": 5,
+    "gameObjectRegisterKey": 147,
+    "summonEffectPopulated": false,
+    "summonedSpecificMonstersOnDeathRowsForMaven": 0,
+    "gameObjectRegisterTableExists": false,
+    "note": "GameObjectRegisterKey 147 has no table in client.db; neither GameObjectRegister nor MonsterGameObjectRegister exists"
+  },
+
+  "mapSupportRole": {
+    "what": "When the Maven's Beacon is attached at the Map Device, TheMavenMap is placed in a normal map and buffs/protects that map's boss while it is alive; the boss kill is then recorded as witnessed.",
+    "evidence": "read-in-build",
+    "skillKitReadsAs": {
+      "heal": {"skill": "8207 EASMavenBossHeal", "epk": ".../Maven/buffs/heal/beam/heal.epk", "dialogue": "MavenDialog 23 MavenHealSkill"},
+      "guard": {"skill": "10617 MavenMapQuickGuardAlly", "beam": "MavenMapGuardBeam", "dialogue": "MavenDialog 24 MavenGuardSkill"},
+      "infuseWeapons": {"epk": ".../Maven/buffs/infused_weapons/power_up.epk + .../player_debuff.epk", "beam": "MavenMapInfusedWeaponBeam", "dialogue": "MavenDialog 26 MavenSpaceInfuseWeapons"},
+      "spaceVines": {"skill": "9722 EGMavenMapSpaceVines", "beam": "MavenMapSpaceVines", "dialogue": "MavenDialog 25 MavenSpaceVines"},
+      "decayBuff": {"skill": "8214 EASMavenMapBossDecayBuff"},
+      "clone": {"skill": "11769 EASMavenMapSpawnClone", "buffVisual": "maven_clone_visual", "dialogue": "MavenDialog 31 MavenBossClone"},
+      "newWave": {"skill": "8215 EASMavenBossNewMonsterWave"},
+      "keystoneBoss": {"skill": "8216 EASMavenSpawnKeystoneBoss", "dialogue": "MavenDialog 53 MavenKeystoneSummonBosses"},
+      "orbs": {"skills": ["3574 SSMMavenMapChillOrbs", "3575 SSMMavenMapDegenOrbs", "3576 SSMMavenMapVolatileOrbs", "3577 SSMMavenMapBeamOrbs"], "dialogue": ["MavenDialog 27 MavenDamageReductionOrbs", "MavenDialog 29 MavenChasingOrb"]}
+    },
+    "clientStrings": [
+      {"row": 5596, "id": "MapDeviceWindowMavenOptionPopup", "text": "Call the Maven to witness and affect this map's boss encounter."},
+      {"row": 5665, "id": "MapDeviceWindowMavenOptionPopupActive", "text": "The Maven will witness and affect this map's boss encounter. Defeating the boss encounter will allow the Maven to replicate the fight in her own realm."},
+      {"row": 5606, "id": "AtlasMapCollectedNotification", "text": "{0} Completion Witnessed by the Maven"},
+      {"row": 5561, "id": "AtlasPopupMapCollected", "text": "The Maven currently holds a re-creation of this map's Boss."},
+      {"row": 5650, "id": "MapStashWitnessedByMaven", "text": "Witnessed by The Maven"},
+      {"row": 4641, "id": "MavenErrorMapAlreadyCollected", "text": "The Maven has already witnessed this Map's boss encounter"},
+      {"row": 6137, "id": "AtlasProgressPopupMavenInfo", "text": "Defeat Tier {0}+ map bosses while the Maven is present in order to receive her invitation"},
+      {"row": 5593, "id": "AtlasProgressPopupMaven", "text": "Maven Progress: {0}/{1}"},
+      {"row": 4638, "id": "MapDeviceWarningNotEnoughCollectedMapsForMaven", "text": "The Maven has not witnessed enough Map Boss Encounters from {0}. {1}"},
+      {"row": 1993, "id": "MavenPortalsDisabled", "text": "The Maven's power prevents the use of portals."},
+      {"row": 5604, "id": "ItemDisplayMavenVoidAreas", "text": "The Maven must Witness"},
+      {"row": 5611, "id": "MavenEnragedDefeated", "text": "kill The Maven"},
+      {"row": 892, "id": "ItemDescriptionMavenAlteration", "text": "Right-click this item then left-click the Map Device in your Hideout to attach the Maven's Beacon."},
+      {"row": 906, "id": "ItemFunctionMavenAlteration", "text": "Allows you to call the Maven to a map from your Map Device."},
+      {"row": 6257, "id": "AtlasSkillTreePointsCollectedInvitations", "text": "Maven Invitations: {0}/{1}"},
+      {"row": 8258, "id": "MapDeviceSlotUnlock5", "text": "Unlock by completing the Maven's 10 Boss Invitation"}
+    ],
+    "correctionToBrief": "The supporter is present DURING the map boss fight (heal / guard / infuse-weapons / debuff / decay only matter while the boss is alive), and the witness record is written when the boss dies. 'The Maven appearing after the witnessed boss dies' is not supported by any client row read here."
+  },
+
+  "mavenDialogRows": 54,
+  "mavenDialogHighlights": {
+    "evidence": "read-in-build",
+    "rows": [
+      {"row": 1, "id": "MavenBossFightEncounter"},
+      {"row": 2, "id": "MavenBossVictory"},
+      {"row": 4, "id": "MavenPassivesWon"},
+      {"row": 7, "id": "MavenOffAtlasBossEncounter"},
+      {"row": 6, "id": "MavenFirstOffAtlassBossEncounter"},
+      {"row": 9, "id": "MavenOffAtlasBossVictory"},
+      {"row": 18, "id": "MavenWitnessPhaseTransition", "textAudioT1..T5": [9016, 9515, 9897, 10203, 10596], "note": "row name read-in-build; the spoken line is not resolvable because client.db has no TextAudio table"},
+      {"row": 20, "id": "MavenIntroMultiBossArena"},
+      {"row": 21, "id": "MavenOutroMultiBossArena"},
+      {"row": 22, "id": "MavenReleaseBossIntoArena"},
+      {"row": 32, "id": "MavenSpaceCharges"},
+      {"row": 33, "id": "MavenVoidZones", "note": "identical TextAudio ids to row 32 (9129/9687/10023/10321/10656) - one line reused"},
+      {"row": 51, "id": "MavenAllPlayersDead"},
+      {"row": 52, "id": "MavenAllBossesDead"},
+      {"row": 53, "id": "MavenKeystoneSummonBosses"}
+    ]
+  },
+
+  "open_questions": [
+    {"id": "Q1", "question": "What is the phase count, order and trigger of each Maven phase?", "class": "not-established", "why": "No client artefact encodes it: StateMachine on the Maven is {}, and Rulesets row 112 content columns are []."},
+    {"id": "Q2", "question": "What do the four f32 in S->C 0x02c9 sub-id 0 mean, and what is the constant 0x3d20d97c written to +0x64 by sub-tag 2 (start rings)?", "class": "not-established", "why": "FUN_141731a60 stores them at +0x5c/+0x60/+0x64/+0x68 and mirrors +0x68 into +0x6c; no reader of those offsets was located."},
+    {"id": "Q3", "question": "Is 9018 -> 9019 a kill-and-spawn, an in-place variety swap, or a brain-driven revive?", "class": "not-established", "why": "No client row links the two; TheMavenEnraged is in no area list, pack, or summon table."},
+    {"id": "Q4", "question": "Which monster spawns in UberMavenVault (285)?", "class": "not-established", "why": "Area has no Bosses list and no MavenFights row references it; spawn is a ruleset action."},
+    {"id": "Q5", "question": "What is the instance area level of an invitation fight - 84 from WorldAreas.MavenBoss or 73-83 from MavenFights.AreaLevel?", "class": "not-established", "why": "No column binds the two."},
+    {"id": "Q6", "question": "What are MavenFights.__col3 (974-983), __col8 (2333/2334) and __col11 (2297-2304, 2348-2350)?", "class": "not-established", "why": "They resolve into neither WorldAreas nor BaseItemTypes; __col9 resolves into WorldAreas but to implausible targets."},
+    {"id": "Q7", "question": "What does the Maven say on MavenDialog row 18 MavenWitnessPhaseTransition (TextAudio 9016/9515/9897/10203/10596)?", "class": "not-established", "why": "client.db has no TextAudio table."},
+    {"id": "Q8", "question": "Who is the parent of the five SummonedSpecificMonsters orb rows (GameObjectRegisterKey 147)?", "class": "not-established", "why": "No GameObjectRegister / MonsterGameObjectRegister table in client.db; SummonEffect column is empty on all five."},
+    {"id": "Q9", "question": "How do MavenBrainOrbitDaemon (9023) and MavenBrainVoidsandDaemon (9024/9025) come into being?", "class": "not-established", "why": "No area list, no summon row, no on-death row."},
+    {"id": "Q10", "question": "What do effect.EASMavenBossNewMonsterWave and effect.EASMavenSpawnKeystoneBoss actually spawn?", "class": "not-established", "why": "Named skills with no implemented-by code anchor in re.db, and the summon tables record no edge."},
+    {"id": "Q11", "question": "What is the arena's room graph?", "class": "not-established", "why": "area_topology_transitions is unreliable here: it names MapBarrows/tomb_* rooms for topology 2530 and MapCemetary/despair_boss.arm for 2529, neither consistent with master_alt.tsi / master.tsi."},
+    {"id": "Q12", "question": "Is the Maven one of the four Atlas Exiles?", "class": "not-established", "answer": "No - recorded as a deliberate negative. AtlasExileBossArenas (4 rows) and AtlasExileInfluence (4 rows) are Conqueror-only and have no Maven row."}
+  ]
+}

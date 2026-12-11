@@ -1,0 +1,401 @@
+va	size	lines	callers	callees	literals	named_callees	named_callers	vslots	reachable	literal	slot
+0x142cf3830	61	45	1	3		Frees memory			yes		
+0x142cf3d2c	62	31	3	0					yes		
+0x142cf52f0	121	32	1	0					yes		
+0x142cf5684	121	32	1	0					yes		
+0x142cf5c5c	106	43	2	0					yes		
+0x142cf8870	120	46	2	0			CRT narrow format conversion dispatcher with sign and radix prefixes, field padding and wide-text conversion; printf conversion dispatcher: emits sign/radix prefixes, space or zero padding, and narrow or wide text		yes		
+0x142cf88e8	121	62	2	1			wide printf conversion dispatcher: selects conversion type, prefixes sign/base and emits width padding; wide printf conversion emitter: dispatches type, writes sign/base prefix, and applies field padding		yes		
+0x142cf917c	117	33	1	1					yes		
+0x142cf9200	118	20	24	3			'e+000' copies memory; CRT narrow format parser: handles flags, dynamic width and precision, conversions and bounded byte output; CRT narrow printf state machine: parses flags, width, precision and dispatches conversions to a byte sink		yes		
+0x142cfa2dc	67	34	1	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; Reads the CRT errno	Reads the CRT errno		yes		
+0x142cfa5e8	85	28	1	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; Reads the CRT errno			yes		
+0x142cfa760	17	14	20	0			'Set-Cookie:' frees the CRT block; DoH request setup: encodes hostname labels and query type, configures the transfer and completion callback; Frees the CRT block		yes		
+0x142cfa7d0	71	36	1	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			yes		
+0x142cfa818	11	12	20	0			Frees memory; Reads the CRT errno; Secure CRT read wrapper: validates arguments, locks stream, calls unlocked read and unlocks		yes		
+0x142cfa824	11	12	34	0			Frees memory; Reads the CRT errno; Secure CRT read wrapper: validates arguments, locks stream, calls unlocked read and unlocks		yes		
+0x142cfa830	51	15	14	2		Frees memory	'bad locale name' frees the CRT block; Normalizes locale-aware decimal and hexadecimal floating fields into a narrow buffer; Normalizes wide floating-point input into a narrow token and validates locale grouping		yes		
+0x142cfa864	63	36	1	3					yes		
+0x142cfa8a4	126	20	1	3		Copies memory; MSVC CRT: LC_COLLATE and LC_CTYPE category reader for the current locale			yes		
+0x142cfac64	75	29	2	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			yes		
+0x142cfacb0	61	43	1	3		Frees memory			yes		
+0x142cfb0b4	88	28	4	5		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; Reads the CRT errno	Reads the CRT errno		yes		
+0x142cfb204	53	24	2	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			yes		
+0x142cfb49c	29	17	5	1		Secure CRT read wrapper: validates arguments, locks stream, calls unlocked read and unlocks	'sha256//' frees the CRT block; Acquires Schannel outbound credentials from certificate, protocol and cipher settings; Bulk byte reader: drains buffered spans, then uses slot +0x38 or external reads capped at 0xfff bytes		yes		
+0x142cfb564	63	20	1	3		Reads the CRT errno			yes		
+0x142cfb888	56	33	1	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Steam init: RestartAppIfNecessary, fossilize and GL shader-cache env vars, SteamAPI_Init, logs failure		yes		
+0x142cfbc44	106	28	1	3		Frees memory			yes		
+0x142cfbcb0	76	22	1	2					yes		
+0x142cfbe58	8	12	1	0					yes		
+0x142cfc01c	71	36	55	3		CRT report-fault helper: captures and unwinds context, then calls UnhandledExceptionFilter	'Visual C++ CRT: Not enough memory to complete call to strerror.' frees memory; 'e+000' copies memory; 'utf8' handler		yes		
+0x142cfc064	21	9	5	0			'number is too big' raises a C++ exception; Reads the CRT errno		yes		
+0x142cfc084	25	18	6	1					yes		
+0x142cfc0a0	19	9	5	0			'number is too big' raises a C++ exception; Detaches the callback; Opens the thread-safe static init		yes		
+0x142cfc0b4	46	25	12	1		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Elapsed timestamp to localized single-unit age text with singular/plural selection and nonpast fallback; Fetches a caption; Format a time difference with at most two nonzero duration components		yes		
+0x142cfc3e0	72	30	2	2					yes		
+0x142cfc430	93	24	6	0			Wide strftime directive expander with locale names, recursive composite formats, ISO weeks and time zones		yes		
+0x142cfe4b0	30	11	1	1		Wide strftime directive expander with locale names, recursive composite formats, ISO weeks and time zones	Raises the invalid-parameter failure		yes		
+0x142cfe65c	26	10	3	1		Wide strftime directive expander with locale names, recursive composite formats, ISO weeks and time zones	Tests the tree ancestry; uses the Realms table (113 calls); uses the Realms table (120 calls)		yes		
+0x142cfe678	44	21	9	0			'UTF-8' handler; Allocates aligned memory; Collects row labels and tags duplicated names with a numbered range		yes		
+0x142d00658	67	28	1	0			Reads the CRT errno		yes		
+0x142d0069c	74	28	1	0					yes		
+0x142d006e8	67	28	1	0			Reads the CRT errno		yes		
+0x142d0072c	74	28	1	0	NAN); nan)				yes	yes	
+0x142d00ac8	56	14	1	1	__crt_strtox::floating_point_value::as_double; _is_double; minkernel\\crts\\ucrt\\inc\\corecrt_internal_strtox.h		Converts decimal significands into IEEE-754 floating-point values		yes	yes	
+0x142d00b04	56	14	1	1	!_is_double; __crt_strtox::floating_point_value::as_float; minkernel\\crts\\ucrt\\inc\\corecrt_internal_strtox.h		Converts decimal significands into IEEE-754 floating-point values		yes	yes	
+0x142d033dc	118	28	6	2		Runs the stack cookie check	CRT narrow-character 64-bit integer parser with radix detection, sign handling and overflow saturation; Narrow decimal/hex floating-literal scanner with locale radix and exponent; Narrow floating-point lexer: sign, decimal/hex significand digits, locale radix and signed exponent		yes		
+0x142d034dc	8	10	8	1		Reads the CRT errno	Parse localized monetary field into a double with status flags; Parse localized monetary input into a double with status flags; Reads the CRT errno		yes		
+0x142d034e4	8	10	6	1		Reads the CRT errno	'invalid stof argument' attaches the object to the table cache; 'invalid stof argument' raises the invalid-parameter failure; Animation definition parser: dispatches named directives and timed event entries		yes		
+0x142d034ec	8	10	1	1		Reads the CRT errno			yes		
+0x142d034f4	8	10	5	1		Reads the CRT errno	'stof argument out of range' toggles the element's visibility; Parses wide control text as a float into +0x2f4, using 1.0 for empty input; UTF-16 tokenizer building nested token groups		yes		
+0x142d034fc	69	36	3	0			CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails		yes		
+0x142d03544	71	28	15	2		Frees memory	CRT unlocked file-descriptor read with lookahead and UTF-16 console CRLF/control-Z translation; CRT wide-path file open: decodes sharing options, calls CreateFileW, and fills the file-descriptor table; Frees memory		yes		
+0x142d0358c	34	16	3	1					yes		
+0x142d035b0	32	23	14	1		Frees memory	CRT signal: install or query a handler using global or per-thread action tables; CRT unlocked file-descriptor read with lookahead and UTF-16 console CRLF/control-Z translation; CRT wide-path file open: decodes sharing options, calls CreateFileW, and fills the file-descriptor table		yes		
+0x142d035f0	48	32	3	0			CRT narrow-character 64-bit integer parser with radix detection, sign handling and overflow saturation; wide-string 64-bit integer parser with radix autodetection and overflow checks		yes		
+0x142d0507c	101	26	16	1			DoFBlur render pass with normalized weights and directional sample offsets; FSR3 upscaler initializer: builds Lanczos LUT and creates named depth, luma, history and accumulation resources; Grid cursor movement applier: maps a drag delta to a tile cell and moves the hover indicator onto the hovered grid item		yes		
+0x142d0537c	7	10	2	1		MSVC CRT: LC_COLLATE and LC_CTYPE category reader for the current locale	':Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday' frees the CRT block		yes		
+0x142d054c8	7	10	2	1		MSVC CRT: LC_COLLATE and LC_CTYPE category reader for the current locale	':Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday' frees the CRT block		yes		
+0x142d05630	30	11	1	1		CRT unlocked file-descriptor read with lookahead and UTF-16 console CRLF/control-Z translation	'ios_base::badbit set' raises a C++ exception		yes		
+0x142d057bc	26	10	2	1		CRT unlocked file-descriptor read with lookahead and UTF-16 console CRLF/control-Z translation	AWS SigV4 request signer: derives the signing key and stores the HMAC-SHA256 Authorization header; Reads the ClientStrings row		yes		
+0x142d05fc0	42	22	12	1		Reads the CRT errno	'0123456789abcdefghijklmnopqrstuvwxyz' reads the CRT errno; Builds the byte buffer; Daily deal JSON reader: skips expired and unchanged-price entries, validates fields and appends parsed deals		yes		
+0x142d05fec	42	22	5	1		Reads the CRT errno	MSVC STL: CRT invalid parameter; Shader platform define: upper-cases the two-letter API tag and snprintfs 'PLATFORM_%s' into the shader define set; Shader preamble generator: emits platform/target macros, compute group defaults and pixel output semantics		yes		
+0x142d06104	56	28	1	3					yes		
+0x142d062d0	49	19	1	5		MSVC CRT: managed process exit that calls mscoree.dll CorExitProcess			yes		
+0x142d06304	48	21	1	1					yes		
+0x142d063a4	8	10	1	0					yes		
+0x142d063ac	16	44	1	0					yes		
+0x142d063bc	13	15	1	1					yes		
+0x142d063cc	12	10	4	1					yes		
+0x142d063d8	61	17	1	1					yes		
+0x142d06418	10	10	2	1					yes		
+0x142d06424	44	23	1	1		Frees memory	'327984' raises the invalid-parameter failure		yes		
+0x142d06450	41	18	50	3		Frees memory	0x130-byte context teardown: sets byte +0, increments +0xa8 under mutex and frees +0x118 storage; 0x14-byte record small-vector reserve: doubles capacity and copies five-u32 elements; 0xa0-byte state-block disposal: resets shared status and destroys two inline-or-heap callable holders		yes		
+0x142d0647c	69	33	1	2					yes		
+0x142d06560	60	28	1	0			CRT signal: install or query a handler using global or per-thread action tables		yes		
+0x142d0659c	46	21	1	1					yes		
+0x142d065cc	29	15	1	0					yes		
+0x142d06a60	125	44	52	0			'0123456789abcdefABCDEF:.' runs the stack cookie check; 'Included max number of cookies (%zu) in request!' frees the CRT block; 'Invalid IPv6 address format' frees the CRT block		yes		
+0x142d06ae0	95	24	4	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	CRT unlocked file-descriptor read with lookahead and UTF-16 console CRLF/control-Z translation		yes		
+0x142d06b40	38	26	26	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Copies memory; Frees memory; Frees the CRT block		yes		
+0x142d06b68	62	15	1	0					yes		
+0x142d07918	119	40	1	0					yes		
+0x142d07990	119	40	1	0					yes		
+0x142d08404	83	31	4	1					yes		
+0x142d08458	98	32	3	0			Narrow decimal/hex floating-literal scanner with locale radix and exponent		yes		
+0x142d08934	110	41	1	4		Reads the CRT errno			yes		
+0x142d091dc	120	49	2	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			yes		
+0x142d09378	61	30	1	3					yes		
+0x142d09654	76	31	5	2		MSVC CRT: eagerly loads the locale API set from AreFileApisANSI to LocaleNameToLCID	Add selected C locale categories and retain the resolved locale name; uses the ClientStrings table (48 calls)		yes		
+0x142d09920	58	19	1	1		Runs the stack cookie check			yes		
+0x142d09b60	7	10	2	1			wide-string uppercase in place, then move into the destination and empty the source		yes		
+0x142d09df0	75	32	2	4		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure; CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; Frees memory; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			yes		
+0x142d09e3c	72	27	1	2		Reads the CRT errno			yes		
+0x142d09e8c	112	27	1	0			Generic in-place quicksort with median-of-three partitioning and selection sort for partitions of at most eight elements		yes		
+0x142d0a228	76	37	2	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; MSVC CRT: SystemFunction036 RtlGenRandom wrapper	'Art/2DArt/UIImages/InGame/Delve/MapBiomes/' releases the UI asset		yes		
+0x142d0a59c	101	43	19	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	DXGI adapter enumerator: logs 'Enumerated adapter: ' and appends ' (#%d)' when adapter names collide; FSR3 resource naming: wcscpy_s of the FSR3-RCAS / FSR3-PREPARE-INPUTS / FSR3-ACCUMULATE pass names; Fills memory		yes		
+0x142d0a94c	127	44	20	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; thunk to CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure	D3D12: fills memory; D3D12: frees aligned memory; DXGI: frees aligned memory		yes		
+0x142d0a9cc	87	20	1	3		Reads the CRT errno	Pixel format converter for 16-byte float pixels and selected output formats		yes		
+0x142d0b004	107	22	1	4					yes		
+0x142d0b498	85	31	2	0					yes		
+0x142d0b62c	43	26	2	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			yes		
+0x142d0b7f0	11	10	1	1		Reads the CRT errno			yes		
+0x142d0b7fc	106	27	1	2			'Visual C++ CRT: Not enough memory to complete call to strerror.' frees memory		yes		
+0x142d0c348	95	32	1	5		Frees memory; MSVC CRT: RoUninitialize wrapper			yes		
+0x142d0c3ac	97	21	1	3		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails	Reads the CRT errno		yes		
+0x142d0c4e4	10	14	1	1					yes		
+0x142d0c4f0	9	10	1	1			Builds the float pair		yes		
+0x142d0cb9c	99	35	2	2		MSVC CRT current-drive query: reads GetCurrentDirectoryW and returns the uppercase drive letter minus 64	Reads the CRT errno		yes		
+0x142d0cfa0	62	33	2	0			Reads the CRT errno		yes		
+0x142d0cfe0	70	28	11	4		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; Reads the CRT errno	'utf-8' handler; Runs the stack cookie check		yes		
+0x142d0d2c4	8	9	2	0			reads the CRT errno for an unrecognised error code		yes		
+0x142d0d2cc	8	9	2	0			reads the CRT errno for an unrecognised error code		yes		
+0x142d0d2d4	61	43	1	3					yes		
+0x142d0e260	103	36	29	0			'ValueNames' raises a C++ exception; Acquires Schannel outbound credentials from certificate, protocol and cipher settings; Crypto++: RSA public key ASN.1 decode: reads Modulus and PublicExponent to build the key		yes		
+0x142d0eb4c	35	19	1	1		Reads the CRT errno			yes		
+0x142d0ec8c	50	22	1	1		Reads the CRT errno			yes		
+0x142d0f0b0	50	22	1	1		Reads the CRT errno			yes		
+0x142d0f51c	25	18	30	0			CRT signal: install or query a handler using global or per-thread action tables; Frees memory; Reads the CRT errno		yes		
+0x142d0f538	55	25	1	1					yes		
+0x142d0f570	25	17	44	0			CRT signal: install or query a handler using global or per-thread action tables; Frees memory; Reads the CRT errno		yes		
+0x142d0f58c	27	18	1	1		MSVC CRT: eagerly loads the locale API set from AreFileApisANSI to LocaleNameToLCID	??0_Lockit@std@@QEAA@H@Z		yes		
+0x142d0f5a8	14	12	1	0			??1_Lockit@std@@QEAA@XZ		yes		
+0x142d0f5b8	47	20	11	2		Frees memory	Reads the CRT errno		yes		
+0x142d0f5e8	47	20	5	2		Frees memory	Initialize CRT time-zone offsets, daylight state and narrow and wide names from Windows system settings		yes		
+0x142d0f618	47	20	3	2		Frees memory	Compares memory; locale sort-key transform: queries required size and writes only when the byte-range output fits		yes		
+0x142d0f648	50	20	10	2		Frees memory	Compares memory; Reads the CRT errno; Wide-range locale transform: generates sort-key bytes and widens them into the output range		yes		
+0x142d0f67c	47	20	1	2		Frees memory			yes		
+0x142d0fd94	8	12	1	0					yes		
+0x142d0fd9c	57	18	3	2			CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure		yes		
+0x142d0fdd8	52	22	1	2					yes		
+0x142d0fe0c	89	25	1	2			mutex-protected callback exchange: stores the new callback, selects a null-or-thunk target and returns the old callback		yes		
+0x142d0fe68	21	23	4	0			CRT multibyte string comparison: convert both inputs to UTF-16 and compare with locale collation; CRT narrow locale comparison: converts both byte strings to UTF-16 and forwards to CompareStringEx		yes		
+0x142d101c4	93	23	2	2		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails	Frees memory		yes		
+0x142d103ac	115	37	1	4		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; Frees memory; MSVC CRT: LC_COLLATE and LC_CTYPE category reader for the current locale			yes		
+0x142d10420	110	36	1	3		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; Frees memory; wide environment-block copy: duplicates the double-NUL Windows block into CRT heap storage			yes		
+0x142d106bc	65	28	5	1		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails	Frees memory		yes		
+0x142d1089c	26	18	1	1					yes		
+0x142d108b8	26	18	1	1					yes		
+0x142d108d4	59	22	1	2		Frees memory			yes		
+0x142d10910	59	27	2	2		Frees memory			yes		
+0x142d1094c	67	13	1	3					yes		
+0x142d10998	59	30	1	3		Frees memory			yes		
+0x142d109d4	59	43	1	3		Frees memory			yes		
+0x142d10ce0	15	10	1	1					yes		
+0x142d10cf0	67	22	1	1					yes		
+0x142d10d34	39	25	2	0					yes		
+0x142d10d5c	72	29	2	1					yes		
+0x142d10ed0	19	10	1	1					yes		
+0x142d10ee4	53	27	1	2					yes		
+0x142d10f1c	7	9	2	0			Reads the CRT errno		yes		
+0x142d10f24	7	10	1	0					yes		
+0x142d10f2c	29	15	4	0			Runs the stack cookie check		yes		
+0x142d10f4c	8	12	1	0					yes		
+0x142d10f54	56	25	2	0					yes		
+0x142d10f8c	37	15	1	0					yes		
+0x142d10fb4	112	50	1	2					yes		
+0x142d11024	65	19	2	1					yes		
+0x142d11068	71	21	1	1					yes		
+0x142d110b0	47	22	2	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			yes		
+0x142d110e0	61	29	1	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			yes		
+0x142d1133c	110	35	1	3					yes		
+0x142d113ac	41	27	1	1		Frees memory	Reads the CRT errno		yes		
+0x142d11468	118	20	1	2		Reads the CRT errno	Wide locale expansion: C fast path, cached names and UTF-8 code-page fallback		yes		
+0x142d11564	12	15	1	0					yes		
+0x142d117ac	105	39	1	3		CRT invalid-parameter handling without diagnostic information; Frees memory; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			yes		
+0x142d11d58	100	30	2	2		Reads the CRT errno	MSVC CRT: LC_COLLATE and LC_CTYPE category reader for the current locale		yes		
+0x142d12838	70	24	1	2		Reads the CRT errno	Fills memory		yes		
+0x142d12a90	105	26	3	1					yes		
+0x142d12afc	7	9	3	0			CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure		yes		
+0x142d12b04	43	24	1	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback			yes		
+0x142d12b30	8	9	1	0					yes		
+0x142d148f4	119	27	1	3					yes		
+0x142d14cb8	95	43	13	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	'e+000' copies memory; Converts binary64 to a bounded decimal digit string with sign and decimal exponent; Frees memory		yes		
+0x142d14f0c	121	32	2	3					yes		
+0x142d15110	63	30	1	2					yes		
+0x142d15150	61	28	1	3			Frees memory		yes		
+0x142d15190	69	29	1	3					yes		
+0x142d151d8	95	40	1	3		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails	Frees memory		yes		
+0x142d15420	103	29	2	3		Frees memory			yes		
+0x142d157c4	34	20	1	1					yes		
+0x142d15a5c	117	35	32	4		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	'Visual C++ CRT: Not enough memory to complete call to strerror.' frees memory; CRT monetary locale initialization: query currency fields, normalize grouping and replace refcounted lconv; Frees memory		yes		
+0x142d15b5c	49	20	14	1					yes		
+0x142d15b90	53	16	1	1					yes		
+0x142d15bc8	49	15	1	1					yes		
+0x142d15bfc	53	16	1	1					yes		
+0x142d15d90	86	32	3	3		Frees memory	Reads the CRT errno		yes		
+0x142d15de8	28	23	5	0			Frees memory; Reads the CRT errno		yes		
+0x142d15ef0	64	24	3	1		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails	Frees memory		yes		
+0x142d16180	108	35	10	1			parses wide decimal or hexadecimal floating-point text into sign, mantissa digits, and exponent; standard wide character whitespace classification; wide-character 32-bit integer parser: base 0 or 2–36, Unicode decimal digits, signed and unsigned saturation		yes		
+0x142d161ec	107	37	6	2		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails	Reads the CRT errno		yes		
+0x142d17384	24	9	1	0					yes		
+0x142d1739c	70	35	3	3			MSVC CRT: LC_COLLATE and LC_CTYPE category reader for the current locale		yes		
+0x142d174ac	60	21	4	1			Frees memory		yes		
+0x142d17838	121	36	1	3			MSVC CRT: EnumSystemLocalesEx wrapper		yes		
+0x142d185b8	67	37	2	0			Runs the stack cookie check		yes		
+0x142d18af0	5	9	1	0					yes		
+0x142d18af8	39	16	1	1			Runs the stack cookie check		yes		
+0x142d18e30	42	16	1	1			Runs the stack cookie check		yes		
+0x142d18e5c	46	25	6	1		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Runs the stack cookie check		yes		
+0x142d1908c	56	18	1	0					yes		
+0x142d190c4	116	31	2	0			Reads the CRT errno		yes		
+0x142d19138	29	18	1	2					yes		
+0x142d19158	73	25	8	2			Reads the CRT errno; Runs the stack cookie check		yes		
+0x142d191d4	31	18	9	2			'Ccoshf' handler; 'Csinhf' handler; 'acosf' handler		yes		
+0x142d191f4	17	17	1	1					yes		
+0x142d19208	90	33	9	0			CRT multibyte character classification: converts to UTF-16 and calls GetStringTypeW; CRT multibyte string comparison: convert both inputs to UTF-16 and compare with locale collation; Frees memory		yes		
+0x142d19c90	73	24	2	0					yes		
+0x142d19d90	122	41	1	6		CRT heap allocator: uses HeapAlloc, treats zero size as one byte and stores error 12 on failure; CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	MSVC CRT _recalloc_base: checks count multiplication, reallocates, and zeroes newly added bytes		yes		
+0x142d19e5c	8	9	2	0			Initialize CRT time-zone offsets, daylight state and narrow and wide names from Windows system settings		yes		
+0x142d19e64	8	9	1	0			Initialize CRT time-zone offsets, daylight state and narrow and wide names from Windows system settings		yes		
+0x142d19e6c	8	9	2	0			Initialize CRT time-zone offsets, daylight state and narrow and wide names from Windows system settings		yes		
+0x142d19e74	8	9	2	0			Initialize CRT time-zone offsets, daylight state and narrow and wide names from Windows system settings		yes		
+0x142d19e7c	8	9	3	0			Initialize CRT time-zone offsets, daylight state and narrow and wide names from Windows system settings; Wide strftime directive expander with locale names, recursive composite formats, ISO weeks and time zones		yes		
+0x142d19e84	47	22	5	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Initialize CRT time-zone offsets, daylight state and narrow and wide names from Windows system settings		yes		
+0x142d19eb4	47	22	6	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Generic in-place quicksort with median-of-three partitioning and selection sort for partitions of at most eight elements; Initialize CRT time-zone offsets, daylight state and narrow and wide names from Windows system settings; Wide strftime directive expander with locale names, recursive composite formats, ISO weeks and time zones		yes		
+0x142d19ee4	47	22	6	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Generic in-place quicksort with median-of-three partitioning and selection sort for partitions of at most eight elements; Initialize CRT time-zone offsets, daylight state and narrow and wide names from Windows system settings; Wide strftime directive expander with locale names, recursive composite formats, ISO weeks and time zones		yes		
+0x142d1a9f8	127	17	1	3		Reads the CRT errno	Initialize CRT time-zone offsets, daylight state and narrow and wide names from Windows system settings		yes		
+0x142d1aa78	64	25	4	3		Frees memory	Generic in-place quicksort with median-of-three partitioning and selection sort for partitions of at most eight elements; Wide strftime directive expander with locale names, recursive composite formats, ISO weeks and time zones		yes		
+0x142d1aab8	48	20	2	3					yes		
+0x142d1abf0	20	18	4	2			Decimal digit formatter: pads to precision, rounds digits, and adjusts the decimal position on carry; Pack binary significand, exponent and sign into float or double, with rounding and range status		yes		
+0x142d1afbc	39	22	1	3			Frees memory		yes		
+0x142d1afe4	81	30	1	1		MSVC CRT: AppPolicyGetThreadInitializationType wrapper			yes		
+0x142d1b038	60	21	1	1		MSVC CRT: AppPolicyGetProcessTerminationMethod wrapper			yes		
+0x142d1b384	57	26	1	2		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	MSVC CRT _recalloc_base: checks count multiplication, reallocates, and zeroes newly added bytes		yes		
+0x142d1b3c0	52	12	1	0					yes		
+0x142d1b52c	67	22	1	1		Runs the stack cookie check			yes		
+0x142d1b948	113	37	2	4		MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Frees the CRT block		yes		
+0x142d1bc2c	52	33	2	0			Frees the CRT block; UCRT locale: reads the LC_COLLATE and LC_CTYPE category data for the current locale		yes		
+0x142d1bd08	80	24	1	2		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails			yes		
+0x142d1be00	39	19	7	0			Reads the CRT errno		yes		
+0x142d1bee8	39	19	15	0			Reads the CRT errno		yes		
+0x142d1c10c	117	32	5	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Frees memory; Reads the CRT errno		yes		
+0x142d1d730	125	35	2	3					yes		
+0x142d1dd58	96	25	4	2		Frees memory	Frees memory		yes		
+0x142d1ddb8	28	13	2	2		Frees memory			yes		
+0x142d1e094	115	27	1	1					yes		
+0x142d1e108	18	17	2	1					yes		
+0x142d1e444	70	19	1	1					yes		
+0x142d1ebe4	108	31	2	1		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails	Frees memory		yes		
+0x142d1ef34	50	15	1	1		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails	Frees memory		yes		
+0x142d1f550	63	34	3	0			Fills memory; UCRT locale: reads the LC_COLLATE and LC_CTYPE category data for the current locale; __lc_wcstolc: parses a wide locale into language, country, and codepage fields		yes		
+0x142d1f794	39	25	1	0					yes		
+0x142d1f7bc	54	19	1	2		CRT heap free: skips null pointers and stores the mapped Windows error when HeapFree fails; Frees memory	Frees memory		yes		
+0x142d1f7f4	37	25	2	0			Frees memory		yes		
+0x142d1f8c4	109	28	3	5		Frees memory	Reads the CRT errno		yes		
+0x142d1f934	101	31	3	3		Frees memory			yes		
+0x142d20050	99	25	1	3		MSVC CRT: GetLocaleInfoEx wrapper with the wide locale fallback; MSVC __security_check_cookie: verifies the stack cookie and its zero high word			yes		
+0x142d20958	79	35	3	0			Runs the stack cookie check		yes		
+0x142d20b04	127	40	1	1					yes		
+0x142d20e04	59	27	1	2		'CONOUT$' handler			yes		
+0x142d20e40	75	36	5	0			Reads the CRT errno		yes		
+0x142d20e8c	70	28	3	4		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; Reads the CRT errno	'UTF-8' handler		yes		
+0x142d21024	73	31	1	0					yes		
+0x142d21070	79	28	1	4		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; Reads the CRT errno	'UTF-8' handler		yes		
+0x142d21170	101	28	2	3			Runs the stack cookie check		yes		
+0x142d214f0	25	14	5	0					yes		
+0x142d2150c	15	14	12	0			'Ccoshf' handler; 'Csinhf' handler; 'acosf' handler		yes		
+0x142d22a90	16	14	6	0					yes		
+0x142d22aa0	10	10	7	0					yes		
+0x142d22aaa	20	15	2	0					yes		
+0x142d22ae0	79	28	2	4		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; Reads the CRT errno			yes		
+0x142d22c20	21	29	1	1		Reads the CRT errno			yes		
+0x142d22ed8	65	25	2	2			Reads the CRT errno		yes		
+0x142d22f1c	121	27	1	4			Reads the CRT errno		yes		
+0x142d22f98	9	9	1	0					yes		
+0x142d23088	11	14	3	0			Reads the CRT errno		yes		
+0x142d23094	85	13	3	0					yes		
+0x142d23228	116	20	2	0					yes		
+0x142d23434	8	10	3	0			Runs the stack cookie check		yes		
+0x142d2343c	20	12	3	0			Runs the stack cookie check		yes		
+0x142d23900	39	10	1	1		Frees the CRT block	Frees the CRT block		yes		
+0x142d23928	8	10	1	1		Reads the CRT errno			yes		
+0x142d23ab0	105	38	1	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback; Reads the CRT errno			yes		
+0x142d23b1c	32	22	2	1			'utf8' handler		yes		
+0x142d23b3c	53	29	2	0			'utf-8' handler		yes		
+0x142d23b74	82	18	1	1	CONOUT$				yes	yes	
+0x142d23ca4	99	39	1	3		CRT invalid-parameter handling without diagnostic information; MSVC CRT __doserrno: returns the per-thread DOS error slot, with a static fallback	Converts binary64 to a bounded decimal digit string with sign and decimal exponent		yes		
+0x142d23d08	32	20	3	2			Converts binary64 to a bounded decimal digit string with sign and decimal exponent		yes		
+0x142d23d28	76	28	2	3			Converts binary64 to a bounded decimal digit string with sign and decimal exponent		yes		
+0x142d23d74	80	31	1	3			Converts binary64 to a bounded decimal digit string with sign and decimal exponent		yes		
+0x142d24908	33	18	1	1					yes		
+0x142d2492c	110	44	1	2					yes		
+0x142d24ce0	32	10	1	1			Double-precision log10: table-reduced normal path, near-one polynomial and special-value handling		yes		
+0x142d24d20	32	10	1	1			Double natural logarithm: table/polynomial reduction with SSE2 and AVX/FMA paths		yes		
+0x142d24dd8	32	10	1	1			CRT float natural logarithm: uses exponent reduction, mantissa tables, and a polynomial near unity		yes		
+0x142d24ea0	67	19	1	1		Register a named versioned descriptor: replace older entries, allocate and initialize state, enforce 32-entry limit	FreeType font constructor: initializes the shared library, opens a face and sets font size		yes		
+0x142d24f10	29	17	1	1					yes		
+0x142d25150	65	19	0	1	resource.frk/	Path-name insertion: allocate a string and splice supplied text before the basename after the final slash				yes	
+0x142d251a0	65	19	0	1	.resource/	Path-name insertion: allocate a string and splice supplied text before the basename after the final slash				yes	
+0x142d25270	121	28	0	2	.AppleDouble/	Path-name insertion: allocate a string and splice supplied text before the basename after the final slash				yes	
+0x142d25380	125	31	1	2					yes		
+0x142d25400	45	19	3	0					yes		
+0x142d25f00	69	18	6	0			Lazily populate Thai character glyph-index cache by scanning available charmaps		yes		
+0x142d26160	125	40	21	0			FreeType postscript-font-name property getter; FreeType pshinter glyph hinting; FreeType pshinter glyph lookup by index		yes		
+0x142d261e0	31	15	6	1			FreeType pshinter: resolves the pshinter and psaux module names with the Regular style name; FreeType: face constructor: assigns the Regular style name, resolves psaux/truetype modules and opens the face; Initializes a 0x728-byte state, requires the postscript-cmaps service and installs callbacks at +0x700		yes		
+0x142d26200	127	32	1	0					yes		
+0x142d26400	97	21	2	0			initializes paired zeroed 8-byte-entry arrays from +8 count; stores bases at +0x40/+0x48		yes		
+0x142d26980	96	18	1	1		memset: fills the destination with the byte value, sixteen bytes at a time through a small-size jump table			yes		
+0x142d26b30	60	20	6	0					yes		
+0x142d26c00	47	23	2	0			TrueType glyph loader: simple and composite outlines, four phantom points and recursive components		yes		
+0x142d26c30	126	25	1	0					yes		
+0x142d26cb0	34	18	2	0			TrueType glyph loader: simple and composite outlines, four phantom points and recursive components		yes		
+0x142d270b0	62	31	4	0					yes		
+0x142d27e30	99	48	1	0			FreeType FT_Load_Glyph: load a glyph, apply hinting and transforms, and render when requested		yes		
+0x142d28940	61	24	10	0			Font outline-glyph loader: applies fixed-point matrix, translation and size scaling, then fills bounding-box metrics; FreeType FT_Load_Glyph: load a glyph, apply hinting and transforms, and render when requested; font glyph loader: bitmap fast path or outline metrics, with glyph-index remapping		yes		
+0x142d29560	21	9	15	0			Font outline-glyph loader: applies fixed-point matrix, translation and size scaling, then fills bounding-box metrics; PostScript font face initializer: resolves services, derives family/style and metrics, and builds charmaps; Runs the stack cookie check		yes		
+0x142d29580	89	54	4	0					yes		
+0x142d296f0	99	26	3	1			Runs the stack cookie check		yes		
+0x142d29960	18	15	2	0					yes		
+0x142d29aa0	69	20	37	0			'Slant' handler; 'StartData' handler; Apply cvar variation deltas to 16-bit control values using 16.16 scaling		yes		
+0x142d29af0	53	17	13	1			'StartData' handler		yes		
+0x142d29b30	69	20	2	0			Font face opener: tries an explicit driver or the driver list, initializes the face and identity transform		yes		
+0x142d29b80	27	18	3	0					yes		
+0x142d29ba0	65	25	11	0			'Slant' handler; Apply cvar variation deltas to 16-bit control values using 16.16 scaling; Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays		yes		
+0x142d29bf0	65	19	2	0					yes		
+0x142d29c40	49	21	15	0			'Slant' handler; Apply cvar variation deltas to 16-bit control values using 16.16 scaling		yes		
+0x142d29c80	50	19	2	0			MZ font-resource loader for NE and i386 PE executables		yes		
+0x142d29df0	25	15	3	0			TrueType glyph loader: simple and composite outlines, four phantom points and recursive components		yes		
+0x142d29e10	14	10	18	1		bounded byte reader: reads at offset by callback or memory, updates +0xc and returns 0x55 for a short read	'StartData' handler; Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays; Runs the stack cookie check		yes		
+0x142d29eb0	126	33	6	0			CFF encoding loader: Standard/Expert tables and custom formats 0/1 with supplemental SID mappings		yes		
+0x142d2a4c0	61	17	16	0			'StartData' handler; Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams; duplicate a helper-provided byte span with a terminator and conditional source cleanup		yes		
+0x142d2a500	73	22	61	0			'Slant' handler; 'StartData' handler; Buffered byte reader with absolute positioning and 0x1000-byte refills		yes		
+0x142d2a550	117	27	17	0			Initializes a 0x728-byte state, requires the postscript-cmaps service and installs callbacks at +0x700		yes		
+0x142d2a5d0	117	28	4	1		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			yes		
+0x142d2a860	121	22	2	1		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding	FreeType FT_Load_Glyph: load a glyph, apply hinting and transforms, and render when requested; outline glyph hinting pipeline: invokes style callbacks and rounds advances and bounds to a 64-unit grid		yes		
+0x142d2b7d0	107	25	1	0					yes		
+0x142d2ba10	61	18	1	0			Load variable-width big-endian offset tables and packed byte blocks into per-entry pointer arrays		yes		
+0x142d2bf90	93	24	1	0					yes		
+0x142d2c160	118	26	2	0					yes		
+0x142d2c270	22	12	1	1		Frees memory			yes		
+0x142d2c290	40	16	2	1			Field read by index: switches on the field id and copies a byte, word, dword, string or array element to the buffer; Type 1 charstring interpreter: builds glyph outlines with fixed-point operands, hints and subroutines		yes		
+0x142d2c2c0	124	30	3	0					yes		
+0x142d2c3e0	31	15	8	1			Bitmap font style name builder for face init: SLANT/WEIGHT_NAME/SETWIDTH_NAME into Regular/Italic/Oblique; FreeType BDF: properties block parser: ENDPROPERTIES and _XFREE86_GLYPH_RANGES with font ascent/descent; FreeType BDF: property line parser: COMMENT, DEFAULT_CHAR, FONT_ASCENT, FONT_DESCENT and SPACING		yes		
+0x142d2c790	119	29	1	1		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks			yes		
+0x142d2c810	10	15	102	0			'Delta' handler; 'StartFontMetrics' handler; Apply cvar variation deltas to 16-bit control values using 16.16 scaling		yes		
+0x142d2c820	69	26	3	0			Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams; Copies memory		yes		
+0x142d2c9c0	41	15	3	0					yes		
+0x142d2c9f0	51	20	5	1			FreeType BDF: property line parser: COMMENT, DEFAULT_CHAR, FONT_ASCENT, FONT_DESCENT and SPACING; Initialize a bitmap font face and fixed strike from family, size, resolution and charset properties; bitmap font face initializer: reads family, spacing and size/resolution properties and builds charset mappings		yes		
+0x142d2cbf0	93	33	7	0					yes		
+0x142d2cc50	105	28	6	0			Font outline-glyph loader: applies fixed-point matrix, translation and size scaling, then fills bounding-box metrics; font glyph loader: bitmap fast path or outline metrics, with glyph-index remapping		yes		
+0x142d2ccc0	118	28	1	0					yes		
+0x142d2ced0	20	11	9	1			TrueType cmap format 4 validator: segment ordering, search fields, glyph-array offsets and glyph index bounds; Unicode codepoint-range table validator: checks ordered ranges and the U+10FFFF ceiling		yes		
+0x142d2cef0	32	13	1	0					yes		
+0x142d2cf10	113	29	3	0			Frees memory		yes		
+0x142d37030	33	13	1	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding	Bytecode interpreter: dispatches stream opcodes into parser state updates		yes		
+0x142d37b20	121	37	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		yes		
+0x142d37c30	101	32	3	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		yes		
+0x142d38660	98	29	1	0			Bytecode interpreter: dispatches stream opcodes into parser state updates		yes		
+0x142d38db0	120	28	1	1		memcpy: copies r8 bytes from rdx to rcx, small sizes through a 16-way jump table and larger through 16-byte blocks	Bytecode interpreter: dispatches stream opcodes into parser state updates		yes		
+0x142d3a500	47	13	1	2		FreeType FT_MulFix: signed 16.16 fixed-point multiply with half-up magnitude rounding	Bytecode interpreter: dispatches stream opcodes into parser state updates		yes		
+0x142d3bab0	84	32	3	0					yes		
+0x142d3dd50	63	15	1	2			Bytecode interpreter: dispatches stream opcodes into parser state updates		yes		
+0x142d49be0	45	23	1	0			Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams		yes		
+0x142d4adb0	112	19	1	2					yes		
+0x142d4c940	126	46	1	0			Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams		yes		
+0x142d4c9c0	124	38	1	0			Builds scaled stem-edge map from MSB-first active-hint mask, including negative-width ghost stems		yes		
+0x142d4e7e0	100	36	1	0			Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams		yes		
+0x142d4e850	98	36	1	0			Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams		yes		
+0x142d4e8c0	82	28	1	0			Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams		yes		
+0x142d4e920	53	25	1	0			Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams		yes		
+0x142d4e960	53	25	1	0			Charstring interpreter: compact numbers, typed operand stack, escaped operators, and nested subroutine streams		yes		
+0x142d4ea90	116	27	2	1					yes		
+0x142d50600	63	24	2	0			initializes a CFF font face from OTTO/SFNT or raw CFF, normalizing matrices, metrics, names and charmaps		yes		
+0x142d50c30	107	30	1	2					yes		
+0x142d5a520	126	23	3	2			FreeType Type1 style name: composes Regular, Italic or Bold Italic from the face style flags; MZ font-resource loader for NE and i386 PE executables		yes		
+0x142d5dbd0	101	29	7	0					yes		
+0x142d5f160	92	19	1	2			Type 1 charstring interpreter: builds glyph outlines with fixed-point operands, hints and subroutines		yes		
+0x142d60840	104	28	1	1			'StartFontMetrics' handler		yes		
+0x142d608b0	114	49	3	0			Copies memory		yes		
+0x142d61800	36	15	0	0	.notdef; .null					yes	
+0x142d61830	36	12	0	0	.null					yes	
+0x142d61ff0	121	21	2	2					yes		
+0x142d62ba0	126	23	1	1					yes		
+0x142d6f0e0	66	22	1	0					yes		
+0x142d6f130	102	23	1	1		buffer-tail zero fill: on success clears added elements from old count to new count			yes		
+0x142d76a60	82	18	1	1			bitmap font face initializer: reads family, spacing and size/resolution properties and builds charset mappings		yes		
+0x142d77770	23	12	2	1		callback allocation helper: rejects negative size, zero-fills success and reports status 6 or 0x40 on failure			yes		
+0x142d77ca0	112	25	2	2			Copies memory		yes		
+0x142d77e00	116	24	1	2					yes		
+0x142d78830	85	21	2	1					yes		
+0x142d79600	119	30	1	0			zlib: need dictionary		yes		
+0x142d79bb0	99	20	1	0			Resumable DEFLATE inflate state machine: mode dispatch over stored, fixed and dynamic block arms and window flush		yes		
+0x142d7b1b0	99	22	1	1					yes		
+0x142d7b220	40	16	1	0					yes		
+0x142d7b250	68	33	1	0					yes		
+0x142d7b2a0	64	28	1	2					yes		
+0x142d7b2f0	43	13	1	0					yes		
+0x142d7b340	42	10	2	1			Reads the CRT errno		yes		
+0x142d7b3b8	40	16	2	2					yes		
+0x142d7bb60	18	425	4	1		four-float sine kernel with split-pi reduction, polynomial evaluation, and per-lane rare fallback; four-lane float sine with polynomial, table-assisted range reduction and nonfinite-lane repair	Returns the lazy singleton; packed float sine/cosine: tiny-angle shortcut, otherwise sine of angle and absolute-angle plus pi/2		yes		
+0x142d7bbc3	13	10	12	1			Advance timed/distance record phases, replenish 0x20-byte entries and remove expired 0x30-byte entries; Builds orthographic view/projection, inverse view, half-scale bias transform and frustum; Populate float fields at +0x1a10..+0x1b4c from source values, trigonometric vectors and optional scales		yes		
+0x142d7bbd0	18	410	2	1		four-float cosine kernel with split-pi reduction, polynomial evaluation, and per-lane rare fallback; four-lane float cosine with table-driven large-argument reduction	Returns the lazy singleton		yes		
+0x142d7e260	103	20	2	0			four-float sine kernel with split-pi reduction, polynomial evaluation, and per-lane rare fallback; four-lane float sine with polynomial, table-assisted range reduction and nonfinite-lane repair		yes		
+0x142d7e2d0	103	25	2	0			four-float cosine kernel with split-pi reduction, polynomial evaluation, and per-lane rare fallback; four-lane float cosine with table-driven large-argument reduction		yes		
+0x142d7e8a4	23	12	1	0					yes		
+0x142d7e8bc	23	12	1	0			MSVC runtime dynamic cast: searches RTTI inheritance and adjusts the result or raises bad-cast failure		yes		
+0x142d80324	124	41	3	1			State +0x318 update: countdown completion in state 1, immediate completion in 4, periodic target callbacks in 2; builds an integer-derived temporary, scales inputs above 0x270f, and looks up row 0x14ce		yes		
+0x142d81780	8	10	2	1			Build mode-dependent options from two clamped ratios and dispatch with a callback and optional providers; Temporal rendering job setup: submits accumulation, luma, frame-info and previous-depth clear descriptors		yes		
+0x142d860e0	119	9	3	0			Compute cosine with range reduction and polynomial approximations; Double-precision cosine with pi/2 range reduction, quadrant sign correction, and SSE2/FMA paths; Double-precision sine: half-pi range reduction, quadrant-selected polynomials and SSE2/FMA paths		yes		
+0x142d86158	18	10	1	1			Double-precision cosine with pi/2 range reduction, quadrant sign correction, and SSE2/FMA paths		yes		
+0x142d8616c	18	10	1	1			Compute cosine with range reduction and polynomial approximations		yes		
