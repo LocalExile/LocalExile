@@ -555,6 +555,7 @@ public sealed partial class MercenaryModule
             {
                 await Send(player, InstanceWaypoints.OpenUi(MercenaryWire.LoadoutPanelKind, id, key),
                     $"0x007b mercenary loadout 0x{id:x} key {key}");
+                await CallVoice(player, id, MercenaryWire.FriendInspectFunction, "its loadout was opened");
                 return true;
             }
         }
@@ -700,6 +701,7 @@ public sealed partial class MercenaryModule
                 MercenaryEquipment.MapStatsOf(player), new Random(pending.Seed ^ PlanTag));
             Save(player, pending);
         }
+        await EncounterVoiceTick(player);
         if (!player.Paused && Alive(player) && Peek(player) is { Stage: Stage.Met or Stage.Talk, Body: not 0 } seenRun
             && !ClientHasQuestFlag(player, FirstMercenarySeenFlag)
             && Dist(player.Walk.Position(AreaTime(player)), (seenRun.X, seenRun.Y)) <= Quests.SightRange)
@@ -868,7 +870,10 @@ public sealed partial class MercenaryModule
         // Purge any ally buffs received from peers' companions immediately on death
         PurgeReceivedAllyBuffs(player);
 
-        // Despawn active companion on player death (stays alive in roster, just leaves area)
+        // Despawn active companion on player death (stays alive in roster, just leaves area); its PlayerDies line
+        // (merc_playerdies_dialogue) comes from no object, since it leaves at once.
+        if (companions.TryGetValue(player, out var follower) && !follower.Closed && !follower.Monster.Dead)
+            await SayVoice(player, follower.Kind, follower.Build, "PlayerDies", "its owner died");
         await DespawnCompanion(player);
 
         // If player died during a mercenary duel, wager is forfeited and encounter fails
@@ -1102,8 +1107,8 @@ public sealed partial class MercenaryModule
                 return;
         }
 
-        // 3. For non-Hire duels: if ShouldRecruit was checked, recruit as temporary ally (key 3) AND spawn allied body
-        if (run.ShouldRecruit)
+        // An over-level recruit cannot follow. Leave the current follower and its inventory intact.
+        if (run.ShouldRecruit && MercenaryTables.UsableBy(run.Level, player.Pools.Level))
         {
             await CompleteTemporaryRecruit(player, run, kind, build, at);
             return;
@@ -1111,6 +1116,10 @@ public sealed partial class MercenaryModule
 
         // Otherwise still spawn the allied body at the duel spot (for non-recruit completions / legacy test expectations)
         await SpawnLegacyAlliedBody(player, run, kind, build, at);
+        // Mercenary.ot says these at encounter_state 5 (TakeItemRare for an Infamous one) and 6 (Banish) on the beaten body;
+        // here that body died, so the line comes from the one standing in its place. A Warrant rematch parts ways.
+        string evt = run.ChosenOffer == DuelOfferKind.Rematch ? "Banish" : build.Infamous ? "TakeItemRare" : "TakeItemGeneric";
+        await SayVoice(player, kind, build, evt, $"duel won ({run.ChosenOffer})", run.Hired);
     }
 
     async Task CompletePermanentHire(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build, (int X, int Y) at)
@@ -1118,6 +1127,8 @@ public sealed partial class MercenaryModule
         var inv = ItemsOf(player);
         byte? assignedKey = null;
         HiredMercenary? hiredRecord = null;
+        // One more than 20 levels above the player is hired to the reserve: it cannot follow yet.
+        bool joins = run.HireJoinImmediately && MercenaryTables.UsableBy(run.Level, player.Pools.Level);
         IReadOnlyList<InventoryItem> placedItems = [];
         IReadOnlyList<uint> oldIds = [];
 
@@ -1142,7 +1153,11 @@ public sealed partial class MercenaryModule
                     ReviveCost = MercenaryTables.ReviveGoldCost(run.Level, build.Infamous),
                 };
                 roster.Slots[key] = hiredRecord;
-                if (run.HireJoinImmediately) roster.InvitedKey = key;
+                if (joins)
+                {
+                    roster.InvitedKey = key;
+                    roster.InvitedBeforeTemporary = null;
+                }
             });
 
             if (assignedKey is byte k && PlayerInventories.MercenaryRowForKey(k) is byte row)
@@ -1165,7 +1180,7 @@ public sealed partial class MercenaryModule
         await Send(player, InstanceMercenaries.AreaInsert(hiredRecord.ToWireRecord()),
             $"0x02c9 ruleset 0xa2 sub 3 insert permanent mercenary key {slotKey}");
 
-        if (run.HireJoinImmediately)
+        if (joins)
         {
             await Send(player, InstanceMercenaries.AreaSetInvited(slotKey),
                 $"0x02c9 ruleset 0xa2 sub 6 invited key {slotKey}");
@@ -1174,8 +1189,11 @@ public sealed partial class MercenaryModule
             {
                 lock (run) run.Hired = comp.EntityId;
                 Save(player, run);
+                await CallVoice(player, comp.EntityId, MercenaryWire.WinHireFunction, "hired");
+                return;
             }
         }
+        await SayVoice(player, kind, build, "JoinParty", "hired to the reserve");
     }
 
     async Task CompleteTemporaryRecruit(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build, (int X, int Y) at)
@@ -1213,9 +1231,10 @@ public sealed partial class MercenaryModule
                     LastAreaSeed = player.Seed,
                 };
                 roster.Slots[3] = tempRecord;
-                // Only set invited to temporary if no permanent mercenary is currently invited
-                if (roster.InvitedKey is null || !roster.Slots.ContainsKey(roster.InvitedKey.Value))
-                    roster.InvitedKey = 3;
+                // Replacing one recruit with another keeps the same permanent follower in reserve.
+                if (roster.InvitedKey != 3)
+                    roster.InvitedBeforeTemporary = roster.InvitedKey;
+                roster.InvitedKey = 3;
             });
 
             var toPlace = run.GearItems.Count > 0 ? run.GearItems : MercenaryEquipment.ToInventoryItems(run.Equipment);
@@ -1236,7 +1255,7 @@ public sealed partial class MercenaryModule
                 "0x02c9 ruleset 0xa2 sub 3 insert temporary mercenary key 3");
 
         var latest = LoadRoster(player);
-        if (latest.InvitedKey == 3)
+        if (EffectiveInvitedKey(player, latest) == 3)
         {
             await Send(player, InstanceMercenaries.AreaSetInvited(3), "0x02c9 ruleset 0xa2 sub 6 invited temporary key 3");
             await SpawnActiveCompanionIfEligible(player, latest, at);
@@ -1255,11 +1274,13 @@ public sealed partial class MercenaryModule
                 }
                 lock (run) run.Hired = comp.EntityId;
                 Save(player, run);
+                await CallVoice(player, comp.EntityId, MercenaryWire.WinHireFunction, "recruited");
                 return;
             }
         }
 
         await SpawnLegacyAlliedBody(player, run, kind, build, at);
+        await CallVoice(player, run.Hired, MercenaryWire.WinHireFunction, "recruited");
     }
 
     async Task SpawnLegacyAlliedBody(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build, (int X, int Y) at)

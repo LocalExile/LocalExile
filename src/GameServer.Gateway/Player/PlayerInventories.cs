@@ -159,8 +159,28 @@ public sealed partial class PlayerInventories
     /// <summary>Monotonic count of all inventory mutations (saved and unsaved).</summary>
     public long Mutations => Interlocked.Read(ref _mutations);
 
+    // One immutable host per equipment slot. Track exact replacements, including a same-type gem swap or
+    // an item removed and put back before the output queue drains. A backpack save cannot invalidate gem XP.
+    readonly InventoryItem?[] _gemHosts = new InventoryItem?[GemExperienceRows.Length];
     long _gemLayout;
-    /// <summary>Counts every change that can change which gems the client's S→C 0x00c3 lands on (a saved change, a gem
+
+    void RefreshGemHosts(bool changed = false)
+    {
+        lock (_lock)
+        {
+            for (int i = 0; i < GemExperienceRows.Length; i++)
+            {
+                _items.TryGetValue(GemExperienceRows[i], out var items);
+                var host = items is { Count: > 0 } ? items[0] : null;
+                // Fall back conservatively if a mod allows multiple items in an equipment slot.
+                if (items is { Count: > 1 } || !ReferenceEquals(host, _gemHosts[i])) changed = true;
+                _gemHosts[i] = host;
+            }
+            if (changed) Interlocked.Increment(ref _gemLayout);
+        }
+    }
+
+    /// <summary>Counts every change that can change which gems the client's S→C 0x00c3 lands on (an equipment change, a gem
     /// level-up, an unsaved change in a <see cref="GemExperienceRows"/> row) and every full resend of gem rows
     /// (<see cref="GemRowsResent"/>), but not a kill's gem experience. A 0x00c3 queued while it is unchanged reaches the
     /// gems that earned it.</summary>
@@ -173,7 +193,7 @@ public sealed partial class PlayerInventories
     {
         Interlocked.Increment(ref _changes);
         Interlocked.Increment(ref _mutations);
-        Interlocked.Increment(ref _gemLayout);
+        RefreshGemHosts(saveWeaponSet);
         if (_owner is not { } owner) return;
         Saves.Atomically(() =>
         {
@@ -888,8 +908,9 @@ public sealed partial class PlayerInventories
     {
         var changed = new List<(byte, InventoryItem, IReadOnlyList<(Item, Item)>)>();
         lock (_lock)
-            foreach (var row in GemExperienceRows)
+            for (int slot = 0; slot < GemExperienceRows.Length; slot++)
             {
+                byte row = GemExperienceRows[slot];
                 if (!_items.TryGetValue(row, out var items)) continue;
                 for (int at = 0; at < items.Count; at++)
                 {
@@ -916,6 +937,9 @@ public sealed partial class PlayerInventories
                     _unsaved = true;
                     Interlocked.Increment(ref _mutations);
                     items[at] = original with { Item = updated };
+                    // Plain gains replace the host record without changing any socket. Advance the
+                    // snapshot only if it still describes this host, never masking a pending gear edit.
+                    if (at == 0 && ReferenceEquals(_gemHosts[slot], original)) _gemHosts[slot] = items[at];
                     changed.Add((row, items[at], gems));
                 }
             }
@@ -1707,7 +1731,12 @@ public sealed partial class PlayerInventories
     public uint NextRevision(byte row)
     {
         uint revision;
-        lock (_lock) revision = _revisions[row] = _revisions.GetValueOrDefault(row) + 1;
+        lock (_lock)
+        {
+            revision = _revisions[row] = _revisions.GetValueOrDefault(row) + 1;
+            // A full equipment update can already include a queued gain even if the item never moved.
+            if (GemExperienceRows.Contains(row)) GemRowsResent();
+        }
         Changed?.Invoke();
         return revision;
     }
@@ -1816,6 +1845,7 @@ public sealed partial class PlayerInventories
                 // Stash ids (AccountStash.FirstItemId up) are the account's; the character's own stay below them.
                 if (p.Id < AccountStash.FirstItemId) inv._nextItemId = Math.Max(inv._nextItemId, p.Id + 1);
             }
+        inv.RefreshGemHosts();
         if (save.StartWeapon is { } weapon) inv._startWeapon = CharacterSaves.FromSaved(weapon, catalog);
         return inv;
     }
