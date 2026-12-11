@@ -485,6 +485,9 @@ public static partial class Game
             tree.Find(node) is { IsAscendancy: true } passive
             && AscendancyPolicies.NodeStats(player, selectedDefinition, node, passive.Stats)
                 .Any(stat => stat.Key == Stat.SocketedNonClusterJewelsHaveNoEffect && stat.Value != 0));
+        suppressOrdinaryJewels = suppressOrdinaryJewels || player.Character.DescendancyNodes.Any(node =>
+            tree.Find(node) is { DescendancyKey: > 0 } passive
+            && passive.Stats.Any(stat => stat.Key == Stat.SocketedNonClusterJewelsHaveNoEffect && stat.Value != 0));
         IReadOnlyList<InventoryItem> ordinaryJewelInputs = suppressOrdinaryJewels ? [] : socketedJewels;
         // Jewels in the passive tree count like worn items (their global mods, requirements and inactive state): the
         // PassiveJewels1 pane holds one per allocated ordinary jewel socket and one per open cluster jewel socket. The
