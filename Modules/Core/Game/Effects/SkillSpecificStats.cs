@@ -20,7 +20,7 @@ public static partial class Game
     {
         var rows = GameData.FxSkillStatsFor(league);
         if (rows.Count == 0 || !ClientTables.Has("GrantedEffects") || !ClientTables.Has("ActiveSkills"))
-            return [];
+            return EmptySkillStats.ByEffect;
         var clientKey = ClientTables.CacheKey;
         bool perLeague = GameData.HasFxOverlays && league is not null;
         var cached = perLeague && _leagueSkillStats.TryGetValue(league!, out var lCached) ? lCached : Volatile.Read(ref _skillStats);
@@ -79,7 +79,7 @@ public static partial class Game
             }
 
             matchedEffects.Clear();
-            if (hasBelongs && statsTable!.Row(checked((int)stat - 1)) is { } statRow)
+            if (hasBelongs && stat is >= 1 and <= int.MaxValue && statsTable!.Row((int)(stat - 1)) is { } statRow)
             {
                 foreach (string activeId in statRow.Texts("BelongsActiveSkillsKey"))
                     if (byActiveId.TryGetValue(activeId, out var belongsEffects))
@@ -129,6 +129,16 @@ public static partial class Game
             text.Append(char.ToLowerInvariant(id[i]));
         }
         return text.ToString();
+    }
+
+    internal static void ApplySkillSpecificStats(Player player, int effect, Dictionary<uint, int> own)
+    {
+        if (!EffectRules.Enabled || !SkillStatsByEffect(LeagueFor(player)).TryGetValue(effect, out var rows)) return;
+        var raw = RawGemStats(player);
+        foreach (var (stat, gives, scale) in rows)
+            if (raw.GetValueOrDefault(stat) is int value and not 0)
+                own[gives] = ActorScale.Saturate((long)own.GetValueOrDefault(gives)
+                    + (scale == 1 ? value : (long)Math.Round(value * scale, MidpointRounding.AwayFromZero)));
     }
 
     /// <summary>Adds character skill-specific stats (<c>fx_skill_stats</c>) onto a supported skill's own stat dictionary.</summary>
