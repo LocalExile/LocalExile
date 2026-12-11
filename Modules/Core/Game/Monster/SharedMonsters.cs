@@ -136,6 +136,7 @@ public static partial class Game
     public static void RemoveLeavingMinionsLocked(Player left)
     {
         ClearSpectreOnslaught(left);
+        ClearLeavingFallenSpectreVisualsLocked(left);
         foreach (uint id in left.MinionOrigins.Keys)
         {
             if (OwnedFighter(left, id) is { } fighter)

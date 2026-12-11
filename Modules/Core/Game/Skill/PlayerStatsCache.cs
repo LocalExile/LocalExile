@@ -43,15 +43,21 @@ public static partial class Game
         CachedPlayerStats(player, out baselineLifePerSecond, out _);
 
     public static Dictionary<uint, int> CachedPlayerStats(Player player, out double baselineLifePerSecond,
-        out double baselineEnergyShieldFromLifePerSecond)
+        out double baselineEnergyShieldFromLifePerSecond) =>
+        CachedPlayerStats(player, out baselineLifePerSecond, out baselineEnergyShieldFromLifePerSecond, out _);
+
+    static Dictionary<uint, int> CachedPlayerStats(Player player, out double baselineLifePerSecond,
+        out double baselineEnergyShieldFromLifePerSecond, out (long Flat, long Percent) timedLifeRegeneration)
     {
         if (FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph)
         {
             baselineLifePerSecond = frame.Outputs.BaselineLifePerSecond;
             baselineEnergyShieldFromLifePerSecond = frame.Outputs.BaselineEnergyShieldFromLifePerSecond;
+            timedLifeRegeneration = frame.Outputs.TimedLifeRegeneration;
             return new(graph.Values);
         }
-        return CharacterPlayerStatsSnapshot(player, out baselineLifePerSecond, out baselineEnergyShieldFromLifePerSecond, out _);
+        return CharacterPlayerStatsSnapshot(player, out baselineLifePerSecond, out baselineEnergyShieldFromLifePerSecond,
+            out _, out timedLifeRegeneration);
     }
 
     /// <summary>The stats as of the graph's last step in an area's frames, else a fresh build; with

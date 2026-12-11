@@ -25,6 +25,8 @@ public sealed class CosmeticsModule : IModule
             return Task.CompletedTask;
         });
         GameEvents.LocalGateUsed.Add(module.Manifest.Id, CosmeticsFeature.FollowThroughGate);
+        // A worn finisher's art where the rare or unique monster died (CosmeticFinishers.cs).
+        GameEvents.MonsterKilled.Add(module.Manifest.Id, CosmeticFinishers.Killed);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => CosmeticsFeature.StepPetFollow(player)));
         GameEvents.Packet(InstanceMicrotransactions.RequestId).Add(module.Manifest.Id, async (player, bytes) =>
         {

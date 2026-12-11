@@ -5,6 +5,10 @@ public static partial class Game
     /// <summary>The map this connection's instance plays with (InstanceState.Map), or null outside a map.</summary>
     public static MapDevice.Run? MapRunOf(Player player) => player.Instance?.Map is { } run && run.Area.Hash16 == player.Layout.Hash ? run : null;
 
+    /// <summary>The opener of the current map run, including runs entered through a subarea transfer.</summary>
+    public static string? MapOwnerOf(Player player) =>
+        MapRunOf(player)?.Owner is { Length: > 0 } owner ? owner : MapDevice.ForInstance(player)?.Owner;
+
     /// <summary>The map mods this connection's instance plays with: its area stats as the client got them in 0x1d
     /// (MapAreaStats: the explicit mods scaled by the atlas's map mod effect, the atlas's own stats, the fragments), so
     /// what the server applies is what the map shows; the map item's own sum when the instance has no stats.</summary>

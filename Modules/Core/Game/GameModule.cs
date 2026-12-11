@@ -215,6 +215,7 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.CleanupMonsterSummons());
         module.Lifetime.Own(Rules.CleanupExtractorBuffs());
         module.Lifetime.Own(Rules.CleanupRemnantAuras());
+        module.Lifetime.Own(new Rules.EverlastingSacrificeCleanup());
         module.Lifetime.Own(Rules.InstallKeystoneMechanics());
         GameEvents.PlayerHitMonster.Add(module.Manifest.Id, global::Game.MonsterHitWakes);
         module.Lifetime.Own(Rules.InstallAscendancyEventRules());

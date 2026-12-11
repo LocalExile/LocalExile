@@ -277,6 +277,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Resplendent Tempests and Wildwood Wisps apply typed effects and rewards; unexported curves use replica balance.
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
   Bestiary captures persist per account and league; mission identities and claims survive module reload.
+  Mission beasts cannot die: their life stops at 1, they are held, and 1.8 s later the capture, harpoon and loot come
+  together; the beast is removed 6.8 s after the net (official capture). The netted beast carries the trapped, captured
+  and disappearing buffs; Einhar's net throw is not shown yet. Mission beasts show a Bestiary minimap icon until the
+  netted beast is removed at 6.8 s (estimated mechanism). Einhar walks after the player (teleports past 120 cells),
+  carries Boon of the First Ones (radius estimated) and fights with his shot, snipe, bombs and bolt volley. His -75%
+  damage against capturable beasts is not applied yet.
   The Menagerie's Blood Altar crafts every 3.29 recipe of the game mode from the stored beasts (4 per recipe; extra
   results drop beside the altar); the challenges panel's Bestiary book lists, names, releases and itemises them.
   Selection weights, party capture chance, full-store replacement and Fumes placement retain local approximations

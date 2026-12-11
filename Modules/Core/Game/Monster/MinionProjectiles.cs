@@ -24,6 +24,11 @@ public static partial class Game
         return released is not null;
     }
 
+    /// <summary>Einhar, an allied fighter no player owns: his shots need no beast or minion source. Only he: other unowned
+    /// allies (Blight tower minions) keep their old projectile rules.</summary>
+    static bool AllyNpc(Player player, uint id, SpawnedMonster m) =>
+        m.AlliedFighter && m.Variety?.Id == EinharMonsterType && !player.Minions.Owns(id, m);
+
     static bool MinionProjectileAttackCurrent(Player player, PlayerMinions.Attack attack)
     {
         var (id, m, _, targetId, targetMonster, _, _) = attack;
@@ -34,6 +39,8 @@ public static partial class Game
             || !player.Area.Monsters.TryGetValue(targetId, out var target) || !ReferenceEquals(target, targetMonster))
             return false;
         if (attack.TemporaryAllyUntil is not null) return TemporaryAllyAttackCurrent(attack, AreaTime(player));
+        // An NPC ally (Einhar) is nobody's minion: being there and fighting for the players is enough.
+        if (AllyNpc(player, id, m)) return m.FightsForPlayers;
         if (player.PlayerLife == 0 || !player.Minions.Fights(id) || !player.Minions.Owns(id, m)
             || player.Beasts.Active is not { } active || active.Id != id || !ReferenceEquals(active.Monster, m)
             || !ReferenceEquals(active.Area, player.Instance) || !ReferenceEquals(active.Lifetime, CombatLifetime))
@@ -110,6 +117,11 @@ public static partial class Game
                 || !player.Area.Monsters.TryGetValue(shot.MinionId, out var converted)
                 || !ReferenceEquals(converted, shot.Monster)) return ProjectileHitResult.Miss;
         }
+        else if (AllyNpc(player, shot.MinionId, shot.Monster))
+        {
+            if (!shot.Monster.FightsForPlayers || !player.Area.Monsters.TryGetValue(shot.MinionId, out var ally)
+                || !ReferenceEquals(ally, shot.Monster)) return ProjectileHitResult.Miss;
+        }
         else if (!HasSourceValidBeastMinion(player) || player.Beasts.Active is not { } active
             || active.Id != shot.MinionId || !ReferenceEquals(active.Monster, shot.Monster))
             return ProjectileHitResult.Miss;
@@ -134,7 +146,8 @@ public static partial class Game
         var skill = player.Beasts.Active is { } source && ReferenceEquals(source.Monster, shot.Monster)
             ? source.SkillStats : null;
         CommitMinionHitLocked(player, contact.Target.Id, target, hit, accepted.Damage, now,
-            $"minion 0x{shot.MinionId:x} ({shot.Monster.Label})", source: shot.Monster, skill: skill,
+            $"minion 0x{shot.MinionId:x} ({shot.Monster.Label})",
+            source: AllyNpc(player, shot.MinionId, shot.Monster) ? null : shot.Monster, skill: skill,
             fighter: hit.Life == 0 || player.Links.On(shot.MinionId) is { EffectId: "IntuitiveLink" }
                 ? OwnedFighter(player, shot.MinionId) : null);
         session.Enqueue(() => PublishMinionOutcomesFor(player,

@@ -66,7 +66,8 @@ public sealed partial class AbyssEncounter
             var origin = player.Instance;
             var pits = AllOf(player);
             var area = new MapDevice.MapArea(AreaTransitionCatalog.HashOf(state.DepthArea)!.Value, state.DepthArea, "Abyssal Depths", 0) { Level = state.Level };
-            var run = new MapDevice.Run(player.Character.Name!, area, MapMods.None, ReturnTo: new(player.Layout.Hash, player.InstanceNumber, at.X, at.Y)) { Atlas = false };
+            var run = new MapDevice.Run(MapOwnerOf(player) ?? CharacterName(player), area, MapMods.None,
+                ReturnTo: new(player.Layout.Hash, player.InstanceNumber, at.X, at.Y)) { Atlas = false };
             await ChangeArea(player, new PendingTransfer(area.Hash16, state.DepthInstance, state.DepthInstance == 0, AtSpawn: true)
             {
                 TransitionType = InstanceTransfer.TransitionMapPortal,

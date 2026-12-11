@@ -14,6 +14,7 @@ essence upgrading remain separate features.
 
 ### Items: mods, rarity, using flasks and currency
 
+- Check map ownership after reconnects in shared map subareas.
 - Future item triggers can reuse the [world rule engine](../docs/dev/combat-effect-rules.md) built for kill/block
   recovery and losses, on-block buffs/debuffs, Onslaught, nearby-enemy kill buffs, granted marks and Svalinn.
   Additional actions need combat support and behavior checks.

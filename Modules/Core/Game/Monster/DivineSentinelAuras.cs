@@ -42,10 +42,12 @@ public static partial class Game
     static bool SharedMinionAuraActive(MinionAuraEmitter emitter, double now)
     {
         var (owner, source, registered) = emitter;
-        if (owner.PlayerLife == 0 || owner.Closed || owner.LeavingArea || source.Monster.Dead || source.Monster.Life == 0
+        // An ally NPC's aura (Einhar's) is the area's, not its owner's (the runner's): it stays while the owner is dead.
+        if ((owner.PlayerLife == 0 && source.Kind != AllyNpcKind) || owner.Closed || owner.LeavingArea || source.Monster.Dead || source.Monster.Life == 0
             || now >= emitter.Until || !ReferenceEquals(owner.Area.Monsters.GetValueOrDefault(source.Id), source.Monster)) return false;
         if (source.Kind == "Mercenary")
             return owner.Companion is { } comp && comp.EntityId == source.Id && ReferenceEquals(comp.Monster, source.Monster);
+        if (source.Kind == AllyNpcKind) return true;
         if (!registered) return OwnedFighter(owner, source.Id) is { } native && ReferenceEquals(native.Monster, source.Monster);
         if (IsRelicSkill(source.Skill)) return now < source.Until;
         return now < owner.Reservations.Until.GetValueOrDefault(source.Id, owner.Summons.Until.GetValueOrDefault(source.Id))
@@ -85,6 +87,17 @@ public static partial class Game
     public static void ClearCompanionSharedAuras(Player owner, uint entityId) =>
         ClearSharedMinionAuras(owner, entityId);
 
+    const string AllyNpcKind = "AllyNpc";
+
+    /// <summary>Publishes an allied NPC's aura (Einhar's Boon of the First Ones): a zone following the monster that puts the
+    /// aura's buff and stats on the players and allied monsters inside, for as long as the monster stands alive in the
+    /// owner's area. Cleared with <see cref="ClearCompanionSharedAuras"/>. In the area's frame.</summary>
+    public static void SyncAllyNpcAura(Player owner, uint entityId, SpawnedMonster monster, PlayerMinions.Aura aura, double now)
+    {
+        var source = new PlayerMinions.Minion(entityId, monster, AllyNpcKind, AllyNpcKind) { Until = double.PositiveInfinity };
+        SyncSharedMinionAuras(owner, source, [aura with { SharesWithAllies = true }], now, double.PositiveInfinity, registered: false);
+    }
+
     static void SyncSharedMinionAura(Player owner, PlayerMinions.Minion source, PlayerMinions.Aura aura, double now) =>
         SyncSharedMinionAuras(owner, source, [aura], now, double.PositiveInfinity, registered: true);
 
@@ -100,6 +113,12 @@ public static partial class Game
         var emitters = SharedMinionAuraEmitters.GetOrCreateValue(area);
         if (!emitters.TryGetValue(source.Id, out var emitter))
             emitters[source.Id] = emitter = new(owner, source, registered);
+        else if (source.Kind == AllyNpcKind
+            && (!ReferenceEquals(emitter.Owner, owner) || !ReferenceEquals(emitter.Source.Monster, source.Monster)))
+        {
+            ClearSharedMinionAuras(owner, source.Id);
+            emitters[source.Id] = emitter = new(owner, source, registered);
+        }
         emitter.Until = until;
         if (!SharedMinionAuraActive(emitter, now))
         {

@@ -741,7 +741,7 @@ public static partial class Game
                         auraMore *= Math.Max(0, 1 + mods[Stat.WrathAuraSpellLightningDamagePlusPctFinal] / 100.0);
                     // Elemental Army: "Minions deal 10% more Elemental Damage" (the support's other half is the exposure).
                     double elementalMore = (path.History & DamageTypeHistory.Elemental) != 0
-                        ? Math.Max(0, 1 + Own(Stat.SupportMinionTotemResistanceElementalDamagePlusPctFinal) / 100.0) : 1;
+                        ? MinionElementalArmyMore(golem.Own) : 1;
                     var baseRange = path.Range.Scale(more * physicalMore * auraMore * general * typed * elementalMore);
                     modified = modified.Add(path.Type, baseRange.Scale(Math.Max(0, 1 + increase / 100)));
                     if (againstIgnited != 0)
@@ -847,7 +847,7 @@ public static partial class Game
                     rawDamage.Scale(more), conversion, AilmentStat);
                 var ignite = WithIgniteSpread(IgniteSettingsFrom(rows, hand, AilmentStat),
                     mods.Stats, raw, spell, hand, includeActorBaseArea: true);
-                double elementalMore = Math.Max(0, 1 + Own(Stat.SupportMinionTotemResistanceElementalDamagePlusPctFinal) / 100d);
+                double elementalMore = MinionElementalArmyMore(golem.Own);
                 ignite = ignite with { Min = ignite.Min * elementalMore, Max = ignite.Max * elementalMore,
                     CriticalMin = ignite.CriticalMin * elementalMore, CriticalMax = ignite.CriticalMax * elementalMore };
                 var bleed = spell ? MonsterIgnites.Settings.None
