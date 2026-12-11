@@ -1885,14 +1885,14 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     }
 
     /// <summary><c>0x1420f7e90</c>: the extra room pool's rows the layout left (<c>DungeonLayout.Inject</c>). With
-    /// "mission" rooms in the RoomSet (+0x130) and master +0x15a clear (taken to be so), only the oversize rows (+0x61),
-    /// and nothing at all without one. For the first subgraph (+0x92 = 0; a "teleport" record's +0x91 bit 1 is not
-    /// tracked): the fill records shuffled in place (<c>Next(count)</c>, the shuffle), then <c>0x1420f80d0</c> twice:
+    /// "mission" rooms in the RoomSet (+0x130) and master +0x15a (MixedMissions, set by MapLookout and 12 other
+    /// masters) clear, only the oversize rows (+0x61), and nothing at all without one. For the first subgraph
+    /// (+0x92 = 0; a "teleport" record's +0x91 bit 1 is not tracked): the fill records shuffled in place (<c>Next(count)</c>, the shuffle), then <c>0x1420f80d0</c> twice:
     /// the second time without the distance test, and only while rows are left.</summary>
     void UniqueRooms(Dictionary<string, string> master, string masterPath, Fill fill, bool primary)
     {
         if (pool.Rows.Count == 0) return;
-        bool missions = RoomSetOf(master, masterPath).All.Any(r => r.Tag == "mission");
+        bool missions = master.GetValueOrDefault("MixedMissions", "0") == "0" && RoomSetOf(master, masterPath).All.Any(r => r.Tag == "mission");
         if (missions && !pool.Rows.Any(r => r.Oversize)) return;
         if (!primary) return;
         rng.Next((uint)_fillRecords.Count);
