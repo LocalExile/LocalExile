@@ -43,6 +43,8 @@ public sealed partial class MercenaryModule
         public readonly Dictionary<uint, double> BlockedTargetsUntil = [];
         /// <summary>How many attack pool skills it has used, for the every-third secondary turn.</summary>
         public int AttackPoolActions;
+        /// <summary>When its last combat voice Function was called (<see cref="CompanionSkillVoiceLocked"/>).</summary>
+        public double LastCombatVoice = double.NegativeInfinity;
         public readonly List<CompanionDelayedStrike> ActiveStrikes = [];
         public readonly List<CompanionTrap> ActiveTraps = [];
         public readonly List<CompanionGround> ActiveGrounds = [];
@@ -2023,6 +2025,7 @@ public sealed partial class MercenaryModule
         (int X, int Y)? travelLanding, double now, double actionRate)
     {
         var m = comp.Monster;
+        CompanionSkillVoiceLocked(player, comp, now);
         bool useOffHand = comp.Computed.Weapons.IsDualWielding && !skill.Attack.Spell && comp.NextOffHand;
         if (comp.Computed.Weapons.IsDualWielding && !skill.Attack.Spell)
             comp.NextOffHand = !comp.NextOffHand;
@@ -3165,6 +3168,8 @@ public sealed partial class MercenaryModule
                 foreach (uint objId in cleanupIds)
                     await SendWorldRemoval(player, objId, $"0x02bd remove dead mercenary object 0x{objId:x}");
             }
+            // Its Retreat line (merc_fleeing_dialogue): it leaves at once, so the line comes from no object.
+            await SayVoice(player, comp.Kind, comp.Build, "Retreat", "it fell");
             await Send(player, InstanceMercenaries.AreaSetDead(comp.Mercenary.Key),
                 $"0x02c9 ruleset 0xa2 sub 5 mercenary key {comp.Mercenary.Key} died");
             await SendCompanionMinion(player, comp.EntityId, listed: false);
@@ -3209,6 +3214,8 @@ public sealed partial class MercenaryModule
             foreach (uint objId in cleanupIds)
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(objId),
                     $"0x02bd remove dead mercenary object 0x{objId:x}", objId, m, RemovesObject: true));
+            if (VoicePacket(comp.Kind, comp.Build, "Retreat") is { } retreat)
+                player.Minions.OutputQueue.Add(new(retreat, "0x01c7 mercenary Retreat line (it fell)"));
             player.Minions.OutputQueue.Add(new(InstanceMercenaries.AreaSetDead(key),
                 $"0x02c9 ruleset 0xa2 sub 5 mercenary key {key} died"));
             player.Minions.OutputQueue.Add(new(

@@ -73,7 +73,13 @@ public sealed partial class MercenaryModule : IModule
 
         public List<Wild> Wilds { get; set; } = [];
         public bool WildsPlanned { get; set; }
+        /// <summary>Whether the Mercenary said its first-approach line, and its line for a player walking off after talking.</summary>
+        public bool Approached { get; set; }
+        public bool RetreatSpoken { get; set; }
         [System.Text.Json.Serialization.JsonIgnore] public bool Busy;
+        /// <summary>The duel opponent's last swing a combat line was considered for, and when one was last called.</summary>
+        [System.Text.Json.Serialization.JsonIgnore] public int VoiceSwing;
+        [System.Text.Json.Serialization.JsonIgnore] public double LastCombatVoice = double.NegativeInfinity;
     }
 
     sealed record PlayerMercenarySnapshot(bool CanHaveFollower, bool AllowAllUniqueSlots, LuminaryBonuses Bonuses);
@@ -186,6 +192,7 @@ public sealed partial class MercenaryModule : IModule
         GameEvents.Resurrected.Add(id, OnPlayerResurrected);
         GameEvents.Kill.Add(id, OnKill);
         GameEvents.Kill.Add(id, WildKilled);
+        GameEvents.Kill.Add(id, KillUniqueVoice);
         GameEvents.MapOpening.Add(id, Opening);
         GameEvents.MapDeviceAcceptsItem.Add(id, AcceptsMapDeviceItem);
     }

@@ -555,6 +555,7 @@ public sealed partial class MercenaryModule
             {
                 await Send(player, InstanceWaypoints.OpenUi(MercenaryWire.LoadoutPanelKind, id, key),
                     $"0x007b mercenary loadout 0x{id:x} key {key}");
+                await CallVoice(player, id, MercenaryWire.FriendInspectFunction, "its loadout was opened");
                 return true;
             }
         }
@@ -700,6 +701,7 @@ public sealed partial class MercenaryModule
                 MercenaryEquipment.MapStatsOf(player), new Random(pending.Seed ^ PlanTag));
             Save(player, pending);
         }
+        await EncounterVoiceTick(player);
         if (!player.Paused && Alive(player) && Peek(player) is { Stage: Stage.Met or Stage.Talk, Body: not 0 } seenRun
             && !ClientHasQuestFlag(player, FirstMercenarySeenFlag)
             && Dist(player.Walk.Position(AreaTime(player)), (seenRun.X, seenRun.Y)) <= Quests.SightRange)
@@ -868,7 +870,10 @@ public sealed partial class MercenaryModule
         // Purge any ally buffs received from peers' companions immediately on death
         PurgeReceivedAllyBuffs(player);
 
-        // Despawn active companion on player death (stays alive in roster, just leaves area)
+        // Despawn active companion on player death (stays alive in roster, just leaves area); its PlayerDies line
+        // (merc_playerdies_dialogue) comes from no object, since it leaves at once.
+        if (companions.TryGetValue(player, out var follower) && !follower.Closed && !follower.Monster.Dead)
+            await SayVoice(player, follower.Kind, follower.Build, "PlayerDies", "its owner died");
         await DespawnCompanion(player);
 
         // If player died during a mercenary duel, wager is forfeited and encounter fails
@@ -1111,6 +1116,10 @@ public sealed partial class MercenaryModule
 
         // Otherwise still spawn the allied body at the duel spot (for non-recruit completions / legacy test expectations)
         await SpawnLegacyAlliedBody(player, run, kind, build, at);
+        // Mercenary.ot says these at encounter_state 5 (TakeItemRare for an Infamous one) and 6 (Banish) on the beaten body;
+        // here that body died, so the line comes from the one standing in its place. A Warrant rematch parts ways.
+        string evt = run.ChosenOffer == DuelOfferKind.Rematch ? "Banish" : build.Infamous ? "TakeItemRare" : "TakeItemGeneric";
+        await SayVoice(player, kind, build, evt, $"duel won ({run.ChosenOffer})", run.Hired);
     }
 
     async Task CompletePermanentHire(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build, (int X, int Y) at)
@@ -1174,8 +1183,11 @@ public sealed partial class MercenaryModule
             {
                 lock (run) run.Hired = comp.EntityId;
                 Save(player, run);
+                await CallVoice(player, comp.EntityId, MercenaryWire.WinHireFunction, "hired");
+                return;
             }
         }
+        await SayVoice(player, kind, build, "JoinParty", "hired to the reserve");
     }
 
     async Task CompleteTemporaryRecruit(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build, (int X, int Y) at)
@@ -1255,11 +1267,13 @@ public sealed partial class MercenaryModule
                 }
                 lock (run) run.Hired = comp.EntityId;
                 Save(player, run);
+                await CallVoice(player, comp.EntityId, MercenaryWire.WinHireFunction, "recruited");
                 return;
             }
         }
 
         await SpawnLegacyAlliedBody(player, run, kind, build, at);
+        await CallVoice(player, run.Hired, MercenaryWire.WinHireFunction, "recruited");
     }
 
     async Task SpawnLegacyAlliedBody(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build, (int X, int Y) at)

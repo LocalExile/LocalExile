@@ -540,6 +540,7 @@ public sealed partial class MercenaryModule
         if (entityId == 0) return true;
         await Send(player, InstanceWaypoints.OpenUi(MercenaryWire.LoadoutPanelKind, entityId, slotKey),
             $"0x007b show {(temporary ? "temporary" : "current")} mercenary loadout 0x{entityId:x} key {slotKey}");
+        await CallVoice(player, entityId, MercenaryWire.FriendInspectFunction, "its loadout was opened");
         return true;
     }
 
@@ -574,11 +575,18 @@ public sealed partial class MercenaryModule
         });
         await Send(player, InstanceMercenaries.AreaSetInvited(roster.InvitedKey),
             $"0x02c9 ruleset 0xa2 sub 6 invite key {key}");
+        if (roster.InvitedKey == key) await VoiceForKey(player, key, MercenaryWire.InviteFunction, "Rehire", "invited");
         return true;
     }
 
     async Task<bool> HandleReserve(Player player)
     {
+        byte? wasInvited = EffectiveInvitedKey(player, LoadRoster(player));
+        // A companion leaves at once, so its line comes from no object; one waiting at its standard says it there.
+        if (companions.TryGetValue(player, out var leaving) && !leaving.Closed)
+            await SayVoice(player, leaving.Kind, leaving.Build, "SetToReserve", "sent to the reserve");
+        else if (wasInvited is byte reserved)
+            await VoiceForKey(player, reserved, MercenaryWire.ReserveFunction, "SetToReserve", "sent to the reserve");
         var roster = MutateRoster(player, r => r.InvitedKey = null);
         await DespawnCompanion(player);
         await Send(player, InstanceMercenaries.AreaSetInvited(null), "0x02c9 ruleset 0xa2 sub 6 reserve (none invited)");
@@ -616,6 +624,7 @@ public sealed partial class MercenaryModule
             if (EffectiveInvitedKey(player, roster) == key)
                 await SpawnActiveCompanionIfEligible(player, roster);
         }
+        await VoiceForKey(player, key, MercenaryWire.RehireFunction, "Rehire", "revived");
         return true;
     }
 
@@ -626,6 +635,7 @@ public sealed partial class MercenaryModule
         IReadOnlyList<uint> clearedIds = [];
         byte? invRow = PlayerInventories.MercenaryRowForKey(key);
         RosterState roster = new();
+        var dismissed = LoadRoster(player).Slots.GetValueOrDefault(key);
 
         Saves.Atomically(() =>
         {
@@ -641,6 +651,10 @@ public sealed partial class MercenaryModule
 
         if (!removed) return true;
 
+        // It leaves at once, so its parting line comes from no object.
+        if (dismissed is not null && MercenaryTables.ClassOf(dismissed.ClassRow) is { } dismissedKind
+            && MercenaryTables.BuildOf(dismissed.BuildRow) is { } dismissedBuild)
+            await SayVoice(player, dismissedKind, dismissedBuild, "Dismiss", "dismissed");
         if (wasInvited)
             await DespawnCompanion(player);
         await DespawnLoadoutNpcForKey(player, key);
@@ -810,6 +824,7 @@ public sealed partial class MercenaryModule
         if (!PlayerInventories.IsPermanentMercenaryRow(row)) return;
         if (PlayerInventories.MercenaryKeyForRow(row) is not byte key) return;
         await RefreshMercenaryAppearanceAndStats(player, key, equipmentChanged: true);
+        await GearChangedVoice(player, key);
     }
 
     async Task OnPlayerStatsChanged(Player player)
