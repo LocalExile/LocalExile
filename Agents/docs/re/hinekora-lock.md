@@ -33,8 +33,15 @@ u32 target item id (BE)
 ```
 
 Captured: `029C 0001 00000001 0000054D 00000001 0000054F` = key 1, Orb of Alchemy 1357 on Driftwood Wand 1359.
-Sender `0x142173fa0` (callers `0x1402d0248`, `0x1402d057a`), reader `0x141fa52d0`. The sender only sends when both
-inventories equal `client+0xc9d0` (the player inventory).
+Sender `0x142173fa0` (callers `0x1402d0248`, `0x1402d057a`), reader `0x141fa52d0`. The currency can be in a stash
+tab: `029D 0002 00000807 4000002B 00000001 40000051` came from an orb in stash inventory 0x807 (live 2026-12-11).
+
+`0x1402d03f0` picks the request from the currency in use (`+0x4f0` of the use state: `+0x30` kind, `+0x34` flags,
+`+0x38` inventory, `+0x3c` item id, `+0x40` tab index, `+0x44` sub index, type hash at `[+0]+0x8c`). It resolves the
+item (`0x141587580`); if found, kind 4 (a two-item use, the Awakener's Orb) sends `0x29e` and anything else `0x29d`.
+If the item is gone, it sends **`0x29f`** with the type hash, inventory, tab and sub index and the flags byte: a
+Shift-held currency whose stack is used up while the inventory has more, whose use the client then sends as `0x72`
+by type. Read from the code; not yet seen live.
 
 The client sends C→S `0x71` immediately after the `0x29d` on the same use: `0x29d` asks for the preview, `0x71` is
 the commit.
