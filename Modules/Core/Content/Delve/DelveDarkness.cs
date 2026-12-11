@@ -122,7 +122,8 @@ public sealed partial class DelveModule
 
     static void ClearDarkness(Player player, State state)
     {
-        ClearLightSourceAuras(player, state.Crawler);
+        ClearLightSourceAuras(player, state.CrawlerLight);
+        state.CrawlerLight = 0;
         ClearAllTrailLights(player, state);
         lock (state.LightLock)
         {
@@ -149,7 +150,7 @@ public sealed partial class DelveModule
         if (player.Layout.Id != MineId || !player.Connection.PlayerSent || player.Closed || player.LeavingArea
             || player.Paused || seconds <= 0) return;
         var modPlayer = PlayerOf(player);
-        if (!_states.TryGetValue(modPlayer, out var state) || state.Crawler == 0) return;
+        if (!_states.TryGetValue(modPlayer, out var state) || state.CrawlerLight == 0) return;
 
         var (crawlerRadius, flareRadius, darkResist) = DelveLightStats(player, modPlayer, state);
         (uint Id, int X, int Y, int Radius)[] sources;
@@ -157,7 +158,7 @@ public sealed partial class DelveModule
         {
             sources = new (uint, int, int, int)[1 + state.TrailLights.Count + state.FlareLights.Count];
             int k = 0;
-            sources[k++] = (state.Crawler, state.CrawlerCell.X, state.CrawlerCell.Y, crawlerRadius);
+            sources[k++] = (state.CrawlerLight, state.CrawlerCell.X, state.CrawlerCell.Y, crawlerRadius);
             foreach (var (id, at) in state.TrailLights) sources[k++] = (id, at.X, at.Y, crawlerRadius);
             foreach (var (id, at) in state.FlareLights) sources[k++] = (id, at.X, at.Y, flareRadius);
         }

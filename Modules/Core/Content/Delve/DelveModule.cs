@@ -92,6 +92,7 @@ public sealed partial class DelveModule : IModule
     {
         public uint Crawler;
         public byte? CrawlerMinimapIndex;
+        public uint CrawlerLight;
         public (int X, int Y) CrawlerCell;
         public readonly List<uint> Blockers = [];
         public readonly List<uint> Attachments = [];
@@ -770,7 +771,8 @@ public sealed partial class DelveModule : IModule
     {
         uint id = state.Crawler;
         var crawlerPlayer = PlayerOf(player);
-        ClearLightSourceAuras(crawlerPlayer, id);
+        ClearLightSourceAuras(crawlerPlayer, state.CrawlerLight);
+        state.CrawlerLight = 0;
         await RemoveSceneObject(player, id, state.CrawlerMinimapIndex ?? 4);
         state.CrawlerMinimapIndex = roaming ? (byte)8 : (byte)4;
         foreach (uint part in Enumerable.Range(1, 3).Select(n => id + (uint)n))
@@ -784,11 +786,6 @@ public sealed partial class DelveModule : IModule
         // DelveMapViewer's own transition callbacks select clips for its waypoint model, not this two-clip rig.
         // Explicitly select idle_01 (rig index 0), which loops the running engine's shake and sound.
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 0, 1), "Crawler idle_01");
-        if (crawlerPlayer.Layout.Id == MineId)
-        {
-            var (crawlerRadius, _, _) = DelveLightStats(crawlerPlayer, player, state);
-            AttachLightSourceAuras(crawlerPlayer, id, (byte)Math.Clamp(crawlerRadius, 1, byte.MaxValue));
-        }
         foreach (var (model, bone, light) in new[] {
             (DelveCrawlerAttachmentObject.LeftWheel, "aux_L_wheel_attachment", false),
             (DelveCrawlerAttachmentObject.RightWheel, "aux_R_wheel_attachment", false),
@@ -803,6 +800,14 @@ public sealed partial class DelveModule : IModule
             await global::Game.SendWorldCreate(player, part, InstanceEntities.CreateObject(part, InstanceEntities.ObjectTypeHash(type),
                 new DelveCrawlerAttachmentObject(x, y, id, model, bone, light).Blob()), $"Crawler attachment 0x{part:x}: {bone}");
             await global::Game.SendWorldRecord(player, part, InstanceProtocol.EnterWakeZone(part));
+            // The parked DelveMapViewer has no Buffs component. Its powered DelveLight torch
+            // and the roaming DelveRobot both have one, so only those can host the aura records.
+            if (light && crawlerPlayer.Layout.Id == MineId)
+            {
+                state.CrawlerLight = roaming ? id : part;
+                var (crawlerRadius, _, _) = DelveLightStats(crawlerPlayer, player, state);
+                AttachLightSourceAuras(crawlerPlayer, state.CrawlerLight, (byte)Math.Clamp(crawlerRadius, 1, byte.MaxValue));
+            }
         }
     }
 
