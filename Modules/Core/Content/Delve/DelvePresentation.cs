@@ -47,6 +47,7 @@ public sealed partial class DelveModule
             InstanceEntities.ObjectTypeHash(DelveTrailLightObject.MetadataPath), new DelveTrailLightObject(at.X, at.Y).Blob()),
             "Permanent completed Delve checkpoint light");
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id));
+        RegisterTrailLight(PlayerOf(player), state, id, at);
     }
 
     static async Task PlayCompletionEffect(IPlayer player, State state, (int X, int Y) at)

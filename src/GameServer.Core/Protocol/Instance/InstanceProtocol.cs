@@ -600,7 +600,20 @@ public static class InstanceProtocol
     public static byte[] MonstersRemaining(int remaining) =>
         new LoginWriter().U16(MonstersRemainingId).U8((byte)Math.Min(Math.Max(remaining, 0), byte.MaxValue)).ToArray();
 
-    public const ushort TeleportId = 0x1b7, MoveToId = 0x1ba, EnterWakeZoneId = 0x1a9, LeaveWakeZoneId = 0x1aa;
+    public const ushort SetStanceId = 0x1b5, TeleportId = 0x1b7, MoveToId = 0x1ba, StopMovementId = 0x1bb, EnterWakeZoneId = 0x1a9, LeaveWakeZoneId = 0x1aa;
+
+    /// <summary>S→C 0x1b5 (world group, class 0x1435e84d8, read 0x141fe44d0 → Actor 0x14219aa10 case 6 →
+    /// <c>0x141e9d3f0</c>; 13 bytes): switches an actor's <c>.act</c> stance index in place without recreating the
+    /// object. Retail: 810 in the 3.30 capture (opcode 0x01c2, e.g. <c>01c2 000001ef 000001ef a001 01</c>).</summary>
+    public static byte[] SetStance(uint objectId, byte stance, uint orderKey = 0, ushort checkpoint = 0) =>
+        new LoginWriter().U16(SetStanceId).U32(objectId).U32(orderKey).U16(checkpoint).U8(stance).ToArray();
+
+    /// <summary>S→C 0x1bb (world group, class 0x1435e8218, read 0x141fe6e00 → Positioned 0x141e38590; 13 bytes):
+    /// immediately halts a moving object's interpolated velocity and clears its move target. Retail: 22 in the 3.30
+    /// capture (opcode 0x01c8, e.g. <c>01c8 00002506 00002506 2000 01</c> on Delve actors).</summary>
+    public static byte[] StopMovement(uint objectId, bool stop = true, uint orderKey = 0, ushort checkpoint = 0) =>
+        new LoginWriter().U16(StopMovementId).U32(objectId).U32(orderKey).U16(checkpoint)
+            .U8(stop ? (byte)1 : (byte)0).ToArray();
 
     /// <summary>
     /// S→C 0x1a9 (world group, class 0x1435e8238, header only): the object entered the wake zone. The world handler sets
@@ -666,6 +679,18 @@ public static class InstanceProtocol
         uint orderKey = 0, ushort checkpoint = 0) =>
         new LoginWriter().U16(ActorOnKillId).U32(creditedObjectId).U32(orderKey).U16(checkpoint)
             .U32(victimId).U32(killerId).U8(flag ? (byte)1 : (byte)0).ToArray();
+
+    public const ushort MicrotransactionOnKillEffectId = 0x230;
+
+    /// <summary>S→C 0x230 (world group, class 0x1435e81d8, read 0x1421cc8e0 → handler 0x1415e18c0; 20 bytes):
+    /// plays a worn cosmetic finisher (<c>Data/MicrotransactionOnKillEffects.dat</c> row looked up by
+    /// <paramref name="effectHash32"/>) on the dead monster <paramref name="victimId"/>, including delayed/instant
+    /// <c>ObjectEffect1</c>/<c>ObjectEffect2</c>, <c>OnKillBeam</c>, <c>EffectPack</c>s and corpse scripts. Retail: 36 in
+    /// the 3.30 capture (opcode 0x023d), e.g. <c>023d 00000573 00000573 9004 18813233 00000396</c>.</summary>
+    public static byte[] MicrotransactionOnKillEffect(uint killerObjectId, uint effectHash32, uint victimId,
+        uint orderKey = 0, ushort checkpoint = 0) =>
+        new LoginWriter().U16(MicrotransactionOnKillEffectId).U32(killerObjectId).U32(orderKey).U16(checkpoint)
+            .U32(effectHash32).U32(victimId).ToArray();
 
     /// <summary>
     /// S→C 0x1ba (world group, class 0x1435e85f8, read 0x141fe7810; Positioned handler 0x141e33fd0): move an object to a

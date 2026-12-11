@@ -19,16 +19,37 @@ public static class InstanceTimers
     public const ushort CountdownTimerId = 0x162;
     public const ushort MissionTimerId = 0x163;
 
+    /// <summary>Tracker category (<c>flags</c> byte in <c>S→C 0x015f</c>, <c>0x140246590</c>): selects the table
+    /// <c>trackerId</c> indexes for the tracker heading.</summary>
+    public static class TrackerKind
+    {
+        public const byte Quest = 0;
+        public const byte MasterNpc = 3;
+        public const byte Hideout = 5;
+    }
+
     /// <summary>One entry in <see cref="NonQuestTrackerRecord"/> (S→C 0x015f, write <c>0x1421ae770</c> +
-    /// <c>0x1429a5f50</c>, read <c>0x141fa9720</c> + <c>0x1429a60d0</c>): <c>u16 BE key</c>,
-    /// <c>u16 BE clientStringRow1Based</c> (0 = none, else 1-based <c>ClientStrings.dat</c> row),
-    /// <c>u16 BE value</c>, plus optional numeric/string format arguments.</summary>
+    /// <c>0x1429a5f50</c>, read <c>0x141fa9720</c> + <c>0x1429a60d0</c>, UI <c>0x140249300</c> → <c>0x140249530</c>):
+    /// <c>u16 BE key</c> (line index), <c>u16 BE</c> 1-based <c>Data/QuestFlags.dat</c> row gating visibility (0 = always),
+    /// <c>u16 BE</c> 1-based <c>Data/ClientStrings.dat</c> row (0 = clear line), plus optional numeric/string format
+    /// arguments. Existing parameter names are retained for ABI compatibility; prefer <see cref="ForFlag"/> for new callers.</summary>
     public sealed record TrackerEntry(
         ushort Key,
         ushort ClientStringRow1Based,
         ushort Value = 0,
         IReadOnlyList<(byte Slot, int Value)>? NumericArgs = null,
-        IReadOnlyList<string>? StringArgs = null);
+        IReadOnlyList<string>? StringArgs = null)
+    {
+        /// <summary>Builds a tracker line gated by 1-based <c>QuestFlags.dat</c> row <paramref name="questFlagRow1Based"/>
+        /// and displaying 1-based <c>ClientStrings.dat</c> row <paramref name="clientStringRow1Based"/> (0 clears the line).</summary>
+        public static TrackerEntry ForFlag(
+            ushort key,
+            ushort questFlagRow1Based,
+            ushort clientStringRow1Based,
+            IReadOnlyList<(byte Slot, int Value)>? numericArgs = null,
+            IReadOnlyList<string>? stringArgs = null) =>
+            new(key, questFlagRow1Based, clientStringRow1Based, numericArgs, stringArgs);
+    }
 
     /// <summary>S→C 0x015f (write <c>0x1421ae770</c>, read <c>0x1421ae910</c> -> <c>0x141fa9720</c>,
     /// dispatcher case 0x67): non-quest HUD tracker record (<c>u16 BE trackerId</c>, <c>u8 flags</c>, <c>u8 count</c>,

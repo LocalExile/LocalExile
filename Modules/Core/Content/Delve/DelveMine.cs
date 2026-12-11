@@ -44,7 +44,8 @@ sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOn
     public static bool Change(ISavedData account, Func<DelveMine, DelveMine?> change) => account.Change(Key, old =>
         change(Parse(old)) is { } next ? JsonSerializer.Serialize(next) : null);
 
-    public sealed record DepthScale(byte Level, int SulphiteCost, MonsterModSet? EncounterMods);
+    public sealed record DepthScale(byte Level, int SulphiteCost, MonsterModSet? EncounterMods,
+        int DarknessResistance = 0, int LightRadius = 0);
     static DepthScale[] Depths = [];
 
     internal static void LoadDepthScaling()
@@ -58,7 +59,8 @@ sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOn
                     [MonsterModCatalog.MapHiddenLifeStat] = life,
                     [MonsterModCatalog.MapHiddenDamageStat] = damage,
                 }));
-            return new DepthScale((byte)row.Int("MonsterLevel"), row.Int("SulphiteCost"), mods);
+            return new DepthScale((byte)row.Int("MonsterLevel"), row.Int("SulphiteCost"), mods,
+                row.Int("DarknessResistance"), row.Int("LightRadius"));
         })];
     }
 
