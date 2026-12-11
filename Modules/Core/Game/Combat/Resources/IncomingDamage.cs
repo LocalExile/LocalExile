@@ -217,7 +217,7 @@ public static partial class Game
     static int DamagePlayerHitFrom(Player player, int physical, int other, int chaos, double at,
         IReadOnlyDictionary<uint, int> playerStats, DamagePacket types, uint attacker, bool enemyHit, bool reportHit,
         out (DamagePacket? Taken, int Damage, double LifeLeech) report, DamagePacket? lifeAndShieldRecoup = null,
-        bool recoupSuppressed = false)
+        bool recoupSuppressed = false, bool blocked = false)
     {
         report = (reportHit ? DamagePacket.Empty : null, 0, 0);
         uint lifeBefore = player.PlayerLife;
@@ -318,24 +318,47 @@ public static partial class Game
         bool protectsMana = !divineFlesh
             && (Get(Stat.VirtualEnergyShieldProtectsMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0);
         player.EnergyShield.ProtectsMana = protectsMana;
-        int bypass = divineFlesh ? 100 : Get(IncomingResourceDefences.BypassStat);
-        int physicalBypass = divineFlesh ? 100 : ActorScale.Saturate((long)bypass + Get(Stat.PctPhysicalDamageBypassesEnergyShield));
+        int? forcedBypass = divineFlesh ? 100
+            : Get(Stat.DamageFromHitsAlwaysAndOnlyBypassesEnergyShieldWhenNotBlocked) != 0 ? (blocked ? 0 : 100)
+            : null;
+        int suppressedBypass = recoupSuppressed ? Get(Stat.SuppressedSpellDamageBypassEnergyShieldPct) : 0;
+        int bypass = forcedBypass ?? BypassWithSuppression(Get(IncomingResourceDefences.BypassStat));
+        int physicalBypass = forcedBypass ?? BypassWithSuppression(
+            (long)Get(IncomingResourceDefences.BypassStat) + Get(Stat.PctPhysicalDamageBypassesEnergyShield));
+        // Chaos bypasses Energy Shield by default, even when the shield protects Mana.
+        int chaosBypass = forcedBypass ?? BypassWithSuppression(ChaosEnergyShieldBypassPct(player, playerStats));
+        int BypassWithSuppression(long ordinary) => (int)Math.Clamp(ordinary + suppressedBypass, 0, 100);
+
         uint shieldBefore = player.EnergyShield.Current;
-        int physicalLife = protectsMana ? player.EnergyShield.Damage(physical, true, at)
-            : IncomingResourceDefences.Damage(player.EnergyShield, physical, physicalBypass, at);
-        int otherLife = protectsMana ? player.EnergyShield.Damage(other, true, at)
-            : IncomingResourceDefences.Damage(player.EnergyShield, other, bypass, at);
+        int ThroughLifeShield(int damage, int share) => protectsMana ? damage : share == 100
+            ? player.EnergyShield.Damage(damage, true, at)
+            : IncomingResourceDefences.Damage(player.EnergyShield, damage, share, at);
+        int physicalLife = ThroughLifeShield(physical, physicalBypass);
+        int otherLife = ThroughLifeShield(other, bypass);
         int nonChaosLife = (int)Math.Min(int.MaxValue, (long)physicalLife + otherLife);
-        // Chaos bypasses Energy Shield by default; "Chaos Damage taken does not bypass Energy Shield", its conditional
-        // forms, and EnergyShield5 Mastery's partial non-bypass opt out of that when ES still protects Life.
-        int chaosBypass = divineFlesh || protectsMana ? 100 : ChaosEnergyShieldBypassPct(player, playerStats);
-        int chaosLife = chaosBypass >= 100
-            ? player.EnergyShield.Damage(chaos, true, at)
-            : IncomingResourceDefences.Damage(player.EnergyShield, chaos, chaosBypass, at);
+        int chaosLife = ThroughLifeShield(chaos, chaosBypass);
         var manaTypes = RemainingNonChaosDamageTypes(types, physicalLife, otherLife);
-        int manaPool = protectsMana ? (int)Math.Min(int.MaxValue, (long)player.PlayerMana + player.EnergyShield.Current) : (int)player.PlayerMana;
-        int fromMana = PlayerDamageTaken.FromMana(nonChaosLife, chaosLife, manaTypes, manaPool, Get);
-        int toMana = protectsMana ? player.EnergyShield.Damage(fromMana, false, at) : fromMana;
+        int fromMana = PlayerDamageTaken.FromMana(nonChaosLife, chaosLife, manaTypes,
+            protectsMana ? int.MaxValue : (int)player.PlayerMana, Get);
+        int toMana = fromMana;
+        if (protectsMana)
+        {
+            // The part that bypasses ES can only use Mana. Reserve its share before paying the shieldable share.
+            int bypassPhysical = Bypassing(physicalLife, physicalBypass);
+            int bypassOther = Bypassing(otherLife, bypass);
+            var bypassTypes = RemainingNonChaosDamageTypes(types, bypassPhysical, bypassOther);
+            int bypassMana = PlayerDamageTaken.FromMana(
+                (int)Math.Min(int.MaxValue, (long)bypassPhysical + bypassOther),
+                Bypassing(chaosLife, chaosBypass), bypassTypes, (int)player.PlayerMana, Get);
+            bypassMana = Math.Min(fromMana, bypassMana);
+            if (bypassMana > 0) player.EnergyShield.Interrupt(at);
+            int manaLeft = (int)player.PlayerMana - bypassMana;
+            int shieldable = Math.Min(fromMana - bypassMana,
+                (int)Math.Min(int.MaxValue, (long)manaLeft + player.EnergyShield.Current));
+            toMana = bypassMana + player.EnergyShield.Damage(shieldable, false, at);
+            fromMana = bypassMana + shieldable;
+        }
+        static int Bypassing(int damage, int percent) => (int)((long)damage * percent / 100);
         player.PlayerMana -= (uint)Math.Min(toMana, player.PlayerMana);
         if (player.EnergyShield.Current < shieldBefore)
             player.Frames.Area?.Life.ChangedEnergyShield(player, InstanceProtocol.LifeReasonHit);
