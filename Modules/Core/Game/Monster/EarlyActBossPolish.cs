@@ -37,6 +37,7 @@ public static class EarlyActBossPolish
 
     public const string HillockNormal = "Metadata/Monsters/ZombieBoss/ZombieBossHillockNormal";
     public const string HillockUber = "Metadata/Monsters/ZombieBoss/ZombieBossHillockSpecialEvent_";
+    // Kept for mod compatibility: unused since only Uber Hillock summons phase-two adds.
     public const string StrandZombie = "Metadata/Monsters/ZombieDismember/ZombieDrownedStrand1";
     public const string UberHillockAdd = "Metadata/Monsters/Zombies/ZombieMinionHillockSpecialFast";
 
@@ -144,6 +145,10 @@ public static class EarlyActBossPolish
         }
     }
 
+    // poewiki Hillock: only the Uber variant summons zombies in phase two; the normal one draws his sword and heals.
+    // A staged Hillock reaches phase two at 52 % life, an unstaged one at 60 %.
+    internal static bool HillockPhaseTwoAdds(bool uber, bool staged, uint life, uint maxLife) =>
+        uber && ((ulong)life * 100 <= (ulong)Math.Max(1u, maxLife) * (staged ? 52u : 60u));
 
     sealed class AreaEncounter
     {
@@ -308,16 +313,14 @@ public static class EarlyActBossPolish
                         await SetQuestFlags(p, ["a1q1-SeenHillock"]);
             }
 
-            if (!hillockPhase2Adds && (boss.Stage is null && (ulong)boss.Life * 100 <= (ulong)Math.Max(1u, boss.MaxLife) * 60
-                || (ulong)boss.Life * 100 <= (ulong)Math.Max(1u, boss.MaxLife) * 52))
+            if (!hillockPhase2Adds && HillockPhaseTwoAdds(IsUberHillock, boss.Stage is not null, boss.Life, boss.MaxLife))
             {
                 hillockPhase2Adds = true;
                 var rng = AreaRng(runner);
-                string addType = IsUberHillock ? UberHillockAdd : StrandZombie;
                 for (int i = 0; i < 3; i++)
                 {
                     var spot = RingSpot(runner, bossPos, rng.NextDouble() * Math.Tau, 10 + i * 3);
-                    await SpawnAdd(runner, addType, boss.Level, spot, bossId, adds, ownedCurrent: () => !stopped && !cleaned);
+                    await SpawnAdd(runner, UberHillockAdd, boss.Level, spot, bossId, adds, ownedCurrent: () => !stopped && !cleaned);
                 }
             }
 

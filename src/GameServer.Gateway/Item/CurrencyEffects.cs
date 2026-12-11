@@ -396,10 +396,35 @@ public static class CurrencyEffects
                 or "upgrade_magic_to_rare" or "reroll_socket_colours" or "reroll_socket_links" or "reroll_socket_numbers"
                 or "reroll_mod_values" or "reroll_implicit_mod" or "reroll_variable_defences"
                 or "remove_random_mod" or "fracture_random_mod" or "add_flask_seal" or "add_flask_injector"
-                or "conflict_orb" or "reroll_rare_eldritch" or "add_mod_to_rare_eldritch"
+                or "conflict_orb" or "apply_zana_influence" or "reroll_rare_eldritch" or "add_mod_to_rare_eldritch"
                 or "remove_random_mod_eldritch"
                 or "delve_currency_reroll" or "delve_currency_upgrade"
                 or "mutated_add_mod_to_magic" or "mutated_upgrade_magic_to_rare" or "mutated_add_mod_to_rare");
+
+    /// <summary>Orb of Remembrance (action apply_zana_influence; client text "Randomises the number of Memory Strands on a
+    /// normal equipment item"): a normal weapon, armour piece, amulet, ring, belt or quiver that is not corrupted or
+    /// mirrored gets 10-100 strands, whether it had strands before or not. Measured on 3.29 by /u/Macookta, 2255 uses
+    /// ("[3.29] Everything you need to know about memory strands" and its raw rolls, tab "remembrance data"; links
+    /// in PR #2151's Sources): min 10, max 100, mean 41.6, quartiles 26/39/55. ESTIMATED: the formula, a normal of
+    /// mean 35 and deviation 25 rounded and redrawn outside 10-100 (proposed in the post's comments; it matches
+    /// every 5-strand bucket of the data within sampling noise).</summary>
+    public static Item? Remembrance(Item item, ItemCatalog.BaseType type, Random random) =>
+        item.Rarity == ItemRarity.Normal && !item.Corrupted && !item.Mirrored && !type.Unmodifiable
+        && item.Components.Contains("Mods")
+        && (type.Components.Contains("Weapon") || type.Components.Contains("Armour")
+            || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver")
+            ? item with { MemoryStrands = RollRemembranceStrands(random) } : null;
+
+    static byte RollRemembranceStrands(Random random)
+    {
+        while (true)
+        {
+            // Box-Muller: a standard normal from two uniforms (1 - NextDouble() is never 0).
+            double normal = Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(2 * Math.PI * random.NextDouble());
+            double strands = Math.Round(35 + 25 * normal);
+            if (strands is >= 10 and <= 100) return (byte)strands;
+        }
+    }
 
     public static bool IsResonatorAction(string? action) =>
         action is "delve_currency_reroll" or "delve_currency_upgrade";
@@ -469,6 +494,7 @@ public static class CurrencyEffects
                 ? Sacred(target, items.Defences(targetType), random, items.Mods) : null,
             "remove_random_mod" => Annulment(target, rolls, random),
             "conflict_orb" => Conflict(target, rolls, random),
+            "apply_zana_influence" => targetType is not null ? Remembrance(target, targetType, random) : null,
             "reroll_rare_eldritch" => EldritchChaos(target, rolls, random),
             "add_mod_to_rare_eldritch" => EldritchExalted(target, rolls, random),
             "remove_random_mod_eldritch" => EldritchAnnulment(target, rolls, random),
@@ -583,6 +609,9 @@ public static class CurrencyEffects
 
     /// <inheritdoc cref="ItemRolls.Mirror"/>
     public static Item? Mirror(Item item, ItemRolls rolls) => rolls.Mirror(item);
+
+    /// <summary>Reflecting Mist: a rare ring or amulet becomes two mirrored copies with opposite, scaled mods (ItemRolls.Reflect).</summary>
+    public const string ReflectingMist = "Metadata/Items/Currency/ReflectiveMist";
 
     public const string GemcuttersPrism = "Metadata/Items/Currency/CurrencyGemQuality";
 

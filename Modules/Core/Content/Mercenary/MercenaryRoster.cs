@@ -259,7 +259,8 @@ public sealed partial class MercenaryModule
             || HideoutCatalog.TypeOf(type) is not var (components, states) || !HideoutObject.CanSerialize(components)) return null;
         uint id = player.TakeObjectId();
         // One value per shared state: the client refuses a StateMachine whose count differs from its type's.
-        var obj = new HideoutObject(at.X, at.Y, at.Rotation, components, new HideoutDoodad(banner.Hash, 0), [.. states.Select(_ => 0)], models[0]);
+        var obj = new HideoutObject(at.X, at.Y, at.Rotation, components, new HideoutDoodad(banner.Hash, 0), [.. states.Select(_ => 0)], models[0])
+            { SharedTimers = HideoutCatalog.SharedTimers(type) };
         await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), obj.Blob()),
             $"0x02bb mercenary banner 0x{id:x} (key {key}) at ({at.X}, {at.Y})");
         await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 mercenary banner 0x{id:x} enters wake zone");
