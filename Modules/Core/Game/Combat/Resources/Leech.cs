@@ -340,14 +340,18 @@ public static partial class Game
             ref double expiry)
         {
             bool show = value.PerMinute > 0 && value.Expiry > now;
-            if (buff != 0 && (!show || perMinute != value.PerMinute || expiry != value.Expiry))
+            if (!show)
             {
-                player.Area.Buffs.Clear(player.Id, row, player.Id);
-                buff = 0;
-                perMinute = 0;
-                expiry = 0;
+                if (buff != 0)
+                {
+                    player.Area.Buffs.Clear(player.Id, row, player.Id);
+                    buff = 0;
+                    perMinute = 0;
+                    expiry = 0;
+                }
+                return;
             }
-            if (!show || buff != 0) return;
+            if (buff != 0 && perMinute == value.PerMinute && expiry == value.Expiry) return;
             buff = 1;
             player.Area.Buffs.Set(player.Id, new(row, player.Id, Values: [(uint)Math.Min(value.PerMinute, int.MaxValue), 1u],
                 U68: Buff.Seconds(value.Expiry - now)));

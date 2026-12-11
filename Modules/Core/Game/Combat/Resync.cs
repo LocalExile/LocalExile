@@ -25,7 +25,7 @@ public static partial class Game
         {
             if (m.Dead || m.Life <= 0 || m.Asleep) continue;
             var at = m.Walk.Position(now);
-            if (Dist(at, playerAt) <= ResyncRadius) bytes.AddRange(InstanceProtocol.Teleport(id, at.X, at.Y, 0x7fffffff));
+            if (Dist(at, playerAt) <= ResyncRadius) bytes.AddRange(InstanceProtocol.Teleport(id, at.X, at.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ));
         }
         return [.. bytes];
     }

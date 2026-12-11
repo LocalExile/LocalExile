@@ -167,7 +167,7 @@ public static partial class Game
     /// Do not play Arm here. BeThrown already played throw_arm, and Arm is reserved for rearming.</summary>
     static void PlacedLandRecords(uint id, (int X, int Y) at, WorldRecordBuilder bytes)
     {
-        bytes.World(id, InstanceProtocol.Teleport(id, at.X, at.Y));
+        bytes.World(id, InstanceProtocol.Teleport(id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ));
     }
 
     public static (bool Trap, bool Mine) PlacedKind(SupportedGem gem)

@@ -199,8 +199,13 @@ public static partial class Game
             if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, enemy, damage, playerStats: stats, allyAt: centre,
                 singleType: DamageType.Physical) is not { } hit)
                 continue;
-            if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
-            session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life),
+            var enemyAt = enemy.Walk.Position(now);
+            var order = HitOrder(player, player.Id);
+            if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
+            session.World(player.Id, SecondaryHitFeedback(player.Id, id,
+                HitAngle(enemyAt.X - centre.X, enemyAt.Y - centre.Y), killingBlow: hit.Life == 0,
+                orderKey: order.Key, checkpoint: order.Hit));
+            session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life, orderKey: order.Key, checkpoint: order.Life),
                 $"killing-blow impale reflection on monster 0x{id:x} for {damage}");
             if (hit.StageStarts) CommitProjectileBossStage(session, id, enemy, at);
             if (hit.Life != 0)

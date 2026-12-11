@@ -116,7 +116,7 @@ public static partial class Game
             id = button.Key;
             ButtonsOf(player)[id] = (device, d with { X = x, Y = y });
         }
-        await SendWorldRecord(player, id, InstanceProtocol.Teleport(id, x, y, 0x7fffffff),
+        await SendWorldRecord(player, id, InstanceProtocol.Teleport(id, x, y, 0x7fffffff, InstanceProtocol.FollowTerrainZ),
             $"map device button 0x{id:x} follows device 0x{device:x} to ({x},{y})");
         await SendWorldRecord(player, id, InstanceHideoutEditing.Rotation(id, d.Rotation),
             $"map device button rotation {d.Rotation:0.###}");

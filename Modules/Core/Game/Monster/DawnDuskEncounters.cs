@@ -495,7 +495,7 @@ internal sealed class DawnDuskEncounters : IEncounter
                             PlaceEncounterGround(runner, ground, bossId, ice, DuskGroundChill, pt, 8.5, expires);
                     }
                     boss.Walk.Teleport(dest.X, dest.Y, now);
-                    await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, dest.X, dest.Y), null);
+                    await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                     return;
                 }
             }

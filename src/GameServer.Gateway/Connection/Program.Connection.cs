@@ -10,6 +10,16 @@ using WalkEstimator = GameServer.Core.World.WalkEstimator;
 public partial class Program
 {
     static readonly Lazy<PacketLogQueue> PacketSummaries = new(() => new(Console.WriteLine));
+    /// <summary>Optional hook supplying the initial monster types to register via S→C 0x0020 (preload=0) immediately
+    /// before S→C 0x001d AreaInstance, avoiding main-thread hitches when packs spawn.</summary>
+    public static Func<Player, byte, IReadOnlyList<(ushort Row, byte Level)>>? PreloadMonsterTypes;
+    /// <summary>Optional hook supplying static object type hashes (v1) and ArchnemesisMods Mods.HASH16 rows (v4) to
+    /// preload in S→C 0x001d AreaInstance.</summary>
+    public static Func<Player, byte, (IReadOnlyList<uint> ObjectTypes, IReadOnlyList<ushort> Mods)>? AreaPreloads;
+    /// <summary>Optional hook supplying active area environment overrides (optc8) to include in S→C 0x001d AreaInstance
+    /// so active overrides survive area re-entry and party join.</summary>
+    public static Func<Player, IReadOnlyList<(ushort Row, byte Slot, float Seconds)>>? AreaEnvironmentOverrides;
+
     public static string CharacterName(Player player) => string.IsNullOrEmpty(player.Character.Name) ? "Exile" : player.Character.Name;
 
     // Set while a projectile's output is sent: false drops it (Send).
@@ -243,6 +253,7 @@ public partial class Program
                 // (AreaFrames), its messages too. The read loop answers ticks; the rest waits in the inbox for the frame's
                 // input phase (ClientInbox, issue #46).
                 var inbox = new ClientInbox(player.Connection.Performance);
+                player.Connection.Inbox = inbox;
                 using var reading = new CancellationTokenSource();
                 var frames = player.Frames;
                 WindowsTimerResolution.Acquire();
@@ -319,6 +330,28 @@ public partial class Program
                 var rules = GameEvents.AreaRulesets(player);
                 bool guildHideout = HideoutCatalog.ByArea(areaHash) is not null
                     && player.InstanceOwner?.StartsWith("guild:", StringComparison.OrdinalIgnoreCase) == true;
+                var preloadObjects = new List<uint>();
+                var seenPreloadObjects = new HashSet<uint>();
+                foreach (uint hash in player.Area.PreloadedObjectTypes.Keys)
+                    if (hash != 0 && seenPreloadObjects.Add(hash))
+                    {
+                        preloadObjects.Add(hash);
+                        player.Connection.PreloadedObjectTypes.TryAdd(hash, 0);
+                    }
+                IReadOnlyList<ushort>? preloadMods = null;
+                if (Volatile.Read(ref AreaPreloads) is { } areaPreloadHook)
+                {
+                    var (extraObjects, mods) = areaPreloadHook(player, areaLevel);
+                    foreach (uint hash in extraObjects)
+                        if (hash != 0 && seenPreloadObjects.Add(hash))
+                        {
+                            preloadObjects.Add(hash);
+                            player.Area.PreloadedObjectTypes.TryAdd(hash, 0);
+                            player.Connection.PreloadedObjectTypes.TryAdd(hash, 0);
+                        }
+                    if (mods.Count > 0) preloadMods = mods;
+                }
+                var envOverrides = Volatile.Read(ref AreaEnvironmentOverrides)?.Invoke(player);
                 var area = new AreaInstance(InstanceId: (uint)instanceId, AreaHash: areaHash, Seed: seed, Level: areaLevel,
                     Text: resolved.League ?? "", LeagueStats: InstanceEvents.Merge(areaStats, Logic.AreaLeagueStats(player)),
                     TerrainData: terrainData, B20: UnownedHideout(player, areaHash) ? AreaInstance.UnownedHideoutKind : (byte)0,
@@ -326,7 +359,47 @@ public partial class Program
                     GuildHideout: guildHideout,
                     ReturnAreaHash: player.ReturnAreaHash,
                     DisplayStats: preparedArea.AreaDisplayStats, Rulesets: rules.Rows, PreloadGroups: rules.PreloadGroups,
-                    HardMode: preparedArea.HardMode);
+                    HardMode: preparedArea.HardMode)
+                {
+                    PreloadObjectTypes = preloadObjects.Count > 0 ? preloadObjects : null,
+                    PreloadMods = preloadMods,
+                    EnvironmentOverrides = envOverrides is { Count: > 0 } ? envOverrides : null,
+                };
+                // Register known area monster types (preload=0) immediately before S→C 0x001d, matching retail's
+                // 0x0011 → 0x0020 → 0x001d sequence so types are ready during area generation without spawn hitches.
+                // Track sent types per connection (SentMonsterTypes) so re-entering and party-joining clients receive
+                // all existing types here and any types added before JoinArea in their first frame.
+                var initialTypes = new List<(ushort Row, byte Level)>();
+                lock (player.Area.MonsterTypes)
+                {
+                    foreach (var (row, mLevel) in player.Area.MonsterTypes)
+                        if (player.Connection.SentMonsterTypes.TryAdd(((ushort)row, mLevel), 0))
+                            initialTypes.Add(((ushort)row, mLevel));
+                }
+                if (Volatile.Read(ref PreloadMonsterTypes) is { } preloadHook)
+                {
+                    var hookTypes = preloadHook(player, areaLevel);
+                    lock (player.Area.MonsterTypes)
+                    {
+                        bool soleJoiner = true;
+                        foreach (var other in player.Frames.Players())
+                            if (!ReferenceEquals(other, player) && !other.Closed && !other.LeavingArea)
+                            {
+                                soleJoiner = false;
+                                break;
+                            }
+                        foreach (var (row, mLevel) in hookTypes)
+                        {
+                            // Only seed shared Area.MonsterTypes when no peer is already in the area; otherwise a
+                            // preloaded variety not yet sent to existing peers would skip their 0x0020 on spawn.
+                            if (soleJoiner) player.Area.MonsterTypes.Add((row, mLevel));
+                            if (player.Connection.SentMonsterTypes.TryAdd((row, mLevel), 0))
+                                initialTypes.Add((row, mLevel));
+                        }
+                    }
+                }
+                await Send(remote, stream, ciphers, InstanceEntities.MonsterTypes(initialTypes, preload: 0),
+                    $"0x0020 initial monster types ({initialTypes.Count}, preload=0)");
                 await Send(remote, stream, ciphers, area.Encode(), $"0x001d {area}; {areaStats.Count} area stat(s); ascendancy family {player.Character.MainAscendancy.Selection?.Family.Name()}" +
                     (labyrinthNode is null ? "" : $"; labyrinth day {labyrinthNode.Seed} node {labyrinthNode.Row} difficulty {labyrinthNode.Difficulty}") +
                     string.Concat(pluginStates.Select(p => $"; plugin {p.Plugin} state {Convert.ToHexString(p.State)}")));
@@ -599,12 +672,19 @@ public partial class Program
         {
             long tick = ++player.Ticks;
             if ((tick - 1) % 50 == 0 && ServerTrace.Ticks) Console.WriteLine($"[gateway] {remote} <= 0x001b tick #{tick}: {Convert.ToHexString(bytes)} (answered with 0x001c)");
-            // Answered after the input read before it (ClientInbox.DeferTick); the ack index and the side channel are taken
-            // when it goes out, so the answers keep the ticks' order.
+            if (player.Connection.WorldOutput.Started && !player.Paused && player.Connection.LockstepClient)
+            {
+                // Retail lockstep holds 0x001c until the frame flush (0x02b7), coalescing multiple ticks in one frame
+                // into ackIndex = N - 1 and reporting real elapsed serverDelay (0..FrameMs).
+                inbox.QueueFrameTick(readAt);
+                continue;
+            }
+            // Before frames start, while paused, or in predictive mode: answer after prior batches complete, folding in
+            // any frame-queued ticks left over from an active-to-paused transition.
+            int count = 1 + inbox.DrainFrameTickCount();
             inbox.DeferTick(async () =>
             {
-                await SendPong(stream, ciphers, InstanceProtocol.Pong(serverDelayMs: ClientInbox.ServerDelayMs,
-                    ackIndex: inbox.NextAckIndex(), sideChannel: player.Connection.Session.Hnc!.NextIdleU32()));
+                await SendPong(stream, ciphers, player.Connection.Session.Hnc!, inbox, ClientInbox.ServerDelayMs, count);
                 var waited = Stopwatch.GetElapsedTime(readAt);
                 if (waited > ClientInbox.SlowAfter)
                     Console.WriteLine($"[gateway] {remote} slow tick #{tick}: 0x001c sent {waited.TotalMilliseconds:0} ms after the 0x001b was read");
@@ -759,10 +839,14 @@ public partial class Program
     /// <summary>Whether a message is about one entity (null: not known yet, its bytes are made at the gate).</summary>
     static bool? EntityMessage(byte[]? bytes) => bytes is null ? null : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is
         InstanceProtocol.ActionStartedId or 0x1ac or InstanceProtocol.ActionTargetId or 0x1ae or InstanceProtocol.ActionHitId
-        or InstanceProtocol.InstantActionId or InstanceProtocol.AnimationUpdateId or InstanceProtocol.ChestUpdateId or InstanceProtocol.ActorAnimationId
-        or InstanceProtocol.AnimatedSwapRowId or InstanceProtocol.AnimatedSwapPathId or InstanceProtocol.AnimatedSpeedId
+        or InstanceProtocol.ActionResultFlagId or InstanceProtocol.InstantActionId or InstanceProtocol.AnimationUpdateId
+        or InstanceProtocol.ChestUpdateId or InstanceProtocol.ActorAnimationId or InstanceProtocol.AnimatedSwapRowId
+        or InstanceProtocol.AnimatedSwapPathId or InstanceProtocol.AnimatedSpeedId or InstanceProtocol.DestroyObjectId
+        or InstanceProtocol.AliveStateId or InstanceProtocol.ActorOnKillId
+        or InstanceProtocol.SetBlockingId or InstanceProtocol.ActionDataId
         or InstanceNpcs.ConversationId
-        or InstanceEntities.AddBuffId or InstanceEntities.RemoveBuffId or InstanceEntities.StatsUpdateId or InstanceProtocol.TeleportId or 0x1b9 or InstanceProtocol.MoveToId
+        or InstanceEntities.AddBuffId or InstanceEntities.RemoveBuffId or InstanceEntities.StatsUpdateId
+        or InstanceEntities.SkillStatsUpdateId or InstanceProtocol.TeleportId or 0x1b9 or InstanceProtocol.MoveToId
         or InstanceProtocol.EnterWakeZoneId or InstanceProtocol.LeaveWakeZoneId
         or InstanceEntities.BlockageUpdateId or InstanceEntities.ComponentUpdateId
         or InstanceEntities.CreateObjectId or InstanceProtocol.RemoveObjectId;
@@ -853,14 +937,21 @@ public partial class Program
         if (trace is not null) Console.WriteLine($"[move-trace] qpc={Stopwatch.GetTimestamp()} send {trace}");
     }
 
+    internal readonly record struct DeferredPong(HncSender Hnc, ClientInbox Inbox, ushort ServerDelayMs, int TickCount);
+    internal const int PongPacketLength = 10;
+
     /// <summary>Writes a run of packets (a frame's) in one write, each logged, kept and mirrored as on its own. Under the
     /// send gate.</summary>
-    public static async Task WritePackets(string remote, NetworkStream stream, ConnectionCiphers ciphers,
-        IReadOnlyList<(byte[] Bytes, string? Log, WorldOutput.Packet? Record)> packets)
+    public static Task WritePackets(string remote, NetworkStream stream, ConnectionCiphers ciphers,
+        IReadOnlyList<(byte[] Bytes, string? Log, WorldOutput.Packet? Record)> packets) =>
+        WritePackets(remote, stream, ciphers, packets, trailingPong: null);
+
+    internal static async Task WritePackets(string remote, NetworkStream stream, ConnectionCiphers ciphers,
+        IReadOnlyList<(byte[] Bytes, string? Log, WorldOutput.Packet? Record)> packets, DeferredPong? trailingPong)
     {
         int length = 0;
         for (int i = 0; i < packets.Count; i++) length += packets[i].Bytes.Length;
-        if (length == 0) return;
+        if (length == 0 && trailingPong is null) return;
         if (HasNoWire(ciphers))
         {
             for (int i = 0; i < packets.Count; i++)
@@ -869,9 +960,21 @@ public partial class Program
                 if (Written(remote, ciphers, bytes, log, record) is { } trace)
                     Console.WriteLine($"[move-trace] qpc={Stopwatch.GetTimestamp()} send {trace}");
             }
+            if (trailingPong is { } p)
+            {
+                var wire = WireGates.GetValue(ciphers, _ => new SemaphoreSlim(1, 1));
+                await wire.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    byte[] pong = InstanceProtocol.Pong(p.ServerDelayMs, p.Inbox.NextAckIndex(p.TickCount), p.Hnc.NextIdleU32());
+                    Written(remote, ciphers, pong, null, null);
+                }
+                finally { wire.Release(); }
+            }
             return;
         }
-        byte[] rented = System.Buffers.ArrayPool<byte>.Shared.Rent(length);
+        int capacity = length + (trailingPong.HasValue ? PongPacketLength : 0);
+        byte[] rented = System.Buffers.ArrayPool<byte>.Shared.Rent(capacity);
         try
         {
             int at = 0;
@@ -891,9 +994,17 @@ public partial class Program
             long heldAt = Stopwatch.GetTimestamp();
             try
             {
-                ciphers.Send.Process(rented.AsSpan(0, length));
+                int totalLength = at;
+                if (trailingPong is { } p)
+                {
+                    byte[] pong = InstanceProtocol.Pong(p.ServerDelayMs, p.Inbox.NextAckIndex(p.TickCount), p.Hnc.NextIdleU32());
+                    Written(remote, ciphers, pong, null, null);
+                    Buffer.BlockCopy(pong, 0, rented, totalLength, pong.Length);
+                    totalLength += pong.Length;
+                }
+                ciphers.Send.Process(rented.AsSpan(0, totalLength));
                 long writeAt = Stopwatch.GetTimestamp();
-                try { await stream.WriteAsync(rented.AsMemory(0, length)).ConfigureAwait(false); }
+                try { await stream.WriteAsync(rented.AsMemory(0, totalLength)).ConfigureAwait(false); }
                 finally { performance.Elapsed(LatencyPhase.SocketWrite, writeAt); }
             }
             finally
@@ -1074,6 +1185,37 @@ public partial class Program
     public static Task SendPong(NetworkStream stream, ConnectionCiphers ciphers, byte[] bytes) => Write(stream, ciphers, bytes);
     /// <summary>A reply written at once, outside the send gate's order (the lockstep probe's AFK request).</summary>
     public static Task SendPong(Player player, byte[] bytes) => Write(player.Connection.Session.Stream, player.Connection.Session.Ciphers, bytes);
+
+    // Serializes ackIndex, HncSender.NextIdleU32() (unsynchronized Salsa20 state), encryption, and socket write under
+    // WireGates so deferred ticks and frame-synced Pongs never race on HNC state or transmit out of order.
+    internal static async Task SendPong(NetworkStream stream, ConnectionCiphers ciphers, HncSender hnc, ClientInbox inbox,
+        ushort serverDelayMs, int tickCount)
+    {
+        if (HasNoWire(ciphers)) return;
+        var wire = WireGates.GetValue(ciphers, _ => new SemaphoreSlim(1, 1));
+        var performance = MetricsFor(ciphers);
+        long waitingAt = Stopwatch.GetTimestamp();
+        await wire.WaitAsync().ConfigureAwait(false);
+        performance.Elapsed(LatencyPhase.WireWait, waitingAt);
+        long heldAt = Stopwatch.GetTimestamp();
+        byte[]? rented = null;
+        try
+        {
+            byte[] pong = InstanceProtocol.Pong(serverDelayMs, inbox.NextAckIndex(tickCount), hnc.NextIdleU32());
+            rented = System.Buffers.ArrayPool<byte>.Shared.Rent(pong.Length);
+            Buffer.BlockCopy(pong, 0, rented, 0, pong.Length);
+            ciphers.Send.Process(rented.AsSpan(0, pong.Length));
+            long writeAt = Stopwatch.GetTimestamp();
+            try { await stream.WriteAsync(rented.AsMemory(0, pong.Length)).ConfigureAwait(false); }
+            finally { performance.Elapsed(LatencyPhase.SocketWrite, writeAt); }
+        }
+        finally
+        {
+            if (rented is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rented);
+            wire.Release();
+            performance.Elapsed(LatencyPhase.WireHold, heldAt);
+        }
+    }
 
     /// <summary>A hideout instance that belongs to someone else (a visit: <see cref="Player.InstanceOwner"/>): its 0x1d carries
     /// <see cref="AreaInstance.UnownedHideoutKind"/>, so the client shows its own "Leave Hideout" button.</summary>

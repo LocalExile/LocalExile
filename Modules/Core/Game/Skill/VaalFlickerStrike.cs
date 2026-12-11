@@ -97,7 +97,7 @@ public static partial class Game
                         player.Walk.Teleport(landing.X, landing.Y, now);
                         var next = landing;
                         world.Enqueue(() => FlickerArt(player, gem.Gem, from, next));
-                        world.World(player.Id, InstanceProtocol.Teleport(player.Id, next.X, next.Y),
+                        world.World(player.Id, InstanceProtocol.Teleport(player.Id, next.X, next.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                             $"0x01b7 Vaal Flicker Strike repeat to ({next.X}, {next.Y})");
                     }
                     player.Walk.Face(landing, victimAt);

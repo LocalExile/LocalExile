@@ -14,8 +14,8 @@ public static partial class Game
     /// whole list has to go out. A record goes out only when all of these hold; each other case is null:
     /// (1) something was sent before; (2) the skill id set equals the one last sent; (3) every skill's record shape is
     /// unchanged; (4) the mine-detonation flag is unchanged; (5) no guard skill is held; (6) no native cooldown refresh
-    /// is pending; (7) no stat left a skill's set; (8) only stat values changed; (9) Momentum is not deferring.
-    /// The caller records what it sends with <see cref="RecordSkillDeltas"/> once it has the records.
+    /// is pending; (7) only stat values changed (a stat leaving a skill's set is cleared to 0 in 0x1b4); (8) Momentum is
+    /// not deferring. The caller records what it sends with <see cref="RecordSkillDeltas"/> once it has the records.
     /// </summary>
     static byte[][]? SkillStatDeltasAtGate(Player player, IReadOnlyList<GrantedSkill> skills, out bool detonate)
     {
@@ -42,14 +42,14 @@ public static partial class Game
                     var was = set == 0 ? before.Stats : before.ExtraStatSets[set - 1].Stats;
                     var then = set == 0 ? now.Stats : now.ExtraStatSets[set - 1].Stats;
                     if (ReferenceEquals(was, then)) continue;
-                    if (!ChangedStatPairs(was, then, out var changed)) return null;           // 7
+                    var changed = ChangedStatPairs(was, then);                                // 7
                     if (changed is null) continue;
-                    (records ??= []).Add(InstanceEntities.SkillStatsUpdate(player.Id, now.Id, (byte)set, changed)); // 8
+                    (records ??= []).Add(InstanceEntities.SkillStatsUpdate(player.Id, now.Id, (byte)set, changed));
                 }
             }
         }
         if (records is null) return [];
-        if (DeferMomentumChannelSkills(player)) return null;                                 // 9
+        if (DeferMomentumChannelSkills(player)) return null;                                 // 8
         return [.. records];
     }
 
@@ -82,12 +82,12 @@ public static partial class Game
         return true;
     }
 
-    // The pairs of one stat list whose value changed, ordered by key (null: none). False when a stat left the list: a 0x1b4
-    // can only set a value, so that change needs the whole list.
-    static bool ChangedStatPairs(IReadOnlyList<(uint Key, int Value)>? before, IReadOnlyList<(uint Key, int Value)>? now,
-        out List<(uint Stat, int Value)>? changed)
+    // The pairs of one stat list whose value changed, ordered by key (null: none). A stat that left the list is cleared
+    // to 0 in the 0x1b4 update (matching retail servers, where client 0x1424d65c0 overwrites the key's value in place).
+    static List<(uint Stat, int Value)>? ChangedStatPairs(IReadOnlyList<(uint Key, int Value)>? before,
+        IReadOnlyList<(uint Key, int Value)>? now)
     {
-        changed = null;
+        List<(uint Stat, int Value)>? changed = null;
         var was = before ?? [];
         var then = now ?? [];
         bool aligned = was.Count == then.Count;
@@ -96,20 +96,57 @@ public static partial class Game
         {
             for (int i = 0; i < then.Count; i++)
                 if (was[i].Value != then[i].Value) (changed ??= []).Add((then[i].Key, then[i].Value));
+            changed?.Sort((x, y) => x.Stat.CompareTo(y.Stat));
+            return changed;
         }
-        else
+        if (IsStrictlyAscending(was) && IsStrictlyAscending(then))
         {
-            var old = new Dictionary<uint, int>(was.Count);
-            foreach (var (key, value) in was) old[key] = value;
-            var keys = new HashSet<uint>(then.Count);
-            foreach (var (key, value) in then)
+            int i = 0, j = 0;
+            while (i < was.Count && j < then.Count)
             {
-                keys.Add(key);
-                if (!old.TryGetValue(key, out int had) || had != value) (changed ??= []).Add((key, value));
+                var (wk, wv) = was[i];
+                var (tk, tv) = then[j];
+                if (wk == tk)
+                {
+                    if (wv != tv) (changed ??= []).Add((tk, tv));
+                    i++;
+                    j++;
+                }
+                else if (wk < tk)
+                {
+                    if (wv != 0) (changed ??= []).Add((wk, 0));
+                    i++;
+                }
+                else
+                {
+                    (changed ??= []).Add((tk, tv));
+                    j++;
+                }
             }
-            foreach (var (key, _) in was) if (!keys.Contains(key)) return false;
+            for (; i < was.Count; i++)
+                if (was[i].Value != 0) (changed ??= []).Add((was[i].Key, 0));
+            for (; j < then.Count; j++)
+                (changed ??= []).Add((then[j].Key, then[j].Value));
+            return changed;
         }
+        var old = new Dictionary<uint, int>(was.Count);
+        foreach (var (key, value) in was) old[key] = value;
+        var keys = new HashSet<uint>(then.Count);
+        foreach (var (key, value) in then)
+        {
+            keys.Add(key);
+            if (!old.TryGetValue(key, out int had) || had != value) (changed ??= []).Add((key, value));
+        }
+        foreach (var (key, had) in old)
+            if (!keys.Contains(key) && had != 0) (changed ??= []).Add((key, 0));
         changed?.Sort((x, y) => x.Stat.CompareTo(y.Stat));
+        return changed;
+    }
+
+    static bool IsStrictlyAscending(IReadOnlyList<(uint Key, int Value)> stats)
+    {
+        for (int i = 1; i < stats.Count; i++)
+            if (stats[i].Key <= stats[i - 1].Key) return false;
         return true;
     }
 

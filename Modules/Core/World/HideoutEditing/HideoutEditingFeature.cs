@@ -648,7 +648,7 @@ static class HideoutEditingFeature
         HideoutCatalog.Doodad? device;
         lock (player.HideoutDoodads)
             device = player.HideoutDoodads.GetValueOrDefault(move.ObjectId) is { } moved && HideoutCatalog.IsPlaced(moved) ? moved : null;
-        await global::Game.SendWorldRecord(player, move.ObjectId, InstanceProtocol.Teleport(move.ObjectId, p.X, p.Y, 0x7fffffff),
+        await global::Game.SendWorldRecord(player, move.ObjectId, InstanceProtocol.Teleport(move.ObjectId, p.X, p.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ),
             $"hideout move {entry.Key} 0x{move.ObjectId:x} to ({p.X},{p.Y}), saved");
         await global::Game.SendWorldRecord(player, move.ObjectId, InstanceHideoutEditing.Rotation(move.ObjectId, p.Rotation),
             $"hideout rotation {p.Rotation:0.###}");
@@ -804,7 +804,7 @@ static class HideoutEditingFeature
             if (objId == player.StashObject) global::Game.SetAreaStash(player, objId, (p.X, p.Y));
             if (objId == player.GuildStashObject) global::Game.SetAreaGuildStash(player, objId, (p.X, p.Y));
             if (objId == player.CraftingBenchObject) global::Game.SetAreaBench(player, objId, (p.X, p.Y));
-            await global::Game.SendWorldRecord(player, objId, InstanceProtocol.Teleport(objId, p.X, p.Y, InstanceProtocol.FollowTerrain),
+            await global::Game.SendWorldRecord(player, objId, InstanceProtocol.Teleport(objId, p.X, p.Y, InstanceProtocol.FollowTerrain, InstanceProtocol.FollowTerrainZ),
                 $"hideout import move {entry.Key} 0x{objId:x} to ({p.X},{p.Y})");
             await global::Game.SendWorldRecord(player, objId, InstanceHideoutEditing.Rotation(objId, p.Rotation),
                 $"hideout import rotation {entry.Key} {p.Rotation:0.###}");

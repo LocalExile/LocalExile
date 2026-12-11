@@ -176,6 +176,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadMapAreaStats();
         global::Game.LoadSynthesisPool();
         AtlasKeystoneMechanics.LoadGameData();
+        Rules.LoadPauseData();
         global::Game.LoadSkillSpecificStatsData();
         Rules.LoadAchievementsData();
     }
@@ -199,6 +200,8 @@ public sealed class GameModule : IModule, IDisposable
         Rules.SetAiTimingMode(module.Settings<Rules.AiTimingSettings>().AiTimingMode);
         // The game's systems in each area's own world (GameArea).
         AreaSetup.Load(module);
+        module.Lifetime.Own(Rules.InstallLifeReservationWire());
+        Rules.RegisterPauseEvents(module.Manifest.Id);
         module.Lifetime.Own(Rules.CleanupEncounters());
         module.Lifetime.Own(global::CampaignBossHelpers.CleanupOnUnload());
         module.Lifetime.Own(global::AtlasBosses.CleanupOnUnload());

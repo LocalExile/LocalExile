@@ -322,14 +322,13 @@ public sealed class AreaFrames
         else using (ExecutionContext.SuppressFlow()) driver = Task.Run(() => Drive(generation));
     }
 
-    /// <summary>The connection's frames start (S→C 0x2b8 first, Program.BeginWorldFrames): from the next frame end on, the
-    /// driver ends its frames.</summary>
+    /// <summary>The connection's frames start (S→C 0x21 already sent FrameMs; no redundant 0x2b8 on join): from the next
+    /// frame end on, the driver ends its frames.</summary>
     public async Task Join(string remote, System.Net.Sockets.NetworkStream stream,
         GameServer.Core.Protocol.Login.ConnectionCiphers ciphers, Player player)
     {
         try
         {
-            await Program.Send(remote, stream, ciphers, InstanceProtocol.FrameLength(Program.FrameMs), $"0x02b8 server frame length {Program.FrameMs} ms");
             double first = await Program.BeginWorldFrames(player, Program.FrameMs / 1000d);
             World(player);
             lock (gate)
@@ -672,14 +671,23 @@ public sealed class AreaFrames
                     // boundary), or creates queued into Area.Delta during those frames are lost before the first frame.
                     if (dueMembers.Count > 0)
                     {
-                        if (Area is { } components) OnFrame(() => { components.Buffs.Publish(); components.Stats.Publish(); components.Life.Publish(); });
-                        var delta = Area?.Delta.Take(duePlayers) ?? [];
+                        IReadOnlyList<AreaDelta.Record> delta = [];
+                        HashSet<uint>? monsterCreates = null;
+                        if (Area is { } components)
+                            OnFrame(() =>
+                            {
+                                components.Buffs.Publish();
+                                components.Stats.Publish();
+                                components.Life.Publish();
+                                delta = components.Delta.Take(duePlayers);
+                                monsterCreates = CollectMonsterCreates(components, delta, duePlayers);
+                            });
                         if (dueMembers.Count == 1)
                         {
                             var m = dueMembers[0];
                             if (delta.Count > 0 && Program.GameLogicOrNull is { } logic)
                                 OnFrame(() => logic.WritingWorldDelta(m.Player, delta));
-                            if (await Pumping(Guard(m, () => Program.EndWorldFrame(m.Player, (boundary, boundary + frame), delta))))
+                            if (await Pumping(Guard(m, () => Program.EndWorldFrame(m.Player, (boundary, boundary + frame), delta, monsterCreates))))
                                 CompleteFrameEnd(m, boundary);
                         }
                         else
@@ -694,7 +702,7 @@ public sealed class AreaFrames
                             for (int i = 0; i < dueMembers.Count; i++)
                             {
                                 var m = dueMembers[i];
-                                writes[i] = Guard(m, () => Program.EndWorldFrame(m.Player, (boundary, boundary + frame), delta));
+                                writes[i] = Guard(m, () => Program.EndWorldFrame(m.Player, (boundary, boundary + frame), delta, monsterCreates));
                             }
                             var results = await Pumping(Task.WhenAll(writes));
                             for (int i = 0; i < dueMembers.Count; i++)
@@ -743,7 +751,11 @@ public sealed class AreaFrames
     /// <summary>A paused member's frame of 0 ms (Program.EndPausedFrame). What its messages changed meanwhile (a passive
     /// point's maximum life and mana, its pools) is the area's components': the Stats phase steps it and they publish it
     /// here, as a frame's end does, so it goes out now and not at the resume.</summary>
-    internal Task EndPausedFrame(Player player) => Program.EndPausedFrame(player, TakePausedDelta());
+    internal Task EndPausedFrame(Player player)
+    {
+        var (delta, monsterCreates) = TakePausedDelta([player]);
+        return Program.EndPausedFrame(player, delta, monsterCreates);
+    }
 
     async Task EndPausedFrames(List<Member> pausedMembers)
     {
@@ -757,25 +769,26 @@ public sealed class AreaFrames
         if (lockstep.Count == 1)
         {
             var single = lockstep[0];
-            var singleDelta = TakePausedDelta([single.Player]);
-            await Pumping(Guard(single, async () => { await Program.EndPausedFrame(single.Player, singleDelta); return true; }));
+            var (singleDelta, singleMonsters) = TakePausedDelta([single.Player]);
+            await Pumping(Guard(single, async () => { await Program.EndPausedFrame(single.Player, singleDelta, singleMonsters); return true; }));
             return;
         }
         var lockstepPlayers = new Player[lockstep.Count];
         for (int i = 0; i < lockstep.Count; i++) lockstepPlayers[i] = lockstep[i].Player;
-        var delta = TakePausedDelta(lockstepPlayers);
+        var (delta, monsterCreates) = TakePausedDelta(lockstepPlayers);
         var writes = new Task<bool>[lockstep.Count];
         for (int i = 0; i < lockstep.Count; i++)
         {
             var m = lockstep[i];
-            writes[i] = Guard(m, async () => { await Program.EndPausedFrame(m.Player, delta); return true; });
+            writes[i] = Guard(m, async () => { await Program.EndPausedFrame(m.Player, delta, monsterCreates); return true; });
         }
         await Pumping(Task.WhenAll(writes));
     }
 
-    IReadOnlyList<AreaDelta.Record> TakePausedDelta(IReadOnlyList<Player>? duePlayers = null)
+    (IReadOnlyList<AreaDelta.Record> Delta, HashSet<uint>? MonsterCreates) TakePausedDelta(IReadOnlyList<Player>? duePlayers = null)
     {
         IReadOnlyList<AreaDelta.Record> delta = [];
+        HashSet<uint>? monsterCreates = null;
         if (Area is { } area)
         {
             OnFrame(() => area.Systems.Run(area, AreaPhase.Stats, AreaPhase.Stats));
@@ -786,9 +799,39 @@ public sealed class AreaFrames
                 area.Stats.Publish();
                 area.Life.Publish();
                 delta = duePlayers is null ? area.Delta.Take() : area.Delta.Take(duePlayers);
+                monsterCreates = CollectMonsterCreates(area, delta, duePlayers);
             });
         }
-        return delta;
+        return (delta, monsterCreates);
+    }
+
+    // Classifies non-shared-ID monster creates synchronously on the area frame so EndWorldFrame/EndPausedFrame never
+    // read unsynchronized Area.Monsters/Area.DormantMonsters off-frame while Pumping runs continuations.
+    static HashSet<uint>? CollectMonsterCreates(GameArea area, IReadOnlyList<AreaDelta.Record> delta, IReadOnlyList<Player>? players)
+    {
+        HashSet<uint>? monsters = null;
+        for (int i = 0; i < delta.Count; i++)
+        {
+            var record = delta[i];
+            if (record.Kind == AreaDelta.Kind.Create && (record.Entity & 0xF8000000) != 0x08000000
+                && (area.Monsters.ContainsKey(record.Entity) || area.DormantMonsters.ContainsKey(record.Entity)))
+                (monsters ??= []).Add(record.Entity);
+        }
+        if (players is not null)
+        {
+            List<uint>? pending = null;
+            for (int i = 0; i < players.Count; i++)
+                players[i].Connection.WorldOutput.CollectPendingCreateIds(ref pending);
+            if (pending is not null)
+                for (int i = 0; i < pending.Count; i++)
+                {
+                    uint id = pending[i];
+                    if ((id & 0xF8000000) != 0x08000000
+                        && (area.Monsters.ContainsKey(id) || area.DormantMonsters.ContainsKey(id)))
+                        (monsters ??= []).Add(id);
+                }
+        }
+        return monsters;
     }
 
     static double Ms(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;

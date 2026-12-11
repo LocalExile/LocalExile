@@ -400,8 +400,10 @@ public static partial class Game
         if (reservesLife)
         {
             int reservedLife = ReservedLife(player);
+            var (flatLife, lifeBp) = ReservedLifeWire(player);
             await SendWorldRecord(player, player.Id,
-                GameServer.Core.Protocol.Instance.InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, (uint)reservedLife),
+                GameServer.Core.Protocol.Instance.InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, flatLife,
+                    u2a: lifeBp, u2c: GameServer.Core.Protocol.Instance.InstanceProtocol.LifeReasonClamp),
                 $"0x01b1 player life {player.PlayerLife}/{player.Pools.Life}, {reservedLife} reserved ({name} {(started ? "on" : "off")})");
         }
         await SendPlayerMana(player,

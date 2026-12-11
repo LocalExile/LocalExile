@@ -217,7 +217,11 @@ public static partial class Game
         if (auraChanged)
         {
             if (!active) player.Area.Buffs.Clear(player.Id, SoulEaterAuraRow, player.Id, auraSource: true);
-            else player.Area.Buffs.Set(player.Id, new(SoulEaterAuraRow, player.Id, AuraSource: true, DisplayState: 0));
+            else player.Area.Buffs.Set(player.Id, new(SoulEaterAuraRow, player.Id, AuraSource: true, DisplayState: 0)
+            {
+                AuraRadius = (byte)SoulEaterRadius,
+                AuraFilter = 0x00004004u,
+            });
             player.SoulEater.AuraBuff = (ushort)(active ? 1 : 0);
         }
         if (stacks != player.SoulEater.SentStacks)

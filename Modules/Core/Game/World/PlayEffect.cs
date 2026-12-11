@@ -88,12 +88,10 @@ public static partial class Game
         {
             if (peer.Connection.WorldOutput.Closed) return false;
             var target = peer.Connection.WorldOutput.PublishedObject(id);
-            bool entered = false;
-            await SendWorldRemoval(peer, id, log, atGate: () => { entered = true; return InstanceProtocol.RemoveObject(id); });
-            return entered && target.State == WorldObject.BirthState.Retired;
+            bool admitted = await SendWorldDestroy(peer, id, log);
+            return admitted && target.State == WorldObject.BirthState.Retired;
         }
-        await SendWorldRemoval(peer, id, log);
-        return true;
+        return await SendWorldDestroy(peer, id, log);
     }
 
     // The instance is the area: an SSF town's solo worlds each have their own InstanceState (so their own frames and

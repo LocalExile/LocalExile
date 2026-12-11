@@ -713,7 +713,7 @@ public static class CosmeticsFeature
                     var to = PetSpot(player, player.Walk.Position(now), pet.Side);
                     pet.Walk.Teleport(to.X, to.Y, now);
                     pet.Target = to;
-                    return InstanceProtocol.Teleport(id, to.X, to.Y);
+                    return InstanceProtocol.Teleport(id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ);
                 }
             }, "pet follows owner through local gate");
     }
@@ -740,7 +740,7 @@ public static class CosmeticsFeature
         {
             pet.Walk.Teleport(to.X, to.Y, now);
             global::Game.SetStats(player, id, [(Stat.MovementVelocityPlusPct, percent)]);
-            return InstanceProtocol.Teleport(id, to.X, to.Y);
+            return InstanceProtocol.Teleport(id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ);
         }
         global::Game.SetStats(player, id, [(Stat.MovementVelocityPlusPct, percent)]);
         return [.. InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, 0x0408)];

@@ -20,7 +20,12 @@ public static partial class Game
         StunHit Stun,
         SpawnedMonster.NativeKnockback? NativeKnockback,
         bool StopLoop,
-        bool BlockedFlinched = false);
+        bool Evaded = false,
+        bool MonsterBlocked = false,
+        byte BlockedAngle = 0,
+        ushort BlockedRecoveryMs = 0,
+        bool BlockedCritical = false,
+        bool ImpaleReflected = false);
 
     sealed class PendingMeleeSplash((int Radius, double More) settings)
     {
@@ -636,7 +641,7 @@ public static partial class Game
                 ProjectileWorldTime(player), effectiveAccuracy, playerStats, state.OwnerContact);
             if (!state.Spell && !sunderShockwave && !effectiveAccuracy.CannotBeEvaded && overlay.Hammer?.CannotBeEvaded != true
                 && !m.AttackEvasion.Hits(hitChance, ProjectileWorldTime(player), player.AttackAccuracyRandom))
-                return default;
+                return new(null, 0, 0, false, null, null, null, "", "", default, null, StopLoop: false, Evaded: true);
             bool monsterBlocked = MonsterBlocks(m, AreaRng(player), state.Spell, hitAt, skillStats,
                 attacker: playerStats, playerId: player.Id, weaponClass: snap.SweepWeaponClass, weaponLocal: snap.WeaponLocal);
             if (monsterBlocked)
@@ -645,7 +650,12 @@ public static partial class Game
                 if (state.OwnerContact) QueueMonsterTempestShieldLocked(player, m, AreaTime(player));
                 if (overlay.RemoveStunAndKnockback || m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned
                     || m.Effects[global::Stat.CannotBeStunnedByBlockedHits] != 0 || hitAt < m.StunImmuneUntil)
-                    return default;
+                {
+                    var fromPos = state.ProxyActor?.At ?? player.Walk.Position(hitAt);
+                    var targetPos = m.Walk.Position(hitAt);
+                    return new(null, 0, 0, false, null, null, null, "", "", default, null, StopLoop: false,
+                        MonsterBlocked: true, BlockedAngle: HitAngle(targetPos.X - fromPos.X, targetPos.Y - fromPos.Y));
+                }
             }
 
             var damageRoll = snap.SweepDamageRoll.Against(m, hitAt);
@@ -717,11 +727,12 @@ public static partial class Game
             if (more != 1) damage = (int)Math.Floor(damage * Math.Max(0, more));
             if (monsterBlocked)
             {
-                bool flinched = false;
+                ushort blockMs = 0;
                 if (!overlay.RemoveStunAndKnockback && damage > 0)
                 {
                     var blockedStun = OwnerStun(player, gem.Effect, m, damage, mitigated, snap.IsMeleeSkill, state.Spell, critical,
-                        playerStats, skillStats, localStunReduction: overlay.OffHandWeapon ? 0 : null, weaponClass: snap.SweepWeaponClass);
+                        playerStats, skillStats, localStunReduction: overlay.OffHandWeapon ? 0 : null, weaponClass: snap.SweepWeaponClass)
+                        with { Blocked = true };
                     long thresholdReduction = overlay.ExtraStunThresholdReduction;
                     if (state.Retaliation)
                         thresholdReduction -= (long)playerStats.GetValueOrDefault(global::Stat.RetaliationSkillStunThresholdPlusPct)
@@ -731,9 +742,13 @@ public static partial class Game
                         {
                             ThresholdReductionPct = ActorScale.Saturate(blockedStun.ThresholdReductionPct + thresholdReduction),
                         };
-                    flinched = TryBlockedMonsterFlinchLocked(player, id, m, blockedStun, at, AreaRng(player));
+                    blockMs = RollActionHitRecoveryLocked(player, id, m, blockedStun, at, AreaRng(player));
                 }
-                return new(null, 0, 0, false, null, null, null, "", "", default, null, StopLoop: false, BlockedFlinched: flinched);
+                var fromPos = state.ProxyActor?.At ?? player.Walk.Position(at);
+                var targetPos = m.Walk.Position(at);
+                return new(null, hitCode, 0, critical, null, null, null, "", "", default, null, StopLoop: false,
+                    MonsterBlocked: true, BlockedAngle: HitAngle(targetPos.X - fromPos.X, targetPos.Y - fromPos.Y),
+                    BlockedRecoveryMs: blockMs, BlockedCritical: critical);
             }
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, state.Spell, at, damage, takenRules);
             if (overlay.FlickerCuts is { } flickerCuts)
@@ -1042,7 +1057,8 @@ public static partial class Game
                 if (snap.IsAttackSkill && m.Hostile && !m.Invulnerable)
                     ReflectAttackSelfHitLocked(player, playerStats, at, skillStats, critical, monster: m);
             }
-            return new(applied, hitCode, damage, critical, resistance, ignited, bled, igniteLog, bleedLog, stun, nativeKnockback, StopLoop: false);
+            return new(applied, hitCode, damage, critical, resistance, ignited, bled, igniteLog, bleedLog, stun, nativeKnockback,
+                StopLoop: false, ImpaleReflected: impaleResult.Reflected > 0);
         }
     }
 
@@ -1285,11 +1301,37 @@ public static partial class Game
 
                 var outcome = ExecuteVictimHitLocked(state, victim, id, m, isSplashVictim, splashScale, sunderShockwave);
                 if (outcome.StopLoop) break;
-                if (outcome.BlockedFlinched)
+                if (outcome.Evaded)
                 {
-                    if (overlay.ScheduledSession is { } scheduledBlocked)
-                        scheduledBlocked.Enqueue(() => PublishMinionOutcomes(player));
-                    else await PublishMinionOutcomes(player);
+                    if (state.PresentAttacker && state.FeedbackSequence != 0 && state.FeedbackSequence != 0xffff)
+                    {
+                        var evadeOrder = HitOrder(player, player.Id);
+                        var evadePacket = InstanceProtocol.ActionResultFlag(player.Id, state.FeedbackSequence, id, flag: false,
+                            actionByte: state.Context.ChannelActionByte, orderKey: evadeOrder.Key, checkpoint: evadeOrder.Hit);
+                        if (overlay.ScheduledSession is { } scheduledEvade)
+                            scheduledEvade.World(player.Id, evadePacket);
+                        else
+                            await SendWorldRecord(player, player.Id, evadePacket,
+                                $"0x01b0 {gem.Name} on monster 0x{id:x} evaded (sequence 0x{state.FeedbackSequence:x4})");
+                    }
+                    continue;
+                }
+                if (outcome.MonsterBlocked)
+                {
+                    if (state.PresentAttacker)
+                    {
+                        var blockOrder = HitOrder(player, player.Id);
+                        var blockPacket = MeleeHitFeedback(player.Id, state.FeedbackSequence, id, outcome.HitCode,
+                            outcome.BlockedAngle, outcome.BlockedCritical, impactArt: null,
+                            orderKey: blockOrder.Key, checkpoint: blockOrder.Hit,
+                            actionByte: state.Context.ChannelActionByte, stunMs: outcome.BlockedRecoveryMs, blocked: true);
+                        if (overlay.ScheduledSession is { } scheduledBlocked)
+                            scheduledBlocked.World(player.Id, blockPacket);
+                        else
+                            await SendWorldRecord(player, player.Id, blockPacket,
+                                $"0x01af {gem.Name} on monster 0x{id:x} blocked (sequence 0x{state.FeedbackSequence:x4})");
+                    }
+                    continue;
                 }
                 if (outcome.Applied is not { } hit) continue;
 
@@ -1346,6 +1388,16 @@ public static partial class Game
                 settleKill: overlay.SingleStrikeTarget is not null, hitCode: outcome.HitCode, knockback: outcome.NativeKnockback,
                 actionHit: overlay.InfernalBlast is null && state.PresentAttacker, proxyActor: overlay.RetainedAttack?.ProxyActor,
                 playerKill: state.OwnerContact, meleeKill: state.Snapshot?.IsMeleeSkill == true, skillStats: state.SkillStats);
+            if (outcome.ImpaleReflected && state.PresentAttacker)
+            {
+                double now = ProjectileWorldTime(player);
+                var actorPos = overlay.RetainedAttack?.ProxyActor?.At ?? player.Walk.Position(now);
+                var victimPos = m.Walk.Position(now);
+                var impaleOrder = HitOrder(player, player.Id);
+                scheduled.World(player.Id, SecondaryHitFeedback(player.Id, id,
+                    HitAngle(victimPos.X - actorPos.X, victimPos.Y - actorPos.Y), killingBlow: hit.Life == 0,
+                    orderKey: impaleOrder.Key, checkpoint: impaleOrder.Hit));
+            }
             if (overlay.SingleStrikeTarget is null && hit.Life == 0) state.Deaths.Add((id, m));
         }
         scheduled.Enqueue(() => SendDotBuff(player, outcome.Ignited, outcome.IgniteLog));
@@ -1365,10 +1417,11 @@ public static partial class Game
         string hitLabel = !sunderShockwave && !outcome.Critical && outcome.Resistance is null
             ? snap.BaseHitLabel
             : $"{gem.Name}{(overlay.Hammer is not null ? " (holy hammer)" : sunderShockwave ? " (shockwave)" : "")}{(outcome.Critical ? " (critical)" : "")}{state.HandNote}{(outcome.Resistance is null ? "" : $", {outcome.Resistance}")}";
-        await NotifyMonsterHit(player, id, m, hit, outcome.Damage, hitLabel,
+        await NotifyMonsterHitCore(player, id, m, hit, outcome.Damage, hitLabel,
             melee: overlay.Melee ?? !state.Spell, sequence: state.FeedbackSequence, deaths: state.Deaths,
             hitCode: outcome.HitCode, stun: stun, critical: outcome.Critical,
-            impactArt: state.ImpactArt, knockback: outcome.NativeKnockback);
+            impactArt: state.ImpactArt, knockback: outcome.NativeKnockback,
+            actionByte: state.Context.ChannelActionByte, impaleReflected: outcome.ImpaleReflected);
         await SendDotBuff(player, outcome.Ignited, outcome.IgniteLog);
         await SendDotBuff(player, outcome.Bled, outcome.BleedLog);
         ChargesOnHit(player, m, outcome.Critical, state.Spell, gem.Effect, gem.Level, gem.Quality,

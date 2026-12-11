@@ -182,7 +182,7 @@ public static partial class Game
                     if (landing == centre || Dist(landing, point) > closeRange) return;
                     player.Walk.Teleport(landing.X, landing.Y, at);
                     session.ChainHookRest = player.Layout.Walkable?.Invoke(landing.X, landing.Y) == false ? landing : null;
-                    session.World(player.Id, InstanceProtocol.Teleport(player.Id, landing.X, landing.Y), "Chain Hook pull");
+                    session.World(player.Id, InstanceProtocol.Teleport(player.Id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Chain Hook pull");
                     centre = landing;
                 }
 
@@ -290,7 +290,7 @@ public static partial class Game
                         && ChainHookPullLanding(player, centre, point, LivingCollision.Size(monster)) is { } landing)
                     {
                         monster.Walk.Teleport(landing.X, landing.Y, at);
-                        session.World(id, InstanceProtocol.Teleport(id, landing.X, landing.Y), "Chain Hook of Angling pull");
+                        session.World(id, InstanceProtocol.Teleport(id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Chain Hook of Angling pull");
                     }
                 }
                 if (activeIds.Count == 0) return;

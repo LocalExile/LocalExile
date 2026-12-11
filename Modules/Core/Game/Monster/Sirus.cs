@@ -115,7 +115,7 @@ static partial class Sirus
         {
             if (!c.Area.Monsters.TryGetValue(actor, out var m)) return;
             m.Walk.Teleport(at.X, at.Y, now);
-            await All(actor, InstanceProtocol.Teleport(actor, at.X, at.Y), true);
+            await All(actor, InstanceProtocol.Teleport(actor, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ), true);
         }
         async Task<uint> Actor(Player c, string type, (int X, int Y) at, bool rewards = false)
         {

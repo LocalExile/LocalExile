@@ -154,7 +154,7 @@ public static partial class Game
                 if (sphere.MoveGeneration != movement || !HydroCurrent(sphere, arrives)) return;
                 Drench(sphere, sphere.Position(sphere.LastDrench), destination);
                 sphere.Moving = false;
-                World(sphere.Id, InstanceProtocol.Teleport(sphere.Id, aim.X, aim.Y));
+                World(sphere.Id, InstanceProtocol.Teleport(sphere.Id, aim.X, aim.Y, worldZ: InstanceProtocol.FollowTerrainZ));
                 PresentHydroState(sphere);
                 PulseHydrosphere(sphere);
             });

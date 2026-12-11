@@ -438,8 +438,14 @@ public sealed class BlightEncounter
 
     static async Task RegisterType(Player player, int row, byte level, string log)
     {
-        if (!player.MonsterTypes.Add((row, level))) return;
-        foreach (var member in Members(player)) await Send(member, InstanceEntities.MonsterTypes([((ushort)row, level)]), log);
+        bool added;
+        lock (player.Area.MonsterTypes) added = player.Area.MonsterTypes.Add((row, level));
+        if (!added) return;
+        foreach (var member in Members(player))
+        {
+            member.Connection.SentMonsterTypes.TryAdd(((ushort)row, level), 0);
+            await Send(member, InstanceEntities.MonsterTypes([((ushort)row, level)], preload: 0), log);
+        }
     }
 
     // ---- The instance's defences, kept with the instance ----------------------------------------------------------------------

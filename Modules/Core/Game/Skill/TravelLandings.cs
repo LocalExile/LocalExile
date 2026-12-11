@@ -15,7 +15,7 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             departure = player.Walk.Position(now);
             player.Walk.Teleport(landing.X, landing.Y, now);
-            return InstanceProtocol.Teleport(player.Id, landing.X, landing.Y);
+            return InstanceProtocol.Teleport(player.Id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ);
         });
         return departure;
     }
@@ -141,7 +141,7 @@ public static partial class Game
             target.ActionGeneration++;
             Game.CancelMonsterAction(player.Area, target);
             target.LastTarget = null;
-            session.World(id, InstanceProtocol.Teleport(id, destination.X, destination.Y), "Vaal Lightning Warp");
+            session.World(id, InstanceProtocol.Teleport(id, destination.X, destination.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Vaal Lightning Warp");
             arrivals.Add(id, target);
         }
         if (arrivals.Count > 0) Hit(landing, arrivals);

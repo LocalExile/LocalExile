@@ -71,7 +71,7 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
             if (zanaId != 0 && player.Area.Monsters.TryGetValue(zanaId, out var zana))
             {
                 zana.Walk.Teleport(zanaBubbleAt.X, zanaBubbleAt.Y, now);
-                await All(InstanceProtocol.Teleport(zanaId, zanaBubbleAt.X, zanaBubbleAt.Y));
+                await All(InstanceProtocol.Teleport(zanaId, zanaBubbleAt.X, zanaBubbleAt.Y, worldZ: InstanceProtocol.FollowTerrainZ));
             }
             zanaBubbleFx = await Effect(player, zanaBubbleAt, AtlasBosses.ZanaBubbleArt, 12.0, 1.5f);
             await Voice(1899, 323); // "To me, exile! Quickly!"

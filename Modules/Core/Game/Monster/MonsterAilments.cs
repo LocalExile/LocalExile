@@ -1371,7 +1371,7 @@ public static partial class Game
         if (m.KnockbackPending is (int kx, int ky))
         {
             m.KnockbackPending = null;
-            (packets ??= []).Add((InstanceProtocol.Teleport(id, kx, ky),
+            (packets ??= []).Add((InstanceProtocol.Teleport(id, kx, ky, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x0f8 monster 0x{id:x} ({m.Label}) knocked back to ({kx}, {ky})"));
         }
         var a = m.Ailments;

@@ -344,7 +344,7 @@ public static class DoedreSewers
             await ClearHazards(c, drainLiquid: true);
             foreach (var p in Present) await Clear(p);
             foreach (ushort row in (ushort[])[835, 836, 837]) c.Area.Buffs.Clear(id, row);
-            await AllRecord(id, InstanceProtocol.Teleport(id, centre.X, centre.Y), true);
+            await AllRecord(id, InstanceProtocol.Teleport(id, centre.X, centre.Y, worldZ: InstanceProtocol.FollowTerrainZ), true);
             await Cast(c, started ? Drain : Emerge, now, centre);
             ready = now + Attack(c, boss.Variety!, boss.Level, started ? Drain : Emerge, Math.Max(0, phase)).Seconds;
             started = true;
@@ -455,7 +455,7 @@ public static class DoedreSewers
                 contacts.Remove(hit);
                 if (hit.Generation != boss.ActionGeneration || MonsterActionFactor(boss, now) == 0) continue;
                 if (hit.Effect == Warp && hit.To != hit.From)
-                { boss.Walk.Teleport(hit.To.X, hit.To.Y, now); await AllRecord(id, InstanceProtocol.Teleport(id, hit.To.X, hit.To.Y), true); }
+                { boss.Walk.Teleport(hit.To.X, hit.To.Y, now); await AllRecord(id, InstanceProtocol.Teleport(id, hit.To.X, hit.To.Y, worldZ: InstanceProtocol.FollowTerrainZ), true); }
                 foreach (var p in Present) await Hit(p, Attack(c, boss.Variety!, boss.Level, hit.Effect, Math.Max(0, phase)), hit);
             }
         }

@@ -516,7 +516,7 @@ public sealed partial class BestiaryEncounter
             BestiaryEffects.EffectLifeFrames, "teleport from");
         if (live.Left) return;
         einhar.Walk.Teleport(near.X, near.Y, now);
-        await SendWorldRecord(player, id, InstanceProtocol.Teleport(id, near.X, near.Y),
+        await SendWorldRecord(player, id, InstanceProtocol.Teleport(id, near.X, near.Y, worldZ: InstanceProtocol.FollowTerrainZ),
             $"0x01b7 Einhar teleports to ({near.X}, {near.Y})");
     }
 

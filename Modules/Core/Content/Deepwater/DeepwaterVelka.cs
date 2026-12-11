@@ -1291,7 +1291,7 @@ public static partial class DeepwaterVelka
         var rightSplash = BaseStates(RightEelLocatorType)?.Set("splash", nextPool == 2 ? 1 : 0);
         await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), async member =>
         {
-            await global::Game.SendWorldRecord(PlayerOf(member), a.CressieId, InstanceProtocol.Teleport(a.CressieId, dest.X, dest.Y),
+            await global::Game.SendWorldRecord(PlayerOf(member), a.CressieId, InstanceProtocol.Teleport(a.CressieId, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x01b7 Cressie pool swap -> {(nextPool == 1 ? "Left" : "Right")} ({dest.X}, {dest.Y})");
             if (leftSplash is not null) await SendObjectStates(member, a.LeftPool, leftSplash, $"splash={(nextPool == 1 ? 1 : 0)}");
             if (rightSplash is not null) await SendObjectStates(member, a.RightPool, rightSplash, $"splash={(nextPool == 2 ? 1 : 0)}");

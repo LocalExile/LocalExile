@@ -603,7 +603,7 @@ public static class ExpeditionSubareas
                 RememberLocalGateCheckpoint(player, transition, stop, (tx, ty));
             }
             await SendTransitionFade(player, (tx, ty), $"Expedition gate 0x{use.TargetId:x}");
-            if (await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, tx, ty),
+            if (await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, tx, ty, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x01b7 Expedition {(isSurface ? "enter" : "leave")} {room.AreaName} to ({tx}, {ty})",
                 still: () => PlayerActionCurrent(player, action)))
                 await GameEvents.RunLocalGateUsed(player);

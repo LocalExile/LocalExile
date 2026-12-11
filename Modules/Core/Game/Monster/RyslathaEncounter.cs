@@ -174,7 +174,7 @@ public sealed partial class RyslathaEncounter : IEncounter
                         pools.Add(new(pt, now + 7.5, 8.5));
                     }
                     boss.Walk.Teleport(dest.X, dest.Y, now);
-                    await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, dest.X, dest.Y), null);
+                    await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                     hits.Add(new(now + 0.6, bossId, boss, dest, 12,
                         HybridAttack(boss, DamageType.Chaos, 0.7, 0.7, 12), gen));
                     return;

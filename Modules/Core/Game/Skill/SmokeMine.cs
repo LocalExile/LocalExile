@@ -47,7 +47,7 @@ public static partial class Game
                 && (player.Layout.Sight?.Invoke(cell.X, cell.Y) ?? (player.Layout.WalkableFor(cell.X, cell.Y, 0) ? 1 : 0)) >= 1))
         {
             player.Walk.Teleport(to.X, to.Y, now);
-            bytes.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y), "Smoke Mine teleport");
+            bytes.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Smoke Mine teleport");
         }
 
         double cloudSeconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration),

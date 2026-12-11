@@ -92,6 +92,10 @@ public static partial class Game
             byte state = MonsterEmerge.RisenState(v);
             var seq = m.NextSequence();
             byte[] transition = InstanceEntities.TransitionableUpdate(id, (byte)index, state);
+            byte[]? blocking = v.PositionedBlocking && !m.NonBlocking
+                ? InstanceProtocol.SetBlocking(id, blocking: true, flag2: false,
+                    orderKey: InstanceProtocol.WorldOrderKey(id), checkpoint: 0x7000)
+                : null;
             byte[] emergeStart = InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, skill, seq, 0x0800, id);
             byte[] emergeEnd = InstanceProtocol.ActionEnded(id);
             // Predictive mode waits for 0x1ac in the pending-action gate (0x141e9afc0); lockstep starts directly.
@@ -100,7 +104,9 @@ public static partial class Game
             await SendWorldRecords(player, id, () =>
             {
                 EmergeStartsLocked(player, m, seconds);
-                return [transition, emergeStart, emergeEnd];
+                return blocking is not null
+                    ? [transition, blocking, emergeStart, emergeEnd]
+                    : [transition, emergeStart, emergeEnd];
             }, $"0x01ab monster 0x{id:x} ({m.Label}) emerges at ({at.X}, {at.Y}): Transitionable → {state}, Emerge action 0x{skill:x4}, {seconds:0.00} s",
             still: Still);
         }

@@ -155,7 +155,7 @@ static class BrutusHookPolish
                 }
                 prev = (x, y);
                 player.Walk.Teleport(x, y, AreaTime(player));
-                await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, x, y), null);
+                await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, x, y, worldZ: InstanceProtocol.FollowTerrainZ), null);
             });
         }
     }

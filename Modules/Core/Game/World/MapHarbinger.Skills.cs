@@ -565,7 +565,7 @@ public static partial class MapHarbinger
     {
         if (!player.Area.Monsters.TryGetValue(actorId, out var m) || m.Dead) return;
         m.Walk.Teleport(dest.X, dest.Y, AreaTime(player));
-        byte[] packet = InstanceProtocol.Teleport(actorId, dest.X, dest.Y);
+        byte[] packet = InstanceProtocol.Teleport(actorId, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ);
         foreach (var viewer in Members(player))
         {
             if (!MonsterShown(viewer, actorId)) continue;

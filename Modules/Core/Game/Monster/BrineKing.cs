@@ -499,7 +499,7 @@ public static class BrineKing
                     Skill(effect), seq, player.MonsterOrderFlags, targetObjectId: targetObj);
                 byte[] end = InstanceProtocol.ActionEnded(id);
                 return wasMoving
-                    ? [.. InstanceProtocol.Teleport(id, cur.X, cur.Y), .. start, .. end]
+                    ? [.. InstanceProtocol.Teleport(id, cur.X, cur.Y, worldZ: InstanceProtocol.FollowTerrainZ), .. start, .. end]
                     : [.. start, .. end];
             }, $"[Brine King] skill {effect}, phase {Phases.Completed}");
             return sent ? generation : null;

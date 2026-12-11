@@ -496,10 +496,13 @@ public static partial class Game
     public static int ReservedLife(Player player) => LifeReservationOf(player).Reserved;
     public static uint LifeCap(Player player) => (uint)LifeReservationOf(player).Unreserved;
 
-    // Every player Life pool update carries the shared owner's reserved amount.
-    public static byte[] PlayerLifeUpdate(Player player, byte deathKind = InstanceProtocol.DeathKindNormal) =>
-        InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, player.PlayerReservedLife,
-            u2c: player.PlayerLife == 0 ? deathKind : InstanceProtocol.DeathKindNormal);
+    // Every player Life pool update carries the shared owner's reserved amount split into flat (+0x24) and percent bp (+0x2a).
+    public static byte[] PlayerLifeUpdate(Player player, byte deathKind = InstanceProtocol.DeathKindNormal)
+    {
+        var (flatLife, lifeBp) = ReservedLifeWire(player);
+        return InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, flatLife,
+            u2a: lifeBp, u2c: player.PlayerLife == 0 ? deathKind : InstanceProtocol.DeathKindNormal);
+    }
 
     // The player's pools go out through the Life component at the frame's end (AreaLife), with their reserved amounts.
     // An explicit send is for a client that changed its own pools ahead of the server (a cost it paid and was given back,
@@ -2780,7 +2783,7 @@ public static partial class Game
                 "0x01f1 resurrect: actor alive again, b=0");
             await SendWorldRecord(player, player.Id, InstanceEntities.StatsUpdate(player.Id, [(Stat.IsDead, 0)]),
                 "0x01b3 player is_dead = 0");
-            await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, x, y),
+            await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, x, y, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x01b7 player to the checkpoint ({x}, {y}): {checkpointReason}");
             await GameEvents.RunResurrected(player);
         }
@@ -2875,6 +2878,10 @@ public static partial class Game
             Descendancy = player.Character.DescendancyRow,
             WashedUp = washedUp,
             Rotation = washedUp ? layout.SpawnRotation : 0,
+            ObjectFlags = 0x02,
+            LifeFlags = 1,
+            StatsTrailingFloat = 3.0f,
+            StatsTrailingFlag = 1,
         };
         RefreshVaalSouls(player);
         return playerObject with { Souls = player.VaalSouls.Read() };
@@ -2893,17 +2900,15 @@ public static partial class Game
         player.PeerType = type;
         const string creationLabel = "0x02bb create current player";
         var creates = new Dictionary<byte[], uint>();
-        var world = new Dictionary<byte[], uint>();
-        byte[] Create(uint id, uint type, byte[] blob)
+        byte[] Create(uint id, uint type, byte[] blob, bool awake = false)
         {
+            if (awake && blob.Length > 0 && (blob[0] & 0x02) == 0)
+            {
+                blob = blob.ToArray();
+                blob[0] |= 0x02;
+            }
             var bytes = InstanceEntities.CreateObject(id, type, blob);
             creates.Add(bytes, id);
-            return bytes;
-        }
-        byte[] Wake(uint id)
-        {
-            var bytes = InstanceProtocol.EnterWakeZone(id);
-            world.Add(bytes, id);
             return bytes;
         }
         var messages = new List<(string Name, byte[] Bytes)>
@@ -2945,29 +2950,69 @@ public static partial class Game
             });
         var (passives, passivesLabel) = PassivesMessage(player);
         messages.Add((passivesLabel, passives));
-        // Area transitions. Like the player they are queued by the world and created when 0x21 activates it.
+        // Hydrate HUD/state packets before 0x0021 EnterArea so the UI opens populated on frame 0, matching retail.
+        if (WaypointCatalog.Areas.Entries.Count > 0)
+        {
+            if (WaypointCatalog.Areas.Find(layout.Hash) is { } townWp
+                && (townWp.IsTown || townWp.Id == WaypointCatalog.LabyrinthPlaza)
+                && !HardcoreProgressBlocked(player))
+            {
+                bool added;
+                lock (player.Character.Waypoints) added = player.Character.Waypoints.Add(townWp.Id);
+                if (added) CharacterSaves.AddWaypoints(CharacterName(player), [townWp.Id]);
+            }
+            var entries = WaypointCatalog.Areas.Entries;
+            List<int> wpBits;
+            lock (player.Character.Waypoints) wpBits = [.. Enumerable.Range(0, entries.Count)
+                .Where(i => player.Character.Waypoints.Contains(entries[i].Id))];
+            messages.Add(($"0x004c waypoints: {wpBits.Count} activated (entering)", InstanceWaypoints.Waypoints(wpBits)));
+        }
+        uint entryGold = PersonalStashOf(player).Gold;
+        messages.Add(($"0x02aa gold: {entryGold} (account, {player.Character.League ?? "Standard"})", InstanceEntities.Gold(entryGold)));
+        var wornMtx = WornCosmetics(player);
+        var mtxSkills = SkillSlots(player);
+        var mtxExtras = ExtraCosmetics(player);
+        byte mtxFlags = CosmeticDisplayFlags(player);
+        messages.Add(($"0x01f3 worn cosmetics (entering): {wornMtx.Count} worn, {mtxSkills.Count} skill(s)",
+            InstanceMicrotransactions.Purchased([], wornMtx, mtxSkills, mtxExtras, mtxFlags)));
+        if (SkillBarRecord(player) is { Length: > 0 } entrySkillBar)
+            messages.Add(("0x0053 current skill bar", entrySkillBar));
+        int initialRemaining = InTown(player) || HideoutCatalog.ByArea(layout.Hash) is not null ? 0
+            : player.Instance.World.Populated ? Math.Min(byte.MaxValue, LivingMonstersLocked(player)) : 51;
+        player.SentMonstersRemaining = initialRemaining;
+        messages.Add(($"0x01a0 monsters remaining {initialRemaining} (pre-enter)", InstanceProtocol.MonstersRemaining(initialRemaining)));
+        // Area transitions. Like the player they are queued by the world, awake on creation (0x02), and activated by 0x21.
         foreach (var (id, transition) in layout.AreaTransitions.Where(t => TransitionShown(player, t.Id, t.Transition)))
         {
             lock (player.Connection.ShownTransitions) player.Connection.ShownTransitions.Add(id);
             messages.Add(($"0x02bb create area transition 0x{id:x} {transition}",
-                Create(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob())));
+                Create(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob(), awake: true)));
         }
         foreach (var (id, effect) in layout.Effects)
             messages.Add(($"0x02bb create transition effect 0x{id:x} {effect}",
-                Create(id, InstanceEntities.ObjectTypeHash(effect.Type), effect.Blob())));
+                Create(id, InstanceEntities.ObjectTypeHash(effect.Type), effect.Blob(), awake: true)));
         var waypoint = InstanceEvents.RunAreaWaypoint(player, layout.Waypoint);
         if (waypoint is not null)
             messages.Add(($"0x02bb create waypoint 0x{WaypointCatalog.ObjectId:x} {waypoint}",
-                Create(WaypointCatalog.ObjectId, InstanceEntities.ObjectTypeHash(WaypointObject.MetadataPath), waypoint.Blob())));
+                Create(WaypointCatalog.ObjectId, InstanceEntities.ObjectTypeHash(WaypointObject.MetadataPath), waypoint.Blob(), awake: true)));
         if (Environment.GetEnvironmentVariable("Game_GATEWAY_ENTER") == "1")
         {
             var tabs = PersonalStashOf(player).Records((int)StashSelectAffinity);
             var tradeTabs = player.Character.Ssf ? null : TradeStashOf(player).Records(null);
             bool secondSet = PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player)).WeaponSet == 1;
             bool ownHideout = OwnHideout(player);
+            bool hasOpenPortals = ownHideout && MapDevice.AtEntrance(layout.Hash, player.InstanceNumber) is { Left.Count: > 0 };
             uint lockerAffinities = PersonalStashOf(player).LockerAffinities;
             messages.Add(($"0x0021 enter area, {tabs.Count} stash tab(s), {tradeTabs?.Count ?? 0} trade tab(s), last {PersonalStashOf(player).LastTab}, weapon set {(secondSet ? 2 : 1)}, frame {FrameMs} ms{(ownHideout ? ", own hideout" : "")}{(lockerAffinities != 0 ? $", locker affinities 0x{lockerAffinities:x}" : "")}",
-                InstanceProtocol.EnterArea(tabs, secondSet, FrameMs, tradeTabs, ownHideout, lockerAffinities)));
+                InstanceProtocol.EnterArea(tabs, secondSet, FrameMs, tradeTabs, ownHideout, lockerAffinities,
+                    hideoutPermissions: InstanceProtocol.EnterAreaDefaultHideoutPermissions,
+                    hideoutEditable: ownHideout,
+                    paused: player.Paused,
+                    hasOpenPortals: hasOpenPortals,
+                    tailBits: mtxFlags)));
+            int partySize = Math.Max(1, player.PartySize);
+            messages.Add(($"0x0231 party modifiers: {partySize} player(s)",
+                InstanceSocial.PartyModifiers((ushort)(100 + 100 * (partySize - 1)), (byte)partySize, 0)));
             messages.AddRange(GameEvents.RunEnterMessages(player));
             // The contents of every stash tab with currency in it (stackable items), as 0xc7 would send them (0xc0, no 0xc8:
             // the panel is not open). The client checks a shop price against the currency it knows of, the inventory's and
@@ -2985,13 +3030,6 @@ public static partial class Game
                 messages.Add(($"0x00c0 stash tab {t} inventory {personal.InventoryOf(t)}: {inside.Count} item(s) (currency for shop prices)",
                     InstanceInventories.AddInventory(personal.InventoryOf(t), slot, 0, inside)));
             }
-            // Put the player in the wake zone so it is drawn and its actions/movement run.
-            messages.Add(("0x01a9 player enters wake zone", Wake(player.Id)));
-            foreach (var (id, _) in layout.AreaTransitions.Where(t => TransitionShown(player, t.Id, t.Transition)))
-                messages.Add(($"0x01a9 area transition 0x{id:x} enters wake zone", Wake(id)));
-            foreach (var (id, _) in layout.Effects)
-                messages.Add(($"0x01a9 transition effect 0x{id:x} enters wake zone", Wake(id)));
-            if (waypoint is not null) messages.Add(($"0x01a9 waypoint 0x{WaypointCatalog.ObjectId:x} enters wake zone", Wake(WaypointCatalog.ObjectId)));
             // The attributes once more as a stats update. UI built on entering caches them (0x141e869c0 reads the Stats
             // component's getter); live 2026-10-18 the cache held 0 while the getter returned 14/14/32.
             messages.Add(("0x01b3 class attributes", []));
@@ -3042,8 +3080,6 @@ public static partial class Game
                         () => PublishPlayerStats(player), label);
                 else if (creates.TryGetValue(bytes, out uint created))
                     await SendWorldCreate(player, created, bytes, label);
-                else if (world.TryGetValue(bytes, out uint target))
-                    await SendWorldRecord(player, target, bytes, label);
                 else await Send(player, bytes, label);
         }
         finally { Program.ViewOf.Value = previousView; }

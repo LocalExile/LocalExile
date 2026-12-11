@@ -175,7 +175,7 @@ public static partial class Game
                 var (x, y) = NextToPlayer(player, LivingCollision.Size(m), minion.Id);
                 m.Walk = player.NewMonsterWalk(minion.Id, x, y, m.Walk.Speed, LivingCollision.Size(m), false);
                 m.LastTarget = null;
-                bytes.AddRange(InstanceProtocol.Teleport(minion.Id, x, y));
+                bytes.AddRange(InstanceProtocol.Teleport(minion.Id, x, y, worldZ: InstanceProtocol.FollowTerrainZ));
             }
             if (bytes.Count > 0) player.Minions.OutputQueue.Add(new([.. bytes], "minion teleport", minion.Id, m, WorldId: minion.Id));
             bytes.Clear();

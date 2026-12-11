@@ -325,7 +325,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
                 if (await CastAction(runner, maligaroId, maligaro, 6412, landing, 1.35, now, "[Maligaro] Teleport Slam") is { } gen)
                 {
                     maligaro.Walk.Teleport(landing.X, landing.Y, now);
-                    await Output.SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, landing.X, landing.Y), null);
+                    await Output.SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                     await SpawnTimedEffect(runner, effects, landing, ComboArt, now + 1.2, scale: 1.25f);
                     hits.Add(new(now + 0.85, maligaroId, maligaro, landing, 14,
                         HybridAttack(maligaro, DamageType.Chaos, 0.9, 0.7, 14), gen, DesecrateArt, 1.15f));
@@ -368,7 +368,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
                 {
                     var mid = ((pos.X + dest.X) / 2, (pos.Y + dest.Y) / 2);
                     maligaro.Walk.Teleport(dest.X, dest.Y, now);
-                    await Output.SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, dest.X, dest.Y), null);
+                    await Output.SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                     var atk = HybridAttack(maligaro, DamageType.Chaos, 0.8, 0.45, 11);
                     hits.Add(new(now + 0.35, maligaroId, maligaro, mid, 10, atk, gen));
                     hits.Add(new(now + 0.6, maligaroId, maligaro, dest, 11, atk, gen, ComboArt, 1.0f));
@@ -407,7 +407,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
                     blackDeathId = existing.Key;
                     await HoldSubBoss(runner, blackDeathId, bd, hold: false);
                     bd.Walk.Teleport(arenaCenter.X, arenaCenter.Y, now);
-                    await Output.SendWorldRecord(runner, blackDeathId, InstanceProtocol.Teleport(blackDeathId, arenaCenter.X, arenaCenter.Y), null);
+                    await Output.SendWorldRecord(runner, blackDeathId, InstanceProtocol.Teleport(blackDeathId, arenaCenter.X, arenaCenter.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                 }
                 else if (Game.Monsters.Find(BlackDeath) is { Supported: true, Id: BlackDeath } bdVar)
                 {
@@ -431,7 +431,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
                     fidelitasId = existing.Key;
                     await HoldSubBoss(runner, fidelitasId, fid, hold: false);
                     fid.Walk.Teleport(arenaCenter.X, arenaCenter.Y, now);
-                    await Output.SendWorldRecord(runner, fidelitasId, InstanceProtocol.Teleport(fidelitasId, arenaCenter.X, arenaCenter.Y), null);
+                    await Output.SendWorldRecord(runner, fidelitasId, InstanceProtocol.Teleport(fidelitasId, arenaCenter.X, arenaCenter.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                 }
                 else if (Game.Monsters.Find(Fidelitas) is { Supported: true, Id: Fidelitas } fidVar)
                 {
@@ -469,7 +469,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
             if (returnState == 2 && !maligaro.WorldHidden)
                 await Combat.SetWorldHidden(runner, maligaroId, maligaro, true);
             await Combat.SetWorldHidden(runner, maligaroId, maligaro, false);
-            await Output.SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, arenaCenter.X, arenaCenter.Y), null);
+            await Output.SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, arenaCenter.X, arenaCenter.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
             await SetMonsterTransition(runner, maligaroId, maligaro, returnState,
                 $"0x02bc Maligaro 0x{maligaroId:x} returns (Transitionable -> {returnState})");
             SetInvulnerable(runner, maligaroId, maligaro, false, CannotBeDamagedBuff);
