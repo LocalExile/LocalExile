@@ -413,7 +413,7 @@ public static class FlaskGrounds
             }
         }
 
-        /// <summary>Whether a ground of this kind covers the cell.</summary>
+        /// <summary>Removes and returns every ground of <paramref name="kind"/>.</summary>
         public List<Ground> Remove(Kind kind)
         {
             lock (_lock)
