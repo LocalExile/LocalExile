@@ -109,16 +109,53 @@ public sealed class CosmeticEffects(string folder = "data")
         /// <summary>Maximum tier count from <c>TieredMicrotransactions.TierCount</c> (0 for non-tiered cosmetics).</summary>
         public byte TierCount { get; init; }
 
+        readonly (uint Stat, int Value)[][] _statsByTier = [];
+
         /// <summary>The stats a tier gives (<c>TieredMicrotransactions</c> <c>__col6</c> Stats, <c>__col7</c> values,
         /// <c>__col8</c> the tier from which each applies): the Night Lotus Helmet's
         /// <c>mtx_night_lotus_armour_set_life_visuals</c> at tier 4, which the client's HudVisualsFromStat turns into
         /// the vines on the life globe and flasks; an Elemancer weapon's variation 1 to 4 at tiers 1 to 4.</summary>
-        public IReadOnlyList<(uint Stat, int Value, byte Tier)> TierStats { get; init; } = [];
+        public IReadOnlyList<(uint Stat, int Value, byte Tier)> TierStats
+        {
+            get;
+            init
+            {
+                field = value;
+                _statsByTier = PrecomputeTierStats(value);
+            }
+        } = [];
 
-        /// <summary>The stats of <see cref="TierStats"/> at this tier: per stat, the value of the highest entry whose tier
-        /// is reached.</summary>
-        public IEnumerable<(uint Stat, int Value)> StatsAtTier(byte tier) =>
-            TierStats.Where(s => s.Tier <= tier).GroupBy(s => s.Stat).Select(g => (g.Key, g.MaxBy(s => s.Tier).Value));
+        /// <summary>The non-zero stats of <see cref="TierStats"/> at this tier: per stat, the value of the highest
+        /// entry whose tier is reached (precomputed once on load for zero-allocation O(1) lookup).</summary>
+        public IReadOnlyList<(uint Stat, int Value)> StatsAtTier(byte tier) =>
+            _statsByTier.Length == 0 || tier == 0 ? [] : _statsByTier[Math.Min(tier, _statsByTier.Length - 1)];
+
+        static (uint Stat, int Value)[][] PrecomputeTierStats(IReadOnlyList<(uint Stat, int Value, byte Tier)> tierStats)
+        {
+            if (tierStats.Count == 0) return [];
+            int maxTier = 0;
+            for (int i = 0; i < tierStats.Count; i++)
+                if (tierStats[i].Tier > maxTier) maxTier = tierStats[i].Tier;
+            if (maxTier == 0) return [];
+            var byTier = new (uint Stat, int Value)[maxTier + 1][];
+            byTier[0] = [];
+            for (int t = 1; t <= maxTier; t++)
+            {
+                var best = new Dictionary<uint, (byte Tier, int Value)>();
+                for (int i = 0; i < tierStats.Count; i++)
+                {
+                    var (stat, value, entryTier) = tierStats[i];
+                    if (entryTier == 0 || entryTier > t) continue;
+                    if (!best.TryGetValue(stat, out var existing) || entryTier >= existing.Tier)
+                        best[stat] = (entryTier, value);
+                }
+                List<(uint Stat, int Value)>? nonZero = null;
+                foreach (var (stat, (_, value)) in best)
+                    if (value != 0) (nonZero ??= []).Add((stat, value));
+                byTier[t] = nonZero is null ? [] : [.. nonZero];
+            }
+            return byTier;
+        }
 
         /// <summary>Resolves the 1-based tier byte written into <see cref="VisibleItem"/> (0 for non-tiered cosmetics
         /// with no explicit tier option).</summary>
@@ -233,13 +270,23 @@ public sealed class CosmeticEffects(string folder = "data")
         foreach (var row in Rows("TieredMicrotransactions"))
             if (Int(row, "MTX") is int mtx && mtx >= 0 && mtx < gameSpecific.Count && gameSpecific[mtx] is uint hash
                 && Int(row, "TierCount") is int count and > 0 and <= byte.MaxValue)
-                effects[hash] = (effects.GetValueOrDefault(hash) ?? new Effect(0, 0, [])) with
+            {
+                var tierStats = row.Ints("__col6").Zip(row.Ints("__col7"), row.Ints("__col8"))
+                    .Where(s => s.Third is > 0 and <= byte.MaxValue)
+                    .Select(s => ((uint)s.First + 1, s.Second, (byte)s.Third)).ToArray();
+                var current = effects.GetValueOrDefault(hash) ?? new Effect(0, 0, []);
+                // Tier-gated stats (e.g. Night Lotus Gloves' mtx_petal_blood_type, present in both
+                // ItemisedVisualEffect.Stats and TieredMicrotransactions) come solely from TierStats so they neither
+                // leak at lower tiers nor double-count once the tier is reached.
+                IReadOnlyList<(uint Stat, int Value)> baseStats = current.Stats;
+                if (tierStats.Length > 0 && current.Stats.Count > 0)
                 {
-                    TierCount = (byte)count,
-                    TierStats = [.. row.Ints("__col6").Zip(row.Ints("__col7"), row.Ints("__col8"))
-                        .Where(s => s.Third is > 0 and <= byte.MaxValue)
-                        .Select(s => ((uint)s.First + 1, s.Second, (byte)s.Third))],
-                };
+                    HashSet<uint> tiered = [.. tierStats.Select(s => s.Item1)];
+                    if (current.Stats.Any(s => tiered.Contains(s.Stat)))
+                        baseStats = [.. current.Stats.Where(s => !tiered.Contains(s.Stat))];
+                }
+                effects[hash] = current with { Stats = baseStats, TierCount = (byte)count, TierStats = tierStats };
+            }
         foreach (var row in Rows("MicrotransactionSlot"))
             if (Int(row, "Id") is int id and > 0 and < InstanceMicrotransactions.SlotCount)
                 slots[(byte)id] = new Slot(row.TextOrNull("Name") ?? "",
