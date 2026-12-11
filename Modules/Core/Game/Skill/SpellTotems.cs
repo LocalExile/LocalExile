@@ -39,6 +39,7 @@ public static partial class Game
             || SkillsFor(player).EffectId(effect) is BloodOfferingEffect or CorpseBodyswapEffect or BodyswapSacrificeEffect or WitherEffect or ForceWallEffect or FlameWallEffect
             || IsChannelledSpellTotemEffect(player, effect) || VolatileDeadEffect(SkillsFor(player).EffectId(effect)) || IsStormbind(player, effect)
             || CurseCatalog.All.ContainsKey(SkillsFor(player).EffectId(effect) ?? "")
+            || IsContagionEffect(SkillsFor(player).EffectId(effect))
             || (ArcProxyEffect(SkillsFor(player).EffectId(effect)) || IsAbsolutionHitSpell(player, effect) || SpellTotemNova(player, effect)
                 || ShockNovaEffect(SkillsFor(player).EffectId(effect)) || GlacialCascadeEffect(SkillsFor(player).EffectId(effect))
                 || BladefallEffect(SkillsFor(player).EffectId(effect)) || FrostBombEffect(SkillsFor(player).EffectId(effect))
@@ -855,6 +856,18 @@ public static partial class Game
                 session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
                     session.ScheduleFallingStorm(gem, ReleaseAim(), 0, Current, sacrifice,
                         CaptureSkillCriticalRoll(player, totem.SkillId), totem: totem, sequence: sequence));
+                continue;
+            }
+            if (IsContagionEffect(effect))
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
+                {
+                    var skill = SupportedSkill(player, totem.SkillId);
+                    if (ContagionCast(player, totem.SkillId, skill.Effect, skill, totem: true) is not { } cast) return;
+                    var centre = SpellCentre(player, skill.Effect, totem.At, ReleaseAim());
+                    ApplyContagionLocked(player, centre, cast with { SpreadAo = ContagionSkinAo(player, gem.Gem) });
+                });
                 continue;
             }
             if (effect == "StormCall")
