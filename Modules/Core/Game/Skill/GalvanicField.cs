@@ -138,14 +138,14 @@ public static partial class Game
                 uint target = 0;
                 (int X, int Y) position = default;
                 double best = double.PositiveInfinity;
-                foreach (var (id, monster) in Player.Area.MonstersNear(field.At, field.Radius))
+                foreach (var (id, monster) in Player.Area.MonstersNear(origin, field.Radius))
                 {
                     if (at < field.TargetReady.GetValueOrDefault(id)
                         || monster is not { Hostile: true, Life: > 0, Dead: false, WorldHidden: false, Invulnerable: false }
                         || ArenaHazards.Untargetable(Player, monster)) continue;
                     var cell = monster.Walk.Position(now);
                     double distance = Dist(origin, cell);
-                    if (distance >= best || Dist(field.At, cell) > field.Radius) continue;
+                    if (distance >= best || distance > field.Radius) continue;
                     target = id;
                     position = cell;
                     best = distance;
@@ -155,7 +155,7 @@ public static partial class Game
                 GalvanicBeam(origin, from, position, target);
                 if (ServerTrace.Projectiles)
                     Console.WriteLine($"[galvanic-beam] target={target:x} at={now:F3} centre={field.At.X},{field.At.Y}");
-                field.Charge.Hit(field.At, field.Radius, target, field.Damage);
+                field.Charge.Hit(origin, field.Radius, target, field.Damage);
                 origin = position;
                 from = target;
             }
