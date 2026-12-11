@@ -1057,7 +1057,7 @@ public static partial class Game
                 if (!raged) raged = RageOnHitWithWeaponLocked(player, attack: true, melee: weapon.Melee, critical, weapon.ItemClass, target: m);
                 if (weapon.ItemClass is not null)
                 {
-                    RecordWeaponContactLocked(player, at, weaponContactSource);
+                    RecordWeaponContactLocked(player, at, weaponContactSource, critical);
                     if (m.Hostile)
                         RecordWeaponHitEventsLocked(player, m.PlayerHitAt, hand, weapon.ItemClass, weapon.LocalSources, critical);
                 }

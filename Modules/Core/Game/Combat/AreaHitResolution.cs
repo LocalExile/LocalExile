@@ -918,7 +918,7 @@ public static partial class Game
                     if (snap.ClawAttack) player.RecentEvents.Record(ClawHitRecently, at);
                     if (snap.WeaponAttack)
                     {
-                        RecordWeaponContactLocked(player, at, snap.WeaponContactSource, snap.SecondWeaponContactSource);
+                        RecordWeaponContactLocked(player, at, snap.WeaponContactSource, critical, snap.SecondWeaponContactSource);
                         if (m.Hostile)
                             RecordWeaponHitEventsLocked(player, at, state.Hand, snap.SweepWeaponClass, snap.WeaponLocal, critical,
                                 snap.SecondSweepWeaponClass, snap.OffHandLocal);
