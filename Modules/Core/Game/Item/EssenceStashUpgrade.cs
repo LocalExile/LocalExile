@@ -45,7 +45,7 @@ public static partial class Game
         void Log(string text) =>
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x01d8 essence upgrade inventory {inventoryId} item {itemId} ({hex}): {text}");
         // Only the personal stash: the guild stash's rights for this are not known.
-        if (!player.StashOpen || player.GuildStashOpen || player.TradeStashOpen || player.Closed || player.LeavingArea)
+        if (!player.StashOpen || player.GuildStashOpen || player.TradeStashOpen || player.Closed || player.LeavingArea || player.PlayerLife == 0)
         {
             Log("refused (no personal stash open)");
             return true;
@@ -70,40 +70,48 @@ public static partial class Game
             Log($"refused (stack of {stack.Item.StackSize})");
             return true;
         }
-        // Take the essences first, then put the higher tier in; what does not fit goes back as the lower tier.
-        int spent = upgrades * 3;
-        var left = spent < stack.Item.StackSize ? stash.Shrink(tab, itemId, spent) : null;
-        if (left is null && (spent < stack.Item.StackSize || stash.Take(tab, itemId) is null))
+        var higher = ItemCatalog.Create(to) with { StackSize = (ushort)upgrades };
+        if (UpgradeEssenceStack(stash, tab, stack, higher) is not { } change)
         {
-            Log("refused (the stack changed)");
+            Log("refused (no room or the stack changed)");
             return true;
         }
         var gone = new List<uint> { itemId };
+        gone.AddRange(change.Result.Changed.Select(i => i.Id));
         var now = new List<InventoryItem>();
-        if (left is not null) now.Add(left);
-        var upgraded = stash.AddStacked(tab, ItemCatalog.Create(to) with { StackSize = (ushort)upgrades }, ShapeOf, out string why);
-        int placed = upgraded is null ? 0 : upgrades - upgraded.Left;
-        if (upgraded is not null)
-        {
-            gone.AddRange(upgraded.Changed.Select(i => i.Id));
-            now.AddRange(upgraded.Changed);
-            now.AddRange(upgraded.Added);
-        }
-        if (placed < upgrades)
-        {
-            // Give back the essences whose upgrade had no room.
-            var back = stash.AddStacked(tab, stack.Item with { StackSize = (ushort)((upgrades - placed) * 3) }, ShapeOf, out _);
-            if (back is not null)
-            {
-                gone.AddRange(back.Changed.Select(i => i.Id));
-                now.RemoveAll(i => back.Changed.Any(c => c.Id == i.Id));
-                now.AddRange(back.Changed);
-                now.AddRange(back.Added);
-            }
-            Log($"only {placed} of {upgrades} upgraded ({why}), {(upgrades - placed) * 3} put back" + (back is { Left: > 0 } ? $", {back.Left} lost" : ""));
-        }
-        await SendTabChange(player, stash, tab, [.. gone.Distinct()], now, $"0x00bf stash tab {tab}: {spent} {from.Name} -> {placed} {to.Name}");
-        if (placed > 0) Log($"{placed * 3} {from.Name} -> {placed} {to.Name}");
+        if (change.Left is not null) now.Add(change.Left);
+        now.AddRange(change.Result.Changed);
+        now.AddRange(change.Result.Added);
+        string summary = $"{change.Spent} {from.Name} -> {change.Spent / 3} {to.Name}";
+        await SendTabChange(player, stash, tab, gone, now, $"0x00bf stash tab {tab}: {summary}");
+        Log(summary);
         return true;
     }
+
+    sealed record EssenceUpgrade(int Spent, InventoryItem? Left, AccountStash.Stacking Result);
+
+    // A refund cannot always fit in the tab (e.g. a source in the crafting slot). Place the output first,
+    // then charge only for what fit, in the same transaction as the placement.
+    static EssenceUpgrade? UpgradeEssenceStack(AccountStash stash, int tab, InventoryItem source, Item higher) =>
+        Saves.Atomically(() =>
+        {
+            if (!stash.IsShownTab(tab) || stash.TabType(tab) != StashRules.Essence
+                || !stash.Inventory(tab).Items.Contains(source)
+                || stash.AddStacked(tab, higher, ShapeOf, out _) is not { Any: true } result) return null;
+
+            int spent = 3 * (higher.StackSize - result.Left);
+            InventoryItem? left = null;
+            if (spent == source.Item.StackSize)
+            {
+                if (stash.TakeMatching(tab, source.Id, (_, current) => current == source) is null)
+                    throw new InvalidOperationException("Essence stack changed during upgrade");
+            }
+            else
+            {
+                left = stash.Shrink(tab, source.Id, spent);
+                if (left is null || left.Item.TypeHash != source.Item.TypeHash || left.Item.StackSize != source.Item.StackSize - spent)
+                    throw new InvalidOperationException("Essence stack changed during upgrade");
+            }
+            return new EssenceUpgrade(spent, left, result);
+        });
 }
