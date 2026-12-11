@@ -172,7 +172,9 @@ public sealed class FortificationState
 
     internal long RecoveryStacksAt(double at)
     {
-        long count = grants.Where(grant => grant.ExpiresAt > at).Sum(grant => (long)grant.Count);
+        long count = 0;
+        for (int i = 0; i < grants.Count; i++)
+            if (grants[i].ExpiresAt > at) count += grants[i].Count;
         return Math.Max(Math.Min(count + recoveryAdditiveFloor, activeMaximum), recoveryMinimum);
     }
 
@@ -181,16 +183,31 @@ public sealed class FortificationState
         if (!double.IsFinite(now) || now < 0) throw new ArgumentOutOfRangeException(nameof(now));
         // The projectile runtime's time can run a little ahead of the area's frame time: an earlier read is no time passing.
         now = Math.Max(now, lastTime);
-        if (double.IsFinite(lastTime))
+        if (double.IsFinite(lastTime) && now > lastTime)
         {
             double from = lastTime;
-            foreach (double boundary in grants.Select(g => g.ExpiresAt).Where(t => t > from && t < now)
-                .Distinct().Order().Append(now))
+            bool hasInnerBoundary = false;
+            for (int i = 0; i < grants.Count; i++)
+            {
+                double t = grants[i].ExpiresAt;
+                if (t > from && t < now) { hasInnerBoundary = true; break; }
+            }
+            if (!hasInnerBoundary)
             {
                 long effective = RecoveryStacksAt(from);
-                StackSeconds += effective * (boundary - from);
-                if (boundary > from) RecoveryInterval?.Invoke(from, boundary, effective);
-                from = boundary;
+                StackSeconds += effective * (now - from);
+                RecoveryInterval?.Invoke(from, now, effective);
+            }
+            else
+            {
+                foreach (double boundary in grants.Select(g => g.ExpiresAt).Where(t => t > from && t < now)
+                    .Distinct().Order().Append(now))
+                {
+                    long effective = RecoveryStacksAt(from);
+                    StackSeconds += effective * (boundary - from);
+                    if (boundary > from) RecoveryInterval?.Invoke(from, boundary, effective);
+                    from = boundary;
+                }
             }
         }
         lastTime = now;

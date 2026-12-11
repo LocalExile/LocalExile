@@ -317,8 +317,9 @@ static partial class Game
                             (losses ??= []).Add((cast, actual));
                     }, MaimDotTaken.TryGetValue(m, out _)
                         ? (from, until) => MonsterDotTakenOver(m, DamageType.Chaos, from, until, now)
-                        : null, damageToKill, (cast, earned) =>
+                        : null, damageToKill, m.Invulnerable ? null : (cast, earned) =>
                         {
+                            // An invulnerable target grants none (SiphonRegenerationRate skips it the same way).
                             CreditSiphonRegenerationLocked(player, cast.Caster, earned);
                             regeneration += earned;
                         });

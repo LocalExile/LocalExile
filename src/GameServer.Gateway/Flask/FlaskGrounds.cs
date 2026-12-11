@@ -172,7 +172,9 @@ public static class FlaskGrounds
         public int LifeRegenerationPerMinutePct { get; init; } = DefaultConsecratedRegenPerMinutePct;
         public int AdditionalLingerMs { get; init; }
         public bool GrantsShieldRegeneration { get; init; }
-        public int ShieldRegenerationLingerMs { get; init; }
+        /// <summary>The creator's <see cref="LingerStat"/> (Pious Path): its own State lingers by it already
+        /// (<see cref="State.Configure"/>); allies and the shield regeneration take it from the ground.</summary>
+        public int OwnerLingerMs { get; init; }
         public bool InflictsMalediction { get; init; }
         public bool GrantsChaoticMight { get; init; }
         public bool Covers((int X, int Y) at) => (at.X - X) * (at.X - X) + (at.Y - Y) * (at.Y - Y) <= Radius * Radius;
@@ -195,7 +197,7 @@ public static class FlaskGrounds
         readonly Lock _lock = new();
         ushort? _consecrated;
         bool _ticking;
-        int _stationaryRadius;
+        int _stationaryRadius, _lingerMs;
         double _lingerSeconds, _profaneLingerSeconds, _lastCovered = double.NegativeInfinity, _lastChaoticMight = double.NegativeInfinity,
             _chaoticMightSourceEnds = double.NegativeInfinity;
         Ground? _stationary;
@@ -219,7 +221,10 @@ public static class FlaskGrounds
         }
 
         bool Idle => _grounds.Count == 0 && _blinded.Count == 0 && _profane.Count == 0 && _consecrated is null
-            && !_chaoticMight && _stationaryRadius == 0 && _stationary is null;
+            && !_chaoticMight && !_shieldRegeneration && _stationaryRadius == 0 && _stationary is null;
+
+        /// <summary>The player's own <see cref="LingerStat"/> configured via <see cref="Configure"/>.</summary>
+        public int LingerMs { get { lock (_lock) return _lingerMs; } }
 
         /// <summary>The stationary radius and the lingers, from the stats last sent to the client
         /// (Program.PlayerStatsWithCleared).</summary>
@@ -228,7 +233,8 @@ public static class FlaskGrounds
             lock (_lock)
             {
                 _stationaryRadius = Math.Max(0, stationaryRadius);
-                _lingerSeconds = Math.Max(0, lingerMs) / 1000.0;
+                _lingerMs = Math.Max(0, lingerMs);
+                _lingerSeconds = _lingerMs / 1000.0;
                 _profaneLingerSeconds = Math.Max(0, profaneLingerMs) / 1000.0;
             }
         }
@@ -391,13 +397,33 @@ public static class FlaskGrounds
         /// <summary>The grounds now, the stationary one included.</summary>
         public Ground[] Grounds
         {
-            get { lock (_lock) return [.. _grounds.Append(_stationary).OfType<Ground>()]; }
+            get
+            {
+                lock (_lock)
+                {
+                    int n = _grounds.Count + (_stationary is not null ? 1 : 0);
+                    if (n == 0) return [];
+                    var result = new Ground[n];
+                    _grounds.CopyTo(result);
+                    if (_stationary is not null) result[_grounds.Count] = _stationary;
+                    return result;
+                }
+            }
         }
 
         /// <summary>Whether a ground of this kind covers the cell.</summary>
         public bool Covers(Kind kind, (int X, int Y) at)
         {
-            lock (_lock) return _grounds.Append(_stationary).Any(g => g?.Kind == kind && g.Covers(at));
+            lock (_lock)
+            {
+                if (_stationary is { } s && s.Kind == kind && s.Covers(at)) return true;
+                for (int i = 0; i < _grounds.Count; i++)
+                {
+                    var g = _grounds[i];
+                    if (g.Kind == kind && g.Covers(at)) return true;
+                }
+                return false;
+            }
         }
 
         /// <summary>The increased damage taken an enemy at <paramref name="at"/> gets from the consecrated grounds covering

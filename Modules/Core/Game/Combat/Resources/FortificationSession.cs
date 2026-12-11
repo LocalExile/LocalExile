@@ -28,7 +28,7 @@ public sealed class FortificationSession
     double accountedStackSeconds, regenerationPerStack, recovery;
     // Recovery can advance before the resource tick. Keep the exact rates until that tick settles its pulses.
     List<(double From, double Until, double Rate)>? recoveryIntervals;
-    double recoveryTimelineTime = double.NegativeInfinity;
+    double recoveryTimelineStart = double.NegativeInfinity, recoveryTimelineTime = double.NegativeInfinity;
     double? snapshotTime;
     public void SetExpiryRate(double now, double rate)
     {
@@ -94,11 +94,13 @@ public sealed class FortificationSession
         {
             State.RecoveryInterval = null;
             recoveryIntervals?.Clear();
+            recoveryTimelineStart = recoveryTimelineTime = double.NegativeInfinity;
         }
     }
 
     void RecordRecoveryInterval(double from, double until, long stacks)
     {
+        if (double.IsNegativeInfinity(recoveryTimelineStart)) recoveryTimelineStart = from;
         recoveryTimelineTime = until;
         double rate = stacks * regenerationPerStack;
         if (rate == 0) return;
@@ -111,7 +113,9 @@ public sealed class FortificationSession
 
     internal double RecoveryRateAt(double at)
     {
-        if (at >= recoveryTimelineTime && at >= State.Time) return State.RecoveryStacksAt(at) * regenerationPerStack;
+        // Before anything was recorded (the state advanced from its start, e.g. by SetRecoveryFloors) the stacks now hold.
+        if (at >= recoveryTimelineTime && at >= State.Time || at < recoveryTimelineStart || double.IsNegativeInfinity(recoveryTimelineStart))
+            return State.RecoveryStacksAt(at) * regenerationPerStack;
         if (recoveryIntervals is not null)
             foreach (var interval in recoveryIntervals)
                 if (interval.From <= at && at < interval.Until) return interval.Rate;
@@ -178,7 +182,7 @@ public sealed class FortificationSession
         Value = new(0, 0, FortificationState.Maximum(AddedMaximum), null);
         accountedStackSeconds = regenerationPerStack = recovery = 0;
         recoveryIntervals?.Clear();
-        recoveryTimelineTime = double.NegativeInfinity;
+        recoveryTimelineStart = recoveryTimelineTime = double.NegativeInfinity;
         if (changed) Bump();
     }
 
