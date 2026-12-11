@@ -3990,10 +3990,17 @@ public static partial class Game
     // A queued S→C 0x00c3 lands on whichever gems are socketed when it is sent: only while nothing moved or resent them
     // since it was committed (PlayerInventories.GemLayout) does it reach the gems that earned it. An unchanged layout
     // also means no item changed since the commit checked the blue-socket mods, so only the player stats are read again.
-    public static bool CommittedGemExperienceStillLands(Player player, long gemLayout) =>
-        ItemsOf(player).GemLayout == gemLayout
-        && PlayerStat(player, Stat.GemExperienceGainPlusPct) == 0
-        && PlayerStat(player, Stat.CorruptedGemExperienceGainPlusPct) == 0;
+    // A layout that changed only by moves of no gem (PlayerInventories.GemExperienceStillLands) may still have changed an
+    // item's mods, so the blue-socket check runs again then.
+    public static bool CommittedGemExperienceStillLands(Player player, PlayerInventories.GemStamp gemLayout)
+    {
+        var items = ItemsOf(player);
+        bool unchanged = items.GemLayout == gemLayout.Layout;
+        if (!unchanged && !items.GemExperienceStillLands(gemLayout)) return false;
+        return PlayerStat(player, Stat.GemExperienceGainPlusPct) == 0
+            && PlayerStat(player, Stat.CorruptedGemExperienceGainPlusPct) == 0
+            && (unchanged || CanEmitIncrementalGemExperience(player, items, ItemsFor(player)));
+    }
 
     // S→C 0x00c3 (0x14217a930) scales the sent XP by player stats 0xd6 / 0xbbd and item stat 0x19f8 (blue sockets),
     // checked only after at least one socketed gem gained XP so non-gem kills stay zero-allocation.

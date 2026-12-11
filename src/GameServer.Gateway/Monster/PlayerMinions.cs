@@ -78,7 +78,7 @@ public sealed class PlayerMinions
     public sealed record RighteousFireRingReceipt(RighteousFireState State, uint Ring);
     public sealed record Output(byte[] Packet, string? Log, uint? TargetId = null, SpawnedMonster? Target = null,
         OutputKind Kind = OutputKind.Packet, double Until = 0, int Action = 0,
-        AreaTransitionObject? Transition = null, MonsterInfo? Kill = null, IReadOnlyList<AcceptedCharges>? Charges = null, IReadOnlyList<(byte Row, uint[] Items)>? GemRows = null, long GemLayout = 0, (int X, int Y)? At = null, (ushort Row, byte Level)? MonsterType = null,
+        AreaTransitionObject? Transition = null, MonsterInfo? Kill = null, IReadOnlyList<AcceptedCharges>? Charges = null, IReadOnlyList<(byte Row, uint[] Items)>? GemRows = null, PlayerInventories.GemStamp GemLayout = default, (int X, int Y)? At = null, (ushort Row, byte Level)? MonsterType = null,
         RighteousFireRingReceipt? RighteousFireRing = null, uint? WorldId = null, bool CreatesObject = false, bool RemovesObject = false, byte DeathKind = 0)
     {
         /// <summary>This player's own view (a quest item's ground object or private minion roster update): its create

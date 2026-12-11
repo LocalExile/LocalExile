@@ -238,7 +238,7 @@ public static partial class Game
             (xp, gemXp) = ComputeKillExperience(player, monster, variety, modMonster, PartyExperienceShareOf(partyShares, player));
         var gemRows = new List<(byte Row, uint[] Items)>();
         // Stamped before the commit: a resend or socket change that can already see this kill's experience moves it.
-        long gemLayout = ItemsOf(player).GemLayout;
+        var gemLayout = ItemsOf(player).GemExperienceStamp();
         var (gemPackets, leveled) = CommitGemExperience(player, gemXp, gemRows);
         if (gemRows.Count > 0)
             state.OutputQueue.Add(new(gemPackets.SingleOrDefault() ?? [], "gem experience", Kind: PlayerMinions.OutputKind.GemInventory,

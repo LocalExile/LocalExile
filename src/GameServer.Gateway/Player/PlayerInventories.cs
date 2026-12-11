@@ -166,8 +166,59 @@ public sealed partial class PlayerInventories
     /// gems that earned it.</summary>
     public long GemLayout => Interlocked.Read(ref _gemLayout);
 
+    long _gemResends;
+
     /// <summary>The client was sent its gem rows in full: a 0x00c3 queued before would count their experience twice.</summary>
-    public void GemRowsResent() => Interlocked.Increment(ref _gemLayout);
+    public void GemRowsResent()
+    {
+        Interlocked.Increment(ref _gemResends);
+        Interlocked.Increment(ref _gemLayout);
+    }
+
+    /// <summary>What a deferred S→C 0x00c3 was committed against: <see cref="GemLayout"/>, the full resends and where each
+    /// gem sat (<see cref="GemPlacement"/>).</summary>
+    public readonly record struct GemStamp(long Layout, long Resends, int Placement);
+
+    public GemStamp GemExperienceStamp() => new(GemLayout, Interlocked.Read(ref _gemResends), GemPlacement());
+
+    /// <summary>Whether a 0x00c3 committed at <paramref name="stamp"/> still reaches the gems that earned it: nothing changed
+    /// since, or only changes that moved no gem (a save, a flask's charges, a pickup). <see cref="GemLayout"/> counts every
+    /// saved change of any row, so a minion's kill whose experience waited behind one was resent as whole items instead,
+    /// each a remove and add the client plays as an unequip and equip.</summary>
+    public bool GemExperienceStillLands(GemStamp stamp) =>
+        GemLayout == stamp.Layout
+        || Interlocked.Read(ref _gemResends) == stamp.Resends && GemPlacement() == stamp.Placement;
+
+    /// <summary>A hash of which gem sits in which socket of which item in <see cref="GemExperienceRows"/>, with each gem's
+    /// quality and the active weapon set (what decides the gems a 0x00c3 lands on), but not their experience.</summary>
+    public int GemPlacement()
+    {
+        var hash = new HashCode();
+        lock (_lock)
+        {
+            hash.Add(WeaponSet);
+            foreach (var row in GemExperienceRows)
+            {
+                if (!_items.TryGetValue(row, out var items)) continue;
+                foreach (var held in items)
+                {
+                    if (held.Item.Sockets is not { Count: > 0 } sockets) continue;
+                    for (int socket = 0; socket < sockets.Count; socket++)
+                        if (sockets[socket] is { Gem: { } gem } entry)
+                        {
+                            hash.Add(row);
+                            hash.Add(held.Id);
+                            hash.Add(socket);
+                            hash.Add(entry.Colour);
+                            hash.Add(gem.TypeHash);
+                            hash.Add(gem.GemVariant);
+                            hash.Add(gem.Quality);
+                        }
+                }
+            }
+        }
+        return hash.ToHashCode();
+    }
 
     void Persist(bool saveWeaponSet = false)
     {
