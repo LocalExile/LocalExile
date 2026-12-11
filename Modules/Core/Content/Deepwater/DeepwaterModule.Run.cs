@@ -8,6 +8,22 @@ namespace GameServer.Modules.Deepwater;
 // at every later entry, placements from the client's ruleset actions, light and drowning each tick (DeepwaterLight).
 public sealed partial class DeepwaterModule
 {
+    static Task PlaceVoyageGroundPatches(Player player, DeepwaterRun run)
+    {
+        if (run.Plan is not { Voyage: true } plan || plan.Size != run.Board.Size) return Task.CompletedTask;
+
+        // MapModExtras already lays the area's ground. Only a voyage's chart-local stats are missing from it.
+        var rng = new Random(unchecked((int)player.Seed ^ 0x44574744));
+        var batch = new List<(GroundKind Kind, IReadOnlyDictionary<uint, int> Stats, (int X, int Y) At, double Radius)>();
+        foreach (var cell in run.Board.Cells)
+            if (cell.Index < plan.CellStats.Count)
+            {
+                var mods = new MapMods(plan.CellStats[cell.Index]);
+                batch.AddRange(PlanMapGroundPatches(player, mods, (cell.X0, cell.Y0, cell.X1, cell.Y1), rng));
+            }
+        return ReplaceMapGroundPatches(player, "Deepwater.voyageGroundPatches", batch);
+    }
+
     DeepwaterRun? RunOf(Player player) =>
         player.Instance is { } instance && _runs.TryGetValue(instance, out var run) && DeepwaterGrid.IsEncounter(PlayerOf(player).AreaId) ? run : null;
 
@@ -106,10 +122,10 @@ public sealed partial class DeepwaterModule
                 await MapEssences.SpawnMonolithsAt(player, pendingMonoliths, new Random(unchecked((int)(player.Seed ^ 0x44574553))));
             // The first tick of a member who is in the area (the steps wait for PlayerSent) starts the first lantern's wait.
             var run0 = run;
-            run.After(0, ticking =>
+            run.After(0, async ticking =>
             {
                 run0.After(AreaTime(ticking) + FirstLanternWait, t => FirstLantern(module, t, run0, firstAt));
-                return Task.CompletedTask;
+                await PlaceVoyageGroundPatches(ticking, run0);
             });
         }
         // Set owner/tracker flags BEFORE sending DeepwaterRules mode 3 / mode 2 / mode 1: the client HUD's "Place Lantern"
