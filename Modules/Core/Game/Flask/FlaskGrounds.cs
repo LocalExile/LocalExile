@@ -67,6 +67,12 @@ public static partial class Game
     {
         if (playerStats.GetValueOrDefault(Stat.CreateProfaneGroundInsteadOfConsecratedGround) != 0)
             return CreateOwnProfaneGroundLocked(player, at, radius, ends, playerStats);
+        if (playerStats.GetValueOrDefault(Stat.CreateFungalGroundInsteadOfConsecratedGround) != 0)
+        {
+            WakeAlliesForGrounds(player);
+            return new(FlaskGrounds.Kind.FungalGround, at.X, at.Y, radius, ends,
+                QueueGroundArtLocked(player, FlaskGrounds.Kind.FungalGround, at, radius));
+        }
         if (playerStats.GetValueOrDefault(Stat.GainArcaneSurgeFor4SecondsWhenYouCreateConsecratedGroundWhileAffectedByZealotry) != 0)
             GainArcaneSurgeLocked(player, AreaTime(player));
         int enemyTaken = ActorScale.Saturate((long)ConsecratedEnemyDamageTakenNow(player)
