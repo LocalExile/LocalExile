@@ -1142,6 +1142,17 @@ public static partial class Game
         // Game_TRACE=sync, 20 of 20 casts: the server walked 0.82 s into a ~0.98 s attack, the client only after it, and
         // snapped 10-20 cells forward to the server's cell ~1.1 s after the cast). Hold for the full attack time.
         if (gem.Name is not null && IsBladestorm(skills.EffectId(gem.Effect))) return seconds;
+        // Kinetic Blast is cast, not swung. Its ClusterBurst action class names no Animation.dat row of its own
+        // and no cast pool in the class ACT, so the row the resolver takes for it is the ordinary wand shot's:
+        // SkillAnimations.cs's bow-and-thrown map answers ClusterBurst with Melee. A Melee clip's contact is
+        // about a third of the way in and the class's spell-projectile cast clip's is over half (the Witch's
+        // spell_projectile_wand: 599 of 1066 ms, AnimationContacts), so the bolt was released long before the
+        // player's animation reached its own contact - the effect flew before the hands moved. #1950's rule is
+        // to time a use from the clip the class plays, and the encounter fixes do the same by reading the clip's
+        // contact rather than guessing (HydraTurrets, MinotaurRockfalls); take the cast clip's fraction here.
+        if (gem.Name is not null && IsCastedProjectileAttack(skills, gem.Effect)
+            && Animations.CastContactFraction(ao, weapon, CastAnimationKind.Projectile) is { } castContact)
+            return seconds * castContact;
         // The clip the class plays for the skill's action, with its Melee damage windows (ActionClip.AttackCutInSeconds),
         // where the data gives one; else a clip named after the skill.
         if (gem.Name is not null && skills.ActionHash(gem.Effect) != HolyHammersAction
@@ -1153,6 +1164,19 @@ public static partial class Game
             : null;
         return seconds * Animations.AttackCutIn(ao, weapon, clip);
     }
+
+    // A projectile attack the client casts rather than swings: its action class names no Animation.dat row of its
+    /// own, so the row SkillAnimations.Key takes for it is another action's (the bow-and-thrown map answers
+    /// ClusterBurst - Kinetic Blast - and ZigZagProjectile - Kinetic Bolt - with Melee, the ordinary wand shot's
+    /// row, and the class ACT has no cast pool for that row). Such a use is timed from the class's spell cast
+    /// clip instead of a swing's Melee clip. The sweep of every GrantedEffects row (12,829 effects per class and
+    /// stance) found only these two action classes in that shape: every other one the resolver maps to Melee is
+    /// a bow, thrown or melee attack whose ACT pool resolves to the weapon's own attack clip, which is what the
+    /// client plays for it. The data's ActiveSkillTypes flags both Kinetic skills as attacks, so this list is the
+    /// evidence, not the flag - the same shape as Bladestorm's exception (#1812).
+    static bool IsCastedProjectileAttack(SkillCatalog skills, int effect) =>
+        SkillCatalog.EffectAnimationRow(effect) is null && skills.IsAttack(effect) && skills.IsProjectile(effect)
+        && SkillCatalog.ActionTypeId(effect) is "ClusterBurst" or "ZigZagProjectile";
 
     // The clip the client plays for a gem's action (AnimationContacts.ActionClip): SkillAnimations.Key's row in the
     // weapon's stance, at the use's step of the ACT pool. A `then` pool is a combo the client plays in turn (a mace's
