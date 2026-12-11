@@ -56,7 +56,8 @@ public static partial class Game
                 }
             }
             if (!removed) return;
-            actor.Instance?.World.MonsterOrigins.TryRemove(id, out _);
+            instance?.World.MonsterOrigins.TryRemove(id, out _);
+            if (!Here(actor)) return;
             await SendDestroyedCorpseArt(actor, at);
             await SendWorldRemoval(actor, id, $"0x02bd corpse 0x{id:x} ({m.Label}) bursts at its death clip's contact");
         });
