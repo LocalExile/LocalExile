@@ -29,9 +29,9 @@ The adapter therefore cannot simulate the official Chance unique/rarity outcome,
 claimed here.
 
 The official Orb of Chance can create uniques and uses per-unique rarity weights. `ItemRolls.Chance` remains the
-Magic/Rare fallback (30%/70% split keeping the magic 1-2 affix limit), while `OrbOfChanceUnique` layers the capped
-weight-pool unique roll (`chance_orb_base_unique_chance_pct * min(1, TotalWeight / poolWeightCap)`) on top for Orb of
-Chance, Crafting Bench `Action 7`, and Omen of Fortune.
+Orb's fallback (30% Rare, 70% Magic). The Orb and bench Action 7 first use the estimated unique rate
+`chance_orb_base_unique_chance_pct * min(1, TotalWeight / poolWeightCap)`. Omen of Fortune skips this rate check
+for eligible bases. The bench retains its separate Normal, Magic and Rare fallback.
 
 ## Verification
 

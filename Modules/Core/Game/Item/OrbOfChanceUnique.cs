@@ -14,13 +14,13 @@ using GameServer.Core.Protocol.Instance;
 public static class OrbOfChanceUnique
 {
     /// <summary>
-    /// Default base probability of rolling a Unique on a capped base (<c>TotalWeight &gt;= PoolWeightCap</c>) in PoE 3.29
+    /// Estimated base probability of rolling a Unique on a capped base (<c>TotalWeight &gt;= PoolWeightCap</c>) in PoE 3.29
     /// (~0.4%, 1 in 250). Live rolls read <see cref="ActiveBaseUniqueChance"/> from
-    /// <c>system_settings.chance_orb_base_unique_chance_pct</c> (e.g. set to <c>9.9</c> for PoE 3.30 rates).
+    /// <c>system_settings.chance_orb_base_unique_chance_pct</c>.
     /// Bases whose chanceable uniques sum to less than <c>PoolWeightCap</c> (~0.406, just under one T5's 0.42 weight)
-    /// scale proportionally by <c>TotalWeight / PoolWeightCap</c> (matching <see cref="ItemDrops.PickUnique"/> and
-    /// poewiki's gold-gambling / Orb of Chance pool-weight model).
+    /// scale proportionally by <c>TotalWeight / PoolWeightCap</c> as in the gold gambling model.
     /// </summary>
+    [Obsolete("Use ActiveBaseUniqueChance for the configured probability.")]
     public const double BaseUniqueChance = 0.004;
 
     /// <summary>Live base probability of rolling a Unique on a capped base from <c>system_settings</c>.</summary>
@@ -51,7 +51,7 @@ public static class OrbOfChanceUnique
 
         /// <summary>Effective probability that an Orb of Chance on this base upgrades to a Unique.</summary>
         public double EffectiveUniqueChance =>
-            Candidates.Length == 0 || TotalWeight <= 0 || ActiveBaseUniqueChance <= 0
+            Candidates.Length == 0 || TotalWeight <= 0
                 ? 0.0
                 : Math.Clamp(ActiveBaseUniqueChance * Math.Min(1.0, TotalWeight / PoolWeightCap), 0.0, 1.0);
     }
@@ -110,7 +110,7 @@ public static class OrbOfChanceUnique
         ItemCatalog.BaseType type, Item item, Random random, bool guaranteed)
     {
         // Synthesised and Fractured bases cannot chance into Uniques in PoE 3.29.
-        if (item.Synthesised || item.FracturedCount > 0)
+        if (item.Synthesised || item.FracturedCount > 0 || ItemRolls.HasRunesmithingEnchant(item, catalog))
             return null;
 
         if (CandidatesFor(catalog, uniques, drops, type.Id) is not { Candidates.Length: > 0, TotalWeight: > 0 } pool)
@@ -432,6 +432,10 @@ public static class OrbOfChanceUnique
             grouped[baseId] = list = [];
         list.Add(candidate);
     }
+
+    // Build a cold or invalidated chance pool before the bench takes the global save lock.
+    internal static void PreparePools(ItemCatalog catalog, UniqueCatalog uniques, ItemDrops drops) =>
+        _ = GetCache(catalog, uniques, drops);
 
     static CacheSnapshot GetCache(ItemCatalog catalog, UniqueCatalog uniques, ItemDrops drops)
     {

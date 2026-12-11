@@ -61,7 +61,7 @@ public sealed class ItemDrops
             uniques?.Revision ?? UniqueCatalog.OverlayRevision,
             _uniqueWeightProvider.Revision,
             GemSources.Revision,
-            SystemSettings.Default.Revision);
+            SystemSettings.Default.UniqueWeightRevision);
     }
 
     readonly UniqueWeightProvider _uniqueWeightProvider;
@@ -263,7 +263,7 @@ public sealed class ItemDrops
         long UniqueCatalogRevision,
         long UniqueWeightRevision,
         long GemPoolRevision,
-        long SystemSettingsRevision,
+        long WeightSettingsRevision,
         Pools Pools,
         List<ItemCatalog.BaseType> Cards,
         List<ItemCatalog.BaseType> GenericCards,
@@ -296,7 +296,7 @@ public sealed class ItemDrops
         long uniqueRev = uniques?.Revision ?? UniqueCatalog.OverlayRevision;
         long uniqueWeightRev = _uniqueWeightProvider.Revision;
         long gemRev = GemSources.Revision;
-        long settingsRev = SystemSettings.Default.Revision;
+        long settingsRev = SystemSettings.Default.UniqueWeightRevision;
         var current = Volatile.Read(ref _state);
         if (ReferenceEquals(current.DropData, dropData)
             && current.DropOverlayRevision == dropOverlayRev
@@ -304,7 +304,7 @@ public sealed class ItemDrops
             && current.UniqueCatalogRevision == uniqueRev
             && current.UniqueWeightRevision == uniqueWeightRev
             && current.GemPoolRevision == gemRev
-            && current.SystemSettingsRevision == settingsRev)
+            && current.WeightSettingsRevision == settingsRev)
             return current;
         lock (_rebuildLock)
         {
@@ -314,7 +314,7 @@ public sealed class ItemDrops
             uniqueRev = uniques?.Revision ?? UniqueCatalog.OverlayRevision;
             uniqueWeightRev = _uniqueWeightProvider.Revision;
             gemRev = GemSources.Revision;
-            settingsRev = SystemSettings.Default.Revision;
+            settingsRev = SystemSettings.Default.UniqueWeightRevision;
             current = _state;
             if (ReferenceEquals(current.DropData, dropData)
                 && current.DropOverlayRevision == dropOverlayRev
@@ -322,7 +322,7 @@ public sealed class ItemDrops
                 && current.UniqueCatalogRevision == uniqueRev
                 && current.UniqueWeightRevision == uniqueWeightRev
                 && current.GemPoolRevision == gemRev
-                && current.SystemSettingsRevision == settingsRev)
+                && current.WeightSettingsRevision == settingsRev)
                 return current;
             var rebuilt = BuildState(dropData, dropOverlayRev, itemRev, uniqueRev, uniqueWeightRev, gemRev, settingsRev);
             Volatile.Write(ref _state, rebuilt);
@@ -2939,7 +2939,7 @@ public sealed class ItemDrops
     static readonly LootConstant CoreUniqueMapDefaultWeight = new("drop_engine.core_unique_map.default_weight", 0.20);
 
     /// <summary>Active unique pool weight cap from <c>loot_constants</c> (<c>drop_engine.unique_pool_weight_cap</c>),
-    /// shared by <see cref="PickUnique"/>, Orb of Chance, Crafting Bench Action 7, and Gold Gambling.</summary>
+    /// for Orb of Chance, Crafting Bench Action 7 and gold gambling. World and encounter rolls keep their 1.0 cap.</summary>
     public double EffectiveUniquePoolWeightCap() => EffectiveUniquePoolWeightCap(CurrentState().DropData);
 
     static double EffectiveUniquePoolWeightCap(DropDataProvider.Snapshot dropData) =>
@@ -3079,9 +3079,8 @@ public sealed class ItemDrops
         return Math.Max(baseDropLevel, level);
     }
 
-    /// <summary>One of a base's uniques by weight, or null. The pool scales linearly up to
-    /// <see cref="EffectiveUniquePoolWeightCap()"/> (~0.967x T5): while a base's weights add up to less than the cap
-    /// the remainder is no unique, so T0-only bases stay rare while a single T5 base reaches the cap.</summary>
+    /// <summary>One of a base's uniques by weight, or null. The weights are absolute: while a base's add up to less than 1
+    /// the rest is no unique, so a base whose only unique is a Mageblood still gives one seldom.</summary>
     public UniqueCatalog.Definition? PickUnique(IReadOnlyList<UniqueCatalog.Definition> candidates, Random rng) =>
         PickUnique(CurrentState(), candidates, rng, level: 0, context: null);
 
@@ -3094,9 +3093,7 @@ public sealed class ItemDrops
         double total = 0;
         for (int i = 0; i < candidates.Count; i++)
             total += Math.Max(0, UniqueWeight(state, candidates[i].Name, level, context));
-        if (total <= 0) return null;
-        double cap = EffectiveUniquePoolWeightCap(state.DropData);
-        double pick = rng.NextDouble() * Math.Max(cap, total);
+        double pick = rng.NextDouble() * Math.Max(1, total);
         for (int i = 0; i < candidates.Count; i++)
         {
             double weight = Math.Max(0, UniqueWeight(state, candidates[i].Name, level, context));

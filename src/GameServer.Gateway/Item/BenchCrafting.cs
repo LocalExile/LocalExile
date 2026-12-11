@@ -219,7 +219,7 @@ public sealed class BenchCrafting
                 || item.Synthesised
                 || item.FracturedCount > 0
                 || rolls.HasEldritchImplicit(item)
-                || HasRunesmithingEnchant(item))
+                || ItemRolls.HasRunesmithingEnchant(item, catalog))
                 return null;
             if (chanceUnique?.Invoke(item, rng) is { } chancedUnique)
             {
@@ -243,10 +243,6 @@ public sealed class BenchCrafting
         if (result is null) return null;
         return new(ItemRolls.ClearForesee(result), costs.GroupBy(c => c.Currency).Select(g => (g.Key, g.Sum(c => c.Amount))).ToList());
     }
-
-    bool HasRunesmithingEnchant(Item item) =>
-        item.Mods.Any(m => m.Section == ModSection.Enchant
-            && catalog.Mods.ByHash(m.Hash)?.Tags.Contains("village_runesmithing_enchant") == true);
 
     Item? RerollAffixes(Item item, ItemCatalog.BaseType type, int count, Random rng)
     {

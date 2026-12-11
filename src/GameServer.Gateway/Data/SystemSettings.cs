@@ -37,10 +37,10 @@ public sealed class SystemSettings
     public static SystemSettings Default { get; } = new();
 
     IReadOnlyDictionary<string, double> _values = Empty;
-    long _revision;
+    long _uniqueWeightRevision;
 
     public IReadOnlyDictionary<string, double> Values => Volatile.Read(ref _values);
-    public long Revision => Volatile.Read(ref _revision);
+    internal long UniqueWeightRevision => Volatile.Read(ref _uniqueWeightRevision);
 
     public double Get(string key) =>
         Values.GetValueOrDefault(key, 0);
@@ -132,14 +132,18 @@ public sealed class SystemSettings
     public double MapPackMagicChancePct => Math.Clamp(GetOrDefault("map_pack_magic_chance_pct", 20.0), 0, 100);
     public double MapPackRareChancePct => Math.Clamp(GetOrDefault("map_pack_rare_chance_pct", 30.0), 0, 100);
 
-    // Orb of Chance & T0 unique rarity tuning (retail 3.29 defaults; editable in world.db system_settings + /reload).
+    // Orb of Chance & T0 unique rarity tuning (estimated 3.29 defaults; editable in world.db system_settings + /reload).
     public double ChanceOrbBaseUniqueChancePct => Math.Clamp(GetOrDefault("chance_orb_base_unique_chance_pct", 0.4), 0, 100);
     public double UniqueT0WeightMultiplier => Math.Clamp(GetOrDefault("unique_t0_weight_multiplier", 1.0), 0, 1000);
 
     public void Replace(IReadOnlyDictionary<string, double> values)
     {
-        Volatile.Write(ref _values, new Dictionary<string, double>(values, StringComparer.OrdinalIgnoreCase));
-        Interlocked.Increment(ref _revision);
+        var next = new Dictionary<string, double>(values, StringComparer.OrdinalIgnoreCase);
+        var previous = Interlocked.Exchange(ref _values, next);
+        // Only the T0 multiplier changes the cached candidate weights. The Chance rate is read at roll time.
+        const string key = "unique_t0_weight_multiplier";
+        if (previous.GetValueOrDefault(key, 1.0) != next.GetValueOrDefault(key, 1.0))
+            Interlocked.Increment(ref _uniqueWeightRevision);
     }
 
     public static void Reset()

@@ -165,11 +165,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [13](../docs/protocol/13-items.md), "Veiled Scarab".
 - **Ancient Orb** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch
   rerolls".
-- **Orb of Chance** (3.29 pool-weighted model): upgrades Normal bases into chanceable Uniques using
+- **Orb of Chance** (estimated 3.29 model): upgrades Normal bases into chanceable Uniques using
   `chance_orb_base_unique_chance_pct` (0.4% default, scaled by `min(1, TotalWeight / cap)` at cap 0.406) and calibrated
-  tier weights (T0/T1 aligned to poewiki ratios, tweakable via `unique_t0_weight_multiplier`); shared by Crafting Bench
-  `Action 7` and Ritual's Omen of Fortune (excludes Synthesised, Fractured, encounter-only, Replica, Foulborn,
-  corrupted and mirrored uniques; refuses Eldritch implicits).
+  tier weights (T0/T1 estimates also affect world drops and rewards). Crafting Bench
+  `Action 7` and Omen of Fortune share the pool. Synthesised, Fractured, Eldritch and Runesmithing bases are excluded.
   Docs: [13](../docs/protocol/13-items.md), "Orb of Chance", [admission](../docs/re/chance-coe.md).
 - **Vaal Orb and corruption** (fresh client check pending): full 3.29 retail outcomes across gems, equipment (normal
   through unique, 3.29 white-to-coloured socket corruption, `GenerationType = 5` implicits, one of several implicits
