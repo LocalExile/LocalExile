@@ -99,9 +99,14 @@ public static partial class Game
     static List<List<ushort>> StoredAtlasPresets(Player player, SavedAccountAtlasPassives? account) =>
         account?.Presets ?? CharacterSaves.Load(CharacterName(player))?.AtlasPassivePresets ?? [];
 
-    static bool AtlasPresetNeedsReload(Player player, int preset, IReadOnlyList<ushort> saved) =>
-        (IncompleteAtlasPresetsOnEntry.TryGetValue(player, out var incomplete) && incomplete.Contains(preset))
-        || HasUnavailableAtlasPassives(saved);
+    static bool AtlasPresetNeedsReload(Player player, int preset, IReadOnlyList<ushort> saved)
+    {
+        if (HasUnavailableAtlasPassives(saved)) return true;
+        if (IncompleteAtlasPresetsOnEntry.TryGetValue(player, out var incomplete)) return incomplete.Contains(preset);
+        // Hot reload discards the entry snapshot. Restored data alone cannot restore nodes filtered out on login.
+        var active = player.Character.AtlasPassives;
+        return preset >= active.Length || saved.Any(node => !active[preset].Contains(node));
+    }
 
     public static int[] AtlasPresetsNeedingReload(Player player)
     {
