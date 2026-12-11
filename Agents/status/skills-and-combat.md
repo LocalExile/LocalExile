@@ -558,7 +558,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   Infernal Legion causes self-burn and burning damage nearby. The only living minion receives the linked
   Companionship reduction against self-burn. Minion Instability explodes a living minion at Low Life. Meat Shield
   scales that hit and its ignite against enemies near the player.
-  Companionship reduction against self-burn. Minion Instability explodes a living minion at Low Life.
 - Beast companions apply Ruthless hit, ailment and stun modifiers every third supported melee use.
 - Life Recoup. Docs: [20](../docs/protocol/20-damage.md) Â§5.
 - Master Toxicist, Call to Arms, chaos pair resistances, chaos Energy Shield opt-out; Mana Recoup before Ward.

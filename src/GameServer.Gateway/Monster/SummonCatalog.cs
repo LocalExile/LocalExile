@@ -113,6 +113,7 @@ public sealed class SummonedMinions
     public readonly Dictionary<uint, double> Until = [];
     public readonly Dictionary<uint, SummonCatalog.Definition> Definitions = [];
     public readonly Dictionary<uint, GameServer.Core.Protocol.Instance.Item> Weapons = [];
+    public readonly Dictionary<uint, uint> FallenSpectreVisuals = [];
     public sealed record Offering(string Effect, double Until, ushort Buff, ushort Source,
         Dictionary<uint, int> Stats, Dictionary<uint, int> BaseStats, int EffectIncrease)
     {

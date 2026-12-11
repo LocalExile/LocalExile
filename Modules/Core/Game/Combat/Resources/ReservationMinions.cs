@@ -175,7 +175,10 @@ public static partial class Game
                 {
                     var supported = SupportedSkill(player, family.First().Source);
                     int limit = ReservationFighterLimit(family.Key, supported, playerStats);
-                    foreach (var excess in family.OrderByDescending(fighter => state.Until[fighter.Id]).Skip(limit))
+                    foreach (var excess in family
+                        .OrderByDescending(fighter => state.Until.GetValueOrDefault(fighter.Id))
+                        .ThenByDescending(fighter => fighter.SummonedAt)
+                        .Skip(limit))
                         RemoveReservationFighterLocked(player, excess, now);
                 }
             }

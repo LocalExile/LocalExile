@@ -1238,14 +1238,23 @@ public static partial class Game
         player.Minions.StatRevision++;
     }
 
+    static bool SpectreRecoverySourceValidLocked(Player player, GolemState.Golem spectre, out SupportedGem gem)
+    {
+        gem = default;
+        if (!GemSourceLifetimeCurrentLocked(player, spectre.Source, spectre.Definition.Effect, spectre.GemSource))
+            return false;
+        gem = SupportedSkill(player, spectre.Source);
+        return gem.RequirementsMet
+            && SkillsFor(player).EffectId(gem.Effect) == spectre.Definition.Id
+            && GemSkillInstanceDisabled(player, gem.Effect, spectre.Source, triggered: true) is null;
+    }
+
     static bool CanReformSpectreLocked(Player player, GolemState.Golem spectre, double now)
     {
         if (!GolemCurrent(player, spectre) || !spectre.Monster.Dead || now < spectre.ReviveAt
             || now >= player.Summons.Until[spectre.Id]
-            || !GemSourceLifetimeCurrentLocked(player, spectre.Source, spectre.Definition.Effect, spectre.GemSource)) return false;
-        var gem = SupportedSkill(player, spectre.Source);
-        return gem.RequirementsMet && SummonLimit(player, player.Summons.Definitions[spectre.Id], gem) > 0
-            && GemSkillInstanceDisabled(player, gem.Effect, spectre.Source, triggered: true) is null;
+            || !SpectreRecoverySourceValidLocked(player, spectre, out var gem)) return false;
+        return SummonLimit(player, player.Summons.Definitions[spectre.Id], gem) > 0;
     }
 
     static bool RefreshSpectreLimitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now)
@@ -1255,7 +1264,13 @@ public static partial class Game
             && (!g.Monster.Dead || double.IsFinite(g.ReviveAt)) && now < state.Until[g.Id]).ToArray();
         if (spectres.Length == 0) return false;
         foreach (var spectre in spectres)
-            spectre.Limit = SummonLimit(state.Definitions[spectre.Id], spectre.Own, playerStats);
+        {
+            if (PendingSpectreRecovery(spectre))
+                spectre.Limit = SpectreRecoverySourceValidLocked(player, spectre, out var gem)
+                    ? SummonLimit(state.Definitions[spectre.Id], MergeSummonStats(gem.Stats, spectre.RetainedSkillStats), playerStats) : 0;
+            else
+                spectre.Limit = SummonLimit(state.Definitions[spectre.Id], spectre.Own, playerStats);
+        }
         int capacity = spectres.Max(g => g.Limit);
         if (spectres.Length <= capacity) return false;
         foreach (var excess in spectres.OrderBy(g => g.SummonedAt).Take(spectres.Length - capacity))
@@ -1599,7 +1614,14 @@ public static partial class Game
                 {
                     if (double.IsFinite(fighter.ReviveAt))
                     {
-                        if (now < fighter.ReviveAt) continue;
+                        if (now < fighter.ReviveAt)
+                        {
+                            if (playerStats is null || !PendingSpectreRecovery(fighter)
+                                || SpectreRecoverySourceValidLocked(player, fighter, out var pendingGem)
+                                    && SummonLimit(state.Definitions[fighter.Id], MergeSummonStats(pendingGem.Stats, fighter.RetainedSkillStats), playerStats) > 0)
+                                continue;
+                            RemoveSummonLocked(player, fighter, now, dies: false); changed = true; continue;
+                        }
                         if (CanReformSpectreLocked(player, fighter, now))
                         {
                             reforming.Add((fighter, state.Definitions[fighter.Id]));
