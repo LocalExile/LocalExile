@@ -19,21 +19,20 @@ public static partial class Game
         return (aggressive && !defensive, defensive && !aggressive);
     }
 
-    static bool ValidPreyTarget(Player player, uint id, SpawnedMonster monster) =>
-        MinionMayTarget(monster) && !monster.WorldHidden && !MonsterAsleep(player, id)
-        && !ArenaHazards.Untargetable(player, monster);
+    static bool ValidMinionCombatTarget(Player player, SpawnedMonster monster) =>
+        MinionMayTarget(monster) && !monster.WorldHidden && !ArenaHazards.Untargetable(player, monster);
 
     static bool SignalPreyTargetAvailable(Player player, uint id) =>
-        player.Area.Monsters.GetValueOrDefault(id) is { } monster && ValidPreyTarget(player, id, monster);
+        player.Area.Monsters.GetValueOrDefault(id) is { } monster && ValidMinionCombatTarget(player, monster);
 
     internal static bool SignalPreyLocked(Player player, ushort source, SupportedGem gem,
         (int X, int Y) aim, uint target, double now)
     {
         if (target == 0)
-            target = player.Area.MonstersNear(aim, 15).Where(p => ValidPreyTarget(player, p.Key, p.Value)
+            target = player.Area.MonstersNear(aim, 15).Where(p => ValidMinionCombatTarget(player, p.Value)
                     && Dist(p.Value.Walk.Position(now), aim) <= 15)
                 .MinBy(p => Dist(p.Value.Walk.Position(now), aim)).Key;
-        if (player.Area.Monsters.GetValueOrDefault(target) is not { } monster || !ValidPreyTarget(player, target, monster))
+        if (player.Area.Monsters.GetValueOrDefault(target) is not { } monster || !ValidMinionCombatTarget(player, monster))
             return false;
         ClearPreyLocked(player);
         double duration = SkillDurationModifiers.Seconds(GolemStat(gem.Stats, Stat.BaseSkillEffectDuration),
