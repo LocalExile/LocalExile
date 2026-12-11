@@ -56,22 +56,27 @@ public sealed class SkillCatalog
 
     private readonly Tables? _tables;
     private readonly StatCatalog _stats = new();
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, (bool OnDeath, bool OverContacts)> _monsterActionStats = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, (bool OnDeath, bool AttackOnDeath, bool OverContacts)> _monsterActionStats = new();
 
     public bool CastsOnDeath(int effect) => MonsterActionStats(effect).OnDeath;
 
+    /// <summary>attack_on_death_% (only the Porcupine Goliath spine novas in 3.29): fired by the death animation, so a
+    /// shattered monster, which plays none, does not fire it (poewiki Shatter). cast_on_death_% skills still fire.</summary>
+    public bool AttacksOnDeath(int effect) => MonsterActionStats(effect).AttackOnDeath;
+
     public bool DistributesProjectilesOverContactPoints(int effect) => MonsterActionStats(effect).OverContacts;
 
-    private (bool OnDeath, bool OverContacts) MonsterActionStats(int effect) =>
+    private (bool OnDeath, bool AttackOnDeath, bool OverContacts) MonsterActionStats(int effect) =>
         _monsterActionStats.GetOrAdd(effect, static (row, catalog) =>
         {
-            bool onDeath = false, overContacts = false;
+            bool onDeath = false, attackOnDeath = false, overContacts = false;
             foreach (var (stat, value) in catalog.EffectStats(row, 1))
             {
                 onDeath |= (stat == Stat.CastOnDeathPct || stat == Stat.AttackOnDeathPct) && value > 0;
+                attackOnDeath |= stat == Stat.AttackOnDeathPct && value > 0;
                 overContacts |= stat == Stat.DistributeProjectilesOverContactPoints && value != 0;
             }
-            return (onDeath, overContacts);
+            return (onDeath, attackOnDeath, overContacts);
         }, this);
 
     // Both sets of effects already have their own native rows and per-level stat sets. Only name-based lookups

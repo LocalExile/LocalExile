@@ -1102,7 +1102,6 @@ public static partial class Game
                 m.Ailments.Shatter();
                 m.RuleAilments.Clear();
                 player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
-                ShowShatterLocked(player, m.Walk.Position(now), now);
             }
             else ShockOnKillLocked(player, m, playerStats, now);
             return froze;

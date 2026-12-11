@@ -1513,6 +1513,33 @@ public sealed record EffectObject(int GridX, int GridY, string AnimatedObject)
 }
 
 /// <summary>
+/// The burst a frozen monster leaves when it shatters: <c>Metadata/Effects/Spells/shatter/{ShatterSmall,Shatter,ShatterLarge,
+/// ShatterEpic}</c> (Positioned, Animated with the type's own art, Transitionable). As the official server sends it
+/// (captures 2026-12-09, 5468 shatters): base data <see cref="MonsterObject.SourceKey"/> = the shattered monster, Positioned
+/// flags0 0x02, the small, large and epic ones also 0x20 with 1, s, s (s = 0.6, 1.4, 1.8), Animated 0, Transitionable 0x82.
+/// </summary>
+public sealed record ShatterObject(uint Source, int GridX, int GridY, float Rotation, int Size)
+{
+    /// <summary>The type for a MonsterVarieties shatter size (1 small … 4 epic); anything else the plain one.</summary>
+    public string TypePath => "Metadata/Effects/Spells/shatter/" + Size switch
+    {
+        1 => "ShatterSmall", 3 => "ShatterLarge", 4 => "ShatterEpic", _ => "Shatter",
+    };
+
+    public byte[] Blob()
+    {
+        float stretch = Size switch { 1 => 0.6f, 3 => 1.4f, 4 => 1.8f, _ => 1 };
+        var w = new BlobWriter();
+        uint key = MonsterObject.SourceKey;
+        w.U8(0x02).U8(1).U8((byte)(key >> 24)).U8((byte)(key >> 16)).U8((byte)(key >> 8)).U8((byte)key).U8(0).U8(1).U8(1).U32(Source);
+        w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8((byte)(stretch == 1 ? 0x02 : 0x22)).U8(0);
+        if (stretch != 1) w.F32(1).F32(stretch).F32(stretch);
+        w.U8(0).U8(0x82).U8(0);                                     // Animated (type's art), Transitionable, tasks
+        return w.ToArray();
+    }
+}
+
+/// <summary>
 /// A ground effect a server object makes (a skill's burning, caustic or desecrated ground):
 /// <c>Metadata/Effects/Spells/ground_effects/VisibleServerGroundEffect</c> (Positioned, BaseEvents, GroundEffect, Buffs,
 /// Animated; its .ot names GroundEffect object_type "Server"). The GroundEffect component (read 0x141e1eb60, written by

@@ -548,8 +548,9 @@ public static partial class Game
         effect = showArt ? player.TakeObjectId() : 0;
         // The explosion consumes the killed monster: the native client removes its corpse at once (0x2bd), and a
         // warcry may not use a corpse that an explosion already took. When the killing blow already consumed it
-        // (the Kitava Heart Eater tattoo), the corpse is off the client's list and this is no second removal.
-        removeCorpse = !corpse.CorpseConsumed;
+        // (the Kitava Heart Eater tattoo) or shattered it (Shatter.cs), the corpse is off the client's list and this
+        // is no second removal.
+        removeCorpse = !corpse.CorpseConsumed && !corpse.Ailments.Shattered;
         corpse.CorpseConsumed = true;
         player.Area.Monsters.Remove(corpseId);
         // Per corpse and per monster hit: a pack kill wrote about 900 lines a second from inside the combat lock
@@ -624,6 +625,7 @@ public static partial class Game
         {
             try
             {
+                if (!CurrentGameWork) return;
                 if (!player.Closed && !player.LeavingArea && !player.Connection.WorldOutput.Closed
                     && player.ProjectileEpoch == epoch && ReferenceEquals(player.Area, area))
                 {
@@ -651,6 +653,8 @@ public static partial class Game
                         return;
                     }
                 }
+                if (area.Owned)
+                    area.Delta.RemoveSharedObject(effectId, InstanceProtocol.RemoveObject(effectId));
             }
             finally
             {
