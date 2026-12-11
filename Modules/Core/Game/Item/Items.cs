@@ -2481,11 +2481,11 @@ public static partial class Game
     {
         string? action = target.MemoryStrands > 0 && ItemsFor(player).ByHash(currencyTypeHash) is { } type
             ? ItemsFor(player).CurrencyAction(type) : null;
-        if (!CurrencyEffects.SpendsMemoryStrands(action))
-            return CurrencyEffect(player, target, currencyTypeHash, random);
-        var result = ItemRolls.WithMemoryStrands(target.MemoryStrands, () => CurrencyEffect(player, target, currencyTypeHash, random));
-        return result is null ? null : result with { MemoryStrands = CurrencyEffects.SpendMemoryStrands(target, action!, random) };
+        if (action is null) return CurrencyEffect(player, target, currencyTypeHash, random);
+        return MemoryStrands.Craft(target, action, random, () => CurrencyEffect(player, target, currencyTypeHash, random));
     }
+
+    public const string OrbOfIntentionId = "Metadata/Items/Currency/CurrencyMoreZanaInfluencedItems";
 
     static Item? CurrencyEffect(Player player, Item target, uint currencyTypeHash, Random random)
     {
@@ -2549,7 +2549,8 @@ public static partial class Game
             CurrencyEffects.EldritchAnnulmentOrb => CurrencyEffects.EldritchAnnulment(target, RollsFor(player), random),
             CurrencyEffects.OrbOfConflict => CurrencyEffects.Conflict(target, RollsFor(player), random),
             CurrencyEffects.OrbOfDominance => OrbOfDominance.Apply(ItemsFor(player), target, random),
-            CurrencyEffects.OrbOfIntention => OrbOfIntention.Apply(ItemsFor(player), target, random),
+            MemoryStrands.OrbOfUnravelling => MemoryStrands.Unravel(ItemsFor(player), RollsFor(player), target, random),
+            OrbOfIntentionId => OrbOfIntention.Apply(ItemsFor(player), target, random),
             CurrencyEffects.OrbOfBinding => ItemsFor(player).ByHash(target.TypeHash) is { } bindingType
                 ? CurrencyEffects.Binding(target, bindingType, RollsFor(player), ItemsFor(player).Requirements(bindingType), random, ItemsFor(player).Mods)
                 : null,
@@ -2733,7 +2734,10 @@ public static partial class Game
                         ? CurrencyEffects.ApplyFacetorsLens(target.Item, ItemsFor(player).Gem(lensGemType), used.Item.GemExperience)
                         : null)
                 : (!foreseeing && await GameEvents.ResolveCurrencyCrafting(player, target.Item, used.Item.TypeHash, random) is { } crafted
-                    ? crafted
+                    // A guaranteed unique from an Omen of Fortune bypasses the ordinary Chance roll.
+                    ? target.Item.MemoryStrands > 0 && type?.Id == CurrencyEffects.OrbOfChance
+                        ? MemoryStrands.Craft(target.Item, ItemsFor(player).CurrencyAction(type), random, () => crafted)
+                        : crafted
                     : CurrencyResult(player, target.Item, used.Item, random));
         }
         // A double corruption can destroy its target: the currency and the item leave together. Under Hinekora's Lock there
@@ -2772,7 +2776,7 @@ public static partial class Game
             string? refusedAction = type is not null ? ItemsFor(player).CurrencyAction(type) : null;
             if (type?.Id == VaalCorruption.VolatileOrb && target.Item.Rarity != ItemRarity.Unique)
                 await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorTargetNotUnique);
-            else if (type?.Id == CurrencyEffects.OrbOfIntention
+            else if (type?.Id == OrbOfIntentionId
                 && OrbOfIntention.Check(ItemsFor(player), target.Item) is var intention and not OrbOfIntention.Refusal.None)
                 await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, intention switch
                 {
@@ -2801,7 +2805,7 @@ public static partial class Game
                 else if (target.Item.Rarity != ItemRarity.Normal)
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorTargetNotNormal);
             }
-            else if (type?.Id == CurrencyEffects.OrbOfUnravelling || refusedAction == "consume_zana_influence_upgrade_mods")
+            else if (type?.Id == MemoryStrands.OrbOfUnravelling || refusedAction == "consume_zana_influence_upgrade_mods")
             {
                 if (target.Item.Vestigial)
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorCannotApplyToVestigialItem);
@@ -2861,7 +2865,7 @@ public static partial class Game
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type!.Name} ({used.Id}) on item {target.Id}: " + (type.Id == CurrencyEffects.SacredOrb ? $"defence base roll {target.Item.DefenceBaseRoll} -> {identified.Item.DefenceBaseRoll}"
             : type.Id == CurrencyEffects.OrbOfRemembrance ? $"memory strands {target.Item.MemoryStrands} -> {identified.Item.MemoryStrands}"
             : isEssence || type.Id is Wisdom or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling or CurrencyEffects.OrbOfAlchemy or CurrencyEffects.ChaosOrb or CurrencyEffects.DivineOrb or CurrencyEffects.BlessedOrb or CurrencyEffects.OrbOfScouring or CurrencyEffects.OrbOfTransmutation or CurrencyEffects.OrbOfAlteration or CurrencyEffects.OrbOfAugmentation or CurrencyEffects.RegalOrb or CurrencyEffects.ExaltedOrb or CurrencyEffects.OrbOfAnnulment or CurrencyEffects.AncientOrb or CurrencyEffects.ArmourersScrap or CurrencyEffects.BlacksmithsWhetstone or CurrencyEffects.OrbOfChance or CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt or VaalCorruption.DjinnOrb or VaalCorruption.VolatileOrb or CurrencyEffects.GlassblowersBauble or CurrencyEffects.GemcuttersPrism or CurrencyEffects.FracturingOrb or CurrencyEffects.LesserEldritchIchor or CurrencyEffects.GreaterEldritchIchor or CurrencyEffects.GrandEldritchIchor or CurrencyEffects.ExceptionalEldritchIchor or CurrencyEffects.LesserEldritchEmber or CurrencyEffects.GreaterEldritchEmber or CurrencyEffects.GrandEldritchEmber or CurrencyEffects.ExceptionalEldritchEmber
-                || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id) || type.Id == CurrencyEffects.OrbOfUnravelling
+                || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id) || type.Id == MemoryStrands.OrbOfUnravelling
             ? string.Join("; ", identified.Item.Mods.Select(ItemsFor(player).Mods.Describe))
             : $"sockets {string.Join(" ", identified.Item.Sockets.Select(k => k.Colour))}; link groups {string.Join(",", identified.Item.Links ?? [])}")
             + (type.Id != CurrencyEffects.OrbOfRemembrance && target.Item.MemoryStrands != identified.Item.MemoryStrands
@@ -2927,6 +2931,7 @@ public static partial class Game
     // Wisdom and Tainted currency. An item the server does not handle keeps its "not handled" log.
     static bool RecognizedItemCurrency(Player player, ItemCatalog.BaseType type, bool essence) =>
         CurrencyEffects.Recognizes(ItemsFor(player), type, essence) || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
+        || type.Id is OrbOfIntentionId or MemoryStrands.OrbOfUnravelling
         || type.Id == VaalCorruption.VolatileOrb
         || type.Id is VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt
         || GameEvents.ResolveItemCurrencyEffect(player, type) is not null;

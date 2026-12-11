@@ -44,10 +44,6 @@ public static class CurrencyEffects
     /// (10–100) on a normal equipment item.</summary>
     public const string OrbOfRemembrance = "Metadata/Items/Currency/CurrencyAddZanaInfluence";
 
-    /// <summary>Orb of Unravelling (CurrencyItems Action consume_zana_influence_upgrade_mods): consumes all Memory Strands
-    /// on an item to try to upgrade its explicit mods (<see cref="ItemRolls.Unravel"/>).</summary>
-    public const string OrbOfUnravelling = "Metadata/Items/Currency/CurrencyRemoveZanaInfluence";
-
     /// <summary>Eldritch Chaos Orb, the documented LocalExile rule: a Chaos Orb (all unprotected explicit affixes
     /// rerolled, new tiers and values) on a rare item that carries an Eldritch implicit; the implicit stays. Only the
     /// dominant influence's side is rerolled (Exarch: prefixes, Eater: suffixes; the CurrencyItems text); equal tiers or
@@ -78,9 +74,6 @@ public static class CurrencyEffects
 
     /// <summary>Orb of Dominance: its rules are the Core Game module's (OrbOfDominance, through CurrencyResult).</summary>
     public const string OrbOfDominance = "Metadata/Items/Currency/CurrencyUpgradeInfluenceMod";
-
-    /// <summary>Orb of Intention: its rules are the Core Game module's (OrbOfIntention, through CurrencyResult).</summary>
-    public const string OrbOfIntention = "Metadata/Items/Currency/CurrencyMoreZanaInfluencedItems";
 
     public const string OrbOfBinding = "Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSockets";
 
@@ -413,8 +406,7 @@ public static class CurrencyEffects
                 or "upgrade_magic_to_rare" or "reroll_socket_colours" or "reroll_socket_links" or "reroll_socket_numbers"
                 or "reroll_mod_values" or "reroll_implicit_mod" or "reroll_variable_defences"
                 or "remove_random_mod" or "fracture_random_mod" or "add_flask_seal" or "add_flask_injector"
-                or "conflict_orb" or "apply_zana_influence" or "consume_zana_influence_upgrade_mods"
-                or "reroll_rare_eldritch" or "add_mod_to_rare_eldritch"
+                or "conflict_orb" or "apply_zana_influence" or "reroll_rare_eldritch" or "add_mod_to_rare_eldritch"
                 or "remove_random_mod_eldritch"
                 or "delve_currency_reroll" or "delve_currency_upgrade"
                 or "mutated_add_mod_to_magic" or "mutated_upgrade_magic_to_rare" or "mutated_add_mod_to_rare");
@@ -456,7 +448,6 @@ public static class CurrencyEffects
             or ArmourersScrap or SacredOrb or BlacksmithsWhetstone or OrbOfChance or VaalOrb or GlassblowersBauble
             or GemcuttersPrism or FacetorsLens or FracturingOrb or CartographersChisel or EldritchChaosOrb or EldritchExaltedOrb
             or EldritchAnnulmentOrb or OrbOfBinding or OrbOfUnmaking or OrbOfRemembrance or OrbOfConflict or OrbOfDominance
-            or OrbOfIntention
             or TaintedChaosOrb or TaintedExaltedOrb or TaintedChromaticOrb or TaintedOrbOfFusing or TaintedJewellersOrb
             or TaintedArmourersScrap or TaintedBlacksmithsWhetstone or TaintedCatalyst or TaintedMythicOrb or TaintedDivineTeardrop
             or LesserEldritchIchor or GreaterEldritchIchor or GrandEldritchIchor or ExceptionalEldritchIchor
@@ -514,7 +505,6 @@ public static class CurrencyEffects
             "remove_random_mod" => Annulment(target, rolls, random),
             "conflict_orb" => Conflict(target, rolls, random),
             "apply_zana_influence" => targetType is not null ? Remembrance(target, targetType, random) : null,
-            "consume_zana_influence_upgrade_mods" => rolls.Unravel(target, random),
             "reroll_rare_eldritch" => EldritchChaos(target, rolls, random),
             "add_mod_to_rare_eldritch" => EldritchExalted(target, rolls, random),
             "remove_random_mod_eldritch" => EldritchAnnulment(target, rolls, random),
@@ -930,42 +920,7 @@ public static class CurrencyEffects
     static DelveTableCache _delveTables = new([], [], []);
 
     /// <summary>Builds the Delve fossil crafting lookup tables once at Gateway startup (<see cref="WorldLoader"/>).</summary>
-    public static void LoadGameData()
-    {
-        _delveTables = LoadDelveTables();
-        _strandCosts = LoadStrandCosts();
-    }
-
-    /// <summary>ZanaInfluenceCostPerCurrency: the Memory Strand cost of each CurrencyItems action that adds random
-    /// explicit mods, and whether it scales with the mods already on the item (its unnamed BOOLEAN, set on every
-    /// add-a-mod-to-a-rare action).</summary>
-    static Dictionary<string, (int Cost, bool PerMod)> _strandCosts = [];
-
-    static Dictionary<string, (int Cost, bool PerMod)> LoadStrandCosts()
-    {
-        var costs = new Dictionary<string, (int, bool)>(StringComparer.Ordinal);
-        if (ClientTables.TableOrNull("ZanaInfluenceCostPerCurrency") is not { } table) return costs;
-        foreach (var row in table)
-            if (row.Text("Action") is { Length: > 0 } action)
-                costs[action] = (row.Int("Cost"), row.Has("__col2") && !row.IsNull("__col2") && row.Long("__col2") != 0);
-        return costs;
-    }
-
-    /// <summary>Whether a currency with this CurrencyItems action spends Memory Strands.</summary>
-    public static bool SpendsMemoryStrands(string? action) => action is not null && _strandCosts.ContainsKey(action);
-
-    /// <summary>The item's Memory Strands after a craft by <paramref name="action"/> (<see cref="SpendsMemoryStrands"/>)
-    /// added random explicit mods to <paramref name="before"/>: 0 to 2 × Cost are consumed (poewiki Memory strand,
-    /// measured on 3.29 by /u/Macookta: Chaos 0-50, essences 0-80). ESTIMATED: a uniform draw, and for the actions that
-    /// scale, a maximum of 2 × Cost × √(explicit mods before the craft), which fits the measured Exalted maxima 16, 22,
-    /// 26, 32 and 34 for 1-5 mods and Foulborn Exalted's 62 for 5.</summary>
-    public static byte SpendMemoryStrands(Item before, string action, Random random)
-    {
-        var (cost, perMod) = _strandCosts[action];
-        int explicits = before.Mods.Count(m => m.Section == ModSection.Explicit);
-        int max = (int)(2 * cost * (perMod ? Math.Sqrt(Math.Max(1, explicits)) : 1));
-        return (byte)Math.Max(0, before.MemoryStrands - random.Next(max + 1));
-    }
+    public static void LoadGameData() => _delveTables = LoadDelveTables();
 
     static readonly IReadOnlyDictionary<string, string> EssenceClassColumns = new Dictionary<string, string>
     {

@@ -131,8 +131,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Impossible Escape, watchstones and the six unique Heist contracts. Docs: [13](../docs/protocol/13-items.md) §2e, §8a.
 - Ruthless items, flasks, drops and vendors. Docs: [league modes](../docs/game/league-modes.md).
 - Essence crafting. Docs: [13](../docs/protocol/13-items.md), "Essence crafting".
-- Essence stash tab Upgrade (`C→S 0x01d8`): 3 essences to 1 of the next tier, the rest stays (verified live
-  2026-12-12).
+- Essence stash tab Upgrade (`C→S 0x01d8`): 3 essences to 1 of the next tier. Only upgrades that fit are charged
+  in the same transaction (verified live 2026-12-12).
 - Quiver eligibility: every hand sends its weapon type. Docs: [13](../docs/protocol/13-items.md),
   "Client weapon-type stats".
 - **Jeweller's Orb** (verified live). Docs: [13](../docs/protocol/13-items.md), "Jeweller's Orb".
@@ -236,8 +236,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   maps are refused (`OrbOfIntention`). Equipment found in Originator maps can carry strands (estimated odds,
   `OriginatorStrandDrops`).
 - **Memory Strands and Orb of Unravelling** (live 2026-12-12): currencies listed in `ZanaInfluenceCostPerCurrency`
-  roll added mods at the 3.29 modifier tier rating and then consume 0 to 2× their cost (`Items.CurrencyResult`,
-  `ItemRolls.WithMemoryStrands`); Unravelling consumes all strands to upgrade explicit mods (`ItemRolls.Unravel`).
+  rate random affixes and spend strands through `MemoryStrands.Craft`, including Awakener's Orb previews and commits.
+  `MemoryStrands.Unravel` consumes all strands to attempt explicit mod upgrades.
   Estimated: the uniform consumption, the Exalted √mods scaling and the community Unravelling model. Bench crafts do
   not yet consume strands, and Scroll of Wisdom gives no identify bonus.
 - **Influenced Exalted Orbs** (right-click and Allflame crafting; not checked live): a rare item with no influence gets

@@ -851,7 +851,7 @@ public sealed class ItemRolls
         IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))
             .Where(p => (!(respectMetamods || requiredTag is not null) || generation.Allows(p.Mod))
                 && (allow is null || allow(p.Mod))).ToList();
-        pool = RateTiers(pool);
+        if (t_affixFilter is { } filter) pool = filter(pool);
         var chosen = new List<ModCatalog.Mod>(count + 2);
         var usedHashes = new HashSet<uint>();
         var usedFamilies = new HashSet<int>();
@@ -970,7 +970,8 @@ public sealed class ItemRolls
         {
             if (mods[i].Section != ModSection.Explicit || fractured.Contains(i)
                 || catalog.Mods.ByHash(mods[i].Hash) is not { Families.Count: > 0 } current) continue;
-            var family = TierFamily(available, current);
+            var family = available.Where(affix => affix.GenerationType == current.GenerationType && affix.ModType == current.ModType
+                && affix.Families.SequenceEqual(current.Families)).OrderBy(affix => affix.Level).ThenBy(affix => affix.Row).ToArray();
             int at = Array.FindIndex(family, mod => mod.Hash == current.Hash);
             if (at < 0 || family.Length < 2) continue;
             eligible = true;
@@ -978,50 +979,6 @@ public sealed class ItemRolls
             if ((uint)next < (uint)family.Length) mods[i] = family[next].Roll(ModSection.Explicit, rng);
         }
         return eligible ? item with { Mods = mods } : null;
-    }
-
-    /// <summary>Orb of Unravelling: consumes all of the item's Memory Strands to try to upgrade each explicit mod.
-    /// ESTIMATED, the community model of 3.29 (unravel.port8080.sh; exact at 100%, within about 6 points of the one
-    /// measured sample): with s strands a mod upgrades with chance min(1, s × weight of its family's higher tiers / (2 ×
-    /// weight of its side's pool)), to a higher tier drawn by its own weight plus every better tier's, so mostly by one.
-    /// Fractured mods and mods outside the item's pool (crafted, essence-only) stay, influence mods never become
-    /// Elevated ones, and Prefixes/Suffixes Cannot Be Changed does not protect (poewiki Orb of Unravelling). Null when
-    /// the item has no strands, is unidentified or is not modifiable.</summary>
-    public Item? Unravel(Item item, Random rng)
-    {
-        int strands = item.MemoryStrands;
-        if (strands == 0 || !item.Identified || !TryModifiable(item, out var type)) return null;
-        var pool = Pool(type, item);
-        var weights = new Dictionary<uint, int>(pool.Count);
-        long prefixWeight = 0, suffixWeight = 0;
-        foreach (var (mod, weight) in pool)
-        {
-            weights.TryAdd(mod.Hash, weight);
-            if (mod.GenerationType == Prefix) prefixWeight += weight;
-            else if (mod.GenerationType == Suffix) suffixWeight += weight;
-        }
-        var fractured = item.FracturedIndexes();
-        var mods = item.Mods.ToArray();
-        for (int i = 0; i < mods.Length; i++)
-        {
-            if (mods[i].Section != ModSection.Explicit || fractured.Contains(i)
-                || catalog.Mods.ByHash(mods[i].Hash) is not { } current || !weights.ContainsKey(current.Hash)) continue;
-            var family = TierFamily(pool.Select(p => p.Mod), current);
-            var higher = family[(Array.FindIndex(family, m => m.Hash == current.Hash) + 1)..];
-            if (higher.Length == 0) continue;
-            long higherWeight = higher.Sum(m => (long)weights[m.Hash]);
-            long sideWeight = current.GenerationType == Prefix ? prefixWeight : suffixWeight;
-            if (rng.NextDouble() >= Math.Min(1, strands * (double)higherWeight / (2.0 * sideWeight))) continue;
-            // Tier j weighs its own weight plus every better tier's.
-            var draw = new long[higher.Length];
-            long better = 0;
-            for (int j = higher.Length - 1; j >= 0; j--) draw[j] = better += weights[higher[j].Hash];
-            long pick = rng.NextInt64(draw.Sum());
-            int to = 0;
-            while (pick >= draw[to]) pick -= draw[to++];
-            mods[i] = higher[to].Roll(ModSection.Explicit, rng);
-        }
-        return item with { Mods = mods, MemoryStrands = 0 };
     }
 
     /// <summary>Divine Orb: every explicit mod keeps its place and tier and rerolls only its values (a new tier would
@@ -1204,48 +1161,19 @@ public sealed class ItemRolls
             !have.Any(h => h.Families.Intersect(p.Mod.Families).Any()) && (requiredTag is null || p.Mod.Tags.Contains(requiredTag)))];
     }
 
-    /// <summary>The tiers of <paramref name="mod"/>'s affix among <paramref name="available"/>, lowest first: the
-    /// mods of its side with its ModType and families (one family's tiers, as Mods.dat orders them by Level).</summary>
-    static ModCatalog.Mod[] TierFamily(IEnumerable<ModCatalog.Mod> available, ModCatalog.Mod mod) =>
-        [.. available.Where(affix => SameTierFamily(affix, mod)).OrderBy(affix => affix.Level).ThenBy(affix => affix.Row)];
+    public delegate IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> AffixFilter(
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool);
 
-    static bool SameTierFamily(ModCatalog.Mod a, ModCatalog.Mod b) =>
-        a.GenerationType == b.GenerationType && a.ModType == b.ModType && a.Families.SequenceEqual(b.Families);
+    [ThreadStatic] static AffixFilter? t_affixFilter;
 
-    /// <summary>Memory Strands of the item a currency is crafting, set by <see cref="WithMemoryStrands{T}"/> for the
-    /// rolls of that one craft (0 outside one).</summary>
-    [ThreadStatic] static int t_memoryStrands;
-
-    /// <summary>Runs <paramref name="craft"/> with the modifier tier rating of an item with <paramref name="strands"/>
-    /// Memory Strands: every random explicit it adds rolls from <see cref="RateTiers"/>.</summary>
-    public static T WithMemoryStrands<T>(int strands, Func<T> craft)
+    /// <summary>Filter random affixes for the duration of one synchronous roll, after eligibility checks.
+    /// The filter must leave the shared pool intact. Nested calls restore the enclosing filter.</summary>
+    public static T WithAffixFilter<T>(AffixFilter filter, Func<T> roll)
     {
-        int outer = t_memoryStrands;
-        t_memoryStrands = strands;
-        try { return craft(); }
-        finally { t_memoryStrands = outer; }
-    }
-
-    /// <summary>Memory Strands' modifier tier rating, 3.29 (poewiki Memory strand, measured by /u/Macookta): with
-    /// s &gt; 0 strands each affix keeps only its top <c>floor(100 / (2.5s + 147.5) × (tiers − 1)) + 1</c> tiers of
-    /// those its item level allows, and the dropped lower tiers leave the pool with their weight, so affixes with many
-    /// low tiers get rarer. The pool unchanged without strands.</summary>
-    IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> RateTiers(IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool) =>
-        t_memoryStrands <= 0 ? pool : RateTiers(pool, t_memoryStrands);
-
-    static List<(ModCatalog.Mod Mod, int Weight)> RateTiers(IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool, int strands)
-    {
-        double share = 100.0 / (2.5 * strands + 147.5);
-        var kept = new HashSet<uint>();
-        var families = pool.Select(p => p.Mod).DistinctBy(m => m.Hash)
-            .GroupBy(m => (m.GenerationType, m.ModType, Families: string.Join(',', m.Families)));
-        foreach (var family in families)
-        {
-            var tiers = family.OrderByDescending(m => m.Level).ThenByDescending(m => m.Row).ToArray();
-            int top = (int)Math.Floor(share * (tiers.Length - 1)) + 1;
-            for (int i = 0; i < top; i++) kept.Add(tiers[i].Hash);
-        }
-        return [.. pool.Where(p => kept.Contains(p.Mod.Hash))];
+        var outer = t_affixFilter;
+        t_affixFilter = filter;
+        try { return roll(); }
+        finally { t_affixFilter = outer; }
     }
 
     /// <summary>The Foulborn orbs' "higher level modifiers being more likely" (their CurrencyItems text): each eligible
@@ -1259,8 +1187,8 @@ public sealed class ItemRolls
         var allowed = AffixesToAdd(item, max, respectMetamods, requiredTag);
         if (spawnTag is not null)
             allowed = [.. allowed.Where(p => p.Mod.SpawnWeights.Any(w => w.Tag == spawnTag && w.Weight > 0))];
+        if (t_affixFilter is { } filter) allowed = filter(allowed);
         if (allowed.Count == 0) return null;
-        allowed = RateTiers(allowed);
         if (favorHigherTiers) allowed = FavorHigherTiers(allowed);
         return AddExplicit(item, Pick(allowed, rng), rng);
     }

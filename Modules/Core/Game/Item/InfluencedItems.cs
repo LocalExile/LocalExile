@@ -92,10 +92,14 @@ public static class InfluencedItems
             Mods = [.. target.Mods.Where(m => m.Section != ModSection.Explicit),
                 .. new[] { kept, own }.OrderBy(m => m.GenerationType).Select(m => m.Roll(ModSection.Explicit, random))],
         };
-        var max = rolls.RareMaxAffixes(awakened);
-        for (int n = 2, count = rolls.RareAffixCount(awakened, random);
-             n < count && rolls.AddAffix(awakened, max, random, respectMetamods: false) is { } added; n++) awakened = added;
-        return awakened with { NameWords = rolls.RareName(targetType, random) };
+        // Both the two-item preview and commit come here. Only the random filler affixes use the tier rating.
+        return MemoryStrands.Craft(target, "transfer_item_influence", random, () =>
+        {
+            var max = rolls.RareMaxAffixes(awakened);
+            for (int n = 2, count = rolls.RareAffixCount(awakened, random);
+                 n < count && rolls.AddAffix(awakened, max, random, respectMetamods: false) is { } added; n++) awakened = added;
+            return awakened with { NameWords = rolls.RareName(targetType, random) };
+        });
     }
 
     static readonly string[] SwordClasses = ["One Hand Sword", "Thrusting One Hand Sword"];
