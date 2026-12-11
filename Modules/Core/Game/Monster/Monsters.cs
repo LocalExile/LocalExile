@@ -3755,6 +3755,7 @@ public static partial class Game
         double opportunisticFactor = opportunistic != 0 && !AtMostOneRareEnemy(player, now)
             ? DamageFactor(opportunistic) : 1;
         double focalPointFactor = FocalPointNearMarkedFactor(player, m, now, StatOf);
+        // Use prior hits for the incoming modifiers and stun check before recording this hit.
         bool hitRecently = player.RecentEvents.Happened(StatConditions.BeenHit, now);
         int pantheonElemTakenPct = hitRecently
             ? StatOf(Stat.ElementalDamageTakenPlusPctIfBeenHitRecently)
@@ -3940,8 +3941,6 @@ public static partial class Game
         if (!blocked) LeechFromMonsterHit(m, now, damage, attackHit ? physicalDamage : 0,
             physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage));
         foreach (var received in GameEvents.HitReceived.For(player)) received(player, m, a, blocked);
-        // The hit being resolved must not disable the first-hit protection before its stun check.
-        bool hitRecently = player.RecentEvents.Happened(StatConditions.BeenHit, now);
         RecordIncomingHitLocked(player, stats, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)),
             physicalDamage: Math.Max(0, physicalDamage));
