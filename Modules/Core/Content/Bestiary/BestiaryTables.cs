@@ -39,6 +39,14 @@ public static partial class BestiaryTables
 
     /// <summary>Wild Einhar's NPCs row (<c>Metadata/Monsters/Masters/Einhar</c>, row 173), resolved by Id.</summary>
     public static ushort EinharNpcRow { get; private set; }
+    /// <summary>1-based <c>QuestFlags.dat</c> and <c>ClientStrings.dat</c> rows for <c>S→C 0x015f</c> Einhar HUD tracking.</summary>
+    public static ushort EinharReceivedFlagRow1Based { get; private set; }
+    public static ushort EinharCompleteFlagRow1Based { get; private set; }
+    public static ushort EinharFailedFlagRow1Based { get; private set; }
+    public static ushort KillBeastsStringRow1Based { get; private set; }
+    public static ushort KillBeastsScoreStringRow1Based { get; private set; }
+    public static ushort MissionCompleteStringRow1Based { get; private set; }
+    public static ushort MissionFailedStringRow1Based { get; private set; }
     /// <summary>Einhar's <c>NPCTextAudio</c> rows for arrival, beast capture, red-beast capture, and mission completion.</summary>
     public static IReadOnlyList<ushort> EinharArriveVoices { get; private set; } = [];
     public static IReadOnlyList<ushort> EinharCaptureVoices { get; private set; } = [];
@@ -130,6 +138,34 @@ public static partial class BestiaryTables
             "BetrayalEinharMissionEndsOne", "BetrayalEinharMissionEndsTwo",
             "BetrayalEinharMissionEndsThree", "BetrayalEinharMissionEndsFour");
         EinharFirstMissionCompleteVoice = audioById.TryGetValue("EinharFirstMissionComplete", out ushort first) ? first : null;
+        LoadTrackerRows();
+    }
+
+    static void LoadTrackerRows()
+    {
+        EinharReceivedFlagRow1Based = EinharCompleteFlagRow1Based = EinharFailedFlagRow1Based = 0;
+        KillBeastsStringRow1Based = KillBeastsScoreStringRow1Based = MissionCompleteStringRow1Based = MissionFailedStringRow1Based = 0;
+        foreach (var r in ClientTables.TableOrEmpty("QuestFlags"))
+        {
+            if (r.Index is < 0 or >= ushort.MaxValue) continue;
+            switch (r.TextOrNull("Id"))
+            {
+                case BestiaryEncounter.ReceivedFlag: EinharReceivedFlagRow1Based = (ushort)(r.Index + 1); break;
+                case BestiaryEncounter.CompleteFlag: EinharCompleteFlagRow1Based = (ushort)(r.Index + 1); break;
+                case BestiaryEncounter.FailedFlag: EinharFailedFlagRow1Based = (ushort)(r.Index + 1); break;
+            }
+        }
+        foreach (var r in ClientTables.TableOrEmpty("ClientStrings"))
+        {
+            if (r.Index is < 0 or >= ushort.MaxValue) continue;
+            switch (r.TextOrNull("Id"))
+            {
+                case "BeastCatcherMissionKillBeasts": KillBeastsStringRow1Based = (ushort)(r.Index + 1); break;
+                case "BeastCatcherMissionKillBeastsScore": KillBeastsScoreStringRow1Based = (ushort)(r.Index + 1); break;
+                case "BeastCatcherMissionComplete": MissionCompleteStringRow1Based = (ushort)(r.Index + 1); break;
+                case "MissionTrackDexIntFailedTargetDead": MissionFailedStringRow1Based = (ushort)(r.Index + 1); break;
+            }
+        }
     }
 
     /// <summary>The EinharMissions row whose level range holds the area level, or null.</summary>

@@ -280,19 +280,76 @@ public sealed partial class BestiaryEncounter
         int placedRed = run.Beasts.Count(b => b.Red), placedYellow = run.Beasts.Count(b => !b.Red);
         Console.WriteLine($"[bestiary] {layout.Id}: mission {plan.Mission.Id}, {run.Total} beast(s) ({placedRed} red, {placedYellow} yellow), level {area.Level}: "
             + string.Join(", ", run.Beasts.Select(b => $"0x{b.Id:x}{(b.Red ? " red" : "")}")));
+        foreach (var peer in Clients(player)) await SyncTracker(peer, run);
     }
 
     // ---- the players ---------------------------------------------------------------------------------------------
 
     /// <summary>A player entered (the first time, again by portal or after death, or as a second party member): their mission
-    /// flags follow the instance's mission. The monsters, Einhar among them, are the instance's own and come with the join.</summary>
-    public Task Entered(Player player) => SyncFlags(player, LiveOf(player)?.Run);
-
-    /// <summary>A player leaves: the session flags go with them, the mission stays with the instance.</summary>
-    public Task Leaving(Player player)
+    /// flags and <c>S→C 0x015f</c> HUD tracker follow the instance's mission. The monsters, Einhar among them, are the
+    /// instance's own and come with the join.</summary>
+    public async Task Entered(Player player)
     {
-        if (player.Instance is { } instance && LiveOf(player) is { } live) Keep(instance, live);
-        return SyncFlags(player, null);
+        var run = LiveOf(player)?.Run;
+        if (run is not null) await SyncTracker(player, run);
+        await SyncFlags(player, run);
+    }
+
+    /// <summary>A player leaves: the session flags and tracker clear with them, the mission stays with the instance.</summary>
+    public async Task Leaving(Player player)
+    {
+        var live = LiveOf(player);
+        if (player.Instance is { } instance && live is not null) Keep(instance, live);
+        if (live is not null) await SyncTracker(player, null);
+        await SyncFlags(player, null);
+    }
+
+    /// <summary>Sends the full <c>S→C 0x015f</c> Einhar tracker registration (matching retail's 5-entry master-NPC batch
+    /// gated by <c>EinharMission-Received/Complete/Failed</c>), or clears it with an empty batch on exit.</summary>
+    static async Task SyncTracker(Player player, BestiaryRun? run)
+    {
+        if (BestiaryTables.EinharNpcRow == 0) return;
+        if (run is null)
+        {
+            await Send(player, InstanceTimers.NonQuestTrackerRecord(BestiaryTables.EinharNpcRow,
+                InstanceTimers.TrackerKind.MasterNpc, []), "0x015f clear Bestiary mission tracker");
+            return;
+        }
+        if (BestiaryTables.EinharReceivedFlagRow1Based == 0 || BestiaryTables.KillBeastsStringRow1Based == 0) return;
+        int captured = run.Captured, total = run.Total;
+        var entries = new List<InstanceTimers.TrackerEntry>(5);
+        if (BestiaryTables.EinharFailedFlagRow1Based != 0 && BestiaryTables.MissionFailedStringRow1Based != 0)
+        {
+            entries.Add(InstanceTimers.TrackerEntry.ForFlag(0, BestiaryTables.EinharFailedFlagRow1Based, BestiaryTables.MissionFailedStringRow1Based));
+            entries.Add(InstanceTimers.TrackerEntry.ForFlag(1, BestiaryTables.EinharFailedFlagRow1Based, 0));
+        }
+        if (BestiaryTables.EinharCompleteFlagRow1Based != 0 && BestiaryTables.MissionCompleteStringRow1Based != 0)
+        {
+            entries.Add(InstanceTimers.TrackerEntry.ForFlag(0, BestiaryTables.EinharCompleteFlagRow1Based, BestiaryTables.MissionCompleteStringRow1Based));
+            entries.Add(InstanceTimers.TrackerEntry.ForFlag(1, BestiaryTables.EinharCompleteFlagRow1Based, 0));
+        }
+        bool scored = captured > 0 && BestiaryTables.KillBeastsScoreStringRow1Based != 0;
+        entries.Add(InstanceTimers.TrackerEntry.ForFlag(0, BestiaryTables.EinharReceivedFlagRow1Based,
+            scored ? BestiaryTables.KillBeastsScoreStringRow1Based : BestiaryTables.KillBeastsStringRow1Based,
+            scored ? [(0, captured), (1, total)] : null));
+        await Send(player, InstanceTimers.NonQuestTrackerRecord(BestiaryTables.EinharNpcRow,
+            InstanceTimers.TrackerKind.MasterNpc, entries),
+            $"0x015f Bestiary mission tracker ({captured}/{total})");
+    }
+
+    /// <summary>Pushes an incremental single-entry <c>S→C 0x015f</c> beast-capture counter update to every player in the
+    /// instance (matching retail's 18-byte score update on capture).</summary>
+    static async Task UpdateTrackerProgress(Player player, BestiaryRun run)
+    {
+        if (BestiaryTables.EinharNpcRow == 0 || BestiaryTables.EinharReceivedFlagRow1Based == 0
+            || BestiaryTables.KillBeastsScoreStringRow1Based == 0) return;
+        int captured = run.Captured, total = run.Total;
+        foreach (var peer in Clients(player))
+            await Send(peer, InstanceTimers.NonQuestTrackerRecord(BestiaryTables.EinharNpcRow,
+                InstanceTimers.TrackerKind.MasterNpc,
+                [InstanceTimers.TrackerEntry.ForFlag(0, BestiaryTables.EinharReceivedFlagRow1Based,
+                    BestiaryTables.KillBeastsScoreStringRow1Based, [(0, captured), (1, total)])]),
+                $"0x015f Bestiary tracker progress ({captured}/{total})");
     }
 
     static async Task SyncFlags(Player player, BestiaryRun? run)
@@ -668,7 +725,12 @@ public sealed partial class BestiaryEncounter
         await SayEinhar(player, einharId,
             capture.Beast.Red ? BestiaryTables.EinharRedCaptureVoices : BestiaryTables.EinharCaptureVoices,
             capture.Beast.Red ? "red capture" : "capture");
-        if (!capture.Last) return;
+        if (!capture.Last)
+        {
+            await UpdateTrackerProgress(player, live.Run);
+            return;
+        }
+        await UpdateTrackerProgress(player, live.Run);
         await SetFlagsForAll(player, live.Run);
         await SendCompleteDialogue(player, live);
         lock (live.Gate) live.CompletedAt ??= live.Clock;
