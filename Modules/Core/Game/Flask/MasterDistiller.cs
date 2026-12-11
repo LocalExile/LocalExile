@@ -61,7 +61,7 @@ public static partial class Game
     }
 
     internal static Dictionary<uint, int> WithDefaultAttackDamageBonuses(IReadOnlyDictionary<uint, int> playerStats,
-        long exertedIncreased, int physicalAsChaosPct)
+        long exertedIncreased, int physicalAsChaosPct, int celestialCold = 0)
     {
         var updated = new Dictionary<uint, int>(playerStats);
         if (exertedIncreased != 0)
@@ -69,6 +69,7 @@ public static partial class Game
         if (physicalAsChaosPct != 0)
             updated[Stat.PhysicalDamagePctToAddAsChaos] = ActorScale.Add(Stat.PhysicalDamagePctToAddAsChaos,
                 playerStats.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsChaos), physicalAsChaosPct);
+        if (celestialCold > 0) AddCelestialAttackCold(updated, celestialCold);
         return updated;
     }
 

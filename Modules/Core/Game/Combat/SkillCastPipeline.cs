@@ -119,6 +119,11 @@ public static partial class Game
             var activated = await ActivatePaidGemCastAsync(state);
             if (activated is bool activationOutcome) return activationOutcome;
 
+            var skills = SkillsFor(state.Player);
+            using var celestialAttack = context.TriggeredCurrent is null && !context.LocationInstant && state.Current()
+                && state.PlacedAdmission is null && skills.IsAttack(state.Gem.Effect)
+                && !skills.IsChannelled(state.Gem.Effect) && !IsTotemSkill(state.Player, state.SkillId)
+                ? BeginCelestialAttack(state.Player, state.SkillId) : null;
             var distiller = !context.LocationInstant && state.Gem.Name is not null
                 ? await ConsumeMasterDistillerAsync(state.Player,
                     channelled: SkillsFor(state.Player).IsChannelled(state.Gem.Effect) && !IsTotemSkill(state.Player, state.SkillId),

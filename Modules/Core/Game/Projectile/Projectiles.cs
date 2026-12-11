@@ -188,7 +188,10 @@ public static partial class Game
         public ProjectileSession(Player player)
         {
             (Player, epoch) = (player, player.ProjectileEpoch);
-            Runtime = new(this, ProjectileSurfaces.GetOrCreateValue(player.Area)) { WrapScheduled = WrapMasterDistillerScheduled };
+            Runtime = new(this, ProjectileSurfaces.GetOrCreateValue(player.Area))
+            {
+                WrapScheduled = command => WrapCelestialAttackScheduled(WrapMasterDistillerScheduled(command)),
+            };
             OutputCompleted = RunOutput();
             lifetime = CombatLifetime?.Own(new ConnectionProjectileRetirement(player, this));
         }
@@ -519,7 +522,8 @@ public static partial class Game
                 Player.RetiredCombatObjects.Add(id);
         }
 
-        public void Enqueue(Func<Task> intent) => Write(WrapMasterDistillerAsync(intent), keepsWorldGroup: false);
+        public void Enqueue(Func<Task> intent) =>
+            Write(WrapCelestialAttackIntent(WrapMasterDistillerAsync(intent)), keepsWorldGroup: false);
 
         // keepsWorldGroup: an intent that a world group may be sent ahead of (an immediate packet, a later item's marker);
         // anything else closes the open group, so no record goes out before an intent queued ahead of it.

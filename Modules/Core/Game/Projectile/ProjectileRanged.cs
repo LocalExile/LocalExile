@@ -75,6 +75,8 @@ public static partial class Game
         // the server sends the object.
         bool clientDrawn = player.Connection.ClientDrawnShot == projectileId;
         var character = CharacterPlayerStats(player);
+        int celestialCold = CelestialAttackCold(player, SkillCatalog.FirstSkillId);
+        if (celestialCold > 0) character = WithDefaultAttackDamageBonuses(character, 0, 0, celestialCold);
         int Get(uint key) => character.GetValueOrDefault(key);
         int RawCritical(uint name) => IsCriticalProhibition(name) ? 0 : Get(name);
         int effect = SkillEffectId(player, SkillCatalog.FirstSkillId) is { } id ? SkillsFor(player).EffectRow(id) : -1;
