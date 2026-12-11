@@ -11,7 +11,17 @@ public sealed partial class MercenaryModule
     {
         public Dictionary<byte, HiredMercenary> Slots { get; set; } = [];
         public byte? InvitedKey { get; set; }
+        /// <summary>The permanent follower a temporary recruit (key 3) replaced: it follows again when the recruit leaves.</summary>
+        public byte? InvitedBeforeTemporary { get; set; }
         public List<byte[]> ExiledPairs { get; set; } = [];
+    }
+
+    /// <summary>The temporary recruit left (expired or dismissed): the follower it replaced follows again, if still hired.</summary>
+    static void TemporaryLeft(RosterState r)
+    {
+        if (r.InvitedKey == 3)
+            r.InvitedKey = r.InvitedBeforeTemporary is byte back && r.Slots.TryGetValue(back, out var m) && !m.Dead ? back : null;
+        r.InvitedBeforeTemporary = null;
     }
 
     /// <summary>One hired mercenary (keys <c>0..2</c> permanent in <c>Mercenary1..3</c>; key <c>3</c> temporary in <c>MercenaryTemporary</c>).</summary>
@@ -91,6 +101,7 @@ public sealed partial class MercenaryModule
         if (roster.InvitedKey is byte k && roster.Slots.TryGetValue(k, out var rec))
         {
             if (rec.IsPermanent && !CanHavePermanentFollower(player)) return null;
+            if (!MercenaryTables.UsableBy(rec.Level, player.Pools.Level)) return null;
             return k;
         }
         return null;
@@ -147,7 +158,7 @@ public sealed partial class MercenaryModule
             if (temp.TemporaryMapOnly || temp.RemainingAreas <= 0)
             {
                 r.Slots.Remove(3);
-                if (r.InvitedKey == 3) r.InvitedKey = null;
+                TemporaryLeft(r);
                 clearedTemp = true;
             }
             else
@@ -540,6 +551,7 @@ public sealed partial class MercenaryModule
         if (entityId == 0) return true;
         await Send(player, InstanceWaypoints.OpenUi(MercenaryWire.LoadoutPanelKind, entityId, slotKey),
             $"0x007b show {(temporary ? "temporary" : "current")} mercenary loadout 0x{entityId:x} key {slotKey}");
+        await CallVoice(player, entityId, MercenaryWire.FriendInspectFunction, "its loadout was opened");
         return true;
     }
 
@@ -564,22 +576,32 @@ public sealed partial class MercenaryModule
         if (!IsTownOrHideout(player)) return true;
         var roster = LoadRoster(player);
         if (!roster.Slots.TryGetValue(key, out var merc) || merc.Dead) return true;
-        if (merc.Level > player.Pools.Level + 20) return true;
+        if (!MercenaryTables.UsableBy(merc.Level, player.Pools.Level)) return true;
         if (merc.IsPermanent && !CanHavePermanentFollower(player)) return true;
 
         roster = MutateRoster(player, r =>
         {
             if (r.Slots.TryGetValue(key, out var m) && !m.Dead)
+            {
                 r.InvitedKey = key;
+                r.InvitedBeforeTemporary = null; // the player's own choice stands
+            }
         });
         await Send(player, InstanceMercenaries.AreaSetInvited(roster.InvitedKey),
             $"0x02c9 ruleset 0xa2 sub 6 invite key {key}");
+        if (roster.InvitedKey == key) await VoiceForKey(player, key, MercenaryWire.InviteFunction, "Rehire", "invited");
         return true;
     }
 
     async Task<bool> HandleReserve(Player player)
     {
-        var roster = MutateRoster(player, r => r.InvitedKey = null);
+        byte? wasInvited = EffectiveInvitedKey(player, LoadRoster(player));
+        // A companion leaves at once, so its line comes from no object; one waiting at its standard says it there.
+        if (companions.TryGetValue(player, out var leaving) && !leaving.Closed)
+            await SayVoice(player, leaving.Kind, leaving.Build, "SetToReserve", "sent to the reserve");
+        else if (wasInvited is byte reserved)
+            await VoiceForKey(player, reserved, MercenaryWire.ReserveFunction, "SetToReserve", "sent to the reserve");
+        MutateRoster(player, r => r.InvitedKey = r.InvitedBeforeTemporary = null);
         await DespawnCompanion(player);
         await Send(player, InstanceMercenaries.AreaSetInvited(null), "0x02c9 ruleset 0xa2 sub 6 reserve (none invited)");
         return true;
@@ -616,6 +638,7 @@ public sealed partial class MercenaryModule
             if (EffectiveInvitedKey(player, roster) == key)
                 await SpawnActiveCompanionIfEligible(player, roster);
         }
+        await VoiceForKey(player, key, MercenaryWire.RehireFunction, "Rehire", "revived");
         return true;
     }
 
@@ -626,14 +649,22 @@ public sealed partial class MercenaryModule
         IReadOnlyList<uint> clearedIds = [];
         byte? invRow = PlayerInventories.MercenaryRowForKey(key);
         RosterState roster = new();
+        HiredMercenary? dismissed = null;
 
         Saves.Atomically(() =>
         {
             roster = MutateRoster(player, r =>
             {
-                if (!r.Slots.Remove(key)) return;
+                if (!r.Slots.Remove(key, out dismissed)) return;
                 removed = true;
-                if (r.InvitedKey == key) { r.InvitedKey = null; wasInvited = true; }
+                if (r.InvitedBeforeTemporary == key) r.InvitedBeforeTemporary = null;
+                if (r.InvitedKey == key)
+                {
+                    wasInvited = true;
+                    if (key == 3) TemporaryLeft(r);
+                    else r.InvitedKey = null;
+                }
+                else if (key == 3) r.InvitedBeforeTemporary = null;
             });
             if (removed && invRow is byte row)
                 clearedIds = ItemsOf(player).ClearRow(row);
@@ -641,6 +672,10 @@ public sealed partial class MercenaryModule
 
         if (!removed) return true;
 
+        // It leaves at once, so its parting line comes from no object.
+        if (dismissed is not null && MercenaryTables.ClassOf(dismissed.ClassRow) is { } dismissedKind
+            && MercenaryTables.BuildOf(dismissed.BuildRow) is { } dismissedBuild)
+            await SayVoice(player, dismissedKind, dismissedBuild, "Dismiss", "dismissed");
         if (wasInvited)
             await DespawnCompanion(player);
         await DespawnLoadoutNpcForKey(player, key);
@@ -656,7 +691,13 @@ public sealed partial class MercenaryModule
 
         await Send(player, InstanceMercenaries.AreaRemove(key), $"0x02c9 ruleset 0xa2 sub 1 dismiss key {key}");
         if (wasInvited)
-            await Send(player, InstanceMercenaries.AreaSetInvited(null), "0x02c9 ruleset 0xa2 sub 6 invited cleared on dismiss");
+        {
+            byte? invited = EffectiveInvitedKey(player, roster);
+            await Send(player, InstanceMercenaries.AreaSetInvited(invited),
+                invited is byte back ? $"0x02c9 ruleset 0xa2 sub 6 key {back} follows again" : "0x02c9 ruleset 0xa2 sub 6 invited cleared on dismiss");
+            if (invited is not null && !IsTownOrHideout(player))
+                await SpawnActiveCompanionIfEligible(player, roster);
+        }
         return true;
     }
 
@@ -810,6 +851,7 @@ public sealed partial class MercenaryModule
         if (!PlayerInventories.IsPermanentMercenaryRow(row)) return;
         if (PlayerInventories.MercenaryKeyForRow(row) is not byte key) return;
         await RefreshMercenaryAppearanceAndStats(player, key, equipmentChanged: true);
+        await GearChangedVoice(player, key);
     }
 
     async Task OnPlayerStatsChanged(Player player)
