@@ -226,7 +226,7 @@ public static partial class Game
         }
         double aggroRange = aggressive ? Math.Max(m.AggroRange, AggressiveMinionMinimumRange) : m.AggroRange;
         double ownerRange = defensive ? Math.Min(DefensiveMinionMaximumRange, aggroRange) : 100;
-        var target = player.Area.Monsters.Where(p => MinionMayTarget(p.Value)
+        var target = player.Area.Monsters.Where(p => ValidMinionCombatTarget(player, p.Value)
                 && (g.Definition.Kind != "HolyArmament" || IsHolyArmamentTarget(player, g, p.Key, p.Value)))
             .Select(p => (p.Key, M: p.Value, At: p.Value.Walk.Position(now)))
             .Where(t => !whispers && IsPrey(player, g.Own, t.Key, t.M, now) || Dist(t.At, here) <= aggroRange
@@ -939,6 +939,7 @@ public static partial class Game
     {
         blocked = false;
         if (InGracePeriod(player) || !GolemCurrent(player, g) || !CurrentGameWork || target.Dead || target.Invulnerable || !target.Hostile
+            || target.WorldHidden || ArenaHazards.Untargetable(player, target)
             || player.Area.Monsters.GetValueOrDefault(id) != target
             || g.Monster.SummonerId is not null && !SpectreChildStillOwned(player, g)
             || g.Definition.Kind == "HolyArmament" && !IsHolyArmamentTarget(player, g, id, target)) return false;

@@ -545,7 +545,7 @@ public static class VaalSideAreas
                 { Level = level };
                 var modRng = new Random(HashCode.Combine(player.Seed, gate.GridX, gate.GridY, 0x5641414c));
                 var mods = RollCorruptedMods(player, level, modRng);
-                var run = new MapDevice.Run(CharacterName(player), area, mods,
+                var run = new MapDevice.Run(MapOwnerOf(player) ?? CharacterName(player), area, mods,
                     ReturnTo: new(player.Layout.Hash, player.InstanceNumber, gate.GridX, gate.GridY)) { Atlas = false };
                 var transfer = new PendingTransfer(area.Hash16, 0, New: true, AtSpawn: true)
                 {

@@ -2825,6 +2825,8 @@ public static partial class Game
             QuestFlags: PlayerQuestFlags(player), Hideout: HomeHideout(player)?.Hash16 ?? 0, Hideout2: GameEvents.ResolveGuildHideoutHash(player) ?? 0, LeagueQuestFlags: [.. Quests.League.Bits(player.Character.LeagueQuestFlags)],
             Portrait: WornPortrait(player), PortraitFrame: player.Character.PortraitFrame)
         {
+            // Ground labels compare the WorldItem's owner with this key.
+            AllocationKey = player.Id,
             // A worn morph's animation set (WornMorph: the Goblin Shaman Skin in a town or hideout).
             ActorFile = WornMorph(player)?.Actor,
             // The saved Pantheon gods (campaign/pantheon.md §5): the Player component's two bytes.

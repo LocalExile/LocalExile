@@ -859,11 +859,13 @@ Scroll Fragments → a Scroll of Wisdom.
 WorldItem, InteractionAction (u8 0). WorldItem `0x141ea7950`: u32 a, the allocation owner (the allocated player's Player +0x188, [04](04-player-entity.md) §4.6; 0 = anyone; non-zero → one more u32, the allocation time in ms, `0x141ea7e50`), u8 (+0x50), u32
 ItemVisualIdentity HASH16 override (0 = the item's), then the item data without its length prefix. Created with 0x2bb +
 wake zone 0x1a9 at the player's estimated cell, removed with 0x2bd.
-**Party loot allocation.** The owner is the player's object id (`Player.Id`; the client also compares it with its own entity
-`+0x88`), at message byte 0x25 of the 0x2bb; the time is the milliseconds *left* when the client receives it (it adds
+**Party loot allocation.** The owner at byte 0x25 of the 0x2bb is the player's object id (`Player.Id`). The ground label
+compares it with the local Player component's allocation key, populated with that same id at player creation.
+The time is the milliseconds *left* when the client receives it (it adds
 `GetTickCount`), so a late joiner is written the current remainder. Others' labels are dimmed until it runs out, and the
 client never blocks the click: it sends 0x24 skill 0x0266 and re-sends it while the button is held, so the server refuses
 silently. S→C 0x2bc on component 3 with `u32 0, u8 0` frees the item at once (a non-zero owner does not re-arm the timer).
+Until the area frame releases a departing owner's hold, item creates and pickup use the same allocation.
 Modes, durations and which drops are held: `Modules/Core/Game/Item/PartyAllocation.cs`, `loot_constants` `party.allocation.*`.
 The WorldItem u8 at +0x50 marks a fresh drop: `0x141ea7e50` dispatches it through the client override
 `0x1415e5c50`, which permits drop audio only when non-zero. Fresh drops send 1; area replay and partial-stack
