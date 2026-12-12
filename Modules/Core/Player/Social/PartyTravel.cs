@@ -1,5 +1,6 @@
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Modding;
 using static Program;
 
 namespace GameServer.Modules.Social;
@@ -30,7 +31,9 @@ static class PartyTravel
         PendingTransfer destination;
         // Party travel to a map goes outside its device. Direct entry would bypass its six-portal budget.
         var map = MapDevice.ForInstance(member);
-        if (map is not null || MapDevices.IsMapArea(member.Layout.Hash))
+        if (GameEvents.ResolvePartyTravelDestination(player, member) is { } meeting)
+            destination = meeting;
+        else if (map is not null || MapDevices.IsMapArea(member.Layout.Hash))
         {
             if ((map?.ReturnTo ?? map?.Entrance) is not { Instance: not 0 } origin) return null;
             string? owner = HideoutCatalog.ByArea(origin.Area) is not null && !player.Character.Ssf ? map!.Owner : null;

@@ -343,6 +343,9 @@ public static class GameEvents
     /// basic sale pricing run.</summary>
     public static readonly GameEvent<Action<VendorRecipeContext>> VendorRecipe = new();
 
+    /// <summary>Fires once the offered items have been exchanged, never for a quote or cancelled trade.</summary>
+    public static readonly GameEvent<Func<Player, IReadOnlyList<InventoryItem>, IReadOnlyList<Item>, Task>> VendorSaleCompleted = new();
+
     /// <summary>The player died in an area, carrying rich context (death kind, count, hardcore flag, XP lost), after death state, XP penalty, and death screen presentation.</summary>
     public static readonly GameEvent<Func<PlayerDiedContext, Task>> PlayerDeath = new();
 
@@ -1000,6 +1003,8 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, int, Item, ItemCatalog.BaseType, Item>> RewardItem = new();
     /// <summary>A league encounter may refuse unrelated travel while its gate is closed.</summary>
     public static readonly GameEvent<Func<Player, PendingTransfer, string?>> TravelRefusal = new();
+    /// <summary>Optional meeting point for a party member's instance. The destination must still pass area access checks.</summary>
+    public static readonly GameEvent<Func<Player, Player, PendingTransfer?>> PartyTravelDestination = new();
     /// <summary>The Auth transfer answer, after failed-transfer recovery and before a successful ticket is sent.</summary>
     public static readonly GameEvent<Func<Player, PendingTransfer, ControlResponse, Task>> TransferResolved = new();
     /// <summary>The player came back at a checkpoint or in town: a league encounter may restart its run.</summary>
@@ -2133,6 +2138,12 @@ public static class GameEvents
         return null;
     }
 
+    public static async Task RunVendorSaleCompleted(Player player, IReadOnlyList<InventoryItem> offered, IReadOnlyList<Item> rewards)
+    {
+        foreach (var (owner, run) in VendorSaleCompleted.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(VendorSaleCompleted), () => run(player, offered, rewards));
+    }
+
     public static void RunVendorRecipes(VendorRecipeContext context)
     {
         if (!VendorRecipe.Any) return;
@@ -2230,6 +2241,18 @@ public static class GameEvents
         {
             PendingTransfer? transfer = null;
             if (GameEventOwners.Guard(owner, nameof(ResurrectDestination), () => transfer = run(player, inTown)) && transfer is not null)
+                return transfer;
+        }
+        return null;
+    }
+
+    public static PendingTransfer? ResolvePartyTravelDestination(Player player, Player member)
+    {
+        if (!PartyTravelDestination.Any) return null;
+        foreach (var (owner, run) in PartyTravelDestination.Subscribers(player))
+        {
+            PendingTransfer? transfer = null;
+            if (GameEventOwners.Guard(owner, nameof(PartyTravelDestination), () => transfer = run(player, member)) && transfer is not null)
                 return transfer;
         }
         return null;
