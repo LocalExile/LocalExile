@@ -161,6 +161,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   scaling
   ([20](../docs/protocol/20-damage.md#outgoing-chill-freeze-and-shock-on-monsters)).
 - Compare Warden shock stacking, freeze buildup and ignite replacement with native buff timing and immunity.
+  Check chill and shock on ground when a hit starts a prevention window and when it expires.
 - Dedicated native buff icons and source/threshold/conditional-immunity parity before a general ailment engine;
   hostile spell adapters and alternative-ailment sources ([Gambler](../docs/game/gambler.md)).
 

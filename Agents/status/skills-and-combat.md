@@ -203,6 +203,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Ailment prevention blocks repeat hits while the first chill or shock still affects speed or damage taken.
+
 - Combat parity (offline verified): stun thresholds, ES 50% avoid, block recovery, and boss freeze action floor.
   Dex evasion ceiling, RT/PT crit bans, dual-wield crit/reach, post-hit Melee Splash, and 33 ms cooldowns apply.
   Weapon swaps guard 250 ms cooldown, keep Vaal souls/min charges, and clear curses; MoM bleed and EB align.
