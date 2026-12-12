@@ -647,6 +647,8 @@ public static class MonsterCombos
                     childSkillIds[ev.ChildEffect] = childSkillId;
                 }
                 childAttack = BuildChildAttack(player, variety, level, ev.ChildEffect, childSkillId, ev.Dispatch);
+                if (childAttack is { AreaRadius: > 0 } && BetrayalCombatCues.ClipChild(variety, parentEffect, ev.EventName) == ev.ChildEffect)
+                    childAttack = childAttack with { AreaHitsAllPlayers = true };
                 childCache[ev.ChildEffect] = childAttack;
             }
             if (childAttack is null) continue;

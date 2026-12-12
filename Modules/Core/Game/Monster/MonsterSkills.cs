@@ -692,7 +692,9 @@ public static partial class MonsterSkills
                 }
                 if (delayedWarp && (m.Walk.Speed <= 0 || preFrom == preTarget)) return null;
             }
-            if (MonsterSwingOrderLocked(player, m, a, action, false, seconds, now, seq) is not { } order) return null;
+            // The AI selected this leap as its ordinary attack. Use the same action speed as the planner.
+            bool nativeLeap = hillockLanding is not null && ReferenceEquals(a, m.Attack);
+            if (MonsterSwingOrderLocked(player, m, a, action, nativeLeap, seconds, now, seq) is not { } order) return null;
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
             from = order.From;
             target = use.Shape == MonsterSkillShape.Travel ? preTarget

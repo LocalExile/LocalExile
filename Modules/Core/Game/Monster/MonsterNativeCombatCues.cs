@@ -34,7 +34,8 @@ internal static class MonsterNativeCombatCues
     internal static MonsterRelease? PurifierRelease(MonsterCatalog.Variety variety, int effect) =>
         IsPurifierSpray(variety, effect) ? new("holy_unarmed_spray", 864.0 / 2000.0, null, false) : null;
 
-    internal static bool IsHillock(MonsterCatalog.Variety? variety) => variety?.Id == HillockType;
+    internal static bool IsHillock(MonsterCatalog.Variety? variety) => variety?.Id is HillockType
+        or "Metadata/Monsters/LeagueBetrayal/StandaloneHillock";
 
     internal static bool IsHillockLeapPayload(MonsterCatalog.Variety? variety, int? effect) =>
         effect == HillockLeapExplosion && IsHillock(variety);
@@ -47,6 +48,8 @@ internal static class MonsterNativeCombatCues
                 StationaryAttack = true,
                 Release = new("hillock_groundslam_sword_unarmed_01", 767.0 / 1500.0, null, false),
             };
+        if (IsHillockLeapPayload(variety, effect))
+            return attack with { AreaHitsAllPlayers = true };
         if (effect == HillockLeap && IsHillock(variety) && attack.AreaRadius <= 0)
             return attack with { AreaRadius = HillockLeapRadius };
         if (!UsesBoulder(variety, effect)) return attack;
