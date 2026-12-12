@@ -22,6 +22,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Yugul has mirror intervals, pool chill, Fearful orbs and turret volleys; calibrate Fearful magnitudes and orb AI.
   Solaris/Lunaris have celestial fire/cold hazards; calibrate original handoff timing, target distribution and radii.
   Shaper still needs live co-op checks of bubble coverage, portal timing and the Uber ring cadence.
+  Check Tower and Iceberg after party handoff and Distant Memory shields after a game module reload on a live client.
   Verify normal and Uber Sirus storm radii and projection timing in co-op, then calibrate AI and reward weights.
   Act 11 pinnacle bosses (Maven, Infinite Hunger, Black Star, Eater of Worlds, Searing Exarch, and Incarnations of
   Neglect, Fear, and Dread) have dedicated multi-phase controllers and boss drop tables.

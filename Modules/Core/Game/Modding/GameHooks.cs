@@ -37,7 +37,9 @@ public static class GameHooks
     internal static long SkillHooksRevision =>
         SkillTypes.Revision + Supports.Revision + SkillStats.Revision
         + GameEvents.GemLevelStats.Revision + GameEvents.SpellRepeatCount.Revision
-        + GameEvents.RequirementAttribute.Revision + GameEvents.ItemExtraMods.Revision;
+        + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision
+        + GameEvents.ItemExtraMods.Revision + GameEvents.FinalStatsBuilding.Revision
+        + GameEvents.GrantedSkills.Revision + GameEvents.GrantedSkillExecutable.Revision;
 
     internal static IReadOnlyList<int>? ResolveSkillTypes(Player player, Item gem) =>
         SkillTypes.Any ? ResolveSkillTypesCore(player, gem) : null;
