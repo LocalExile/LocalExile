@@ -352,7 +352,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         if (!await WorldOf(p).WalkUpTo(box.X, box.Y, 5, at) || !Current()) return true;
         var job = ChestLock(p, plan, box.Display, Alarm());
         if (job is { } work)
-            await HeistJobs.Begin(p, plan, work.Job, id, box.X, box.Y, work.TimeMs, Complete, work.Specialist);
+            await HeistJobs.Begin(p, plan, work.Job, id, box.X, box.Y, work.TimeMs, mission.LockdownFinished, Complete, work.Specialist);
         else if (!jobRequest) await Complete(p);
         return true;
 
@@ -404,7 +404,8 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 float alert = HeistCrew.ChestAlert(p, plan, box.Display.Kind == 2, box.Job);
                 if (alert > 0) await missions.RaiseAlert(p, plan, alert);
             }
-            if (alarm == 2)
+            else if (alarm == 1) await missions.ChestOpened(p, plan);
+            else if (alarm == 2)
                 foreach (var other in state.Cases.Values)
                     if (!instance.HasState(other.Key)) await UpdateCase(p, plan, other, 2, false);
             await HeistRewards.Chest(p, plan, box.Reward, box.X, box.Y, rewardRoom: box.Display.Kind == 1 ? box.Room : null);

@@ -13,7 +13,7 @@ namespace GameServer.Modules.Heist;
 public sealed class HeistMissionController
 {
     const string StateKey = "Heist.Mission";
-    const float DefaultLockdownSeconds = 20f;
+    internal const float DefaultLockdownSeconds = 22f;
 
     readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<int, MissionState>> _missions = new();
     readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
@@ -156,6 +156,8 @@ public sealed class HeistMissionController
         if (!HeistTables.IsMissionArea(p.Layout.Id, p.Layout.Hash)
             || MapRunOf(p)?.Mods.Get(Stat.HeistAlertLevelGainedOnMonsterDeath) is not int delta || delta == 0
             || HeistTrip.WingAt(p, (kill.Monster.X, kill.Monster.Y)) is not { } plan) return Task.CompletedTask;
+        int avoid = HeistCrew.Bonus(p, plan, Stat.HeistContractAvoidAlarmChancePctOnKill);
+        if (delta > 0 && avoid > 0 && AreaRng(p).Next(100) < avoid) return Task.CompletedTask;
         return RaiseAlert(p, plan, HeistCrew.Alert(p, plan, delta / 1000f,
             HeistCrew.Bonus(p, plan, Stat.HeistContractAlertLevelFromMonstersPlusPct)));
     }
@@ -190,21 +192,29 @@ public sealed class HeistMissionController
                 await RaiseAlert(player, plan, HeistCrew.Alert(player, plan, passive / 10000f));
                 continue;
             }
-            int? nextSec;
-            await state.Gate.WaitAsync();
-            try
-            {
-                nextSec = state.TickLockdown((float)Math.Clamp(dt, 0.0, 0.5));
-                if (nextSec is not null) Save(player, plan, state);
-            }
-            finally { state.Gate.Release(); }
-            if (nextSec is not int sec) continue;
-            if (sec == 0) await Lockdown(player, plan);
-            foreach (var peer in Clients(player, plan))
-            {
-                if (sec == 0) await HeistAlertModifiers.Apply(peer, plan, state);
-                await Timer(peer, sec);
-            }
+            await Advance(player, plan, state, (float)Math.Clamp(dt, 0.0, 0.5));
+        }
+    }
+
+    // Since 3.12.3 each further chest costs three seconds of imminent lockdown.
+    internal Task ChestOpened(Player p, HeistContractPlan plan) => Advance(p, plan, For(p, plan), 3);
+
+    async Task Advance(Player player, HeistContractPlan plan, MissionState state, float seconds)
+    {
+        int? nextSec;
+        await state.Gate.WaitAsync();
+        try
+        {
+            nextSec = state.TickLockdown(seconds);
+            if (nextSec is not null) Save(player, plan, state);
+        }
+        finally { state.Gate.Release(); }
+        if (nextSec is not int sec) return;
+        if (sec == 0) await Lockdown(player, plan);
+        foreach (var peer in Clients(player, plan))
+        {
+            if (sec == 0) await HeistAlertModifiers.Apply(peer, plan, state);
+            await Timer(peer, sec);
         }
     }
 }

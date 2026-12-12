@@ -193,7 +193,7 @@ static class HeistBarriers
             && HeistTrip.WingAt(p)?.WingIndex == plan.WingIndex && !instance.HasState(site.Key);
         if (!Current()) return true;
         if (site.Shape.Job >= 0)
-            await HeistJobs.Begin(p, plan, site.Shape.Job, id, site.Tile.X, site.Tile.Y, site.Shape.TimeMs, Complete);
+            await HeistJobs.Begin(p, plan, site.Shape.Job, id, site.Tile.X, site.Tile.Y, site.Shape.TimeMs, mission.LockdownFinished, Complete);
         else await Complete(p);
         return true;
 

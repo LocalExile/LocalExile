@@ -139,13 +139,16 @@ static class HeistCrew
         return job is int key && Slot(plan, key) >= 0 ? key : -1;
     }
 
-    public static float Lockdown(Player p, HeistContractPlan plan)
+    public static float Lockdown(Player p, HeistContractPlan plan) => Countdown(id => Bonus(p, plan, id));
+
+    internal static float Countdown(Func<uint, int> get)
     {
-        int Get(uint id) => Bonus(p, plan, id);
-        if (Get(Stat.HeistLockdownIsInstant) != 0) return 0;
-        float flat = Get(Stat.HeistContractLockdownTimerPlus) + Get(Stat.HeistContractLockdownTimerPlusHalved) / 2f;
-        float pct = Get(Stat.HeistContractLockdownTimerPlusPct) + Get(Stat.HeistContractLockdownTimerPlusPctHalved) / 2f;
-        return Math.Clamp((20 + flat) * (100 + pct) / 100f, 0, 300);
+        if (get(Stat.HeistLockdownIsInstant) != 0) return 0;
+        // Both flat stats use milliseconds. The equipment variants additionally
+        // halve their stored value (milliseconds_to_seconds_halved).
+        float flat = get(Stat.HeistContractLockdownTimerPlus) / 1000f + get(Stat.HeistContractLockdownTimerPlusHalved) / 2000f;
+        float pct = get(Stat.HeistContractLockdownTimerPlusPct) + get(Stat.HeistContractLockdownTimerPlusPctHalved) / 2f;
+        return Math.Clamp((HeistMissionController.DefaultLockdownSeconds + flat) * (100 + pct) / 100f, 0, 300);
     }
 
     public static float ChestAlert(Player p, HeistContractPlan plan, bool minor, int job)

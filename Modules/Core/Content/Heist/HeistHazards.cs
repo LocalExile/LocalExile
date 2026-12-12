@@ -315,7 +315,7 @@ static partial class HeistHazards
         if (site.Shape.Control is not { } panel || !Current()
             || !await WorldOf(p).WalkUpTo(site.Tile.X, site.Tile.Y, 9, at) || !Current()) return true;
         if (panel.Job < 0) await Complete(p);
-        else await HeistJobs.Begin(p, plan, panel.Job, id, site.Tile.X, site.Tile.Y, panel.Milliseconds, Complete);
+        else await HeistJobs.Begin(p, plan, panel.Job, id, site.Tile.X, site.Tile.Y, panel.Milliseconds, wing.Alarm, Complete);
         return true;
 
         async Task Complete(Player player)

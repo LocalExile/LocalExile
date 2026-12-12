@@ -28,8 +28,25 @@ static class HeistJobs
     }
     static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<uint, Order>> Orders = new();
 
+    internal static double Seconds(int job, int timeMs, bool lockdown, Func<uint, int> get)
+    {
+        // Both the contract and equipment descriptions say job speed. They
+        // modify the rate, including a negative roll on a slower contract.
+        int speed = get(Stat.HeistContractObjectiveCompletionTimePlusPct) + get(Speed[job]);
+        double seconds = timeMs / 1000d * 100 / Math.Max(10, 100 + speed);
+        if (lockdown)
+        {
+            // Only the five timed jobs have an of Aplomb stat. The 0.25
+            // coefficient in their job rows is our estimate of the penalty.
+            var skill = ClientTables.Table("HeistJobs")[job];
+            if (skill.IntOrNull("Alert_StatsKey") is int stat && get((uint)stat + 1) <= 0)
+                seconds *= 1 + skill.Real("__col4");
+        }
+        return Math.Clamp(seconds, 0.1, 30);
+    }
+
     public static async Task Begin(Player p, HeistContractPlan plan, int job, uint target, int x, int y, int timeMs,
-        Func<Player, Task> complete, byte? specialist = null)
+        bool lockdown, Func<Player, Task> complete, byte? specialist = null)
     {
         int slot = specialist is byte npc ? plan.Wing.Crew.ToList().IndexOf(npc) : HeistCrew.Slot(plan, job);
         if (slot < 0 || (uint)job >= Speed.Length) return;
@@ -38,13 +55,12 @@ static class HeistJobs
         uint id = HeistWingGuards.CompanionId(p, plan, hired);
         if (id == 0 || !p.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead) return;
         var orders = Orders.GetOrCreateValue(instance);
-        double seconds = timeMs / 1000d * Math.Max(1, 100 + HeistCrew.Bonus(p, plan, Stat.HeistContractObjectiveCompletionTimePlusPct, hired))
-            / Math.Max(10, 100 + HeistCrew.Bonus(p, plan, Speed[job], hired));
+        double seconds = Seconds(job, timeMs, lockdown, key => HeistCrew.Bonus(p, plan, key, hired));
         int tier = HeistTables.TryFindRogueJobSlot(hired, (byte)job, out _, out byte level) ? level : plan.Wing.Jobs[slot].Level;
         int bonus = HeistCrew.Bonus(p, plan, Stat.HeistJobLevelPlus, hired)
             + HeistCrew.Bonus(p, plan, HeistProgress.JobLevelStatFor((byte)job), hired);
         tier = Math.Clamp(tier + Math.Clamp(bonus, 0, 2), 1, 6);
-        var order = new Order(p, plan.WingIndex, job, tier, target, Math.Clamp(seconds, 0.1, 30), complete);
+        var order = new Order(p, plan.WingIndex, job, tier, target, seconds, complete);
         if (!orders.TryAdd(id, order)) return;
         bool sent = false;
         try
@@ -64,7 +80,7 @@ static class HeistJobs
                 if (!jump) return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, p.MonsterOrderFlags);
                 ally.Walk.Teleport(at.X, at.Y, now);
                 return InstanceProtocol.Teleport(id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ);
-            }, $"Heist rogue {hired} takes job {job} at ({x}, {y})");
+            }, $"Heist rogue {hired} takes job {job} at ({x}, {y}) for {seconds:0.###}s");
         }
         finally { if (!sent) orders.TryRemove(id, out _); }
     }
