@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 using static GameServer.Modules.Betrayal.BetrayalTables;
@@ -18,18 +19,27 @@ internal static class Cadiro
     static bool Owner(Player player) => MapRunOf(player) is { } map
         && string.Equals(map.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
 
-    internal static string Npc(int rank) => "Metadata/NPC/League/Betrayal/CadiroBetrayal" +
-        (rank switch { 3 => "High", 2 => "Medium", _ => "" });
+    internal static string? Npc(int rank)
+    {
+        var set = rank switch { 3 => "CadiroHigh", 2 => "CadiroMedium", 1 => "CadiroLow", _ => null };
+        if (set == null || ClientTables.Table("NPCShopSets").First("Id", set) is not { } shop)
+            return null;
+        return ClientTables.Table("NPCs").Where(r => r.IntOrNull("ShopSet") == shop.Index).Select(r => r.Text("Id")).FirstOrDefault();
+    }
 
     internal static Deal? Roll(ItemCatalog items, ItemDrops drops, int rank, int level, int x, int y, Random rng)
     {
+        if (Npc(rank) is not { } npc || ClientTables.Table("GoldPriceFromItemLevel").Row(level - 1) is not { } curve
+            || curve.Int("ItemLevel") != level) return null;
         var stock = new List<CharacterSaves.SavedItem>();
         var shown = new HashSet<uint>();
         for (int i = 0; i < 24 && stock.Count < rank + 1; i++)
             if (drops.UniqueDrop(level, rng) is { } drop && shown.Add(drop.Item.TypeHash))
                 stock.Add(CharacterSaves.ToSaved(drop.Item with { Identified = true }, items.Mods));
-        // Stock count and gold price are server calibration. The purchase uses the price shown on the item.
-        return stock.Count == 0 ? null : new(Npc(rank), x, y, (uint)(level * 10 * rank), [.. stock]);
+        // NPCShopSets identifies the tiers but contains no Cadiro prices. Scale the shared item-level
+        // gold curve by rank as server tuning. Freeze the quote with the stock across re-entry.
+        uint price = (uint)Math.Max(1, curve.Int("__col1") * rank);
+        return stock.Count == 0 ? null : new(npc, x, y, price, [.. stock]);
     }
 
     public static void Register(string id)
@@ -56,9 +66,9 @@ internal static class Cadiro
     public static async Task<bool> Create(Player player, BetrayalRun run, (int X, int Y) cell)
     {
         if (run.Plan.Member is not { Id: "Janus", Job: Job.Research } janus || LeagueFor(player).HardMode
-            || !GameEvents.AllowsLoot(player) || Npcs.Find(Npc(janus.Rank)) is not { Supported: true }
-            || ItemsFor(player).ById(ItemDrops.GoldId) is null
-            || Roll(ItemsFor(player), DropsFor(player), janus.Rank, run.Level, cell.X, cell.Y, AreaRng(player)) is not { } deal)
+            || !GameEvents.AllowsLoot(player) || ItemsFor(player).ById(ItemDrops.GoldId) is null
+            || Roll(ItemsFor(player), DropsFor(player), janus.Rank, run.Level, cell.X, cell.Y, AreaRng(player)) is not { } deal
+            || Npcs.Find(deal.Npc) is not { Supported: true })
             return false;
         if (player.Instance.ContentState.TryAdd(Key, JsonSerializer.Serialize(deal))) await Enter(player);
         return true;
@@ -128,6 +138,19 @@ internal static class Cadiro
         await Send(player, InstanceItems.InventoryChange(Tab, 1, [.. window.Offers.Keys], [], NpcShops.Manager),
             "0x00bf consume Cadiro offer");
         await WorldOf(player).NpcClose("0x0084 close Cadiro");
+        // NPCTalk _trade_complete_ transitions this dealer only after a successful purchase.
+        // The NPC's .ot disables targeting in the transitioned state.
+        SpawnedNpc? npc;
+        lock (player.Npcs) npc = player.Npcs.GetValueOrDefault(window.Npc);
+        if (npc != null && player.Instance == window.Instance)
+        {
+            await SetQuestFlags(player, ["CadiroOfferSeen"]);
+            var complete = Npcs.TalksOf(npc.Npc).FirstOrDefault(t => t.Option == "_trade_complete_");
+            if (complete?.TextAudio is { Count: > 0 } lines)
+                await Send(player, InstanceNpcs.TextAudio(window.Npc, (ushort)npc.Npc.Row,
+                    (ushort)lines[AreaRng(player).Next(lines.Count)]), "0x01c7 Cadiro trade complete");
+            await StepNpcTransition(player, window.Npc, npc, "Cadiro trade complete");
+        }
         return true;
     }
 }
