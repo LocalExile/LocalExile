@@ -11,6 +11,20 @@ public sealed partial class BetrayalEncounter
     internal static GearCast[] GearCasts(Upgrade[] upgrades, double now) =>
         [.. upgrades.Where(u => u.Skill != null).Select(u => new GearCast(u.Skill!.Value, now + 2, []))];
 
+    // Translate the character-style stats on these attachments to the monster combat readers.
+    internal static MonsterModEffects GearEffects(Upgrade[] upgrades, Random rng)
+    {
+        var effects = MonsterModRolls.SpeciesEffects(upgrades.Where(u => u.Skill == null)
+            .SelectMany(u => u.Mods).ToArray(), rng);
+        if (effects[Stat.GlobalMaimOnHit] != 0) effects = effects.Plus(Stat.MaimOnHitPct, 100);
+        if (effects[Stat.BaseAvoidChillPct] is int avoidance and > 0)
+            effects = effects.Plus(Stat.AvoidAllElementalStatusPct, avoidance)
+                .Plus(Stat.BaseAvoidIgnitePct, -effects[Stat.BaseAvoidIgnitePct])
+                .Plus(Stat.AvoidBleedPct, effects[Stat.BaseAvoidBleedPct])
+                .Plus(Stat.AvoidPoisonPct, effects[Stat.BaseAvoidPoisonPct]);
+        return effects.Plus(Stat.MonsterBaseBlockPct, effects[Stat.AdditionalBlockPct]);
+    }
+
     static async Task Retire(Player player, BetrayalRun run, GearCast cast)
     {
         foreach (uint id in cast.Summons)
@@ -45,6 +59,20 @@ public sealed partial class BetrayalEncounter
             Persist(player, live);
         }
     }
+
+    // As for SummonPetrificationStatue, a target can break the gaze by stepping out before the third pulse.
+    internal static bool InGaze((int X, int Y) origin, (int X, int Y) aim, (int X, int Y) target)
+    {
+        double distance = Distance(origin, target);
+        if (distance > PetrificationStatueRange) return false;
+        double dot = (double)(target.X - origin.X) * (aim.X - origin.X) + (double)(target.Y - origin.Y) * (aim.Y - origin.Y);
+        return distance <= 2 || dot >= .35 * distance * Distance(origin, aim);
+    }
+
+    static readonly Dictionary<uint, int> Petrified = new()
+    {
+        [Stat.IsPetrified] = 1, [Stat.ActionSpeedMinusPct] = 100,
+    };
 
     static async Task<GearCast> CastGear(Player player, BetrayalRun run, SpawnedMonster body, GearCast cast, double now)
     {
@@ -86,11 +114,38 @@ public sealed partial class BetrayalEncounter
             double duration = Value(Stat.BaseSkillEffectDuration) / 1000.0;
             if (cast.Pending)
             {
-                await Retire(player, run, cast);
-                return next with { Ready = now + Math.Max(1, cooldown - duration) };
+                if (now >= cast.Expires || cast.Summons.Length == 0
+                    || player.Area.Monsters.GetValueOrDefault(cast.Summons[0]) is not { Dead: false } active
+                    || active.SummonerId != run.Member)
+                {
+                    await Retire(player, run, cast);
+                    return next with { Ready = now + Math.Max(1, cooldown - duration) };
+                }
+                var origin = active.Walk.Position(now);
+                var gaze = new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = Value(Stat.PetrificationStatueTargetActionSpeedMinusPct) };
+                var pulses = new Dictionary<uint, int>();
+                foreach (var c in Clients(player))
+                {
+                    if (!Near(c, origin, PetrificationStatueRange) || !InGaze(origin, (cast.X, cast.Y), c.Walk.Position(now))
+                        || c.Immune || CharacterPlayerStats(c).GetValueOrDefault(Stat.ImmuneToPetrification) > 0
+                        || HasPlayerDebuff(c, PetrificationStatuePetrifiedBuffRow)) continue;
+                    int count = 1 + (cast.Gaze?.GetValueOrDefault(c.Id) ?? 0);
+                    if (count >= 3)
+                        await AddPlayerDebuff(c, PetrificationStatuePetrifiedBuffRow, cast.Summons[0], Petrified,
+                            Value(Stat.PetrificationStatuePertrifyDurationMs) / 1000d);
+                    else
+                    {
+                        pulses[c.Id] = count;
+                        await AddPlayerDebuff(c, PetrificationStatueGazeBuffRow, cast.Summons[0], gaze, .65);
+                    }
+                }
+                return cast with { Ready = Math.Min(cast.Expires, now + .5), Gaze = pulses };
             }
             if (Monsters.Find("Metadata/Monsters/Statue/PetrificationStatue") is not { Supported: true } statue) return next;
             var at = player.Layout.Near((here.X + 6, here.Y));
+            if (Clients(player).Where(c => Near(c, at, PetrificationStatueRange))
+                .MinBy(c => Distance(c.Walk.Position(now), at)) is not { } victim) return next with { Ready = now + .5 };
+            var aim = victim.Walk.Position(now);
             uint id = await SpawnMonster(player, statue, run.Level, MonsterRarity.Normal, at.X, at.Y,
                 scripted: true, nonBlocking: true, owned: (_, m) =>
                 {
@@ -100,10 +155,7 @@ public sealed partial class BetrayalEncounter
                     m.DamageImmune = true;
                 });
             if (id == 0) return next;
-            var gaze = BuffWithValues("petrification_statue_gaze", [Value(Stat.PetrificationStatueTargetActionSpeedMinusPct)]);
-            foreach (var c in Clients(player))
-                if (Near(c, at, PetrificationStatueRange)) GainTimedBuff(c, gaze, duration);
-            return new(effect, now + duration, [id], Pending: true);
+            return new(effect, now + .5, [id], true, aim.X, aim.Y, now + duration);
         }
 
         if (cast.Pending)

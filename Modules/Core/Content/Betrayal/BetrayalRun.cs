@@ -28,7 +28,8 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     Stage stage;
     double clock;
 
-    public sealed record GearCast(int Effect, double Ready, uint[] Summons, bool Pending = false, int X = 0, int Y = 0);
+    public sealed record GearCast(int Effect, double Ready, uint[] Summons, bool Pending = false, int X = 0, int Y = 0,
+        double Expires = 0, Dictionary<uint, int>? Gaze = null);
     internal GearCast[] Casts { get; set; } = [];
 
     public sealed record Snapshot(BetrayalPlan.Plan Plan, byte Level, Stage Stage, double Clock,

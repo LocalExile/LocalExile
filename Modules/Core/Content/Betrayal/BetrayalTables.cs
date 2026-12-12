@@ -94,7 +94,10 @@ public static class BetrayalTables
                     rows.Length == 1 ? Skill(rows[0]) : null);
             })
             .Where(u => u.Skill != null || u.Mods.Length > 0 && u.Mods.All(row => mods.Row(row)?.IntOrNull("StatsKey1") is int primary
-                && MonsterModCatalog.Modelled.Contains((uint)primary + 1)))];
+                && (MonsterModCatalog.Modelled.Contains((uint)primary + 1) || (uint)primary + 1 is
+                    Stat.CannotBeKnockedBack or Stat.BaseAvoidChillPct or Stat.GlobalMaimOnHit
+                    or Stat.AddEnduranceChargeOnSkillHitPct or Stat.AdditionalBlockPct
+                    or Stat.LifeLeechFromPhysicalAttackDamagePermyriad or Stat.SpellsChanceToHinderOnHitPct)))];
         lifeScaling = ClientTables.TableOrEmpty("BetrayalTargetLifeScalingPerLevel")
             .Where(row => row.IntOrNull("Level") is > 0)
             .ToDictionary(row => row.Int("Level"), row => row.Int("MoreLife"));

@@ -458,8 +458,7 @@ public sealed partial class BetrayalEncounter
                 });
             var upgrades = Upgrades.Where(u => equipment.Contains(u.Row)).ToArray();
             run.Casts = GearCasts(upgrades, AreaTime(player));
-            var effects = MonsterModRolls.SpeciesEffects(upgrades.Where(u => u.Skill == null)
-                .SelectMany(u => u.Mods).ToArray(), AreaRng(player));
+            var effects = GearEffects(upgrades, AreaRng(player));
             var lifeMods = new MonsterModSet([], [], effects.Plus(MonsterModCatalog.EncounterLifeStat, MoreLife(run.Level)));
             uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, cell.X, cell.Y, rotation: (float)plan.MemberRotation,
                 owned: (_, m) => m.LifePhases = new LifePhaseGate([KneelLifePercent]), extraMods: lifeMods);
