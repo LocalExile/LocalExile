@@ -1065,7 +1065,26 @@ public sealed class SkillCatalog
     }
 
     sealed record SkillArt(Dictionary<int, List<int>> ByEffect, Dictionary<int, List<int>> ByActive, List<IReadOnlyList<int>> ProjectileArt,
-        Dictionary<int, string> ArtIds, Dictionary<(string Id, int Variant), List<(string Id, int Speed, int CollisionRadius)>> Directory);
+        Dictionary<int, string> ArtIds, Dictionary<(string Id, int Variant), List<(string Id, int Speed, int CollisionRadius)>> Directory)
+    {
+        /// <summary>Each SkillArtVariations row's Variants count, by row.</summary>
+        public List<int> VariantCounts { get; init; } = [];
+    }
+
+    /// <summary>How many art variants (SkillArtVariations.Variants) the skill's art rows name: the largest among the rows
+    /// associated with the GrantedEffects row and with its ActiveSkills row. The client indexes them by
+    /// <c>skill_art_variation</c> and fails on one outside them ("GetArtVariationItemInternal failed"). Null without a row.</summary>
+    public int? ArtVariantCount(int effectRow)
+    {
+        var art = _skillArt;
+        IEnumerable<int> rows = art.ByEffect.GetValueOrDefault(effectRow, []);
+        if (_activeSkillOfEffect.GetValueOrDefault(effectRow, -1) is >= 0 and var active)
+            rows = rows.Concat(art.ByActive.GetValueOrDefault(active, []));
+        int? most = null;
+        foreach (int row in rows)
+            if (row >= 0 && row < art.VariantCounts.Count && art.VariantCounts[row] > (most ?? 0)) most = art.VariantCounts[row];
+        return most;
+    }
 
     private readonly SkillArt _skillArt;
 
@@ -1075,12 +1094,14 @@ public sealed class SkillCatalog
         List<IReadOnlyList<int>> projectileArt = [];
         Dictionary<int, string> artIds = [];
         Dictionary<(string, int), List<(string, int, int)>> directory = [];
+        List<int> variantCounts = [];
         if (!ClientTables.Has("SkillArtVariations") || !ClientTables.Has("ProjectilesArtVariations") || !ClientTables.Has("Projectiles"))
             return new(byEffect, byActive, projectileArt, artIds, directory);
         int index = 0;
         foreach (var r in ClientTables.Table("SkillArtVariations"))
         {
             projectileArt.Add([.. r.Ints("ProjectileArt")]);
+            variantCounts.Add(r.Texts("Variants").Length);
             foreach (int e in r.Ints("GrantedEffect")) { if (!byEffect.TryGetValue(e, out var l)) byEffect[e] = l = []; l.Add(index); }
             foreach (int a in r.Ints("ActiveSkill")) { if (!byActive.TryGetValue(a, out var l)) byActive[a] = l = []; l.Add(index); }
             index++;
@@ -1096,7 +1117,7 @@ public sealed class SkillCatalog
             directory.TryAdd((id, r.IntOrNull("Variant") ?? 0),
                 [.. r.Ints("Projectiles").Where(p => p >= 0 && p < projectiles.Count).Select(p => projectiles[p])]);
         }
-        return new(byEffect, byActive, projectileArt, artIds, directory);
+        return new(byEffect, byActive, projectileArt, artIds, directory) { VariantCounts = variantCounts };
     }
 
     private readonly Dictionary<int, int> _activeSkillOfEffect;

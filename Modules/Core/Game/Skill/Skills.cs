@@ -623,10 +623,13 @@ public static partial class Game
                 && CooldownBypass.FlickerVigilantOverride(SkillsFor(player).EffectId(effect), SkillsFor(player).CooldownBypassType(effect, level))
                 && CooldownBypass.PowerOverride is var overrideKey)
                 stats[overrideKey] = 1;
-            // The worn effect's skill_art_variation counts from the skill's own (SkillArtBase: Holy Sweep's is 2).
-            if (Stat.SkillArtVariation is var artKey
-                && SkillArtBase.Variation(SkillsFor(player).EffectId(effect), stats.GetValueOrDefault(artKey)) is int art and not 0)
-                stats[artKey] = art;
+            // The worn effect's skill_art_variation counts from the skill's own (SkillArtBase: Holy Sweep's 2, Arc's 10).
+            if (Stat.SkillArtVariation is var artKey)
+            {
+                int art = SkillArtBase.Variation(SkillsFor(player), effect, stats.GetValueOrDefault(artKey));
+                if (art != 0) stats[artKey] = art;
+                else stats.Remove(artKey);
+            }
             // The Fissure support's companion uses the radial VolcanicSlam behaviour.
             if (own.GetValueOrDefault(Stat.TriggeredByFissureSupport) != 0)
                 stats[Stat.SkillBehaviourVariation] = 2;
