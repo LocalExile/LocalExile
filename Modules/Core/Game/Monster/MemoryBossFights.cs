@@ -1158,6 +1158,14 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     internal const double TendrilLifetime = 6;
     internal const double TendrilRetractTime = 1;
     readonly List<EmberTendril> tendrils = [];
+    bool singleCentipede = true;
+    readonly List<CentipedeLane> centipede = [];
+    readonly HashSet<uint> centipedeHit = [];
+    sealed record CentipedeLane((int X, int Y) From, (int X, int Y) End, double At, ushort Row, double Width)
+    {
+        public uint Visual { get; set; }
+        public double RemoveAt { get; set; }
+    }
     ((int X, int Y) From, (int X, int Y) Aim, double At)? tendrilStart;
     sealed record EmberTendril(uint Id, double RetractAt, byte StateComponent)
     {
@@ -1355,6 +1363,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     protected override async Task Ticks(Player player, double now)
     {
         await TickTendrils(player, now);
+        await TickCentipede(player, now);
         // A player who came in after the music began hears it too.
         if (musicOn)
             foreach (var peer in Present())
@@ -1716,6 +1725,11 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             nextBarrage = now + BarrageCooldown;
             Swing(player, AtlasBosses.DreadCentipedeEffect);
             var clip = Clip(player, AtlasBosses.DreadCentipedeEffect, now);
+            clip.At(1.7, (runner, at) =>
+            {
+                StartCentipede(boss.Walk.Position(at), playerAt, at);
+                return Task.CompletedTask;
+            });
             await Say(BarrageLines, now);
             var tendrils = Attack(player, AtlasBosses.DreadCentipedeTendrilEffect);
             var lashed = new HashSet<Player>();
@@ -2359,6 +2373,72 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         slam.At(TeleSlamClip + ResyncSettle, (player, t) => phaseOpening && !boss.Dead ? StartPortalPhase(player, t) : Task.CompletedTask);
     }
 
+    internal static ((int X, int Y) From, (int X, int Y) End) CentipedeRay((int X, int Y) from,
+        (int X, int Y) aim, double spacing, double length)
+    {
+        double direction = Math.Atan2(aim.Y - from.Y, aim.X - from.X);
+        double x = from.X - Math.Sin(direction) * spacing, y = from.Y + Math.Cos(direction) * spacing;
+        return (((int)Math.Round(x), (int)Math.Round(y)),
+            ((int)Math.Round(x + Math.Cos(direction) * length), (int)Math.Round(y + Math.Sin(direction) * length)));
+    }
+
+    void StartCentipede( (int X, int Y) from, (int X, int Y) aim, double now)
+    {
+        bool single = singleCentipede;
+        singleCentipede = !singleCentipede;
+        var trigger = ClientTables.TableOrNull("GeometryTrigger")?.Row(single ? 452 : 451);
+        var beam = ClientTables.TableOrNull("TriggerBeam")?.Row(32);
+        int count = single ? 1 : Math.Clamp(trigger?.Int("__col11") ?? 6, 2, 16);
+        double span = (trigger?.Int("__col4") ?? 1000) / 1000d;
+        double width = beam?.Int("__col12") ?? 10;
+        double length = beam?.Int("__col8") ?? 120;
+        double sourceWidth = trigger?.Int("__col7") ?? 70;
+        ushort row = (ushort)(beam?.Ints("__col2").FirstOrDefault() ?? 625);
+        centipedeHit.Clear();
+        for (int i = 0; i < count; i++)
+        {
+            double offset = single ? 0 : sourceWidth * ((double)i / (count - 1) - .5);
+            var line = CentipedeRay(from, aim, offset, length);
+            centipede.Add(new(line.From, line.End, now + .6 + span * i / count, row, width / 2));
+        }
+    }
+
+    async Task TickCentipede(Player player, double now)
+    {
+        foreach (var lane in centipede.ToArray())
+        {
+            if (lane.Visual != 0)
+            {
+                if (now < lane.RemoveAt) continue;
+                centipede.Remove(lane);
+                await SendWorldRemoval(player, lane.Visual, null);
+                continue;
+            }
+            if (now < lane.At) continue;
+
+            lane.Visual = player.TakeObjectId();
+            lane.RemoveAt = now + .65;
+            var beam = new BeamEffectObject(lane.From.X, lane.From.Y, 0, lane.End.X * BeamEffectObject.WorldPerCell,
+                lane.End.Y * BeamEffectObject.WorldPerCell, 0, lane.Row);
+            await SendWorldCreate(player, lane.Visual,
+                () => InstanceEntities.CreateObject(lane.Visual, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()),
+                null, wake: true, awaitBirth: false);
+            const int effect = AtlasBosses.DreadBeamPayload;
+            var data = GolemData.Skill(SkillsFor(player), effect, boss.Level);
+            var (min, max) = Monsters.BaseDamage(Variety, boss.Level) ?? (1, 1);
+            var hit = Attack(player, effect) with
+            {
+                Effect = effect,
+                Spell = true,
+                Damage = DamagePacket.Of(DamageType.Lightning, min, max).Scale(data.Multiplier),
+                Ailments = IncomingAilmentSettings(stat => data.Stats.GetValueOrDefault(stat)),
+            };
+            foreach (var peer in Watchers())
+                if (LineDistance(peer.Walk.Position(now), lane.From, lane.End) <= lane.Width && centipedeHit.Add(peer.Id))
+                    await Hit(peer, hit, lane.From);
+        }
+    }
+
     internal static StateMachineData TendrilState(bool retracted)
     {
         var initial = new StateMachineData([0], 0, ["retracted"]);
@@ -2433,6 +2513,11 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         foreach (var tendril in tendrils)
             await SendWorldRemoval(player, tendril.Id);
         tendrils.Clear();
+        foreach (var lane in centipede)
+            if (lane.Visual != 0) await SendWorldRemoval(player, lane.Visual);
+        centipede.Clear();
+        centipedeHit.Clear();
+
         if (boss.Dead || boss.Life == 0)
         {
             await Speak(id, DeathLine, DreadSpeaker);
