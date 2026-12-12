@@ -98,6 +98,20 @@ public static partial class Game
     /// before the next stands after one is taken; null for a device that opens all of them at once.</summary>
     public static int? HideoutNextPortalMs(HideoutCatalog.Doodad d) => HideoutCatalog.MapDeviceNextPortalMs(d.Hash, d.Variation);
 
+    static IReadOnlyList<(int X, int Y)> DeviceOffsets(HideoutCatalog.Doodad device)
+    {
+        var cells = new List<(int X, int Y)>(MapDevice.PortalCount + 1);
+        var origin = device with { X = 0, Y = 0 };
+        for (int i = 0; i < MapDevice.PortalCount; i++)
+        {
+            var (x, y, _) = HideoutPortalPlace(origin, i);
+            cells.Add((x, y));
+        }
+        if (HideoutCatalog.MapDeviceButton(device.Hash, device.Variation) is var (_, dx, dy))
+            cells.Add(DeviceCell(origin, dx, dy));
+        return cells;
+    }
+
     static (int X, int Y) DeviceCell(HideoutCatalog.Doodad d, int dx, int dy)
     {
         float c = MathF.Cos(d.Rotation), s = MathF.Sin(d.Rotation);

@@ -78,6 +78,7 @@ bench.
   The map device, Nessa and stash were checked live, including restored positions after reconnect.
   Kingsmarch boundaries, queued configuration changes and unchanged-state publication have regression coverage (#1754).
   Other installed objects use the same handler; their individual editor interactions need manual verification.
+  The seed 1 floor check covers 103 generated hideouts. Verify portal access on the three capture-only layouts when available.
   Device edits rebuild native walkability through 0x161 and replace the server footprint at the saved position.
   Small-device underfoot escape and walking across its former position are verified in the real client.
   NPCs and functional furniture now use inherited OT footprints and static-model hulls through one registry.
