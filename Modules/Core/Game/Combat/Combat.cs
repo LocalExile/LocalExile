@@ -4103,11 +4103,13 @@ public static partial class Game
             a.NonCriticalPenetration + b.NonCriticalPenetration, a.CannotPenetrateOrIgnore | b.CannotPenetrateOrIgnore,
             UnconditionalIgnoreElemental: ignoreResistances,
             IgnoreFire: Has(Stat.VirtualHitsIgnoreEnemyFireResistance),
+            IgnoreLightning: Has(Stat.VirtualHitsIgnoreEnemyLightningResistance),
             IgnoreChaos: ignoreResistances || Has(Stat.VirtualHitsIgnoreEnemyChaosResistance),
             IgnorePhysicalReduction: Has(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction),
             IgnorePhysicalReductionChance: ActorScale.Saturate((long)Value(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance)
                 + (weaponLocal?.GetValueOrDefault(Stat.LocalHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance) ?? 0)))
         {
+            IgnoreCold = Has(Stat.VirtualHitsIgnoreEnemyColdResistance),
             ElementalUsesLowestResistance = Has(Stat.ElementalDamageResistedByLowestElementalResistance),
             ChaosSelection = Has(Stat.ChaosDamageResistedByHighestResistance) ? HitResistances.ResistanceSelection.Highest
                 : Has(Stat.ChaosDamageResistedByLowestResistance) ? HitResistances.ResistanceSelection.Lowest

@@ -1433,6 +1433,28 @@ public static partial class Game
         ApplySocketedGhastlyEyeBonuses(active, catalog, sources);
         ApplyItemLocalRows(equipment, inactive, active, catalog.Mods, sources, LeagueFor(player));
         ItemStatAliases.Apply(sources, LeagueFor(player));
+        int esh = sources.GetValueOrDefault(Stat.HitsIgnoreEnemyLightningResistanceIfAllEquippedRingsAreSynaptic);
+        int tul = sources.GetValueOrDefault(Stat.HitsIgnoreEnemyColdResistanceIfAllEquippedRingsAreCryonic);
+        if (esh != 0 || tul != 0)
+        {
+            var synaptic = catalog.Find("Metadata/Items/Rings/RingB3");
+            var cryonic = catalog.Find("Metadata/Items/Rings/RingB1");
+            bool allSynaptic = true, allCryonic = true;
+            bool hasRing = false;
+            foreach (var slot in equipment)
+            {
+                if (slot.Row is not (PlayerInventories.Ring1 or PlayerInventories.Ring2 or PlayerInventories.Ring3)
+                    || inactive.Contains(slot.Item.Id) || !active.Contains(slot.Item.Item)) continue;
+                hasRing = true;
+                allSynaptic &= slot.Item.Item.TypeHash == synaptic?.Hash;
+                allCryonic &= slot.Item.Item.TypeHash == cryonic?.Hash;
+            }
+            if (hasRing && esh != 0 && allSynaptic)
+                sources[Stat.VirtualHitsIgnoreEnemyLightningResistance] = esh;
+            if (hasRing && tul != 0 && allCryonic)
+                sources[Stat.VirtualHitsIgnoreEnemyColdResistance] = tul;
+        }
+
         // The Cloak of Tawm'r Isley's identification flag is local in the item data.
         // Its drops use the same character sources as other equipment loot rules.
         if (equipment.FirstOrDefault(entry => entry.Row == PlayerInventories.BodyArmour).Item is { } lootArmour
