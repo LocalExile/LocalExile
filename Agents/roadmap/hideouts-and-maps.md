@@ -31,8 +31,9 @@ bench.
 ### Betrayal
 
 Verify Jun's gossip milestones, leader succession, offer weights and reward rates against retail encounters.
-Verify safehouse re-entry with a party, native room placement, remaining item substitutions, trap types,
-dealer stock and equipment effects. Calibrate Catarina's waves, rune charge time and staff and pillar attacks.
+Verify party re-entry, native room placement, dealer stock and trap weights against live encounters.
+Eight attachments still need monster effects (BetrayalUpgrades 3, 7, 33, 34, 38, 42, 46 and 48).
+Calibrate Catarina's waves, rune charge time and staff and pillar attacks.
 
 ### Maps and the Atlas (3.29)
 

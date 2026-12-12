@@ -364,7 +364,9 @@ The choice buttons reply with `0x0249` (target, first option, release). The clie
 and a safehouse with `0x024f` (BetrayalJobs row). The board also needs `0x0252` (five little-endian u32
 access results, including row zero, reader `0x1421bb9a0`). A full intelligence bar alone leaves the button
 disabled. `0x0253` returns the one-byte result of the request. Zero means success in both messages.
-The map owner decides. The character's first board imports
+The map owner's board supplies the roster even when a guest enters first. Only the owner decides.
+BetrayalChoiceActions 0–23 cover field choices. Removing a member brings in a reserve, preserving
+the 14 slots. The character's first board imports
 `Betrayal.ranks.v1`. Unassigned prisoners from that save lack a division and earn no retroactive intelligence.
 
 The client calculates intelligence from rank, leadership and the area's intelligence modifier. Interrogation lasts
@@ -377,12 +379,17 @@ Mastermind area stand in for the unverified timings of her Janus, safehouse, Cat
 A full division opens six portals through Jun and the owner's idle hideout Map Device. After a map encounter
 the owner can also open them near Jun. The map keeps its own portals and the party shares the raid's six
 entries. The first successful transfer fixes the instance for later entries. Executing its leader
-spends the intelligence once. Caravan uses seed 3 instead of 1 (client and server tile hash 2924078193).
+spends the intelligence once. Each division has its own claim, so opening a second division
+keeps the first raid playable. Reopening the same division supersedes its previous claim.
+Caravan uses seed 3 instead of 1 (client and server tile hash 2924078193).
 The generated arena is behind a local transition. A member without a placed reward room gets a chest in the
 loot hall. The client opens a safehouse craft with window 0x23 (object, inventory, BYOCrafting row) and
 submits 0x0259 with the object id. Match the action to the division's current reward before offering a craft.
 Cadiro's Research offers survive a closed window and allow one purchase per raid. Stock, gold prices, chest
-quantities, guard ambushes and upgrade timings are server estimates. Ruthless uses the second reward column.
+quantities and reward weights are estimates. The reward descriptions identify trapped chests but omit
+the trap distribution. A cache triggers one division guard wave or one ordinary chest spell (Ice Nova,
+explosion, freeze or ignite). The statue uses the skill's four-second lifetime and three-second petrification
+with the player statue's estimated three half-second pulses. Ruthless uses the second reward column.
 
 A cleared safehouse awards a Syndicate Medallion. MapDeviceRecipes row 65 opens the Mastermind's Lair with one.
 QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution. Only execution rolls

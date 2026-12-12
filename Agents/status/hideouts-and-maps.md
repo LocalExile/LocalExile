@@ -348,9 +348,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Incursions have per-instance past rooms and portals, one architect choice per room and Time Dilation.
   A Stone of Passage opens a selected connection and removes its door. The present-day temple is pending.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
-  Jun's Investigation tracks ranks, equipment, relationships and intelligence. All four safehouses have leader
+  Jun's Investigation handles all 25 choice actions, including reserve replacements, prison releases
+  and changes to division ranks and rivalries. All four safehouses have leader
   fights, member rewards and Ruthless variants. Jun opens raids from a hideout or a completed map mission.
   Research supports Cadiro deals. Rank-specific benches offer socket, card and talisman crafts.
+  Trapped caches can cast chest spells or summon guards. Members use 41 of 49 equipment upgrades.
   The live Mastermind fight progressed through four runes to execution and a single payout.
 
 - Sacred Grove (Harvest): the map rolls it from the composed area stats (Atlas, scarabs, sextants, Idols), on `.dgr`
