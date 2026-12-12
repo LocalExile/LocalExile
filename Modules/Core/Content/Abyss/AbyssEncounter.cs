@@ -68,6 +68,7 @@ public sealed partial class AbyssEncounter
         [JsonIgnore] public GameArea? Area;
         public uint Pit;
         public byte PitState = AbyssTables.PitClosed;
+        public bool? MagicPit;
         /// <summary>The pit's walk cell: what its create, the wave, the plinth, the chest and the drop stand on.</summary>
         public (int X, int Y) PitCell;
         /// <summary>The cells the pit's own ground reaches: the arm monsters and the wave stand on them.</summary>
@@ -504,6 +505,8 @@ public sealed partial class AbyssEncounter
             {
                 case Stage.Arms:
                     StartArms(state, here);
+                    if (!state.MagicPit.HasValue && state.Arms.Any(arm => arm.StartedAt is not null))
+                        state.MagicPit = RollMagicPit(player, state);
                     await CloseArms(player, state);
                     if (state.Arms.All(Closed) && state.Slots.All(s => s.Spawned) && !Alive(player, state.ArmMonsters))
                         await PitOpen(player, state);
@@ -1238,9 +1241,18 @@ public sealed partial class AbyssEncounter
     static bool Alive(Player player, IReadOnlyList<uint> ids) =>
         ids.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0 || player.Area.DormantMonsters.ContainsKey(id));
 
+    bool RollMagicPit(Player player, State state)
+    {
+        int perPit = MapModsOf(player)?.Get(Stat.MapAbyssPctChancePathSpawnsAtLeastMagicMonstersPerChasmClosed) ?? 0;
+        if (perPit <= 0) return false;
+        int closed = AllOf(player).Count(pit => pit != state && (pit.PitState == AbyssTables.PitDoneState || pit.DepthEntrance != 0));
+        return RandomRolls.Chance((int)Math.Min(100, (long)perPit * closed), 100, state.Random);
+    }
+
     static async Task<uint> Spawn(Player player, State state, string path, MonsterRarity rarity, (int X, int Y) cell)
     {
         if (Monsters.Find(path) is not { Supported: true } variety || variety.Id != path) return 0;
+        if (rarity == MonsterRarity.Normal && state.MagicPit == true) rarity = MonsterRarity.Magic;
         int crystals = player.Instance.ContentState.TryGetValue(CrystalKey, out var text) ? int.Parse(text) : 0;
         // Crystal scaling is server calibration; the client publishes the mechanic but no numeric curve.
         var stats = new Dictionary<uint, int> { [Stat.MaximumLifePlusPct] = crystals * 50, [Stat.DamagePlusPct] = crystals * 50, [Stat.BaseItemFoundQuantityPlusPct] = crystals * 100 };
