@@ -61,6 +61,11 @@ public sealed class HideoutEditingModule : IModule
             await PlaceDisplayCaseItem(player, InstanceHideoutEditing.ReadDisplayCasePlace(bytes));
             return true;
         });
+        GameEvents.Packet(InstanceHideoutEditing.DisplayCaseDestroyId).Add(module.Manifest.Id, async (player, bytes) =>
+        {
+            await DestroyDisplayCaseItem(player, InstanceHideoutEditing.ReadDisplayCaseDestroy(bytes));
+            return true;
+        });
         GameEvents.Packet(InstanceHideoutEditing.DisplayCaseToggleId).Add(module.Manifest.Id, async (player, bytes) =>
         {
             await ToggleDisplayCase(player, InstanceHideoutEditing.ReadDisplayCaseToggle(bytes));

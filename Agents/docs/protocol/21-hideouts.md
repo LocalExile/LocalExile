@@ -1042,11 +1042,18 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
   - `C→S 0x255` (4 bytes, writer `0x141f99160`, sender `0x140bb8010`): u16 BE `Music.dat` row (`0xffff` = default);
     persisted in the hideout save and reported by `/save_hideout`. 3.29.3c has no `S→C 0x255` handler because the
     client starts local track playback in `0x140bb7f57` before sending (re-entry replay is not wired).
-  - Item Display Case (`Metadata/MiscellaneousObjects/Hideout/ItemDisplayCase`): its `ItemDisplayCase` component reads
-    0 bytes (`0x1400ecff0`). Clicking opens `S→C 0x7b` kind `0x49` (`0x140dcb9c0`); `C→S 0x67` (14 bytes, writer
-    `0x141f973b0`, sender `0x140705a40`: u32 object, u32 cursor inventory, u32 item) places/swaps a cursor item, and
-    `C→S 0x68` (7 bytes, writer `0x141f96e50`: u32 object, u8 flag) toggles or reclaims it. Stored items are strictly
-    league-scoped in the account's league stash, reject quest items, and block reclaiming/resetting while occupied.
+  - Item Display Case (`Metadata/MiscellaneousObjects/Hideout/ItemDisplayCase`): its `ItemDisplayCase` component is
+    read by `0x141e6bf30` (vtable `0x1435b39c8` slots 17 and 20 thunk to slot 22; `ClientItemDisplayCase`'s
+    `0x1400ecff0` is the empty one): `u8 flags`, bit0 an unframed `Item` payload follows (reader `0x1421f2d00`), bit1 a
+    WStr32, bit2 (`+0x198`) the item was placed in another league, so the window offers "Destroy Item" instead of "Take
+    Item" (`0x1406e3590`; the edit check `0x141e6c1e0` is hideout ownership only). A create without the byte underflows
+    and the hideout cannot load. `S→C 0x2bc` updates the component (`InstanceEntities.ItemDisplayCaseUpdate`). Clicking
+    opens `S→C 0x7b` kind `0x49` (`0x140dcb9c0`); `C→S 0x67` (14 bytes, writer `0x141f973b0`, sender `0x140705a40`: u32
+    object, u32 cursor inventory, u32 item) places/swaps a cursor item, `C→S 0x68` (7 bytes, writer `0x141f96e50`: u32
+    object, u8 flag) takes it back with flag 0 (flag 1 not seen used), and `C→S 0x69` (6 bytes: u32 object) is "Destroy
+    Item" after its typed confirmation. A case holds one item, kept in the league stash (or guild case league) it was
+    placed in; a case holding another league's item refuses a placement until that item is destroyed. Quest items are
+    refused, and reclaiming/resetting is blocked while a case is occupied.
 - **Horticrafting Ctrl + click, bench close, and recipe unlock notifications.**
   - `C→S 0xf8` (8 bytes, writer `0x141f993f0`, sender `0x14216eb70`): `u32 BE item id`, `u8 fromExpanded`, `u8 intoStation`
     quick-moves an item between carried inventory and `HarvestCraftingItem` (row 43).

@@ -82,7 +82,8 @@ static class HideoutEditingFeature
         byte flags = (byte)(saved.Mirrored ? 1 : 0);
         var obj = new HideoutObject(saved.X, saved.Y, saved.Rotation, components,
             new HideoutDoodad(saved.Hash, saved.Variation, flags),
-            [.. states.Select(_ => 0)], model) { SharedTimers = HideoutCatalog.SharedTimers(type) };
+            [.. states.Select(_ => 0)], model,
+            type == HideoutCatalog.ItemDisplayCaseType ? DisplayCaseData(player, saved.Key) : null) { SharedTimers = HideoutCatalog.SharedTimers(type) };
         if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(type), obj.Blob()),
             $"0x02bb {label} 0x{id:x} ({type}) at ({saved.X}, {saved.Y})")) return null;
@@ -395,6 +396,30 @@ static class HideoutEditingFeature
         return Task.CompletedTask;
     }
 
+    /// <summary>What a case at <paramref name="key"/> shows: its item (any league's, <see cref="global::Game.DisplayCaseContents"/>).
+    /// A saved item that no longer loads shows an empty case rather than failing the hideout.</summary>
+    static ItemDisplayCaseData DisplayCaseData(Player player, string key)
+    {
+        if (global::Game.DisplayCaseContents(player, player.Layout.Id, key) is not var (saved, otherLeague)) return ItemDisplayCaseData.Empty;
+        try { return new ItemDisplayCaseData(CharacterSaves.FromSaved(saved, ItemsFor(player)), otherLeague); }
+        catch (Exception e)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} Item Display Case {key}: stored item not shown: {e.Message}");
+            return ItemDisplayCaseData.Empty;
+        }
+    }
+
+    /// <summary>S→C 0x2bc: the case shows what it now holds.</summary>
+    static async Task RefreshDisplayCase(Player player, uint objectId, string key)
+    {
+        if (HideoutCatalog.TypeOf(HideoutCatalog.ItemDisplayCaseType) is not var (components, _)) return;
+        int index = components.ToList().IndexOf("ItemDisplayCase");
+        if (index < 0) return;
+        var data = DisplayCaseData(player, key);
+        await global::Game.SendWorldRecord(player, objectId, InstanceEntities.ItemDisplayCaseUpdate(objectId, (byte)index, data),
+            $"0x02bc Item Display Case 0x{objectId:x} shows {(data.Item is null ? "nothing" : $"item 0x{data.Item.TypeHash:x8}")}");
+    }
+
     /// <summary>Object click on a placed Item Display Case: walks up and opens S→C 0x7b kind 0x49.</summary>
     internal static async Task<bool> UseDisplayCase(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
@@ -440,6 +465,8 @@ static class HideoutEditingFeature
             var held = items.Items(PlayerInventories.Cursor).FirstOrDefault(i => i.Id == place.ItemId);
             if (held is null) return false;
             if (held.Item.Components.Contains("Quest") || catalog.Stash.IsQuestItem(held.Item.TypeHash)) return false;
+            // One item per case: another league's item stays until it is destroyed there or here.
+            if (global::Game.DisplayCaseContents(player, player.Layout.Id, entry.Key) is (_, true)) return false;
             var existing = global::Game.AccountDisplayCaseItem(player, player.Layout.Id, entry.Key);
             removed = items.Remove(PlayerInventories.Cursor, place.ItemId);
             if (removed is null) return false;
@@ -461,6 +488,7 @@ static class HideoutEditingFeature
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
             items.NextRevision(PlayerInventories.Cursor), [removed.Id], restored is null ? [] : [restored]),
             $"0x00bf cursor: placed item {removed.Id} into Item Display Case 0x{place.ObjectId:x}");
+        await RefreshDisplayCase(player, place.ObjectId, entry.Key);
     }
 
     /// <summary>C→S 0x68: toggles an Item Display Case; when turning off with a stored item, returns it to cursor or inventory.</summary>
@@ -510,6 +538,25 @@ static class HideoutEditingFeature
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(targetRow),
             items.NextRevision(targetRow), [], [returned]),
             $"0x00bf row {targetRow}: reclaimed item {returned.Id} from Item Display Case 0x{toggle.ObjectId:x}");
+        await RefreshDisplayCase(player, toggle.ObjectId, entry.Key);
+    }
+
+    /// <summary>C→S 0x69: the case's "Destroy Item", offered for an item placed in another league (it cannot be taken
+    /// here). The current league's item is never destroyed: it is taken back with "Take Item".</summary>
+    internal static async Task DestroyDisplayCaseItem(Player player, uint objectId)
+    {
+        if (!CanEditHere(player) || player.Character.Account is null) return;
+        HideoutCatalog.Doodad? doodad;
+        lock (player.HideoutDoodads) doodad = player.HideoutDoodads.GetValueOrDefault(objectId);
+        if (doodad?.Type != HideoutCatalog.ItemDisplayCaseType || !player.HideoutEditor.TryGet(objectId, out var entry))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0069 display case 0x{objectId:x}: not a placed Item Display Case");
+            return;
+        }
+        bool destroyed = global::Game.DestroyOtherLeagueDisplayCaseItem(player, player.Layout.Id, entry.Key);
+        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0069 display case 0x{objectId:x} destroy: "
+            + (destroyed ? "another league's item destroyed" : "no other league's item"));
+        if (destroyed) await RefreshDisplayCase(player, objectId, entry.Key);
     }
 
     /// <summary>Creates the Monster Statue decorations saved for this account's hideout.</summary>

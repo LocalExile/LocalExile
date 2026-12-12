@@ -519,14 +519,24 @@ public static partial class Game
     static string GuildDisplayCaseLeague(Player player) =>
         string.IsNullOrWhiteSpace(player.Character.League) ? "Standard" : player.Character.League.Trim();
 
-    static IEnumerable<AccountStash> AccountLeagueStashes(Player player)
+    // The account's league stashes, the player's current league first. For the hideout owner's account (a visitor's
+    // view: instanceOwner), only stashes already saved are read; none is made.
+    static IEnumerable<AccountStash> AccountLeagueStashes(Player player, bool instanceOwner = false)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var current = PersonalStashOf(player);
-        string currentKey = AccountStash.Key(player.Character.Account ?? CharacterName(player), player.Character.League);
-        seen.Add(currentKey);
-        yield return current;
-        if (player.Character.Account is not { } account || !Saves.IsOpen) yield break;
+        string? account = instanceOwner ? HideoutAccount(player, instanceOwner: true) : player.Character.Account;
+        if (string.Equals(account, player.Character.Account, StringComparison.OrdinalIgnoreCase))
+        {
+            seen.Add(AccountStash.Key(player.Character.Account ?? CharacterName(player), player.Character.League));
+            yield return PersonalStashOf(player);
+        }
+        else if (account is not null && Saves.IsOpen)
+        {
+            string key = AccountStash.Key(account, player.Character.League);
+            seen.Add(key);
+            if (Saves.LoadStash(key) is not null) yield return AccountStash.For(key, ItemsFor(player));
+        }
+        if (account is null || !Saves.IsOpen) yield break;
         var store = new SqliteAccountStore(Saves.Db);
         if (store.FindAccount(account) is not { } identity) yield break;
         foreach (var ch in store.CharactersOf(identity.Id))
@@ -535,6 +545,65 @@ public static partial class Game
             if (seen.Add(key) && Saves.LoadStash(key) is not null)
                 yield return AccountStash.For(key, ItemsFor(player));
         }
+    }
+
+    /// <summary>What an Item Display Case holds, as the game keeps it: one item per case, in the league it was placed in.
+    /// The hideout owner's stashes (or the guild's cases) are read, the current league's first; <c>OtherLeague</c> marks
+    /// an item placed in another league (the case shows it, and offers only to destroy it).</summary>
+    public static (CharacterSaves.SavedItem Item, bool OtherLeague)? DisplayCaseContents(Player player, string area, string key)
+    {
+        if (IsGuildHideoutInstance(player))
+        {
+            var guildMap = ReadGuildDisplayCaseMap(AccountStash.ForGuildData(player.InstanceOwner!, ItemsFor(player)));
+            if (guildMap is null) return null;
+            string league = GuildDisplayCaseLeague(player);
+            (CharacterSaves.SavedItem, bool)? other = null;
+            foreach (var (savedLeague, areas) in guildMap)
+                if (areas.GetValueOrDefault(area)?.GetValueOrDefault(key) is { } saved)
+                {
+                    if (string.Equals(savedLeague, league, StringComparison.OrdinalIgnoreCase)) return (saved, false);
+                    other ??= (saved, true);
+                }
+            return other;
+        }
+        if (player.Character.Account is null) return null;
+        bool current = true;
+        foreach (var stash in AccountLeagueStashes(player, instanceOwner: true))
+        {
+            if (ReadDisplayCaseMap(stash)?.GetValueOrDefault(area)?.GetValueOrDefault(key) is { } item) return (item, !current);
+            current = false;
+        }
+        return null;
+    }
+
+    /// <summary>Destroys the item another league placed in a case of this hideout (the case's "Destroy Item", C→S 0x69).
+    /// The current league's item is never destroyed here: it is taken back instead.</summary>
+    public static bool DestroyOtherLeagueDisplayCaseItem(Player player, string area, string key)
+    {
+        if (IsGuildHideoutInstance(player))
+        {
+            string league = GuildDisplayCaseLeague(player);
+            return AccountStash.ForGuildData(player.InstanceOwner!, ItemsFor(player)).ChangeModuleData(GuildDisplayCasesKey, text =>
+            {
+                var byLeague = text is null ? null
+                    : JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>>>(text);
+                if (byLeague is null) return null;
+                foreach (var (savedLeague, areas) in byLeague)
+                {
+                    if (string.Equals(savedLeague, league, StringComparison.OrdinalIgnoreCase)
+                        || areas.GetValueOrDefault(area) is not { } cases || !cases.Remove(key)) continue;
+                    if (cases.Count == 0) areas.Remove(area);
+                    if (areas.Count == 0) byLeague.Remove(savedLeague);
+                    return JsonSerializer.Serialize(byLeague);
+                }
+                return null;
+            });
+        }
+        if (player.Character.Account is null) return false;
+        foreach (var stash in AccountLeagueStashes(player).Skip(1))
+            if (ReadDisplayCaseMap(stash)?.GetValueOrDefault(area)?.ContainsKey(key) == true)
+                return SetDisplayCaseItem(stash, area, key, null);
+        return false;
     }
 
     public static bool DisplayCaseHasStoredItem(Player player, string area, string key)
@@ -601,8 +670,11 @@ public static partial class Game
                 return JsonSerializer.Serialize(byLeague);
             });
         }
-        if (player.Character.Account is null) return false;
-        return PersonalStashOf(player).ChangeModuleData(LeagueDisplayCasesKey, text =>
+        return player.Character.Account is not null && SetDisplayCaseItem(PersonalStashOf(player), area, key, item);
+    }
+
+    static bool SetDisplayCaseItem(AccountStash stash, string area, string key, CharacterSaves.SavedItem? item) =>
+        stash.ChangeModuleData(LeagueDisplayCasesKey, text =>
         {
             var cases = text is null
                 ? new Dictionary<string, Dictionary<string, CharacterSaves.SavedItem>>()
@@ -612,7 +684,6 @@ public static partial class Game
             if (areaCases.Count == 0) cases.Remove(area); else cases[area] = areaCases;
             return JsonSerializer.Serialize(cases);
         });
-    }
 
     public static (string AreaName, int Placements, int Decorations, int Statues, ushort? Music) HideoutLayoutSummary(Player player)
     {
