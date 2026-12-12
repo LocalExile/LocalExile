@@ -310,6 +310,7 @@ public sealed partial class BetrayalEncounter
         }
         await Investigation.EnterHub(player);
         if (all.Length == 0) return;
+        if (all[0].Run.Plan.Job == Job.Fortification) BindFort(player);
         if (all.Any(l => l.Run.Plan.Member.Id == "Janus" && l.Run.Member != 0
             && l.Run.Current is BetrayalRun.Stage.Fight or BetrayalRun.Stage.Defeated))
             await Investigation.Mark(player, Investigation.SeenJanus);
@@ -1052,6 +1053,11 @@ public sealed partial class BetrayalEncounter
     /// died. The messages go after the kill's commit.</summary>
     public void Killed(KillContext kill)
     {
+        if (kill.Monster.Variety?.Id is Wall or Wall + "Safehouse")
+        {
+            kill.Later(() => OpenWall(kill.Player, kill.Monster.ObjectId));
+            return;
+        }
         if (AllOf(kill.Player).FirstOrDefault(l => ReferenceEquals(l.Run.MemberBody, kill.Monster)) is not { } live
             || live.Run.Plan.MastermindStage > 0 || live.Run.MemberBody is not SpawnedMonster body) return;
         kill.Later(async () =>

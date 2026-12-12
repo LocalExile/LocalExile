@@ -42,6 +42,11 @@ public sealed class BetrayalModule : IModule
         GameEvents.ExtraTownNpcs.Add(id, BetrayalQuests.ExtraTownNpcs);
         GameEvents.AreaPopulated.Add(id, encounter.Place);
         GameEvents.PlayerEntered.Add(id, encounter.Entered);
+        GameEvents.TransferResolved.Add(id, (player, _, result) =>
+        {
+            if (!result.Ok) encounter.BindFort(player);
+            return Task.CompletedTask;
+        });
         GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.CancelOffer(player));
         GameEvents.PlayerDied.Add(id, (player, _) => encounter.Died(player));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));

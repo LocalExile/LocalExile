@@ -1,5 +1,6 @@
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core;
+using static GameServer.Modules.Betrayal.BetrayalTables;
 
 namespace GameServer.Modules.Betrayal;
 
@@ -36,7 +37,7 @@ public sealed partial class BetrayalEncounter
                     scripted: true, ownedSkills: [action], owned: (_, body) =>
                     {
                         body.Attack = null;
-                        body.ExcludedFromRemaining = true;
+                        body.RestoreAtEntry = body.ExcludedFromRemaining = true;
                     }) != 0) totems++;
                 continue;
             }
@@ -46,17 +47,60 @@ public sealed partial class BetrayalEncounter
                 rotation: point.Rotation, bulk: true, placement: MonsterPlacement.Established,
                 ownedKit: barrier ? null : BossKits.KitFromEffects(player, variety, level,
                     ClientTables.Table("MonsterVarieties").Row(variety.Row)?.Ints("GrantedEffectsKeys") ?? []),
+                shape: barrier ? o => o with { TerrainBlocked = true } : null,
                 extraMods: barrier ? wallMods : null, scripted: barrier, owned: (_, body) =>
                 {
                     // FortWall inherits Melee. It never swings or chases.
                     if (barrier) body.Attack = null;
-                    body.ExcludedFromRemaining = true;
+                    body.RestoreAtEntry = body.ExcludedFromRemaining = true;
                 });
             if (id == 0) continue;
             if (barrier) walls++;
             else turrets++;
         }
         if (walls + turrets + totems != 0) Console.WriteLine($"[betrayal] Fortification: {walls} walls, {turrets} turrets, {totems} healing totems");
+    }
+
+    // This is a triggerable hull, wider than the monster's body. Each viewer owns its
+    // walk/sight maps, even when sharing a restored fort or rejoining mid-siege.
+    internal void BindFort(Player player)
+    {
+        if (LiveOf(player)?.Run.Plan is not { Job: Job.Fortification, MastermindStage: 0 }) return;
+        bool changed = false;
+        foreach (var (id, body) in player.Area.Monsters)
+        {
+            if (body.Dead || body.Life == 0 || body.Variety?.Id is not (HealingTotem or Wall or Wall + "Safehouse" or Cannon or Cannon + "Safehouse")) continue;
+            body.RestoreAtEntry = body.ExcludedFromRemaining = true;
+            if (body.Variety.Id is Cannon or Cannon + "Safehouse") continue;
+            body.Attack = null;
+            if (body.Variety.Id == HealingTotem || !player.Instance.World.MonsterOrigins.TryGetValue(id, out var source)
+                || source.Object is not { TerrainBlocked: true } wall) continue;
+            player.DoorBarriers[id] = ServerLevels.ModelWalkCells(Wall + ".ao", wall.GridX, wall.GridY, wall.Rotation, wall.Scale);
+            player.SightDoorBarriers[id] = ServerLevels.ModelSightCells(Wall + ".ao", wall.GridX, wall.GridY, wall.Rotation, wall.Scale);
+            changed = true;
+        }
+        if (changed) player.UpdateBarrier();
+    }
+
+    static void UnbindFort(Player player, IReadOnlyList<uint> removed)
+    {
+        foreach (var viewer in player.Instance.PlayersExcept(player.Id).Prepend(player))
+        {
+            if (viewer.Closed || !ReferenceEquals(player.Instance, viewer.Instance)) continue;
+            bool changed = false;
+            foreach (uint id in removed)
+                changed |= viewer.DoorBarriers.Remove(id) | viewer.SightDoorBarriers.Remove(id);
+            if (changed) viewer.UpdateBarrier();
+        }
+    }
+
+    static async Task OpenWall(Player player, uint id)
+    {
+        UnbindFort(player, [id]);
+        var origins = player.Instance.World.MonsterOrigins;
+        if (origins.TryGetValue(id, out var source))
+            origins[id] = source with { Object = source.Object with { TerrainBlocked = false } };
+        await SendWorldRecord(player, id, InstanceEntities.BlockageUpdate(id, false), $"0x01c6 Fortification wall 0x{id:x} opened");
     }
 
     internal sealed class Healing(uint[] totems)
@@ -140,6 +184,7 @@ public sealed partial class BetrayalEncounter
             }
             if (removed.Count > 0) player.Area.MonstersVersion++;
         }
+        UnbindFort(player, removed);
         foreach (uint id in removed)
             await SendWorldRemoval(player, id, "Betrayal fort cleared");
     }
