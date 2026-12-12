@@ -36,8 +36,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Trial of Glory can upgrade the shared offering. Grasp the Past applies Lucky to Memory Strand counts.
   Vaal side areas can roll Alluring, stronger bosses and duplicate vessel rewards. Lucid Dreams removes
   corruption and random mods. The opener can craft an unvisited entrance and its roll survives re-entry.
+  In 3.29.3d a Chance Orb made Bane of Chaos. Atziri's vessel awarded The Adorned.
   Cache contracts, blueprints and Whakano’s stock use the client’s per-job minimum levels.
-  Regular contracts support hiring, generated wings, alert, lockdown and extraction. Grand Heists remain pending.
+  Regular contracts, story contracts and Grand Heists run through hiring, infiltration, lockdown and extraction.
+  Each revealed wing keeps its own crew, rewards and alert. A shared wing paid each player once.
   The Trialmaster base chance is estimated at 3% in level 81+ areas. All four Ruin tiers select guard families
   by seed. Six guards use special attacks, with dagger stacks inferred from the two Ruin clone strikes.
 - Generic 3.29 maps, first slice (2026-10-27): `MapKeyTierN` items serialize their MapKey component and `/item Map
@@ -215,10 +217,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Guild hideouts (`0x7b` `0x22` arg 1, `0x1f2`/`0x1f5` guild bit, `0x254` bit 15, `Hideout2`): offline verified.
 - Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
   and drop fully revealed Blueprints. Open caches stay open on re-entry.
-- Rogue Harbour has NPCs, stashes and Heist screens (0x34, 0x35, 0x36). Contract planning checks rogue job levels
-  and predicts the destination, introduction, entrance and goal. The wing layout and portals remain unavailable.
+- Rogue Harbour supports rogue recruitment, equipment, blueprint reveals and crew planning. Adiyah charges
+  once on entry. Faustus buys secured targets. The Catch unlocks the trinket slot in a Grand Heist.
+  A 3.29.3d party entered through the same portal, used rogue jobs and extracted with separate XP awards.
 - Tier 17 Marked for Death follows rare/unique kills; monster impales detonate on the fifth stack (checked offline).
-- Rogue Harbour: PlanningNPCs, 0x27c/0x164, 0x279/0x27d–0x27f planning ([21](../docs/protocol/21-hideouts.md)).
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
   and single payout ([boundaries](../docs/game/league-encounters.md#delirium-scarabs)).

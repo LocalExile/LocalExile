@@ -669,7 +669,10 @@ rogue row `0..8`). Player inventories: row `44` (`HeistContractMission`), rows `
 `55` (`HeistBlueprintMission`), and row `56` (`HeistStorage1`). Nine `Metadata/NPC/League/Heist/PlanningNPC` entities
 stand in `ops_1.arm` around the planning table with each rogue's `HeistNPCs.AOFile`. Their object type sets
 `BaseEvents.client_only` and `no_serialise`. The client creates them from the room. Rogue
-unlock league quest flags are `739..744` (`HeistNPCs.__col10`; `736` = `HeistVisitedHub`).
+unlock league flags are `739..744` (`HeistNPCs.__col10`). Flag 736 records a Harbour visit.
+A fresh roster starts with Karst, Tibbs and Isla. On entry to a paid regular contract, use
+`HeistNPCs.HeistNPCsKey` for the sponsor and `__col11` for the minimum area level (50).
+An accompanying recruit has no assigned job, fee, XP share or equipment effects.
 
 Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
 
@@ -693,6 +696,9 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
   and Markers on arrival after rechecking the wings, crew and slot. A partially spent Marker stack needs its
   id in both lists of `0x00bf` (remove and replace) or the old balance stays visible until the next area.
   Relist the extraction portal with `0x008f` after `0x01ef` or the client can hide it on entry.
+  For revealed wings the planner charges travel per distinct rogue, hiring per job and one Ring cut.
+  On Trial Run (seed 410868117), Karst’s plan cost seven Markers. The guest sees the same operation
+  and pays nothing. Contraband becomes safe on extraction. Each player can earn XP once per wing.
 - The `HeistPlugin` state (2373, factory `0x141d92b30`, reader `0x1424c0ff0`) starts with a little-endian seed,
   then single-byte generation format, contract row, objective row and wing count. Each wing uses the blueprint
   reader `0x1424c1bb0`. Per-rogue and area stats follow. A plan with zero wings fails in `0x141f44270`.
@@ -704,6 +710,9 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
 - `HeistContractRules` (row 107) needs S→C `0x02c9` subtype 1 with the local player's `u32 LE` entity id for
   job controls. Subtype 0 carries the current crew, again with little-endian entity ids (`0x14168e730`).
   A click on a job icon or the league hotkey sends C→S `0x027a` with the target's `u32 BE` id.
+  A hit on the working rogue can interrupt the job. Equipment can prevent the interruption.
+  Lockdown uses an estimated 22-second starting countdown. Opening a chest during the countdown
+  costs three seconds. Five job rows expose an Aplomb stat. The 25% lockdown penalty is inferred.
 - **HeistContract** item component (writer `0x1424ac540`, reader `0x1424ac770`): `u32 LE` seed,
   `u8` area level, `u8` `HeistObjectives` row, `u8` job count, `u8` NPC count, `jobCount × (u8 HeistJobs row, u8 level)`,
   `npcCount × u8 HeistNPCs row`. Smuggler's Caches, Expedition and Ultimatum save one eligible job and no crew.
