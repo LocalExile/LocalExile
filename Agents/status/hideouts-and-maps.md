@@ -193,11 +193,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   fields, and socketed voidstones emit `0x01a5` before `0x01a3` on entry (offline verified).
 - Atlas anomalies: a T16+ map (also Nightmare, Guardian, Vaal Temple) on a normal node in a Voidstone quadrant
   manifests that quadrant's anomalies, 5% each (our policy), open without an item at level 83 with the T16 tier
-  block. Entering removes a normal one for the run owner; River's End, Forgotten Shrine and Gambling District stay
+  block. Entering removes a normal anomaly for the run owner. River's End and Forgotten Shrine stay
   until their reward is taken (owner online). The Caravan Syndicate Hideout opened at level 83 in 3.29.3d after
   the Gateway retried a failed seed. Both clients saw the encounter clear after all 200 monsters, including distant
-  packs. Mansion still has no playable layout. Lockpick, Manor Foyer offers and Court of Chaos troves remain open;
-  see [maps](../docs/game/maps.md#atlas-anomalies).
+  packs. Mansion still has no playable layout. Manor Foyer offers and Court of Chaos troves remain open.
+  See [maps](../docs/game/maps.md#atlas-anomalies).
 - Vaal Temple Map: 10 extra Vaal Vessels (three normal guard packs each, no side-area boss), corrupted drops. The
   corruption implicits add one Exquisite Vessel with rolled `ChestSupporterVaal` mods and corrupt unique drops.
   See [21](../docs/protocol/21-hideouts.md).
@@ -299,6 +299,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Menagerie's Blood Altar crafts every 3.29 recipe of the game mode from the stored beasts (4 per recipe; extra
   results drop beside the altar), supports manual beast selection (`0x021f`) and Ctrl+click item take/place (`0x00ef`);
   the challenges panel's Bestiary book lists, names, releases and itemises them.
+  Both cave exits in Craiceann's Cove notify local gate listeners, including cosmetic pets. The second
+  exit still shares the first exit's destination pending the boss phase script.
   Selection weights, party capture chance, full-store replacement and Fumes placement retain local approximations
   ([encounter boundaries](../docs/game/league-encounters.md#bestiary-and-sulphite-scarab-boundaries)).
   Essence supports Vaal corruption, Adaptation transfers, low-life enrage, Decay, Toughness (damage-taken, not life),
@@ -338,7 +340,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Ventor's Strongbox in the Gambling District now shows its native unique model, price and remaining reopens.
   Live 3.29.3d checks covered re-entry after payment, a rejected payment, the fifth reward and a repeat click.
-  The Lockpick quick action is visible. Its free attempt still needs a verified input path.
+  Only the owner can use Lockpick. This free attempt spends all remaining opens, even on failure
+  (estimated 50% success chance). The anomaly stays on the Atlas until the box is spent.
 - Harbingers in maps (#1157): CoreLeagues spawning, invulnerable avatars with repeat-wave summoning
   (`skill_repeat_count`) and permyriad life loss on wave kills, Harbinger/King-helper/Empowered-Obelisk skills and
   auras (mortars, ball lightning, cold beam, warp flame, minion buffs, curse auras, obelisk damage-reduction and haste

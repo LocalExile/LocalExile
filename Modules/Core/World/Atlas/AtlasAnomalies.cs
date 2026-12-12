@@ -202,6 +202,7 @@ public static partial class AtlasAnomalies
         GameEvents.NpcOption.Add(owner, OnNpcOption);
         GameEvents.NpcDialogueClosing.Add(owner, ClearOfferWindow);
         GameEvents.PlayerLeaving.Add(owner, (player, _) => ClearOfferWindow(player));
+        GameEvents.Packet(WorldObjectQuickActionId).Add(owner, TryLockpick);
         GameEvents.Packet(InstanceNpcs.BuyId).Add(owner, HandleOfferBuy);
         GameEvents.Packet(InstanceNpcs.CtrlBuyId).Add(owner, HandleOfferCtrlBuy);
         GameEvents.MonsterKilled.Add(owner, kill => OnMonsterKilled(kill.Player));
@@ -269,7 +270,7 @@ public static partial class AtlasAnomalies
         // A new Anomaly never inherits the saved state of an earlier one.
         var stash = PersonalStashOf(player);
         stash.ChangeModuleData(OfferKey(anomaly.UnlockLqf), _ => "");
-        if (anomaly.AreaId == VentorsStrongboxArea) stash.ChangeModuleData(BoxKey, _ => "");
+        if (anomaly.AreaId == VentorsStrongboxArea) ResetVentorsBox(stash);
         var missing = toSet.Where(f => !player.Character.LeagueQuestFlags.Contains(f)).ToList();
         if (missing.Count > 0) await SetLeagueQuestFlags(player, missing, on: true);
         await PlayerOf(player).Tell($"Atlas Anomaly discovered: {anomaly.AreaName} ({anomaly.Id}) is now open on your Atlas.");
@@ -368,14 +369,14 @@ public static partial class AtlasAnomalies
             UsesAtlas = false,
             TierStats = true,
         };
-        request.Opening = new MapDevice.Opening(area, mods)
+        var content = new Dictionary<string, string>
         {
-            ContentData = new Dictionary<string, string>
-            {
-                ["atlas.anomalyLqf"] = anomaly.UnlockLqf.ToString(),
-                ["atlas.anomalyId"] = anomaly.Id,
-            },
+            ["atlas.anomalyLqf"] = anomaly.UnlockLqf.ToString(),
+            ["atlas.anomalyId"] = anomaly.Id,
         };
+        if (anomaly.AreaId == VentorsStrongboxArea && LoadBox(PersonalStashOf(request.Player)).Discovery is { } discovery)
+            content[BoxKey] = discovery;
+        request.Opening = new MapDevice.Opening(area, mods) { ContentData = content };
         request.ConsumeSlots = [];
         request.Reason = "";
         PersonalStashOf(request.Player).ChangeModuleData(SelectedTargetKey, _ => "");
@@ -476,7 +477,8 @@ public static partial class AtlasAnomalies
     static async Task OnPlayerEntered(Player player)
     {
         if (!_byAreaId.ContainsKey(player.Layout.Id) || player.Instance is not { } instance) return;
-        var state = Instances.GetOrCreateValue(instance);
+        var state = player.Layout.Id == VentorsStrongboxArea
+            ? VentorEncounter(player, instance) : Instances.GetOrCreateValue(instance);
         // Entering removes the Anomaly the device opened, for its owner (a guest or another way in never removes one), except
         // those with a reward still to take (consumed when it is taken).
         if (!state.EntryConsumed && MapDevice.ForInstance(player) is { } run && RunAnomalyLqf(player) is int runLqf)
@@ -556,18 +558,22 @@ public static partial class AtlasAnomalies
 
     static async Task<bool> OnObjectUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (player.Instance is not { } instance || !Instances.TryGetValue(instance, out var state)) return false;
+        if (player.Instance is not { } instance) return false;
+        if (player.Layout.Id == VentorsStrongboxArea)
+        {
+            var box = VentorEncounter(player, instance);
+            if (box.InteractiveObjectId == 0 || box.InteractiveObjectId != use.TargetId) return false;
+            if (!box.Cleared && await WorldOf(player).WalkUpTo(box.ObjX, box.ObjY, 4, requestedAt))
+                await OpenVentorsBox(player, box);
+            return true;
+        }
+        if (!Instances.TryGetValue(instance, out var state)) return false;
         if (state.InteractiveObjectId == 0 || use.TargetId != state.InteractiveObjectId || state.Cleared) return false;
 
         if (!TryBeginObjectWalk(player, requestedAt, state.ObjX, state.ObjY, 4, out var walk)) return true;
         var (action, now, _, _, arrive) = walk;
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action) || state.Cleared) return true;
-        if (state.ObjPath == VentorsStrongboxPath)
-        {
-            await OpenVentorsBox(player, state);
-            return true;
-        }
         state.Cleared = true;
 
         if (state.ObjPath == VaalSacrificeDevicePath && QuestObjectTypes.Find(VaalSacrificeDevicePath) is { } sacInfo)

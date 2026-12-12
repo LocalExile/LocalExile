@@ -174,12 +174,14 @@ Facts from poewiki (Atlas anomaly, Nameless Seer, Ipaatiki, Ventor's Strongbox);
   retry handles other failed random seeds.
 - An anomaly opens with no item at area level 83 with the T16 tier block (`MapArea.TierStats`), without the Atlas
   tree, fragments or scarabs. Content anomalies are combat only.
-- Entering a normal anomaly removes it for the run owner. River's End (Nameless Seer: one free unique of 3), Forgotten
-  Shrine (Ipaatiki: one free twice-corrupted unique of 3) and Gambling District stay until their reward is taken.
-- Ventor's Strongbox uses its unique model and modifiers. The label shows the owner's saved cost and remaining
-  reopens after each payment, even when a guest enters first.
-- Gambling District (Ventor's Strongbox): 250 Gold for the first open, x6 to x12 for each next, 5 opens; rewards are
-  Ventor's Gamble, a unique, a thread, 20 threads or an exceptional support gem. The Lockpick is not implemented.
+- Entering a normal anomaly removes it for the run owner. River's End (Nameless Seer: one free unique of 3) and Forgotten
+  Shrine (Ipaatiki: one free twice-corrupted unique of 3) stay until their reward is taken.
+- Gambling District stays open until Ventor's Strongbox is spent. The box uses its unique model and modifiers.
+  Its label shows the owner's saved price and remaining reopens after each payment, even when a guest enters first.
+  The first of five opens costs 250 Gold. Each subsequent open costs 6 to 12 times as much as the last.
+  Rewards include Ventor's Gamble, a unique, a thread, 20 threads or an exceptional support gem.
+  Only the run owner can use Lockpick (local policy). It spends all remaining opens without charging Gold, even
+  on failure. A success (estimated 50% chance) draws once from the paid reward pool.
 - Rewards need the run owner online with the anomaly open. Manor Foyer, Court of Chaos and Lake Islet keep the old
   simple reward.
 
