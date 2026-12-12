@@ -117,7 +117,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- Mao Kun: Fairgraves starts the crew and Fairgraves, Never Dying directly (8 Booty Chests / ghostly phase pending).
+- Mao Kun: Fairgraves starts the crew and eight Booty Chests. The first seven summon temporary ghosts.
+  The last summons guards and Fairgraves, Never Dying. Placement, timings and currency rolls are estimates.
 - An exploding barrel (Chests ModsKeys: ChestBarrelExplosion) hits the players within 12 cells with its BarrelExplosion
   fire damage 51 ms after it breaks; the radius is estimated from 3.30 captures (hit at 10 cells, missed at 15), and
   monsters are not hit (no capture explosion hit one). `BarrelBlast.cs`.
