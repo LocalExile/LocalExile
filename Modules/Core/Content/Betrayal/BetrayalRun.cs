@@ -13,7 +13,13 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     public enum Stage { Waiting, Fight, Defeated, Chosen, Done }
 
     /// <summary>What a timer does when it is due.</summary>
-    public enum Due { RemovePortal, RemoveSpawners, Shackles, Interrogate, Leave, Reward, Medallion, Cache, Unique, Currency, Map, Scarabs }
+    public enum Due
+    {
+        // Numeric values are part of the retained encounter. Keep the field timer
+        // range separate from rewards as new actions are added.
+        RemovePortal = 0, RemoveSpawners = 1, Shackles = 2, Interrogate = 3, Leave = 4,
+        Medallion = 6, Cache = 7, Unique = 8, Currency = 9, Map = 10, Scarabs = 11, Reward = 16,
+    }
 
     /// <summary>One frame at 30 a second.</summary>
     public const double FrameSeconds = 1.0 / 30;
@@ -56,7 +62,15 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
             stage = saved.Stage, clock = saved.Clock, Jun = saved.Jun, Portal = saved.Portal,
             Member = saved.Member, Choice = saved.Choice, ChoiceCell = saved.ChoiceCell, Cache = saved.Cache, Casts = saved.Casts ?? [], Research = saved.Research, Transport = saved.Transport,
         };
-        run.timers.AddRange(saved.Timers); run.Carts.AddRange(saved.Carts); run.Spawners.AddRange(saved.Spawners);
+        foreach (var (at, what) in saved.Timers)
+        {
+            // Older instances scheduled a generic item with 5 immediately after
+            // choosing. A combat timer must never award an item during the fight.
+            if ((int)what != 5) run.timers.Add((at, what));
+            else if (saved.Stage == Stage.Chosen) run.timers.Add((at, Due.Reward));
+        }
+        run.Carts.AddRange(saved.Carts);
+        run.Spawners.AddRange(saved.Spawners);
         return run;
     }
 
@@ -94,6 +108,19 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
         {
             if (stage != from || stage == Stage.Done) return false;
             stage = from + 1;
+            return true;
+        }
+    }
+
+    // Arm departure before the first network send. The owner may leave during
+    // dialogue and a party member may then drive the next world tick.
+    internal bool Choose(bool interrogate)
+    {
+        lock (gate)
+        {
+            if (!Advance(Stage.Defeated)) return false;
+            if (interrogate) After(InterrogateFrames, Due.Interrogate);
+            After(LeaveFrames, Due.Leave);
             return true;
         }
     }

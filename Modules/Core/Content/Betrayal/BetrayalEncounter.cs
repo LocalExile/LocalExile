@@ -354,9 +354,7 @@ public sealed partial class BetrayalEncounter
             return;
         }
         bool campaign = MapRunOf(player) == null;
-        if (complete)
-            await Investigation.Mark(player, Investigation.CompletedFlag(plan.Job),
-                campaign ? CampaignCompleteLeagueFlag : null);
+        if (complete) await Investigation.MarkField(player, plan.Job);
         if (campaign) return;
         string suffix = plan.Job switch
         {
@@ -882,7 +880,7 @@ public sealed partial class BetrayalEncounter
             {
                 // Another area already imprisoned or replaced this member. Retire the old
                 // interaction without paying out, advancing turns again or changing the new roster.
-                if (run.Advance(BetrayalRun.Stage.Defeated)) await Choose(player, live, Choice.Release);
+                if (run.Choose(interrogate: false)) await Choose(player, live, Choice.Release);
                 return true;
             }
             if (offer == null || !await Investigation.Show(player, board) || !Current(player)
@@ -919,7 +917,7 @@ public sealed partial class BetrayalEncounter
                 ? choice == Choice.ExecuteSafehouse && pending.Offer.Revision == board.Revision && board.Finish(raid)
                 : board.Apply(pending.Offer, choice, id => mods?.Get(id) ?? 0,
                     new Random(unchecked((int)player.Seed ^ pending.Offer.Row * 7919))))) return true;
-            if (run.Advance(BetrayalRun.Stage.Defeated))
+            if (run.Choose(choice == Choice.Interrogate))
             {
                 Console.WriteLine($"[betrayal] 0x0249 {run.Plan.Member.Id} {bytes[3]}/{bytes[4]} committed {choice}");
                 // The native choice pauses the area. Publish item creates on the first running frame, like the
@@ -948,11 +946,8 @@ public sealed partial class BetrayalEncounter
                         await defender.Gate.WaitAsync();
                         try
                         {
-                            if (defender.Run.Advance(BetrayalRun.Stage.Defeated))
-                            {
+                            if (defender.Run.Choose(interrogate: false))
                                 defender.Run.After(1, BetrayalRun.Due.Cache);
-                                defender.Run.After(BetrayalRun.LeaveFrames, BetrayalRun.Due.Leave);
-                            }
                         }
                         finally { Persist(player, defender); defender.Gate.Release(); }
                     }
@@ -988,7 +983,8 @@ public sealed partial class BetrayalEncounter
         run.Choice = 0;
         if (choice == Choice.Interrogate)
         {
-            if (!live.Reinforcement && plan.Job == Job.Fortification && !player.Character.LeagueQuestFlags.Contains(CampaignCompleteLeagueFlag))
+            if (!live.Reinforcement && plan.Job == Job.Fortification && MapRunOf(player) == null
+                && !player.Character.LeagueQuestFlags.Contains(CampaignCompleteLeagueFlag))
                 await Investigation.Mark(player, Investigation.FirstFortInterrogated);
             await SayMember(player, live, CueInterrogated, "interrogated");
         }
@@ -1001,8 +997,7 @@ public sealed partial class BetrayalEncounter
                 if (member != player)
                 {
                     if (plan.Raid != null) await Investigation.Mark(member, Investigation.LeaderIntelligence);
-                    else await Investigation.Mark(member, Investigation.CompletedFlag(plan.Job),
-                        MapRunOf(player) == null ? CampaignCompleteLeagueFlag : null);
+                    else await Investigation.MarkField(member, plan.Job);
                 }
                 if (ClientHasQuestFlag(member, ChoicesReadyFlag))
                     await SetQuestFlags(member, [ChoicesReadyFlag], on: false);
@@ -1010,8 +1005,6 @@ public sealed partial class BetrayalEncounter
                     await SetQuestFlags(member, [CompleteFlag]);
             }
         }
-        if (choice == Choice.Interrogate) run.After(BetrayalRun.InterrogateFrames, BetrayalRun.Due.Interrogate);
-        run.After(BetrayalRun.LeaveFrames, BetrayalRun.Due.Leave);
     }
 
     /// <summary>The mission ends: the member leaves the fight without dying (it is taken out of the area's monsters), and it,

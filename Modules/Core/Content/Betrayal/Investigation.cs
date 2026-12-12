@@ -102,9 +102,17 @@ internal static class Investigation
 
     internal static int CompletedFlag(Job job) => job switch
     {
-        Job.Fortification => BetrayalEncounter.CampaignCompleteLeagueFlag,
         Job.Transportation => 589, Job.Research => 590, Job.Intervention => 591, _ => 0,
     };
+
+    // QuestStates 1132–1133 require the campaign fort. The Ruthless variant
+    // (1134–1135, flag 989) accepts any Syndicate member in the desert.
+    internal static bool CampaignCredit(string area, bool map, bool ruthless, Job job) =>
+        !map && area is "2_9_3" or "2_9_5" && (job == Job.Fortification || ruthless);
+
+    internal static Task MarkField(Player p, Job job) => Mark(p, CompletedFlag(job),
+        CampaignCredit(p.Layout.Id, MapRunOf(p) != null, LeagueFor(p).HardMode, job)
+            ? BetrayalEncounter.CampaignCompleteLeagueFlag : null);
 
     internal static Task Mark(Player player, params int?[] flags)
     {
