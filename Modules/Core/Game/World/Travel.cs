@@ -1374,6 +1374,12 @@ public static partial class Game
             t.Done?.Invoke(new() { Ok = false, Error = "cannot change area while dead" });
             return;
         }
+        if (LeceHandshake.Refusal(player, t.Area) is { } modArea)
+        {
+            t.Done?.Invoke(new() { Ok = false, Error = modArea });
+            await PlayerOf(player).Tell(modArea);
+            return;
+        }
         foreach (var check in GameEvents.TravelRefusal.For(player))
             if (check(player, t) is { } refusal)
             {

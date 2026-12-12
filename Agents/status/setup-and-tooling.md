@@ -125,7 +125,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Live: a script saved into a running Gateway's `Mods/Binaries/` loaded, and a broken edit reported its line.
   New areas: `mod.json` `"areas"` copies a game area under its own id, name and HASH16 into the level generator's
   WorldAreas and client.db, and a mod's `files/` is read before `data/game-files.zip` (`DatAppend`, `ModAreaRows`); the
-  client gets the same row from the mod's LECE datpatch ([modding](../docs/dev/modding.md), "New areas").
+  client gets the same row from the mod's LECE datpatch ([modding](../docs/dev/modding.md), "New areas"). Travel there
+  needs a LECE client whose handshake `areaRowsDigest` matches (`LeceHandshake`); others are refused in chat.
   Settings: a mod's or module's `settings.json` declares what can be tuned (ten types, defaults, limits); the user's values
   are in `data/mods/` and `data/modules/`, checked, and a change reloads it ([modding](../docs/dev/modding.md), "Settings").
   A user's modules per league are added and removed in `data/league-modules.json`, over the leagues' own lists.

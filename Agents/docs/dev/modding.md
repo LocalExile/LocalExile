@@ -90,6 +90,20 @@ Mods/Binaries/<id>/
   start only: a reload or `/mod_enable` takes effect after a restart. Turned off, a mod's areas leave client.db at the
   next start (`mod_areas` records what was applied); while client SQL updates are pending they are taken out first and
   put back after, so the game's rows keep their numbers.
+- Only a client with the same rows travels there. A LECE client sends `areaRowsDigest` in its handshake (ruleset
+  `0xA0`, `__host`/`ClientHandshake`), a SHA-256 over its appended `WorldAreas` rows: row index, `Id`, `HASH16`, the
+  copied area's `Id` and the overrides (names lower-cased and sorted; `ModAreaDigest`, the same text as LECE's
+  `AreaRowsDigest`). With mod areas on, the Gateway (`LeceHandshake`) answers each handshake with a `ServerHandshake`
+  carrying its own digest, and `ChangeArea` refuses a mod area to a connection whose last handshake carried a
+  different `areaRowsDigest` or none: "your client does not have the mod area X (LECE mod package missing or
+  different)". A connection that has sent no handshake, a stock client or a LECE client just after an area change
+  (each area change is a new connection; its handshake arrives well under a second later), hears "your client has
+  not confirmed the mod area X yet: try again in a moment (needs the LECE mod package)". Other mod content (items,
+  stats) does not count. The handshake still reaches the mods' ruleset handlers. Without mod areas the handshake is
+  left unanswered, as before. Not covered: a character logged out in a mod area logs back in there before its
+  handshake arrives, and only a handshake sent on the host ruleset in one frame counts (a client on LECE's chat
+  fallback transport, or one whose handshake is split into `NMCK` chunks, is treated as having sent none; a shipped
+  LECE client always uses the host ruleset, and its handshake needs a second frame only at about 430 mods).
 - Not copied: `area_topology_nodes` and `area_transition_connection_status` (nothing reads them yet), and no game area
   gets an exit to the new one: it is reached by `/goto` or a mod's own portal.
 - A file in `files/` takes the pack's place, and a new path (a mod's own `.arm`, `.tgr`, ...) is read as well; the
