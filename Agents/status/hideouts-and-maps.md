@@ -218,7 +218,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
   and drop fully revealed Blueprints. Open caches stay open on re-entry.
 - Rogue Harbour has NPCs, stashes and Heist screens (0x34, 0x35, 0x36). Contract planning checks rogue job levels
-  and predicts the destination, introduction, entrance and goal. A signed contract opens the mission portal.
+  and predicts the destination, introduction, entrance and goal. A signed contract opens the mission portal, which
+  leads back into the same heist until a new signing, a death there, the instance's end or leaving with the target.
 - Rogue Harbour: NPCs and stashes at the room's cells; Heist screens open (0x34–0x36); a Rogue's Marker opens a portal;
   both Gondoliers are its waypoint (World panel on click; waypoint arrivals land at the north one).
 - Tier 17 Marked for Death follows rare/unique kills; monster impales detonate on the fifth stack (checked offline).
