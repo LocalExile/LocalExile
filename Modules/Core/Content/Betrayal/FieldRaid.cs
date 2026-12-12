@@ -30,10 +30,28 @@ internal static partial class Safehouses
         return [.. gates];
     }
 
-    static Task ListField(Player p, Field field, ushort area) =>
-        Send(p, InstanceMapDevice.Portals(0, [.. field.Gates.Select(g => new InstanceMapDevice.Portal(
-            g.Id, area, field.Owner, Variation: PortalVariationForOwner(p, field.Owner, g.Id)))]),
-            $"0x008f {field.Raid.Job} field raid, {field.Gates.Length} portals to 0x{area:x4}");
+    // The board reply can precede the lockstep frame that creates the portal objects. List them
+    // after that frame and repeat for late clients, using only the entrances still available.
+    static void ListField(Player p, Field field, ushort area)
+    {
+        var instance = p.Instance;
+        _ = AreaFrames.Start(async () =>
+        {
+            try
+            {
+                foreach (int delay in new[] { MapPortalListMs, MapPortalRelistMs })
+                {
+                    await AreaDelay(p, delay / 1000.0);
+                    if (p.Closed || p.LeavingArea || p.Instance != instance || FieldOf(p) is not { } active
+                        || active.Raid.Token != field.Raid.Token || active.Gates.Length == 0) return;
+                    await Send(p, InstanceMapDevice.Portals(0, [.. active.Gates.Select(g => new InstanceMapDevice.Portal(
+                        g.Id, area, active.Owner, Variation: PortalVariationForOwner(p, active.Owner, g.Id)))]),
+                        $"0x008f {active.Raid.Job} field raid, {active.Gates.Length} portals to 0x{area:x4}");
+                }
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        });
+    }
 
     static async Task<bool> OpenField(Player p, Raid raid, ushort area, Gate[] positions)
     {
@@ -46,7 +64,7 @@ internal static partial class Safehouses
             await SendWorldCreate(p, g.Id, () => BetrayalWire.Create(g.Id, MapPortalObject.MetadataPath, obj.Blob()),
                 $"0x02bb {raid.Job} portal at ({g.X}, {g.Y})", wake: true, awaitBirth: false);
         }
-        foreach (var peer in p.Instance.PlayersExcept(p.Id).Prepend(p).Where(c => !c.Closed && !c.LeavingArea)) await ListField(peer, field, area);
+        foreach (var peer in p.Instance.PlayersExcept(p.Id).Prepend(p).Where(c => !c.Closed && !c.LeavingArea)) ListField(peer, field, area);
         return true;
     }
 
@@ -55,13 +73,7 @@ internal static partial class Safehouses
         if (FieldOf(p) is { } field && Area(field.Raid.Job) is { } area)
         {
             await ClearSpent(p);
-            if (field.Gates.Length > 0) await ListField(p, field, area.Hash16);
-        }
-        else if (Current(p) != null && MapRunOf(p) is { ReturnTo: { } origin } run && MapDevices.IsMapArea(origin.Area))
-        {
-            var at = p.Layout.Near((p.Layout.SpawnX + 6, p.Layout.SpawnY));
-            await SpawnCustomPortal(p, at.X, at.Y, origin.Area, new(TargetInstance: origin.Instance,
-                NewInstance: false, ArriveAt: (origin.X, origin.Y), Owner: run.Owner));
+            if (field.Gates.Length > 0) ListField(p, field, area.Hash16);
         }
     }
 

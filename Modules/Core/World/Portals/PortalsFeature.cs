@@ -52,10 +52,17 @@ static class PortalsFeature
         AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash)
         && (origin is null || !MapDevices.IsMapArea(origin.Area));
 
-    static MapDevice.Origin? MapReturnOrigin(Player player) =>
-        MapDevice.ForInstance(player) is { } map && (map.ReturnTo ?? map.Entrance) is { } origin
-        && !IsCampaignVaalSideArea(player, origin)
-            ? origin : null;
+    static MapDevice.Origin? MapReturnOrigin(Player player)
+    {
+        var map = MapDevice.ForInstance(player);
+        var origin = map?.ReturnTo ?? map?.Entrance;
+        // A map opened from inside another map can have its own run without owning the hideout
+        // device. Route its existing return portal to the parent, including the expiry fallback.
+        if (origin == null && MapDevices.IsMapArea(player.Layout.Hash)
+            && global::Game.MapRunOf(player)?.ReturnTo is { } parent && MapDevices.IsMapArea(parent.Area))
+            origin = parent;
+        return IsCampaignVaalSideArea(player, origin) ? null : origin;
+    }
 
     // A click on a portal back: at its cell by the device, in the instance the portal was opened from while that instance
     // is live, else in a new one of the area when it is gone (a hideout is always seed 1, so the cell is the same, and the
@@ -431,7 +438,7 @@ static class PortalsFeature
             return;
         }
         ushort town = returnToTown ?? player.ReturnPortalTo;
-        if (MapDevice.ForInstance(player) is { } map && MapReturnOrigin(player) is { } origin)
+        if (MapReturnOrigin(player) is { } origin)
         {
             // Any origin's instance expires while the player is in the map (six minutes after it stood empty), and Auth
             // refuses a transfer to an instance it no longer has: the portal would then do nothing. A town or a hideout is
@@ -447,7 +454,7 @@ static class PortalsFeature
             }
             // A guest goes back to the run owner's hideout, not to one of its own: once that instance is gone Auth keys a
             // personal area on InstanceOwner (EnterPersonal), and without it the guest got a hideout of its own.
-            string? owner = HideoutCatalog.ByArea(origin.Area) is not null && !player.Character.Ssf ? map.Owner : null;
+            string? owner = HideoutCatalog.ByArea(origin.Area) is not null && !player.Character.Ssf ? global::Game.MapOwnerOf(player) : null;
             await ChangeArea(player, ReturnTransfer(origin, gone, owner) with { TransitionType = InstanceTransfer.TransitionMapPortal },
                 gone ? "return to the map device: its instance is gone, a new one" : "return to the map device");
         }
