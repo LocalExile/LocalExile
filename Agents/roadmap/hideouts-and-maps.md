@@ -32,8 +32,8 @@ bench.
 
 Compare successor tie breaks, offer rates, dealer prices and stock, trap frequencies and timed
 crafting budgets with retail observations. Check the per-rank supplies for Haku, Cameria and the
-ten Ruthless Research gambles. Compare cart escape routes, Research loss thresholds, fort reinforcement
-frequency and the spread of member mortar shots against recordings.
+ten Ruthless Research gambles. Compare cart escape routes, Research loss thresholds, healing target selection,
+guard wave frequency and the spread of member mortar shots against recordings.
 Verify guest-first entry and owner re-entry live.
 Calibrate Catarina's waves, rune charge time and staff and pillar attacks.
 

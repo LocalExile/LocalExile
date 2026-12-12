@@ -382,7 +382,9 @@ a non-leader can move from a division with several members. Succession, the 40% 
 base, relationship weights and choice frequencies are server estimates.
 
 The first Act 9 encounter in the Vastiri Desert or Foothills requests a fort (area stat 8609 = -1).
-Fort walls and turrets occupy room points. Siege guards use the room's interior and exterior spawn markers.
+Fort walls, healing totems and turrets occupy room points. Siege guards use the room's interior
+and exterior spawn markers. The totems grant BetrayalHealingBeam's 225% life regeneration per
+minute after a one-second cast. The nearest available totem supports one member at a time.
 Intervention fails when the owner dies. Research pairs the evidence and scientist markers in each room.
 A surviving scientist destroys its evidence after four damage stages. Transportation follows walkable
 ground from the three cart positions. In cramped areas without a route the carts stay put.
@@ -409,8 +411,10 @@ spends the intelligence once. Each division has its own claim, so opening a seco
 keeps the first raid playable. A later leadership change leaves the opening roster intact for this raid
 and spares the successor on completion. Reopening the same division supersedes its previous claim.
 Caravan uses seed 3 instead of 1 (client and server tile hash 2924078193).
-The generated arena is behind a local transition. A member without a placed reward room gets a chest in the
-loot hall. The client opens a safehouse craft with window 0x23 (object, inventory, BYOCrafting row) and
+The generated arena is behind a local transition. Jun waits at the entrance. The caravan and lab
+have fixed escorts and scientists. The shore triggers and siege spawners each call one guard pack.
+The wave limit, 55-cell activation range and pack selection are estimates.
+A member without a placed reward room gets a chest in the loot hall. The client opens a safehouse craft with window 0x23 (object, inventory, BYOCrafting row) and
 submits 0x0259 with the object id. Match the action to the division's current reward before offering a craft.
 In 3.29.3d the timed craft window (0x007b kind 0x24 at `0x14216aa0f`) takes object id,
 CraftingSpreeType row plus one, input inventory and milliseconds. The trapped stash (kind 0x25)

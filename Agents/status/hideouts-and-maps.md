@@ -348,7 +348,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Incursions have per-instance past rooms and portals, one architect choice per room and Time Dilation.
   A Stone of Passage opens a selected connection and removes its door. The present-day temple is pending.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
-  The first Act 9 mission requests a guarded fort. Players can lose a mission to a cart escape,
+  Act 9 requests a fort with siege guards, turrets and healing totems. Missions can fail through cart escape,
   destroyed evidence or assassination. Jun's Investigation handles all 25 choice actions, including
   reserve replacements, prison releases and changes to division ranks and rivalries.
   All four safehouses have leader fights, member rewards and Ruthless variants.
