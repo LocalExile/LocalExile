@@ -677,7 +677,9 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
   `9 × 4 × u32 BE` rogue job XP (`+0x04..+0x93`), then trailing reveals in wire order `u8 whakano` (`+0x01`),
   `u8 niles` (`+0x03`), `u8 gianna` (`+0x02`).
 - **S→C `0x023b`** (case `0xb2`, reader `0x141fa3f70`, 5 B): `u8 wingIndex`, `u8 roomTarget` (`0xff` wing, `0xfe`
-  escape route, else room index), `u8 revealerRow`.
+  entire wing, else room index including escape routes), `u8 revealerRow`. The two wing buttons call
+  `0x1404a18b0` with 0 or 1. The second uses `0x141eb1ed0` to sum each remaining reveal in order.
+  `0x141eb1800` seeds the Marker price with the blueprint seed, wing and room index (255 for the wing).
 - **S→C `0x0164`** (case `0x6b`, reader `0x1421aeb30`, 7 B): `u32 BE value`, `u8 kind`. Kind `2` fires instance
   `+0x4ff8` → PC HUD `+0xce8` (`0x140dcc7b0`) → `0x1404c38d0` (Heist alert bar float clamped to `[0, 1]`). Lockdown
   countdown uses S→C `0x0163` with `timerType == 8` (`0x1404c3ad0`; [30](30-hud-signals-and-timers.md) §2).
