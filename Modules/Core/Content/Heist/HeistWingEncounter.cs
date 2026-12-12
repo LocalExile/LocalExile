@@ -8,7 +8,7 @@ using GameServer.Data.Terrain.Generation;
 
 namespace GameServer.Modules.Heist;
 
-sealed class HeistWingEncounter(HeistMissionController missions)
+sealed class HeistWingEncounter(HeistMissionController missions, byte contractRules)
 {
     sealed record Display(string Type, string? Model, IReadOnlyList<string> Components, StateMachineData Machine, int Kind, int Weight);
     sealed record Case(uint Id, int X, int Y, Display Display, string Reward, int Job, int Index, Item? Target, string Key);
@@ -79,9 +79,9 @@ sealed class HeistWingEncounter(HeistMissionController missions)
         return Match(kind) ?? Match("Generic");
     }
 
-    public static void Register(IModuleContext module, HeistMissionController missions)
+    public static void Register(IModuleContext module, HeistMissionController missions, byte contractRules)
     {
-        var encounter = new HeistWingEncounter(missions);
+        var encounter = new HeistWingEncounter(missions, contractRules);
         string id = module.Manifest.Id;
         GameEvents.PlayerEntered.Add(id, encounter.Enter);
         GameEvents.LocalGateUsed.Add(id, encounter.Enter);
@@ -121,12 +121,22 @@ sealed class HeistWingEncounter(HeistMissionController missions)
         await missions.OnPlayerEntered(p);
         if (HeistTrip.WingAt(p) is not { } plan)
         {
+            await PlayerOf(p).Send(InstanceHeist.ContractCrew(contractRules, []), "Heist entrance crew cleared");
             if (!await HeistExtraction.Collect(p, run))
                 await PlayerOf(p).Tell("Make room in your inventory, then use the exit portal to collect your reward.");
             return;
         }
         if (plan.Quest is not null) await HeistQuest.Enter(p, plan);
+        var instance = p.Instance;
         await Activate(p, plan);
+        if (p.Closed || p.LeavingArea || p.Instance != instance) return;
+        // The hired NPC is one companion even when the blueprint assigns several jobs.
+        var crew = plan.Wing.Jobs.Select((job, slot) => (job.Row, Npc: plan.Wing.Crew[slot]))
+            .GroupBy(j => j.Npc)
+            .Select(g => new InstanceHeist.Companion(HeistWingGuards.CompanionId(p, plan, g.Key),
+                g.Key, 1, g.Select(j => j.Row).Distinct().ToArray()))
+            .Where(c => c.EntityId != 0).ToArray();
+        await PlayerOf(p).Send(InstanceHeist.ContractCrew(contractRules, crew), $"Heist wing {plan.WingIndex} crew ({crew.Length})");
     }
 
     async Task Activate(Player p, HeistContractPlan plan)

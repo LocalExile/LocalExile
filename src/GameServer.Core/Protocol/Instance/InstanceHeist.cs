@@ -50,6 +50,28 @@ public static class InstanceHeist
     /// <summary><c>S→C 0x0164</c> kind byte routing to the Heist alert bar (<c>instance +0x4ff8</c> → PC HUD <c>+0xce8</c>).</summary>
     public const byte AlertBarKind = 2;
 
+    public readonly record struct Companion(uint EntityId, byte Npc, byte State, byte[] Jobs);
+
+    /// <summary>HeistContractRules subtype 0 (reader 0x14168e730). The ruleset payload
+    /// uses native little-endian ids inside the big-endian 0x02c9 envelope.</summary>
+    public static byte[] ContractCrew(byte row, IReadOnlyList<Companion> companions)
+    {
+        byte[] payload = new byte[2 + companions.Sum(c => 7 + c.Jobs.Length)];
+        payload[1] = checked((byte)companions.Count);
+        int pos = 2;
+        foreach (var c in companions)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(pos), c.EntityId);
+            pos += 4;
+            payload[pos++] = c.Npc;
+            payload[pos++] = checked((byte)c.Jobs.Length);
+            payload[pos++] = c.State;
+            c.Jobs.CopyTo(payload, pos);
+            pos += c.Jobs.Length;
+        }
+        return InstanceRulesets.Data(row, payload);
+    }
+
     /// <summary>Clicking the world job icon or pressing the league hotkey sends 0x027a + the target's u32 id.</summary>
     public static bool TryReadBeginJob(ReadOnlySpan<byte> packet, out uint target)
     {
