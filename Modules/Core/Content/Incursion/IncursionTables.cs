@@ -91,9 +91,11 @@ public static class IncursionTables
     static ushort? _pluginId;
     public static ushort? TemplePluginId { get; private set; }
     static Dictionary<int, MapDevice.MapArea> _temples = [];
-    static Dictionary<ushort, int[]> _roomMods = [];
+    static Dictionary<ushort, (int[] Normal, int[] Ruthless)> _roomMods = [];
 
-    public static int[]? RoomMods(ushort hash) => _roomMods.GetValueOrDefault(hash);
+    public static int[]? RoomMods(ushort hash) => RoomMods(hash, false);
+    internal static int[]? RoomMods(ushort hash, bool hardMode) =>
+        _roomMods.TryGetValue(hash, out var rows) ? hardMode ? rows.Ruthless : rows.Normal : null;
     public static MapDevice.MapArea? TempleArea(int level) => BracketFor(level) is { } bracket
         && _temples.TryGetValue(bracket.MinLevel, out var area) ? area with { Level = level } : null;
 
@@ -133,7 +135,12 @@ public static class IncursionTables
                 && room.TextOrNull("PresentARMFile") is { Length: > 0 }
                 && room.TextOrNull("Id") is { } name and not ("EntranceRoom" or "Boss")
                 && !name.StartsWith("TEMPLATE", StringComparison.Ordinal))
-                _roomMods.TryAdd((ushort)hash, [.. room.Ints("Mods")]);
+            {
+                // Infer the Ruthless pool from the paired description (__col19). For example, Breach II
+                // loses the speed bonus and the empty list in __col20 removes that mod altogether.
+                var normal = room.Ints("Mods");
+                _roomMods.TryAdd((ushort)hash, (normal, room.IsNull("__col20") ? normal : room.Ints("__col20")));
+            }
         var areas = new Dictionary<ushort, string>();
         var world = ClientTables.TableOrEmpty("WorldAreas");
         foreach (var r in world)

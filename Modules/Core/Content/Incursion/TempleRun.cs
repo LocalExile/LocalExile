@@ -25,12 +25,14 @@ static class TempleRun
     }
 
     // IncursionRooms.Mods has fixed values. Apply each room once as unscaled implicit area stats.
-    static MapMods Mods(IncursionTempleData plan, MapMods source)
+    static MapMods Mods(Player player, IncursionTempleData plan, MapMods source)
     {
+        bool hardMode = LeagueFor(player).HardMode;
+        var mods = ItemsFor(player).Mods;
         var stats = new Dictionary<uint, int>(source.Stats);
         foreach (ushort hash in plan.Rooms)
-            foreach (int row in IncursionTables.RoomMods(hash)!)
-                if (Items.Mods.Row(row) is { } mod)
+            foreach (int row in IncursionTables.RoomMods(hash, hardMode)!)
+                if (mods.Row(row) is { } mod)
                     foreach (var stat in mod.Stats)
                         if (stat.Min != 0) stats[stat.Id] = stats.GetValueOrDefault(stat.Id) + stat.Min;
         return new MapMods(stats) { Implicit = stats };
@@ -49,7 +51,7 @@ static class TempleRun
         }
         var content = opening.ContentData?.ToDictionary() ?? [];
         content[ContentKey] = JsonSerializer.Serialize(data);
-        request.Opening = opening with { Area = area, Mods = Mods(data, opening.Mods), ContentData = content };
+        request.Opening = opening with { Area = area, Mods = Mods(request.Player, data, opening.Mods), ContentData = content };
         return true;
     }
 
@@ -101,7 +103,7 @@ static class TempleRun
         if (!itemise)
         {
             var content = new Dictionary<string, string> { [ContentKey] = JsonSerializer.Serialize(data) };
-            var mods = Mods(data, MapMods.None);
+            var mods = Mods(player, data, MapMods.None);
             await world.NpcClose("Alva opens the Temple of Atzoatl");
             // Use the device's shared portals in a hideout or the Karui Shores. An existing map keeps its portals.
             if (MapDevice.OpenPortalsFromDevice is { } open && MapDeviceHere(player) is { Campaign: false }

@@ -353,8 +353,9 @@ static class TempleRewards
         int level = run.Area.Level;
         if (Omnitect.IsArchitect(roll.Monster.VarietyId))
         {
-            // All three sacrifice rooms promise Ahuana's extra unique (IncursionRooms 14/36/58).
+            // Only the normal descriptions of the three sacrifice rooms promise Ahuana's extra unique.
             if (roll.Monster.VarietyId == "Metadata/Monsters/VaalArchitect/TempleVaalArchitect2_"
+                && !LeagueFor(roll.Player).HardMode
                 && DropsFor(roll.Player).UniqueDrop(level, AreaRng(roll.Player)) is { } unique)
                 roll.Made.Add(unique.Item);
             if (run.Mods.Get(Stat.MapArchitectsDropsAdditionalMapCurrency) > 0

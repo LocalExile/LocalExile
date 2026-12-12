@@ -385,12 +385,16 @@ on cursed treasure. Base item counts and the contents of each themed pool remain
 Room Vial weights at tier III total 9932. The Omnitect makes one estimated roll out of 10,000
 in addition to the world boss pool. Both respect each Vial's minimum drop level.
 The Breach room places one Unstable Breach per tier, with 10% and 20% faster time at tiers II and III.
-Ahuana drops an additional unique at every sacrifice tier.
+Ahuana drops an additional unique at every sacrifice tier outside Ruthless.
+In Ruthless the alternate room descriptions in `IncursionRooms.__col19` match the modifiers in
+`__col20`. An empty alternate list removes the normal bonuses, including faster Breaches.
+Both Alva and the map device apply the league’s mod values.
 
 The Temple seed selects one of seven Tempests from the room weights. Player and monster durations
 use the two millisecond fields in `ExplodingStormBuffs` in that order, an inference.
-Spirits at room markers supplement the roaming count. Sadist's Den uses two possessions per
-architect and Omnitect as an estimate. The green egg clusters use the same caustic effect as
+Spirits at room markers supplement the roaming count. The three Torment tiers add 5/5/5 roaming
+spirits normally and 3/5/0 in Ruthless. Sadist's Den grants one possession per architect and
+Omnitect in Ruthless. Its normal description says several, estimated at two. The green egg clusters use the same caustic effect as
 the two linked clusters. Distant spike waves and darts keep their clocks while offscreen.
 
 The Locus of Corruption and Doryani's Institute each give the map owner one use.
