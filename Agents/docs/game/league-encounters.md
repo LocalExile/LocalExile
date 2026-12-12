@@ -369,27 +369,38 @@ BetrayalChoiceActions 0–23 cover field choices. Removing a member brings in a 
 the 14 slots. The character's first board imports
 `Betrayal.ranks.v1`. Unassigned prisoners from that save lack a division and earn no retroactive intelligence.
 
-The client calculates intelligence from rank, leadership and the area's intelligence modifier. Interrogation lasts
-three subsequent encounters. The oldest prisoner leaves when all slots are occupied. The 40% reinforcement base,
-relationship weights, choice frequencies and replacement leader order are server estimates. Jun's tutorial flag
-comes from her Investigation dialogue. The campaign tracker checks a different flag, 588 (QuestStates 1129).
-Janus's reveal, full intelligence, a safehouse clear and entering the
-Mastermind area stand in for the unverified timings of her Janus, safehouse, Catarina and Syndicate Leader gossip.
+The 3.29.3d choice text at `0x1424b7550` uses the partner's division for Befriend and Steal Intelligence.
+Stealing uses the partner's rank without a leader bonus. Free Prisoners pays the remaining turns to
+each division. Interrogation lasts three subsequent encounters. A fourth prisoner displaces the oldest.
+The initial leaders come from `BetrayalTargets`. Vacancies go to a free member of highest rank, or a
+free unassigned recruit if an empty division has full intelligence. Succession, the 40% reinforcement
+base, relationship weights and choice frequencies are server estimates.
+
+Members kneel instead of dying. Reward them once at that transition, sharing experience with nearby players.
+League quest flags 537–587 record each member and rank. Flags 588–591 record Fortification, Transportation,
+Research and Intervention respectively. The campaign tracker checks 588 (QuestStates 1129) even for a
+substitute encounter. Jun's tutorial conversation sets 592 and her vault dialogue sets 595.
+Gossip uses seeing Janus (594), full intelligence (597), a safehouse clear (596) and entering the
+Mastermind area (593). Execution sets DefeatedCatarina (536).
 
 A full division opens six portals through Jun and the owner's idle hideout Map Device. After a map encounter
 the owner can also open them near Jun. The map keeps its own portals and the party shares the raid's six
 entries. The first successful transfer fixes the instance for later entries. Executing its leader
 spends the intelligence once. Each division has its own claim, so opening a second division
-keeps the first raid playable. Reopening the same division supersedes its previous claim.
+keeps the first raid playable. A later leadership change leaves the opening roster intact for this raid
+and spares the successor on completion. Reopening the same division supersedes its previous claim.
 Caravan uses seed 3 instead of 1 (client and server tile hash 2924078193).
 The generated arena is behind a local transition. A member without a placed reward room gets a chest in the
 loot hall. The client opens a safehouse craft with window 0x23 (object, inventory, BYOCrafting row) and
 submits 0x0259 with the object id. Match the action to the division's current reward before offering a craft.
-Cadiro's Research offers survive a closed window and allow one purchase per raid. Stock, gold prices, chest
-quantities and reward weights are estimates. The reward descriptions identify trapped chests but omit
-the trap distribution. A cache triggers one division guard wave or one ordinary chest spell (Ice Nova,
-explosion, freeze or ignite). The statue uses the skill's four-second lifetime and three-second petrification
-with the player statue's estimated three half-second pulses. Ruthless uses the second reward column.
+Cadiro's Research offers use the three NPCShopSets tiers. The raid preserves stock and price until
+a successful purchase triggers his trade-complete dialogue. The stock size and rank multiplier on
+GoldPriceFromItemLevel are server tuning. Scarabs use family weights and Ruthless eligibility.
+Some Research rewards use consumables, including Chance and Ancient Orbs for Vorici and Riker.
+Chest quantities and the split between traps and guards are estimates. A trapped cache can summon
+division guards, freeze, ignite, explode, curse or cast Ice Nova, Firestorm, Lightning Storm or Caustic Cloud.
+The statue uses the skill's four-second lifetime and three-second petrification with
+the player statue's estimated three half-second pulses. Ruthless uses the second reward column.
 In a live Fortification raid (seed 403595024) Vagan's statue petrified the player for three seconds.
 His stash froze the player and dropped three Enshrouded uniques. Leo's and Guff's stashes cast Ice Nova.
 
