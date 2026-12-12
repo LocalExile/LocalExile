@@ -1,5 +1,6 @@
 using System.Text.Json;
 using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 using static GameServer.Modules.Betrayal.BetrayalTables;
 
@@ -63,37 +64,88 @@ internal static class Safehouses
         if (await open(player, area, MapMods.None, data, MapDevice.PortalCount) is null)
             await user.Tell("Unable to open Safehouse portals.");
         else
-            await user.Tell("Safehouse rewards drop beside the defeated members. Special crafting rooms are unavailable.");
+            await user.Tell("Defeat the Safehouse leader to unlock the reward chests.");
         return true;
     }
 
     internal static Raid? Current(Player player) =>
         MapRunOf(player)?.ContentData?.GetValueOrDefault(Key) is { } text ? JsonSerializer.Deserialize<Raid>(text) : null;
 
-    // Select a reachable arena. Every defender starts when the party approaches the same spot.
+    // The local AreaTransition leads to a disconnected arena. Test reachability from its destination.
     internal static List<BetrayalEncounter.Live> Place(AreaPopulated area, Raid raid, Random rng)
     {
-        var player = area.Player;
-        var layout = player.Layout;
+        var layout = area.Player.Layout;
+        if (layout.Level is { } level && level.RoomObjects.FirstOrDefault(o =>
+                o.Type == "Metadata/Terrain/Leagues/Betrayal/Objects/BetrayalSafehouseController") is { } controller
+            && level.Exits.FirstOrDefault(e => e.Enabled && e.Target is { } cell
+                && double.Hypot(controller.X - cell.X, controller.Y - cell.Y) < 200)?.Target is { } arrival
+            && Plan(layout, raid, area.Level, rng, arrival, (controller.X, controller.Y)) is { Count: > 0 } defenders)
+            return defenders;
+        var spawn = (X: layout.SpawnX, Y: layout.SpawnY);
+        var spot = AreaPopulation.EncounterSpot(area, area.Taken, rng) ?? spawn;
+        var fallback = Plan(layout, raid, area.Level, rng, spawn, spot);
+        return fallback.Count > 0 ? fallback : Plan(layout, raid, area.Level, rng, spawn, spawn);
+    }
+
+    internal static List<BetrayalEncounter.Live> Plan(AreaLayout layout, Raid raid, byte level, Random rng,
+        (int X, int Y) arrival, (int X, int Y) target)
+    {
         if (layout.Walkable is not { } walkable) return [];
-        var reachable = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
-        var spot = (X: layout.SpawnX, Y: layout.SpawnY);
-        for (int i = 0; i < 12; i++)
-        {
-            if (AreaPopulation.EncounterSpot(area, area.Taken, rng) is not { } cell) break;
-            if (reachable != null && !reachable[cell.Y * layout.GridW + cell.X]) continue;
-            spot = cell;
-            break;
-        }
+        var reachable = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, layout.Near(arrival));
+        bool Floor(int x, int y) => (uint)x < layout.GridW && (uint)y < layout.GridH
+            && (reachable == null || reachable[y * layout.GridW + x]) && layout.WalkableFor(x, y, 1);
+        if (BetrayalPlan.Snap(Floor, target, 25) is not { } spot) return [];
         var result = new List<BetrayalEncounter.Live>();
+        var rooms = layout.Level?.Rooms;
+        var halls = rooms?.Where(r => r.Path.Contains("/Arena/Rooms/loothallway", StringComparison.OrdinalIgnoreCase)).ToArray() ?? [];
+        var used = new List<(int X, int Y)>();
+        bool Free(int x, int y) => Floor(x, y) && used.All(t => double.Hypot(t.X - x, t.Y - y) >= 10);
         foreach (var member in raid.Members)
         {
-            var cell = layout.Near((spot.X + rng.Next(-12, 13), spot.Y + rng.Next(-12, 13)));
-            if (reachable != null && !reachable[cell.Y * layout.GridW + cell.X]) cell = spot;
+            var cell = BetrayalPlan.Snap(Floor, (spot.X + rng.Next(-12, 13), spot.Y + rng.Next(-12, 13)), 10) ?? spot;
+            // Some layouts contain only the loot hallways. Spread the caches across those instead.
+            var room = rooms?.FirstOrDefault(r => r.Path.Equals(member.RewardRoom, StringComparison.OrdinalIgnoreCase))
+                ?? (halls.Length > 0 ? halls[result.Count % halls.Length] : null);
+            var centre = room == null ? cell : (room.X + room.Width / 2, room.Y + room.Height / 2);
+            var reward = BetrayalPlan.Snap(Free, centre, 40) ?? BetrayalPlan.Snap(Free, cell, 20) ?? cell;
+            used.Add(reward);
             var plan = new BetrayalPlan.Plan(member, cell, 0, spot, 0, 0, [], [], [])
-                { Raid = raid, ActivationCell = spot };
-            result.Add(new(new(plan, area.Level)) { Reinforcement = member.Row != raid.Leader });
+                { Raid = raid, ActivationCell = spot, RewardCell = reward };
+            result.Add(new(new(plan, level)) { Reinforcement = member.Row != raid.Leader });
         }
+        Console.WriteLine($"[betrayal] {raid.Job} leader at {spot}, caches at {string.Join(", ", used)}");
         return result;
+    }
+
+    internal static async Task CreateChest(Player player, BetrayalRun run)
+    {
+        if (run.Cache != 0) return;
+        if (run.Plan.RewardCell is not { } cell || BetrayalRewards.Chest(run.Plan.Member) is not { } chest)
+        {
+            await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank));
+            return;
+        }
+        if (!LeagueFor(player).HardMode && run.Plan.Member is { Job: Job.Transportation, Id: "Haku" }
+            && StrongboxCatalog.RollUnique(run.Level, AreaRng(player)) is { } special)
+        {
+            var request = new MapStrongboxes.SpawnRequest(cell.X, cell.Y, null, run.Level, MapMods.None)
+                { Unique = special.Unique.Id };
+            if (await MapStrongboxes.SpawnAt(player, [request], AreaRng(player)) > 0) return;
+        }
+        var obj = new QuestObject(cell.X, cell.Y, chest.Components, Model: chest.Model) { InteractionFlags = 1 };
+        var id = player.Instance.World.TakeObjectId();
+        if (await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(chest.Type), obj.Blob()),
+            $"0x02bb {run.Plan.Member.Id} reward chest 0x{id:x} at {cell}", awaitBirth: false))
+            run.Cache = id;
+        else await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank));
+    }
+
+    internal static async Task OpenChest(Player player, BetrayalRun run)
+    {
+        uint id = run.Cache;
+        if (id == 0 || run.Plan.Raid == null) return;
+        run.Cache = 0;
+        await ChestAnimations.Open(player, id);
+        await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank), fromChest: true);
     }
 }

@@ -13,7 +13,7 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     public enum Stage { Waiting, Fight, Defeated, Chosen, Done }
 
     /// <summary>What a timer does when it is due.</summary>
-    public enum Due { RemovePortal, RemoveSpawners, Shackles, Interrogate, Leave, Reward, Medallion }
+    public enum Due { RemovePortal, RemoveSpawners, Shackles, Interrogate, Leave, Reward, Medallion, Cache }
 
     /// <summary>One frame at 30 a second.</summary>
     public const double FrameSeconds = 1.0 / 30;
@@ -30,11 +30,11 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
 
     public sealed record Snapshot(BetrayalPlan.Plan Plan, byte Level, Stage Stage, double Clock,
         (double At, Due What)[] Timers, uint Jun, uint[] Carts, uint[] Spawners, uint Portal, uint Member,
-        uint Choice, (int X, int Y)? ChoiceCell);
+        uint Choice, (int X, int Y)? ChoiceCell, uint Cache = 0);
 
     public Snapshot Save()
     {
-        lock (gate) return new(Plan, Level, stage, clock, [.. timers], Jun, [.. Carts], [.. Spawners], Portal, Member, Choice, ChoiceCell);
+        lock (gate) return new(Plan, Level, stage, clock, [.. timers], Jun, [.. Carts], [.. Spawners], Portal, Member, Choice, ChoiceCell, Cache);
     }
 
     public static BetrayalRun Restore(Snapshot saved)
@@ -42,7 +42,7 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
         var run = new BetrayalRun(saved.Plan, saved.Level)
         {
             stage = saved.Stage, clock = saved.Clock, Jun = saved.Jun, Portal = saved.Portal,
-            Member = saved.Member, Choice = saved.Choice, ChoiceCell = saved.ChoiceCell,
+            Member = saved.Member, Choice = saved.Choice, ChoiceCell = saved.ChoiceCell, Cache = saved.Cache,
         };
         run.timers.AddRange(saved.Timers); run.Carts.AddRange(saved.Carts); run.Spawners.AddRange(saved.Spawners);
         return run;
@@ -59,6 +59,7 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     public uint Member { get; set; }
     public object? MemberBody { get; set; }
     public uint Choice { get; set; }
+    public uint Cache { get; set; }
 
     /// <summary>The cell the MakeChoice was created on (set at the kneel): the cell a character walks to to use it.</summary>
     public (int X, int Y)? ChoiceCell { get; set; }

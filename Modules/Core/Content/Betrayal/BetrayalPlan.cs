@@ -48,6 +48,7 @@ public static class BetrayalPlan
         IReadOnlyList<(int Tier, (int X, int Y) Cell)> Spawners)
     {
         public Job Job => Member.Job;
+        public (int X, int Y)? RewardCell { get; init; }
         public int MastermindStage { get; init; }
         [JsonInclude] internal Safehouses.Raid? Raid { get; init; }
         public (int X, int Y)? ActivationCell { get; init; }
@@ -163,7 +164,7 @@ public static class BetrayalPlan
     public static double CartRotation(double angle) => Math.Atan2(-Math.Cos(angle), Math.Sin(angle)) % Math.Tau;
 
     /// <summary>The nearest floor cell to <paramref name="cell"/> within a square of <paramref name="r"/>, or null.</summary>
-    static (int X, int Y)? Snap(Func<int, int, bool> floor, (int X, int Y) cell, int r)
+    internal static (int X, int Y)? Snap(Func<int, int, bool> floor, (int X, int Y) cell, int r)
     {
         if (floor(cell.X, cell.Y)) return cell;
         (int X, int Y)? best = null;

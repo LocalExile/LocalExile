@@ -1,4 +1,5 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core;
 using static GameServer.Modules.Betrayal.BetrayalTables;
 
 namespace GameServer.Modules.Betrayal;
@@ -45,6 +46,11 @@ internal static class BetrayalRewards
     {
         (Job.Fortification, "Haku") => "Domination",
         (Job.Fortification, "Janus") => "Settlers",
+        (Job.Transportation, "Vagan") => "Mercenaries",
+        (Job.Transportation, "Jorgin") => "SulphiteNew",
+        (Job.Transportation, "Korell") => "Anarchy",
+        (Job.Transportation, "Leo") => "Incursion",
+        (Job.Transportation, "Cameria") => "AbyssNew",
         (Job.Intervention, var id) => id switch
         {
             "Haku" => "StrongboxNew", "Elreon" => "Beyond", "Tora" => "Ritual", "Vagan" => "LegionNew",
@@ -61,32 +67,146 @@ internal static class BetrayalRewards
     // MapDeviceRecipes.MastermindsLair consumes a single Syndicate Medallion. The rate is server calibration.
     public static async Task Medallion(Player player, BetrayalRun run)
     {
-        if (ItemsFor(player).ById(Key) is not { Supported: true } type) return;
+        if (!GameEvents.AllowsLoot(player) || ItemsFor(player).ById(Key) is not { Supported: true } type) return;
         var cell = run.ChoiceCell ?? run.Plan.MemberCell;
-        var ground = new WorldItemObject(cell.X, cell.Y, ItemCatalog.Create(type));
+        var ground = new WorldItemObject(cell.X, cell.Y, GameEvents.PrepareGroundItem(player, ItemCatalog.Create(type)));
         uint id = player.Instance.Ground.Add(ground, player);
         await SendGroundItem(player, id, ground, $"0x02bb Syndicate Medallion 0x{id:x}", justDropped: true);
     }
 
-    public static async Task Drop(Player player, BetrayalRun run, int count)
+    internal static QuestObjectTypes.Info? Chest(Member member)
     {
+        string theme = Scarab(member) is { } family ? "Scarab" + family.Replace("New", "") : member.Id switch
+        {
+            "Gravicius" => "DivinationCard", "Tora" => "QualityGems", "Vorici" => "SocketCurrency",
+            "Korell" => "Essence", "Cameria" => "Jewels", "Guff" => "RegularCurrency", _ => "Generic",
+        };
+        string prefix = "Metadata/Chests/BetrayalChests/BetrayalChest";
+        string rank = Math.Clamp(member.Rank, 1, 3).ToString();
+        var chests = ClientTables.TableOrEmpty("Chests");
+        foreach (string wanted in new[] { prefix + theme + rank, prefix + "Generic" + rank })
+            foreach (var row in chests)
+                if (row.Text("Id") == wanted && row.Text("InheritsFrom") is { } parent
+                    && QuestObjectTypes.Find(parent) is { } basis && QuestObject.CanSerialize(basis.Components)
+                    && row.Texts("AOFiles").FirstOrDefault() is { } model)
+                    return basis with { Type = wanted, Model = model };
+        return null;
+    }
+
+    internal static Item? Reward(ItemCatalog items, ItemRolls rolls, ItemDrops drops, EssenceCrafting essences,
+        Member member, int level, Random rng)
+    {
+        Item? ById(string id) => items.ById(id) is { Supported: true } type ? ItemCatalog.Create(type) : null;
+        Item? Currency(string suffix) => ById("Metadata/Items/Currency/" + suffix);
+        if (Scarab(member) is { } family) return ById($"Metadata/Items/Scarabs/Scarab{family}1");
+        int rank = Math.Clamp(member.Rank, 1, 3);
+        var job = member.Job;
+        var id = member.Id;
+        // Consumable crafting rewards use the same item and currency handlers as ordinary drops.
+        if (job == Job.Research)
+        {
+            switch (id)
+            {
+                case "Aisling": return Currency("CurrencyRerollRareVeiledChaos");
+                case "Leo": return Currency("CurrencyMoreCorrupt");
+                case "Haku" when rng.Next(100) < rank: return ById(CurrencyEffects.HinekorasLock);
+                case "Tora": return Currency("CurrencyRerollGem");
+                case "Vorici": return ById(CurrencyEffects.OrbOfChance);
+                case "Riker": return ById(CurrencyEffects.AncientOrb);
+                case "Rin": return drops.Scarab(rng, level)?.Item;
+                case "Korell":
+                    var pool = essences.All.Where(e => e.Tier == rank + 4).ToArray();
+                    return pool.Length == 0 ? null : ById(pool[rng.Next(pool.Length)].Id);
+                case "Hillock": return Currency((rng.Next(2) == 0 ? "CurrencyEldritchEmber" : "CurrencyEldritchIchor") + rank);
+                case "Elreon": return ById(CurrencyEffects.TaintedIds.ElementAt(rng.Next(CurrencyEffects.TaintedIds.Count)));
+                case "ItThatFled": return ById(rank switch
+                {
+                    1 => CurrencyEffects.TaintedChromaticOrb, 2 => CurrencyEffects.TaintedJewellersOrb, _ => CurrencyEffects.TaintedOrbOfFusing,
+                });
+            }
+        }
+        if (job == Job.Fortification)
+        {
+            if (id == "Aisling") return Currency("CurrencyRerollRareVeiled");
+            if (id == "Vorici") return ById(rank switch
+            {
+                1 => CurrencyEffects.JewellersOrb, 2 => CurrencyEffects.ChromaticOrb, _ => CurrencyEffects.OrbOfFusing,
+            });
+            if (id == "Rin") return drops.UniqueMapDrop(level, rng)?.Item;
+            if (id == "ItThatFled") return ById(CurrencyEffects.TaintedIds.ElementAt(rng.Next(CurrencyEffects.TaintedIds.Count)));
+        }
+        if (job == Job.Transportation)
+        {
+            if (id == "Rin" && ById("Metadata/Items/Maps/MapKeyTier" + Math.Clamp(level - 67, 1, 16)) is { } map
+                && items.Mods.ById("MapZanaInfluenced") is { } originator)
+                return map with { ItemLevel = (byte)level, Mods = [.. map.Mods, originator.Roll(ModSection.Implicit, rng)] };
+            if (id == "Elreon") return ById("Metadata/Items/MapFragments/CurrencyVaalFragment1_" + rng.Next(1, 5));
+            if (id == "Janus" && Currency("GoldCoin") is { } gold) return gold with { StackSize = (ushort)(level * 10) };
+            if (id is "Vorici" or "Guff") return drops.CurrencyDrop(level, rng, excludeScrolls: true)?.Item;
+            if (id == "Gravicius") return ById("Metadata/Items/DivinationCards/DivinationCardDeck");
+        }
+        if (id == "Tora" && drops.GemDrop(level, rng) is { } gem) return gem.Item with { Quality = (byte)(5 + rank * 5) };
+        if (id == "Gravicius") return drops.Card(rng, level)?.Item;
+        if (id is "Leo" or "Vagan" or "Riker" or "ItThatFled" && job != Job.Research && drops.UniqueDrop(level, rng) is { } unique)
+            return unique.Item with { Corrupted = unique.Item.Corrupted || id is "Leo" or "ItThatFled" };
+        if (id is "Cameria" or "Jorgin" or "Guff" || job == Job.Fortification && id is "Elreon" or "Korell"
+            || id == "Hillock" || job == Job.Research && id == "Vagan")
+        {
+            var pool = items.All.Where(t => t.Supported && t.DropLevel <= level && !t.Unmodifiable
+                && ((id, job) switch
+                {
+                    ("Jorgin", Job.Research) => t.Id.Contains("/Amulets/Talismans/", StringComparison.Ordinal),
+                    ("Jorgin", Job.Fortification) => t.Class == "Amulet" && ItemDrops.Droppable(t),
+                    ("Guff", Job.Research) => t.Class is "Ring" or "Amulet" && t.CanBeMirrored && ItemDrops.Droppable(t),
+                    ("Cameria", _) => t.Class == "Jewel" && ItemDrops.Droppable(t),
+                    _ => t.CanHaveVeiledMods && t.CanBeFractured && ItemDrops.Droppable(t),
+                })).ToArray();
+            if (pool.Length == 0) return null;
+            var type = pool[rng.Next(pool.Length)];
+            var (sockets, links) = items.DropSockets(type, level, rng);
+            var blank = ItemCatalog.Create(type, sockets, links, rng) with { ItemLevel = (byte)level, Identified = true };
+            if (id == "Hillock") blank = blank with { Influences = rng.Next(2) == 0 ? ItemInfluence.Shaper : ItemInfluence.Elder };
+            if (id == "Korell")
+                foreach (var e in essences.All.Where(e => e.Tier == rank + 4).OrderBy(_ => rng.Next()))
+                    if (essences.Apply(e.Hash, blank, rng) is { } crafted) return crafted;
+            if (rolls.Pool(type, blank).Count == 0) return null;
+            if (id == "Jorgin" && job == Job.Fortification)
+            {
+                var mod = items.Mods.ById(rng.Next(2) == 0 ? "MaximumMinionCountAmuletZombieDelve" : "MaximumMinionCountAmuletSkeletonDelve__");
+                return mod == null ? null : rolls.Roll(blank, ItemRarity.Rare, rng, guaranteed: mod);
+            }
+            var item = rolls.Roll(blank, ItemRarity.Rare, rng) with { Identified = true };
+            if (id == "Guff" && job == Job.Research && rolls.ReflectRefusal(item) == null) return rolls.Reflect(item, rng).Kept;
+            return id switch
+            {
+                "Hillock" => InfluencedItems.WithInfluencedAffix(rolls, type, item, rng),
+                "Vagan" => ItemRolls.FractureDropped(item, type, rng),
+                "Elreon" or "Jorgin" => item with { Corrupted = true },
+                _ => item,
+            };
+        }
+        return null;
+    }
+
+    public static async Task Drop(Player player, BetrayalRun run, int count, bool fromChest = false)
+    {
+        if (!GameEvents.AllowsLoot(player)) return;
         var rng = AreaRng(player);
-        var cell = run.ChoiceCell ?? run.Plan.MemberCell;
+        var cell = (fromChest ? run.Plan.RewardCell : run.ChoiceCell) ?? run.Plan.MemberCell;
         int chance = MapModsOf(player)?.Get(Stat.MapBetrayalPctChanceVeiledItemsToDropWithFracturedVeiledMod) ?? 0;
         var items = ItemsFor(player);
-        var scarab = run.Plan.Raid != null && Scarab(run.Plan.Member) is { } family
-            ? items.ById($"Metadata/Items/Scarabs/Scarab{family}1") : null;
         for (int i = 0; i < count; i++)
         {
-            var item = scarab is { Supported: true } ? ItemCatalog.Create(scarab)
-                : Veiled(items, RollsFor(player), run.Plan.Member, run.Level, rng.Next(100) < chance, rng);
+            var item = run.Plan.Raid != null && !LeagueFor(player).HardMode
+                ? Reward(items, RollsFor(player), DropsFor(player), EssencesFor(player), run.Plan.Member, run.Level, rng) : null;
+            item ??= Veiled(items, RollsFor(player), run.Plan.Member, run.Level, rng.Next(100) < chance, rng);
             if (item == null)
             {
                 Console.WriteLine($"[betrayal] no eligible veiled base for {run.Plan.Member.Id} at level {run.Level}");
                 continue;
             }
             var at = player.Layout.Near((cell.X + rng.Next(-5, 6), cell.Y + rng.Next(-5, 6)));
-            var ground = new WorldItemObject(at.X, at.Y, item);
+            var ground = new WorldItemObject(at.X, at.Y, GameEvents.PrepareGroundItem(player, item));
             uint id = player.Instance.Ground.Add(ground, player);
             string label = $"{run.Plan.Member.Id} rewards {items.ByHash(item.TypeHash)?.Name} 0x{id:x} at ({at.X}, {at.Y})";
             Console.WriteLine($"[betrayal] {label}");

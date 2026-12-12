@@ -652,6 +652,9 @@ public sealed partial class BetrayalEncounter
         var run = live.Run;
         switch (due)
         {
+            case BetrayalRun.Due.Cache:
+                await Safehouses.CreateChest(Owner(player) ?? player, run);
+                break;
             case BetrayalRun.Due.Medallion:
                 await BetrayalRewards.Medallion(Owner(player) ?? player, run);
                 break;
@@ -705,9 +708,11 @@ public sealed partial class BetrayalEncounter
     /// <summary>Walk up to the MakeChoice. Only the owner's reply, never the walk, commits a choice.</summary>
     public async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (AllOf(player).FirstOrDefault(l => l.Run.Choice != 0 && l.Run.Choice == use.TargetId) is not { } live) return false;
+        if (use.TargetId == 0 || AllOf(player).FirstOrDefault(l => l.Run.Choice == use.TargetId
+            || l.Run.Cache == use.TargetId) is not { } live) return false;
         if (Owner(player) != player) return true;
-        if (live.Run.Plan.MastermindStage == 0 && !player.Character.LeagueQuestFlags.Contains(JunTutorialCompleteLeagueFlag) && Investigation.RegisterJun(player))
+        bool cache = live.Run.Cache == use.TargetId;
+        if (!cache && live.Run.Plan.MastermindStage == 0 && !player.Character.LeagueQuestFlags.Contains(JunTutorialCompleteLeagueFlag) && Investigation.RegisterJun(player))
         {
             await PlayerOf(player).Tell("Speak to Jun about the Investigation first.");
             return true;
@@ -716,25 +721,30 @@ public sealed partial class BetrayalEncounter
         var run = live.Run;
         // The MakeChoice's own cell, stored when it was created: the member's walk was stopped at the kneel, but
         // its last position still drifts between ticks, and the choice is where it was put, not where the member is.
-        var at = run.ChoiceCell ?? run.Plan.MemberCell;
-        if (run.Current != BetrayalRun.Stage.Defeated || !TryBeginObjectWalk(player, requestedAt, at.X, at.Y, ChoiceReach, out var walk))
+        var at = (cache ? run.Plan.RewardCell : run.ChoiceCell) ?? run.Plan.MemberCell;
+        if (!cache && run.Current != BetrayalRun.Stage.Defeated || !TryBeginObjectWalk(player, requestedAt, at.X, at.Y, ChoiceReach, out var walk))
             return true;
         var (action, now, here, _, arrive) = walk;
         if (!use.Started)
             await SendWorldRecord(player, player.Id,
-                InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, at.X, at.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: run.Choice), null,
+                InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, at.X, at.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId), null,
                 still: () => PlayerActionCurrent(player, action));
         if (arrive > now) await AreaDelay(player, arrive - now);
         await live.Gate.WaitAsync();
         try
         {
             // Re-read under the gate: the choice may have been used or removed since the check above.
-            if (run.Choice == 0 || use.TargetId != run.Choice) return true;
+            if (use.TargetId != (cache ? run.Cache : run.Choice)) return true;
             if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0
                 || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), at, ChoiceReach)
-                || run.Current != BetrayalRun.Stage.Defeated) return true;
+                || !cache && run.Current != BetrayalRun.Stage.Defeated) return true;
             var all = AllOf(player);
             if (Owner(player) != player || !all.Contains(live) || all.Any(l => l.Run.Current < BetrayalRun.Stage.Defeated)) return true;
+            if (cache)
+            {
+                await Safehouses.OpenChest(player, run);
+                return true;
+            }
             if (run.Plan.MastermindStage == 2)
             {
                 await ExecuteMastermind(player, live, all);
@@ -789,10 +799,12 @@ public sealed partial class BetrayalEncounter
                 // The native choice pauses the area. Publish item creates on the first running frame, like the
                 // member's departure, so the client gets them after resuming. The run snapshot keeps the timers.
                 int count = choice == Choice.VeiledItems ? 1 + Math.Clamp(mods?.Get(Stat.MapBetrayalItemRewardsDropXAdditionalTimes) ?? 0, 0, 10)
-                    : run.Plan.Raid != null ? Math.Max(1, run.Plan.Member.Rank) : 0;
+                    : 0;
                 for (int i = 0; i < count; i++) run.After(1, BetrayalRun.Due.Reward);
-                if (run.Plan.Raid != null) run.After(1, BetrayalRun.Due.Medallion);
                 if (run.Plan.Raid != null)
+                {
+                    run.After(1, BetrayalRun.Due.Medallion);
+                    run.After(1, BetrayalRun.Due.Cache);
                     foreach (var defender in AllOf(player).Where(l => l.Reinforcement))
                     {
                         await defender.Gate.WaitAsync();
@@ -800,13 +812,13 @@ public sealed partial class BetrayalEncounter
                         {
                             if (defender.Run.Advance(BetrayalRun.Stage.Defeated))
                             {
-                                for (int i = 0; i < Math.Max(1, defender.Run.Plan.Member.Rank); i++)
-                                    defender.Run.After(1, BetrayalRun.Due.Reward);
+                                defender.Run.After(1, BetrayalRun.Due.Cache);
                                 defender.Run.After(BetrayalRun.LeaveFrames, BetrayalRun.Due.Leave);
                             }
                         }
                         finally { Persist(player, defender); defender.Gate.Release(); }
                     }
+                }
                 await Choose(player, live, choice);
                 var board = BetrayalBoard.Load(player);
                 await Investigation.Progress(player, board, safehouseCleared: run.Plan.Raid != null);
