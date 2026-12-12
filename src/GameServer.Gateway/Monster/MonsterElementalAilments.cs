@@ -99,6 +99,21 @@ public sealed class MonsterElementalAilments
     public double WalkFactor = 1;
 
     /// <summary>Moves the active elemental ailments without carrying their old presentation identities.</summary>
+    /// <summary>The next start or scheduled expiry of a timed elemental ailment after this time.</summary>
+    public double NextChangeAt(double now)
+    {
+        double next = double.PositiveInfinity;
+        foreach (var effect in effects) Check(effect);
+        foreach (var effect in spread.Values) Check(effect);
+        return next;
+
+        void Check(Effect effect)
+        {
+            if (effect.From > now) next = Math.Min(next, effect.From);
+            else if (effect.Until > now) next = Math.Min(next, effect.Until);
+        }
+    }
+
     public void MoveTo(MonsterElementalAilments target)
     {
         if (ReferenceEquals(this, target)) return;
