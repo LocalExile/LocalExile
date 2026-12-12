@@ -1,0 +1,133 @@
+using System.Text.Json;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+
+namespace GameServer.Modules.Betrayal;
+
+// A field raid is a child of the current map. Replacing the hideout's device run would strand the party.
+internal static partial class Safehouses
+{
+    const string FieldKey = "Betrayal.field";
+    const string InFlight = FieldKey + ".transfer";
+    sealed record Gate(uint Id, int X, int Y);
+    sealed record Field(Raid Raid, string Owner, Gate[] Gates, ulong Instance = 0);
+
+    static Field? FieldOf(Player p) => p.Instance.ContentState.TryGetValue(FieldKey, out var text)
+        ? JsonSerializer.Deserialize<Field>(text) : null;
+
+    static Gate[] Positions(Player p)
+    {
+        var at = p.Walk.Position(AreaTime(p));
+        var gates = new List<Gate>();
+        bool Free(int x, int y) => p.Layout.WalkableFor(x, y, 2)
+            && gates.All(t => double.Hypot(t.X - x, t.Y - y) >= 10);
+        for (int i = 0; i < MapDevice.PortalCount; i++)
+        {
+            var target = MapDevice.PortalCell(at.X, at.Y, i, radius: 21);
+            if (BetrayalPlan.Snap(Free, target, 12) is not { } cell) return [];
+            gates.Add(new(p.Instance.World.TakeObjectId(), cell.X, cell.Y));
+        }
+        return [.. gates];
+    }
+
+    static Task ListField(Player p, Field field, ushort area) =>
+        Send(p, InstanceMapDevice.Portals(0, [.. field.Gates.Select(g => new InstanceMapDevice.Portal(
+            g.Id, area, field.Owner, Variation: PortalVariationForOwner(p, field.Owner, g.Id)))]),
+            $"0x008f {field.Raid.Job} field raid, {field.Gates.Length} portals to 0x{area:x4}");
+
+    static async Task<bool> OpenField(Player p, Raid raid, ushort area, Gate[] positions)
+    {
+        var state = p.Instance.ContentState;
+        var field = new Field(raid, CharacterName(p), positions);
+        if (!state.TryAdd(FieldKey, JsonSerializer.Serialize(field))) return false;
+        foreach (var g in positions)
+        {
+            var obj = new MapPortalObject(g.X, g.Y, -1, MapPortalType, Open: 1, Rotation: p.PortalRotationRadians);
+            await SendWorldCreate(p, g.Id, () => BetrayalWire.Create(g.Id, MapPortalObject.MetadataPath, obj.Blob()),
+                $"0x02bb {raid.Job} portal at ({g.X}, {g.Y})", wake: true, awaitBirth: false);
+        }
+        foreach (var peer in p.Instance.PlayersExcept(p.Id).Prepend(p).Where(c => !c.Closed && !c.LeavingArea)) await ListField(peer, field, area);
+        return true;
+    }
+
+    internal static async Task EnterField(Player p)
+    {
+        if (FieldOf(p) is { } field && Area(field.Raid.Job) is { } area)
+        {
+            await ClearSpent(p);
+            if (field.Gates.Length > 0) await ListField(p, field, area.Hash16);
+        }
+        else if (Current(p) != null && MapRunOf(p) is { ReturnTo: { } origin } run && MapDevices.IsMapArea(origin.Area))
+        {
+            var at = p.Layout.Near((p.Layout.SpawnX + 6, p.Layout.SpawnY));
+            await SpawnCustomPortal(p, at.X, at.Y, origin.Area, new(TargetInstance: origin.Instance,
+                NewInstance: false, ArriveAt: (origin.X, origin.Y), Owner: run.Owner));
+        }
+    }
+
+    const string Spent = FieldKey + ".spent.";
+    static async Task ClearSpent(Player p)
+    {
+        var state = p.Instance.ContentState;
+        foreach (var key in state.Keys.Where(k => k.StartsWith(Spent, StringComparison.Ordinal)))
+            if (uint.TryParse(key[Spent.Length..], out uint id) && state.TryRemove(key, out _) && p.Area.Objects.Has(id))
+                await SendWorldRemoval(p, id, "0x02bd spent safehouse portal");
+    }
+
+    // Done is invoked after Auth answers. Keep the entrance on refusal, and bind every remaining
+    // portal to the first accepted instance. Even simultaneous guests cannot create two copies.
+    internal static async Task<bool> UseField(Player p, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        if (FieldOf(p) is not { } field || field.Gates.FirstOrDefault(g => g.Id == use.TargetId) is not { } gate)
+            return false;
+        if (p.PlayerLife == 0 || p.LeavingArea || p.Closed || !TryBeginObjectWalk(p, requestedAt, gate.X, gate.Y,
+            AreaTransitionObjectSize, out var walk)) return true;
+        if (walk.Arrive > walk.Now) await AreaDelay(p, walk.Arrive - walk.Now);
+        if (!PlayerActionCurrent(p, walk.Action) || !PlayerWalk.InWalkUpRange(walk.Stop, (gate.X, gate.Y), AreaTransitionObjectSize))
+            return true;
+        var instance = p.Instance;
+        var state = instance.ContentState;
+        var claim = Guid.NewGuid().ToString();
+        if (!state.TryAdd(InFlight, claim)) return true;
+        bool queued = false;
+        void Release() => state.TryRemove(new KeyValuePair<string, string>(InFlight, claim));
+        try
+        {
+            if (FieldOf(p) is not { } current || !current.Gates.Contains(gate) || Area(current.Raid.Job) is not { } area) return true;
+            if (current.Instance != 0 && await AreaInstances.Gone(p, area.Hash16, current.Instance))
+            {
+                foreach (var g in current.Gates) await SendWorldRemoval(p, g.Id, "0x02bd expired safehouse portal");
+                state.TryRemove(FieldKey, out _);
+                await PlayerOf(p).Tell("The instance does not exist.");
+                return true;
+            }
+            if (!PlayerActionCurrent(p, walk.Action) || p.PendingTransfer != null) return true;
+            var run = new MapDevice.Run(current.Owner, area, MapMods.None,
+                ReturnTo: new(p.Layout.Hash, p.InstanceNumber, gate.X, gate.Y))
+            {
+                Atlas = false,
+                ContentData = new Dictionary<string, string> { [Key] = JsonSerializer.Serialize(current.Raid) },
+            };
+            var transfer = new PendingTransfer(area.Hash16, current.Instance, current.Instance == 0, AtSpawn: true)
+            {
+                Map = run, TransitionType = InstanceTransfer.TransitionMapPortal,
+                Done = response =>
+                {
+                    try
+                    {
+                        if (!response.Ok || response.Instance == 0 || response.Area != area.Hash16) return;
+                        var remaining = current with { Instance = response.Instance, Gates = [.. current.Gates.Where(g => g != gate)] };
+                        state[FieldKey] = JsonSerializer.Serialize(remaining);
+                        state[Spent + gate.Id] = "1";
+                        if (LiveAreaPlayer(p, instance) is { } peer) _ = ClearSpent(peer);
+                    }
+                    finally { Release(); }
+                },
+            };
+            await ChangeArea(p, transfer, "Jun's safehouse portal");
+            queued = ReferenceEquals(p.PendingTransfer, transfer);
+        }
+        finally { if (!queued) Release(); }
+        return true;
+    }
+}

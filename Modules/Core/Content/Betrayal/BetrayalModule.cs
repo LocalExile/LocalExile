@@ -46,6 +46,8 @@ public sealed class BetrayalModule : IModule
         GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.CancelOffer(player));
         GameEvents.PlayerDied.Add(id, (player, _) => encounter.CancelOffer(player));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
+        GameEvents.PlayerEntered.Add(id, Safehouses.EnterField);
+        GameEvents.ObjectUse.Add(id, Safehouses.UseField);
         GameEvents.ObjectUse.Add(id, encounter.Use);
         GameEvents.Kill.Add(id, encounter.Killed);
         module.Lifetime.Own(new Cleanup(Unveiling.Clear));

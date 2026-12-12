@@ -7,7 +7,7 @@ using static GameServer.Modules.Betrayal.BetrayalTables;
 
 namespace GameServer.Modules.Betrayal;
 
-internal static class Safehouses
+internal static partial class Safehouses
 {
     public const ushort OpenId = 0x024f;
     const string Key = "Betrayal.safehouse";
@@ -31,6 +31,15 @@ internal static class Safehouses
     static Access Location(Player player)
     {
         if (InTown(player)) return Access.Town;
+        if (MapDevices.IsMapArea(player.Layout.Hash))
+        {
+            var owner = MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner");
+            if (!string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+                return Access.NotOwner;
+            if (Current(player) != null || !Investigation.RegisterJun(player)) return Access.NoJun;
+            if (!ClientHasQuestFlag(player, BetrayalEncounter.CompleteFlag)) return Access.Locked;
+            return FieldOf(player) == null ? Access.Ready : Access.Busy;
+        }
         if (!OwnHideout(player)) return Access.NotOwner;
         if (MapDeviceHere(player) is null || MapDevice.OpenPortalsFromDevice is null) return Access.Locked;
         lock (player.Npcs)
@@ -65,7 +74,7 @@ internal static class Safehouses
         }
         var access = Location(player);
         if (access != Access.Ready) return await Reply(access);
-        if (MapDevice.OpenPortalsFromDevice is not { } open || Area(job) is not { } area)
+        if (Area(job) is not { } area)
             return await Reply(Access.Locked);
         var board = BetrayalBoard.Load(player);
         if (!Eligible(board, job)) return await Reply(Access.Insufficient);
@@ -73,6 +82,8 @@ internal static class Safehouses
         var members = board.Available().Where(m => m.Job == job).OrderByDescending(m => m.Row == leader).ToArray();
         if (members.Length == 0 || members[0].Row != leader || members.Any(m => Monsters.Find(m.Variety) is not { Supported: true }))
             return await Reply(Access.Locked);
+        var gates = MapDevices.IsMapArea(player.Layout.Hash) ? Positions(player) : null;
+        if (gates is { Length: 0 }) return await Reply(Access.NoRoom);
         var raid = new Raid(Guid.NewGuid(), job, leader, members);
         if (!BetrayalBoard.Change(player, b =>
         {
@@ -81,8 +92,18 @@ internal static class Safehouses
             return true;
         })) return await Reply(Access.Insufficient);
         var data = new Dictionary<string, string> { [Key] = JsonSerializer.Serialize(raid) };
-        if (await open(player, area, MapMods.None, data, MapDevice.PortalCount) is null)
+        bool opened = gates != null ? await OpenField(player, raid, area.Hash16, gates)
+            : MapDevice.OpenPortalsFromDevice is { } open && await open(player, area, MapMods.None, data, MapDevice.PortalCount) != null;
+        if (!opened)
+        {
+            BetrayalBoard.Change(player, b =>
+            {
+                if (b.RaidToken != raid.Token) return false;
+                b.RaidToken = board.RaidToken;
+                return true;
+            });
             return await Reply(Access.NoRoom);
+        }
         await Reply(Access.Ready);
         await PlayerOf(player).Tell("Defeat the Safehouse leader to unlock the reward chests.");
         return true;
