@@ -72,8 +72,16 @@ public sealed class IncursionRun(IReadOnlyList<(int X, int Y)> spots, byte level
     public IReadOnlyList<int> KilledArchitects { get { lock (gate) return [.. killedArchitects]; } }
     public IReadOnlyList<uint> RoomMonsters { get { lock (gate) return [.. monsters]; } }
 
-    // The kill callback removes the monster before the game rolls its loot.
-    internal bool AwaitingDrop(uint id) { lock (gate) return awaitingDrops.Contains(id); }
+    // The kill callback removes an eligible monster before the game rolls its loot. A late kill
+    // during teardown must neither pay beside Alva nor drop a second set of items in the room.
+    internal bool InterceptDrop(uint id, out bool expired)
+    {
+        lock (gate)
+        {
+            expired = running && left <= 0 && monsters.Contains(id);
+            return expired || awaitingDrops.Contains(id);
+        }
+    }
     internal bool TakeDrop(uint id) { lock (gate) return awaitingDrops.Remove(id); }
 
     /// <summary>Moves a spot's stage on by one step (Hidden → PortalShown → Shown → Open); false when it is not at
@@ -133,7 +141,9 @@ public sealed class IncursionRun(IReadOnlyList<(int X, int Y)> spots, byte level
         fleeing = [];
         lock (gate)
         {
-            if (stage != Stage.Inside || !monsters.Remove(id)) return false;
+            // A cursed treasure can exhaust the timer between ticks. Only time still on
+            // the clock can be extended, even while Finish is returning the other players.
+            if (stage != Stage.Inside || running && left <= 0 || !monsters.Remove(id)) return false;
             if (architects.TryGetValue(id, out int row))
             {
                 if (killedArchitects.Count != 0) return false;

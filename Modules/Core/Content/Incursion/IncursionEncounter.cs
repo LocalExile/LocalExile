@@ -700,7 +700,7 @@ public sealed class IncursionEncounter
         if (LiveOf(player) is not { } live) return true;
         return await Interact(player, live, use, requestedAt, (ground.GridX, ground.GridY), 3, async () =>
         {
-            if (!CanUsePassage(player, live)) return;
+            if (!InRunningRoom(player, live)) return;
             lock (live.PassageStones)
             {
                 if (!live.PassageStones.Contains(id) || player.Instance.Ground.Take(id, ground) is null) return;
@@ -713,7 +713,7 @@ public sealed class IncursionEncounter
         });
     }
 
-    static bool CanUsePassage(Player player, Live live)
+    static bool InRunningRoom(Player player, Live live)
     {
         if (live.Run.Current != IncursionRun.Stage.Inside || live.Run.Left is not > 0) return false;
         lock (live.Inside) return live.Inside.Contains(player);
@@ -721,7 +721,7 @@ public sealed class IncursionEncounter
 
     async Task OpenPassage(Player player, Live live, uint id)
     {
-        if (!CanUsePassage(player, live) || live.Temple is not { } temple || live.Pick is not { } pick
+        if (!InRunningRoom(player, live) || live.Temple is not { } temple || live.Pick is not { } pick
             || !live.Doors.TryGetValue(id, out var door)) return;
         string name = CharacterName(player);
         bool used = false;
@@ -783,7 +783,7 @@ public sealed class IncursionEncounter
         var run = live.Run;
         if (run.Current == IncursionRun.Stage.Inside)
         {
-            if (live.Building || !live.Started || live.Owner is null || !Current(live.Owner)) return;
+            if (live.Building || !live.Started || run.Left is not > 0 || live.Owner is null || !Current(live.Owner)) return;
             // Someone already inside who clicks the portal by Alva is not teleported again.
             lock (live.Inside) if (!live.Inside.Add(player)) return;
             await Place(player, live.Landing);
@@ -1058,7 +1058,13 @@ public sealed class IncursionEncounter
     public void Drops(DropRoll roll)
     {
         TempleRewards.Drops(roll);
-        if (LiveOf(roll.Player) is not { } live || !live.Run.AwaitingDrop(roll.Monster.ObjectId)) return;
+        if (LiveOf(roll.Player) is not { } live || !live.Run.InterceptDrop(roll.Monster.ObjectId, out bool expired)) return;
+        if (expired)
+        {
+            roll.Cancel = true;
+            roll.AddPlacing(static drops => drops.Clear());
+            return;
+        }
         // Only a committed placement can claim the drops, after all stacking and map modifiers.
         roll.AddPlacing(drops =>
         {
@@ -1146,7 +1152,7 @@ public sealed class IncursionEncounter
 
     static void DropPassageStone(KillContext kill, Live live)
     {
-        if (live.Doors.IsEmpty || !CanUsePassage(kill.Player, live)
+        if (live.Doors.IsEmpty || !InRunningRoom(kill.Player, live)
             || ItemsFor(kill.Player).Find(PassageStone) is not { Supported: true } type) return;
 
         var instance = kill.Player.Instance;
@@ -1175,7 +1181,7 @@ public sealed class IncursionEncounter
     {
         // Not while the start delay runs, and not once the clock is at 0 (IncursionRun.Cost); under the gate, so a build or the
         // end cannot change the room between the check and the cost.
-        if (!live.Started || !live.Treasures.TryGetValue(target, out var treasure) || treasure.Opened
+        if (!InRunningRoom(player, live) || !live.Treasures.TryGetValue(target, out var treasure) || treasure.Opened
             || !live.Run.Cost(IncursionTables.TreasureCostSeconds)) return;
         treasure.Opened = true;
         await Component(player, target, InstanceEntities.TransitionableUpdate(target, IncursionWire.TreasureTransitionable, 2), "cursed treasure transitionable 2");
