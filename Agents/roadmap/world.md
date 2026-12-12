@@ -57,10 +57,11 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     sulphite debit, native walking/combat and the full chart inside the mine are implemented.
     Fresh server-generated Mines checkpoint windows replace the entrance layout after the first trip, with durable
     scene/route history and five-second final waves gating checkpoint saves.
-    Remaining: native topology validation and physical biomes beyond the procedural Mines rooms,
-    original biome populations, node-specific rewards, darkness stacks/resistance and consumable use.
-    Restore laid trails on reentry, finish shared sulphite migration and equipment cable visual tiers.
-    The ordinary Mines cell pass is ported; the initial entrance still uses its capture.
+    Remaining: original biome populations, node-specific rewards, darkness stacks/resistance, Fractured Walls,
+    restoring laid trails on reentry, shared sulphite migration and equipment cable visual tiers.
+    Full `DelvePlugin` terrain generation (all 10 biomes, cross-biome seams, chamber/boss sub-areas, obstructions,
+    DarkChest corridors, drill shafts, outer end-caps, and `FirstMineTerrain`) and 10-biome rail extraction are ported
+    and checked on sampled 3.29.3d layouts.
   - Heist (80): the contract and blueprint areas; the layout comes from the heist plan.
     For the rewards, world.db's `heist_curio_rewards` holds what a Grand Heist curio display offered over 29,287
     recorded curios (169 rewards with their counts); nothing reads it yet.
