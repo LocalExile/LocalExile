@@ -57,8 +57,8 @@ static class HeistRewards
         }
     }
 
-    // Blueprint enchantments constrain one display. Within a family, use the registered
-    // item and unique pools. The server's relative weights between families are unknown.
+    // 3.29 blueprint enchantments apply to every target. The world table is
+    // keyed by display name, with weights measured across 29,287 observations.
     static readonly (uint Stat, string Kind)[] Themes =
     [
         (Stat.HeistBlueprintRewardAlwaysUnique, "Replica"),
@@ -68,18 +68,84 @@ static class HeistRewards
         (Stat.HeistBlueprintRewardAlwaysTrinket, "Trinket"),
     ];
 
+    static string? Theme(string? category) => category switch
+    {
+        "Replica Unique" => "Replica",
+        "Curio Replacement" => "Unique",
+        "Experimented Base - Weapon" or "Experimented Base - Shield" or "Experimented Base - Jewellery" => "Experimented",
+        "Enchant" => "Enchanted",
+        "Trinket" => "Trinket",
+        "Rare currency" or "Common currency stack" or "Heist exclusive currency" or "Scarab (stack of 1)" => "CurrencyOrScarab",
+        _ => null,
+    };
+
     public static Item Curio(Player p, HeistContractPlan plan, int display, Random rng)
     {
-        string? theme = display == 0 ? Themes.FirstOrDefault(k => HeistCrew.Bonus(p, plan, k.Stat) > 0).Kind : null;
-        string kind = theme ?? Themes[rng.Next(Themes.Length)].Kind;
-        return Roll(p, plan.AreaLevel, kind, rng) ?? Currency(p, plan.AreaLevel, rng);
+        string? theme = Themes.FirstOrDefault(k => HeistCrew.Bonus(p, plan, k.Stat) > 0).Kind;
+        if (LootConstants.RewardPool("heist_curios") is { } pool)
+        {
+            var choices = pool.Where(r => theme == null || Theme(r.Notes) == theme).ToList();
+            while (choices.Count > 0)
+            {
+                double pick = rng.NextDouble() * choices.Sum(c => c.Weight);
+                int i = 0;
+                while (i + 1 < choices.Count && (pick -= choices[i].Weight) >= 0) i++;
+                var row = choices[i];
+                if (Recorded(p, plan.AreaLevel, row.EntryId, row.Notes, rng) is { } item) return item;
+                choices.RemoveAt(i);
+            }
+        }
+        return Roll(p, plan.AreaLevel, theme ?? Themes[rng.Next(Themes.Length)].Kind, rng)
+            ?? Currency(p, plan.AreaLevel, rng);
+    }
+
+    static Item? Recorded(Player p, byte level, string name, string? category, Random rng)
+    {
+        var catalog = ItemsFor(p);
+        switch (Theme(category))
+        {
+            case "Replica":
+            case "Unique":
+                string unique = category == "Replica Unique" ? "Replica " + name : name;
+                var uniques = UniquesFor(p);
+                return uniques.Find(unique) is { } selected && UniqueCatalog.NameKey(selected.Name) == UniqueCatalog.NameKey(unique)
+                    && catalog.Find(selected.BaseTypeId) is { Supported: true } type && type.DropLevel <= level
+                    && uniques.Create(selected, rng) is { } item
+                    ? item with { ItemLevel = level, Identified = true } : null;
+            case "Experimented":
+                var experiment = catalog.All.FirstOrDefault(t => t.Supported && t.Name == name
+                    && t.DropLevel <= level && t.Tags.Contains("experimental_base"));
+                return experiment == null ? null : Gear(p, experiment, level, rng);
+            case "Enchanted":
+                return Roll(p, level, name == "Enchant Weapon" ? "EnchantWeapon"
+                    : name == "Enchant Armor - Multimod" ? "EnchantMulti" : "EnchantBody", rng);
+            case "Trinket":
+                return Roll(p, level, "Trinket", rng);
+            case "CurrencyOrScarab":
+                if (name == "Scarab") return DropsFor(p).Scarab(rng, level)?.Item;
+                var currency = catalog.All.FirstOrDefault(t => t.Name == name && t.Supported && t.DropLevel <= level
+                    && t.Id.StartsWith("Metadata/Items/Currency/", StringComparison.Ordinal));
+                if (currency is null) return null;
+                // The records count stacks but do not list their sizes.
+                int count = category == "Common currency stack" ? Math.Min(currency.MaxStack, rng.Next(2, 6)) : 1;
+                return ItemCatalog.Create(currency) with { StackSize = (ushort)Math.Max(1, count) };
+            default:
+                return null;
+        }
+    }
+
+    static Item? Gear(Player p, ItemCatalog.BaseType type, byte level, Random rng)
+    {
+        var rare = RollsFor(p).Roll(ItemCatalog.Create(type) with { ItemLevel = level }, ItemRarity.Rare, rng);
+        return rare.Rarity == ItemRarity.Rare && rare.Mods.Any(m => m.Section == ModSection.Explicit)
+            ? rare with { Identified = true } : null;
     }
 
     static Item Currency(Player p, int level, Random rng) =>
         DropsFor(p).CurrencyDrop(level, rng, excludeScrolls: true)?.Item
             ?? ItemCatalog.Create(ItemsFor(p).Find("Metadata/Items/Currency/CurrencyUpgradeToRare")!);
 
-    static Item? Unique(Player p, int level, Random rng, bool replica)
+    static Item? Unique(Player p, int level, Random rng, bool replica, bool valuable = false)
     {
         var uniques = UniquesFor(p);
         var drops = DropsFor(p);
@@ -90,6 +156,10 @@ static class HeistRewards
         for (int i = 0; pool.Length > 0 && i < 10; i++)
         {
             var selected = replica ? pool[rng.Next(pool.Length)] : drops.PickUnique(pool, rng);
+            // "More valuable" has no client tier threshold. Use the rarer of
+            // two eligible rolls, measured by the existing unique weights.
+            if (valuable && selected is not null && drops.PickUnique(pool, rng) is { } alternate
+                && drops.UniqueWeight(alternate.Name) < drops.UniqueWeight(selected.Name)) selected = alternate;
             if (selected is not null && uniques.Create(selected, rng) is { } unique)
                 return unique with { ItemLevel = (byte)level };
         }
@@ -100,7 +170,6 @@ static class HeistRewards
     {
         var catalog = ItemsFor(p);
         var drops = DropsFor(p);
-        var rolls = RollsFor(p);
         if (kind == "Replica") return Unique(p, level, rng, true) ?? Unique(p, level, rng, false);
         if (kind == "Uniques") return Unique(p, level, rng, false);
         if (kind == "DivinationCards") return drops.Card(rng, level)?.Item;
@@ -118,9 +187,12 @@ static class HeistRewards
         string map = $"Metadata/Items/Maps/MapKeyTier{Math.Clamp(level - 67, 1, 16)}";
         // Retired reward types can still occur on an existing item. Avoid spawning
         // non-functional prophecies, retired coins or legacy itemised organs.
-        bool Eligible(ItemCatalog.BaseType t) => t.Supported && t.DropLevel <= level && kind switch
+        bool Eligible(ItemCatalog.BaseType t) => t.Supported && t.DropLevel <= level
+            && !t.Id.EndsWith("Gamble", StringComparison.Ordinal) && kind switch
         {
             "Experimented" => t.Tags.Contains("experimental_base"),
+            "EnchantBody" or "EnchantMulti" => t.Class == "Body Armour" && ItemDrops.Droppable(t),
+            "EnchantWeapon" => t.Components.Contains("Weapon") && ItemDrops.Droppable(t),
             "Enchanted" => (t.Components.Contains("Weapon") || t.Class == "Body Armour") && ItemDrops.Droppable(t),
             "Trinket" => t.Id == "Metadata/Items/Trinkets/Trinket1",
             "Gems" => t.Id.StartsWith("Metadata/Items/Gems/SkillGem", StringComparison.Ordinal) && ItemDrops.Droppable(t),
@@ -134,7 +206,7 @@ static class HeistRewards
             "Essences" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal),
             "Fragments" => t.Id.StartsWith("Metadata/Items/MapFragments/CurrencyVaalFragment1_", StringComparison.Ordinal),
             "Blight" => t.Id.StartsWith("Metadata/Items/Currency/Mushrune", StringComparison.Ordinal),
-            "Fossils" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyDelveCrafting", StringComparison.Ordinal),
+            "Fossils" or "Delve" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyDelveCrafting", StringComparison.Ordinal),
             "Talismans" => t.Id.StartsWith("Metadata/Items/Amulets/Talisman", StringComparison.Ordinal),
             "Harbinger" => t.Id is "Metadata/Items/Currency/CurrencyUpgradeMapTier" or "Metadata/Items/Currency/CurrencyRerollUnique",
             "Legion" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyLegion", StringComparison.Ordinal)
@@ -142,7 +214,9 @@ static class HeistRewards
             "Metamorphosis" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyJewelleryQuality", StringComparison.Ordinal),
             "Prophecies" or "StackedDecks" => t.Id == "Metadata/Items/DivinationCards/DivinationCardDeck",
             "Corrupted" => t.Id == "Metadata/Items/Currency/CurrencyCorrupt",
-            "QualityCurrency" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyUpgradeQuality", StringComparison.Ordinal),
+            "QualityCurrency" => t.Id is "Metadata/Items/Currency/CurrencyWeaponQuality"
+                or "Metadata/Items/Currency/CurrencyArmourQuality" or "Metadata/Items/Currency/CurrencyGemQuality"
+                or "Metadata/Items/Currency/CurrencyFlaskQuality" or "Metadata/Items/Currency/CurrencyMapQuality",
             "Delirium" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyAfflictionOrb", StringComparison.Ordinal) && ItemDrops.Droppable(t),
             _ => false,
         };
@@ -154,12 +228,14 @@ static class HeistRewards
             if (kind is "Gold" or "Perandus")
                 return item with { StackSize = (ushort)Math.Clamp(level, 1, (int)type.MaxStack) };
             if (kind is "Armour" or "Weapon" or "Jewellery" or "Jewels" or "Abyss" or "Talismans"
-                or "Enchanted" or "Experimented" or "Trinket")
+                or "Enchanted" or "EnchantBody" or "EnchantMulti" or "EnchantWeapon" or "Experimented" or "Trinket")
             {
-                item = rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = true };
-                if (kind == "Enchanted")
+                if (Gear(p, type, (byte)level, rng) is not { } rare) continue;
+                item = rare;
+                if (kind.StartsWith("Enchant", StringComparison.Ordinal))
                 {
-                    if (HeistEnchantments.Roll(catalog, type, item, rng) is { } enchanted) return enchanted;
+                    bool? multiple = kind switch { "EnchantBody" => false, "EnchantMulti" => true, _ => null };
+                    if (HeistEnchantments.Roll(catalog, type, item, rng, multiple) is { } enchanted) return enchanted;
                     continue;
                 }
                 if (kind is "Talismans" or "Trinket") item = item with { Corrupted = true };
@@ -169,31 +245,122 @@ static class HeistRewards
         return null;
     }
 
-    public static async Task Chest(Player p, HeistContractPlan plan, string kind, int x, int y)
+    // The currency's drop level and rogue gear weights are data. The rate
+    // per kill and the Marker stack curve are estimates. Check map blocking
+    // before adding the stack, so trinkets can only duplicate real drops.
+    public static void MonsterLoot(DropRoll roll)
+    {
+        var p = roll.Player;
+        var monster = roll.Monster;
+        if (roll.Cancel || roll.Quantity <= 0) return;
+        if (HeistTables.MissionAreaHashes.Contains(p.Layout.Hash))
+        {
+            if (HeistTrip.WingAt(p, (monster.X, monster.Y)) is not { } plan) return;
+            int Bonus(uint stat) => HeistCrew.Bonus(p, plan, stat);
+            roll.Quantity *= Math.Max(0, 1 + Bonus(Stat.HeistItemQuantityPlusPct) / 100d);
+            roll.Rarity *= Math.Max(0, 1 + Bonus(Stat.HeistItemRarityPlusPct) / 100d);
+            if (Bonus(Stat.MapHeistContractNpcItemsCannotDrop) != 0) return;
+            var random = AreaRng(p);
+            double chance = CurrencyDropExpected(monster.Rarity) * roll.Quantity * 0.05
+                * (1 + HeistTrinket.Bonus(p, Stat.HeistItemQuantityPlusPct) / 100d);
+            if (random.NextDouble() < chance && DropsFor(p).RewardPoolDrop("heist_rogue_gear", plan.AreaLevel, random,
+                t => t.Components.Contains("HeistEquipment")) is { } drop)
+            {
+                double rarity = roll.Rarity * (1 + HeistTrinket.Bonus(p, Stat.HeistItemRarityPlusPct) / 100d);
+                var chances = ItemDrops.WithIncreasedRarity(ItemDrops.RarityChances(monster.Rarity), 0, rarity);
+                var quality = random.NextDouble() < chances.Rare ? ItemRarity.Rare
+                    : random.NextDouble() < chances.Magic ? ItemRarity.Magic : ItemRarity.Normal;
+                roll.Made.Add(quality == ItemRarity.Normal ? drop.Item : RollsFor(p).Roll(drop.Item, quality, random));
+            }
+            return;
+        }
+
+        if (monster.Level < 48 || !IsCampaignCombatArea(p.Layout.Id) && !MapDevices.IsMapArea(p.Layout.Hash)) return;
+        var rng = AreaRng(p);
+        if (rng.NextDouble() >= CurrencyDropExpected(monster.Rarity) * roll.Quantity * 0.03
+            * ItemDrops.DropPenaltyMultiplier(p.Pools.Level, monster.Level)) return;
+        var stats = p.Instance.AreaStats(() => AreaLeagueStats(p));
+        if (stats.GetValueOrDefault(Stat.MapDisableHeistCoinContractBlueprintDrops) != 0
+            || ItemsFor(p).Find(HeistTables.HeistCoinPath) is not { Supported: true } coin || coin.DropLevel > monster.Level) return;
+        int count = rng.Next(5, 11) + (monster.Level - coin.DropLevel) / 3;
+        count = count * (100 + stats.GetValueOrDefault(Stat.HeistCoinsFromMonstersPlusPct)) / 100;
+        if (count > 0) roll.Stacks.Add((coin.Id, count));
+    }
+
+    static List<Item> ChestLoot(Player p, HeistContractPlan plan, string kind, bool rewardRoom, Random rng)
     {
         if (kind.StartsWith("HardMode", StringComparison.Ordinal)) kind = kind["HardMode".Length..];
-        var rng = AreaRng(p);
         int Get(uint stat) => HeistCrew.Bonus(p, plan, stat);
-        if (rng.Next(100) < Get(Stat.MapHeistContractChestNoRewardsPctChance)) return;
-        var item = Roll(p, plan.AreaLevel, kind, rng) ?? Currency(p, plan.AreaLevel, rng);
-        uint doubleStat = kind switch
+        int Combined(uint stat) => Get(stat) + HeistTrinket.Bonus(p, stat);
+        if (rng.Next(100) < Get(Stat.MapHeistContractChestNoRewardsPctChance)) return [];
+
+        var map = MapRunOf(p)?.Mods ?? MapMods.None;
+        int quantity = Math.Max(0, 100 + map.Quantity + Combined(Stat.HeistItemQuantityPlusPct));
+        int rarity = map.Rarity + Combined(Stat.HeistItemRarityPlusPct);
+        int count = quantity / 100 + (rng.Next(100) < quantity % 100 ? 1 : 0);
+        var loot = new List<Item>();
+        for (int i = 0; i < count; i++) Add(kind);
+        if (rewardRoom)
+            foreach (string extra in HeistTrinket.ExtraRewards(p, rng)) Add(extra);
+        if (rng.Next(100) < Get(Stat.ChanceForDoubleItemsFromHeistChestsPct)) loot.AddRange(loot);
+        return loot;
+
+        void Add(string category)
         {
-            "Currency" or "QualityCurrency" => Stat.HeistChestsDoubleCurrencyPct,
-            "Maps" => Stat.HeistChestsDoubleMapsPct,
-            "Uniques" => Stat.HeistChestsDoubleUniquesPct,
-            "Essences" => Stat.HeistChestsDoubleEssencesPct,
-            "DivinationCards" or "StackedDecks" => Stat.HeistChestsDoubleDivinationCardsPct,
-            "Fragments" => Stat.HeistChestsDoubleMapFragmentsPct,
-            "Jewels" or "Abyss" => Stat.HeistChestsDoubleJewelsPct,
-            _ => 0,
-        };
-        int count = rng.Next(100) < Get(Stat.ChanceForDoubleItemsFromHeistChestsPct) ? 2 : 1;
-        if (doubleStat != 0 && rng.Next(100) < Get(doubleStat)) count *= 2;
-        for (int i = 0; i < count; i++)
+            byte level = plan.AreaLevel;
+            var drops = DropsFor(p);
+            Item? selected = category switch
+            {
+                "Uniques" => Unique(p, level, rng, false, rng.Next(100) < Combined(Stat.HeistChestsUniqueRarityPct)),
+                "Generic" => drops.Container(level, 1, rarity, rng).FirstOrDefault()?.Item,
+                _ => Roll(p, level, category, rng),
+            };
+            selected ??= Currency(p, level, rng);
+            if (selected.Rarity == ItemRarity.Rare && !selected.Corrupted
+                && rng.NextDouble() < ItemDrops.WithIncreasedRarity(ItemDrops.RarityChances(MonsterRarity.Rare), rarity).Unique
+                && ItemsFor(p).ByHash(selected.TypeHash) is { } type)
+                selected = drops.TryUnique(type, level, level, rng) ?? selected;
+            int chance = category switch
+            {
+                "Currency" or "QualityCurrency" => Get(Stat.HeistChestsDoubleCurrencyPct),
+                "Maps" => Get(Stat.HeistChestsDoubleMapsPct),
+                "Essences" => Get(Stat.HeistChestsDoubleEssencesPct),
+                "DivinationCards" => Get(Stat.HeistChestsDoubleDivinationCardsPct),
+                "Fragments" => Get(Stat.HeistChestsDoubleMapFragmentsPct),
+                "Jewels" or "Abyss" => Get(Stat.HeistChestsDoubleJewelsPct),
+                "Delirium" => Get(Stat.HeistChestsDoubleDeliriumOrbsAndSplintersPct),
+                "Blight" => Get(Stat.HeistChestsDoubleOilsPct),
+                "Legion" => Get(Stat.HeistChestsDoubleLegionSplintersPct),
+                "Metamorphosis" => Get(Stat.HeistChestsDoubleCatalystsPct) + Get(Stat.HeistChestsDoubleBlightedMapsAndCatalystsPct),
+                _ => 0,
+            };
+            if (selected.Rarity == ItemRarity.Unique) chance += Get(Stat.HeistChestsDoubleUniquesPct);
+            bool duplicate = rng.Next(100) < chance;
+            foreach (var item in HeistTrinket.Chest(p, selected, rng))
+            {
+                loot.Add(item);
+                if (duplicate) loot.Add(item);
+            }
+        }
+    }
+
+    public static async Task Chest(Player p, HeistContractPlan plan, string kind, int x, int y, bool rewardRoom)
+    {
+        if (!GameEvents.AllowsLoot(p) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
+        // Stage the complete roll before publishing. Disconnecting after the
+        // first item cannot leave a consumed chest with only part of its loot.
+        var instance = p.Instance;
+        var loot = ChestLoot(p, plan, kind, rewardRoom, AreaRng(p));
+        var pending = new List<(uint Id, WorldItemObject Item)>();
+        foreach (var item in loot)
         {
             var ground = new WorldItemObject(x, y, item);
-            var id = p.Instance.Ground.Add(ground, p);
-            await SendGroundItem(p, id, ground, $"Heist {kind} chest drops {ItemsFor(p).ByHash(item.TypeHash)?.Name}", justDropped: true);
+            pending.Add((instance.Ground.Add(ground, p), ground));
+        }
+        foreach (var (id, ground) in pending)
+        {
+            if (p.Closed || p.LeavingArea || instance != p.Instance) return;
+            await SendGroundItem(p, id, ground, $"Heist {kind} chest drops {ItemsFor(p).ByHash(ground.Item.TypeHash)?.Name}", justDropped: true);
         }
     }
 }
