@@ -319,10 +319,10 @@ public static partial class Game
         long extraIncreased = 0)
     {
         if (target.MaxLife == 0) return chance;
-        if (!TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, melee, includeFullLifeIncrease)
-            && extraIncreased == 0)
-            return chance;
         double now = at ?? ProjectileWorldTime(player);
+        if (!TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, melee, includeFullLifeIncrease)
+            && extraIncreased == 0 && MaimCriticalChanceMore(target, now) == 0)
+            return chance;
         uint id = targetId ?? target.ObjectId;
         var state = TargetStateSnapshot.From(target, now, player.Id,
             blinded: Blinded(player, id, now),

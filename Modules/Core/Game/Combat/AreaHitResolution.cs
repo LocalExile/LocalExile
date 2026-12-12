@@ -1240,7 +1240,7 @@ public static partial class Game
                 int chance = CriticalChanceOn(player, id, useCrit, vsBlinded, vsGround, applyTargetStateFactors: false);
                 if (state.FlurryBonus.CriticalMore != 0)
                     chance = Math.Min(10_000, (int)(chance * state.FlurryBonus.CriticalMore));
-                if (snap.HasTargetStateCritMod)
+                if (snap.HasTargetStateCritMod || MaimCriticalChanceMore(m, at) != 0)
                     chance = TargetStateCriticalChance(player, m, chance, playerStats, skillStats, spell: false,
                         includeFullLifeIncrease: false, at: at, targetId: id, melee: snap.IsMeleeSkill);
                 int targetChance = forcedCrit ? 10_000 : fullLifeStrike.CriticalChance(chance);
@@ -1300,7 +1300,7 @@ public static partial class Game
             applyTargetStateFactors: false);
         if (state.FlurryBonus.CriticalMore != 0)
             criticalChance = Math.Min(10_000, (int)(criticalChance * state.FlurryBonus.CriticalMore));
-        if (snap.HasTargetStateCritMod)
+        if (snap.HasTargetStateCritMod || MaimCriticalChanceMore(m, at) != 0)
             criticalChance = TargetStateCriticalChance(player, m, criticalChance, playerStats, skillStats, state.Spell,
                 includeFullLifeIncrease: false, at: at, targetId: id, melee: snap.IsMeleeSkill);
         int targetChance = overlay.ForceCritical || state.ShatteringCritical ? 10_000 : fullLifeStrike.CriticalChance(criticalChance);

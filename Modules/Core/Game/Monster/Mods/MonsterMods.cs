@@ -158,7 +158,7 @@ public static partial class Game
         int chance = ActorScale.Saturate((long)baseCrit + additionalCritical);
         if (m.CoveredInFrostUntil > now)
             chance = ActorScale.Saturate(chance * (100L + CoveredInFrostCriticalPct) / 100);
-        critical = !cannotCrit && !(m.HasCurses && m.Curses.PreventsCritical(now))
+        critical = !cannotCrit && !MaimPreventsCritical(m, now) && !(m.HasCurses && m.Curses.PreventsCritical(now))
             && (forceCritical || chance > 0 && random.Next(10_000) < chance);
         if (damageSuppressed) return DamagePacket.Empty;
         double factor = critical
