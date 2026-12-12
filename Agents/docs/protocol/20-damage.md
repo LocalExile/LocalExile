@@ -362,8 +362,9 @@ Hand of Thought and Motion adds 1–12 lightning per complete ten Dexterity befo
 Its `AddedLightningDamagePerDexterityUnique__1` modifier is the only 3.29 modifier using Stats rows 18657/18658
 (`IsLocal=1`, `IsWeaponLocal=1`). The item sum therefore keeps it out of the character's global range.
 Only the attacking claw supplies it. A separately granted global pair applies to both hands.
-Spell lightning per Intelligence already uses the spell's global range. Weapon fire per Strength and lightning
-per Intelligence still use the character sum and need hand isolation.
+Weapon fire per Strength and lightning per Intelligence have the same flags as weapon cold per Dexterity.
+All three come from the attacking item alone, even though they also appear in the character sum.
+Spell lightning per Intelligence uses a separate global pair.
 
 Damage-type prohibitions (`DamageStats.Prohibited`) remove a final-type portion after conversion.
 `base_deal_no_damage` removes everything; the whole-type item prohibitions of 3.29 (RePoE `mods.json`, read as PoB's
