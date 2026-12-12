@@ -243,6 +243,11 @@ public static partial class Game
         }
         var mapMods = MapModsOf(player);
         var scale = mapMods?.Packs ?? default;
+        // Alluring side areas promote normal packs without demoting rare packs or the boss.
+        if (AreaTransitionCatalog.IsVaalSideArea(layout.Hash)
+            && mapMods?.Get(Stat.MapAllMonsterPacksMagicAndAllowRareChancePct) is int chance and > 0
+            && (chance >= 100 || new Random(unchecked((int)player.Seed)).Next(100) < chance))
+            scale = scale with { UpgradeToMagic = int.MaxValue };
         int synthesisSize = mapMods?.Get(Stat.MapSynthesisedMonsterPackSizePlusPct) ?? 0;
         if (synthesisSize != 0)
             scale = scale with
