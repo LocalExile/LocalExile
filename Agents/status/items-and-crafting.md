@@ -40,7 +40,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [15](../docs/protocol/15-progression.md) §3, [drop data](../docs/dev/drop-data-schema.md).
 - Stacked Decks: right-click draws one card to the cursor; Ctrl + right-click draws one into the inventory and names it
   in chat, Shift + right-click drops one on the ground (C→S 0x57 flag 1 / 2, from inventory or stash). The card is
-  drawn from the character's league drops (`DropsFor`), as monster drops are.
+  drawn from the character's league drops (`DropsFor`), as monster drops are. A flag 1 / 2 open repeats every 0.15 s
+  until the stack runs out (Ctrl (+ Shift) into the inventory, the card to the cursor and stop when full; Shift where
+  drops are allowed to the ground). Orbs are not repeated: Ctrl + Shift sends the same 0x72 as Shift.
 - Volatile Vaal Orb: unique equipment is destroyed or corrupted with its explicits rolled past their ranges.
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
 
