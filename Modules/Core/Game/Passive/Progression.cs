@@ -1439,6 +1439,18 @@ public static partial class Game
         ApplySocketedGhastlyEyeBonuses(active, catalog, sources);
         ApplyItemLocalRows(equipment, inactive, active, catalog.Mods, sources, LeagueFor(player));
         ItemStatAliases.Apply(sources, LeagueFor(player));
+        int foulbornLightning = sources.GetValueOrDefault(Stat.LightningSkillGemLevelPlusIfAtLeast4FoulbornUniquesEquipped);
+        int foulbornCold = sources.GetValueOrDefault(Stat.ColdSkillGemLevelPlusIfAtLeast4FoulbornUniquesEquipped);
+        if ((foulbornLightning != 0 || foulbornCold != 0)
+            && equippedActive.Count(item => item.Foulborn && item.Rarity == ItemRarity.Unique) >= 4)
+        {
+            if (foulbornLightning != 0)
+                sources[Stat.LightningSkillGemLevelPlus] = ActorScale.Saturate(
+                    (long)sources.GetValueOrDefault(Stat.LightningSkillGemLevelPlus) + foulbornLightning);
+            if (foulbornCold != 0)
+                sources[Stat.ColdSkillGemLevelPlus] = ActorScale.Saturate(
+                    (long)sources.GetValueOrDefault(Stat.ColdSkillGemLevelPlus) + foulbornCold);
+        }
         int esh = sources.GetValueOrDefault(Stat.HitsIgnoreEnemyLightningResistanceIfAllEquippedRingsAreSynaptic);
         int tul = sources.GetValueOrDefault(Stat.HitsIgnoreEnemyColdResistanceIfAllEquippedRingsAreCryonic);
         if (esh != 0 || tul != 0)
