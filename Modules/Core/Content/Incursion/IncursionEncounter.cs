@@ -1439,22 +1439,23 @@ public sealed class IncursionEncounter
             change is null ? AreaDelta.Kind.Remove : AreaDelta.Kind.World, player, log);
     }
 
-    static async Task UpdateTemple(IEnumerable<Player> players, IncursionTemple? temple)
+    // The timer, bar and panel belong only to players inside the room. Restore the previous
+    // view before publishing shared drops or world changes, including after a failed write.
+    static async Task SendRoomUi(IEnumerable<Player> players, byte[] packet, string log)
     {
-        if (temple is null) return;
-        // Kind 0x18 opens the panel even with value 0 on 3.29.3d. A state update alone clears the active room.
-        var state = IncursionWire.TempleState(temple);
         foreach (var player in players)
-            if (Current(player)) await Delivered(player, Send(player, state, "0x0223 Incursion temple state after return"));
+            if (Current(player)) await Delivered(player, Private(player, () => Send(player, packet, log)));
     }
 
+    // Kind 0x18 opens the panel even with value 0 on 3.29.3d. A state update alone clears the active room.
+    static Task UpdateTemple(IEnumerable<Player> players, IncursionTemple? temple) => temple is null
+        ? Task.CompletedTask
+        : SendRoomUi(players, IncursionWire.TempleState(temple), "0x0223 Incursion temple state after return");
+
     /// <summary>0x163 to each client in the run, only when the whole second changed.</summary>
-    static async Task SendTimer(IEnumerable<Player> players, int? seconds)
-    {
-        if (seconds is not { } s) return;
-        foreach (var player in players)
-            if (Current(player)) await Delivered(player, Send(player, IncursionWire.Timer(s), $"0x0163 Incursion timer {s}s"));
-    }
+    static Task SendTimer(IEnumerable<Player> players, int? seconds) => seconds is { } s
+        ? SendRoomUi(players, IncursionWire.Timer(s), $"0x0163 Incursion timer {s}s")
+        : Task.CompletedTask;
 
     /// <summary>0x163 for the second that changed and 0x164 when a kill moved the bar: the room's kills over its monsters,
     /// the architects excluded.</summary>
@@ -1467,8 +1468,7 @@ public sealed class IncursionEncounter
         var list = players();
         await SendTimer(list, seconds);
         if (fraction is not { } bar) return;
-        foreach (var player in list)
-            if (Current(player)) await Delivered(player, Send(player, IncursionWire.Progress(bar), $"0x0164 Incursion progress {run.Killed}/{run.Total}"));
+        await SendRoomUi(list, IncursionWire.Progress(bar), $"0x0164 Incursion progress {run.Killed}/{run.Total}");
     }
 
     static Task Component(Player player, uint id, byte[] bytes, string what) =>
