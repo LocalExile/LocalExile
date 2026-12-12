@@ -1442,7 +1442,9 @@ public static partial class Game
                 if (row == PlayerInventories.Ring3 && !equipment.Any(entry => entry.Row == row && entry.Item.Id == equipped.Id)) continue;
                 if (++corruptedWorn < corruptedThreshold) continue;
                 sources[Stat.PctPhysicalDamageBypassesEnergyShield] = Math.Max(50, sources.GetValueOrDefault(Stat.PctPhysicalDamageBypassesEnergyShield));
-                sources[Stat.BaseChaosDamageDamagesEnergyShieldPct] = Math.Max(50, sources.GetValueOrDefault(Stat.BaseChaosDamageDamagesEnergyShieldPct));
+                // The jewel adds to the non-bypass share from equipment and the Energy Shield mastery.
+                sources[Stat.BaseChaosDamageDamagesEnergyShieldPct] = ActorScale.Saturate(
+                    50L + sources.GetValueOrDefault(Stat.BaseChaosDamageDamagesEnergyShieldPct));
                 break;
             }
         }
