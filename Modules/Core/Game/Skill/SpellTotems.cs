@@ -105,21 +105,46 @@ public static partial class Game
         * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d)
         * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.SupportCrabTotemDamagePlusPctFinal) / 100d);
 
-    public static double? TotemCastSeconds(Player player, ushort skill)
+    public static double? TotemCastSeconds(Player player, ushort skill) => TotemCastSeconds(player, skill, 0);
+
+    static double? TotemCastSeconds(Player player, TotemState.Totem totem, double now) =>
+        TotemCastSeconds(player, totem.SkillId,
+            AllyArcaneSurges.TryGetValue(totem, out var surge) && surge.Area == player.Area
+                ? StrongestArcaneSurge(surge.Instances, now).CastSpeed : 0);
+
+    static double? TotemCastSeconds(Player player, ushort skill, int arcaneSurgeCastSpeed)
     {
         var gem = SupportedSkill(player, skill);
         if (SkillsFor(player).IsAttack(gem.Effect)) return TotemAttackSeconds(player, skill);
-        var stats = MergeSkillStats(CharacterPlayerStats(player), gem.Stats);
+        var owner = CharacterPlayerStats(player);
+        var stats = MergeSkillStats(owner, gem.Stats);
         int Get(uint key) => stats.GetValueOrDefault(key);
         // is_totem describes the placement skill. The proxy casts the underlying spell with its support penalty.
         int Read(uint name) => name == Stat.IsTotem ? 0 : Get(name);
-        var owner = CharacterPlayerStats(player);
         int speed = FinalCastSpeedPct(Read, player,
-            CastSpeedPct(owner)
-            + GolemStat(gem.Stats, Stat.BaseCastSpeedPlusPct) + Get(Stat.TotemSkillCastSpeedPlusPct)
+            CastSpeedPct(owner) - GolemStat(owner, Stat.ArcaneSurgeCastSpeedPlusPct)
+            + GolemStat(gem.Stats, Stat.BaseCastSpeedPlusPct) + Get(Stat.TotemSkillCastSpeedPlusPct) + arcaneSurgeCastSpeed
             + TaggedCastSpeedBonusPct(player, gem.Effect, owner.GetValueOrDefault, gem.Stats.GetValueOrDefault));
         return SpellCastTiming.ForSkill(SkillsFor(player), gem.Effect, speed)?.DurationMilliseconds is int ms
             ? Math.Max(TickSeconds, ms / 1000d / TotemActionSpeedFactor(1.0, owner)) : null;
+    }
+
+    // The creation record precedes activation. Once a totem exists its proxy follows its own buff changes.
+    static int? TotemProxySpeed(Player player, int effect, ushort skill, TotemState.Totem? totem, double now)
+    {
+        if (SkillsFor(player).IsAttack(effect)) return null;
+        var duration = totem is null ? TotemCastSeconds(player, skill) : TotemCastSeconds(player, totem, now);
+        return duration is double seconds
+            ? (int)Math.Round(100 * (SkillsFor(player).CastTimeMs(effect) / (seconds * 1000) - 1)) : null;
+    }
+
+    static void RefreshTotemProxySpeed(Player player, TotemState.Totem totem, double now)
+    {
+        if (totem.GrantedId == 0 || !totem.Alive(now) || player.Closed || player.LeavingArea
+            || SupportedSkill(player, totem.SkillId).Effect != totem.EffectRow) return;
+        if (TotemProxySpeed(player, totem.EffectRow, totem.SkillId, totem, now) is int speed)
+            player.Area.Delta.Add(totem.Id, InstanceEntities.SkillStatsUpdate(totem.Id, totem.GrantedId, 0,
+                [(Stat.CastSpeedPlusPct, speed)]));
     }
 
     public static GrantedSkill? TotemProxy(Player player, ushort skill)
@@ -158,8 +183,8 @@ public static partial class Game
         }
         if (SkillsFor(player).IsNova(gem.Effect) && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0)
             payload[Stat.VirtualSelfTargetedSkillsTargetLocationInstead] = 1;
-        if (!SkillsFor(player).IsAttack(gem.Effect) && TotemCastSeconds(player, skill) is double seconds && Stat.CastSpeedPlusPct is var speed)
-            payload[speed] = (int)Math.Round(100 * (SkillsFor(player).CastTimeMs(gem.Effect) / (seconds * 1000) - 1));
+        if (TotemProxySpeed(player, gem.Effect, skill, null, 0) is int speed)
+            payload[Stat.CastSpeedPlusPct] = speed;
         if (SkillsFor(player).IsAttack(gem.Effect)) AddProxyAttackStats(player, payload, TotemAttackSeconds(player, skill));
         var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
         return proxy is null ? null : proxy with { Parent = (player.Id, skill) };
@@ -316,7 +341,7 @@ public static partial class Game
                 totem.NextCast = now + .25;
             return;
         }
-        if (TotemCastSeconds(player, totem.SkillId) is not double seconds) return;
+        if (TotemCastSeconds(player, totem, now) is not double seconds) return;
 
         var aim = corpse?.Walk.Position(now) ?? totem.At;
         uint target = corpse?.ObjectId ?? 0;
@@ -588,7 +613,7 @@ public static partial class Game
                 continue;
             }
             if ((formation is null && target.Monster is null && summon is null && golem is null)
-                || TotemCastSeconds(player, totem.SkillId) is not double seconds)
+                || TotemCastSeconds(player, totem, now) is not double seconds)
             {
                 if (nativeChannel) StopTotemChannel(player, totem, bytes);
                 if (movement is not null) TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);

@@ -2569,7 +2569,7 @@ public static partial class Game
         // their clip too), half the attack time without rig data. A weapon-stanced monster's skill lands on its stance
         // clip's contact, ahead of the native melee clock.
         double? stanceContact = a.Release is null ? StanceContact(player, m, a, seq) : null;
-        if (AreaSetup.Runs(player) && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
+        if (AreaSetup.Runs(player) && a.Effect != PietyArcEffect && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
             && a.Strike is null && a.Storm is null && a.Projectile is null && actionType != VaalGlacialHammerAction
             && !ShouldUseOrdinaryMonsterProjectileFlight(a))
         {
@@ -2791,7 +2791,7 @@ public static partial class Game
     }
 
     static bool ShouldUseOrdinaryMonsterProjectileFlight(MonsterAttack attack) =>
-        attack.Ranged && attack.Projectile is null && attack.AreaRadius <= 0 && attack.Hits <= 1
+        attack.Ranged && attack.Effect != PietyArcEffect && attack.Projectile is null && attack.AreaRadius <= 0 && attack.Hits <= 1
         && attack.Summon is null && attack.Trap is null && attack.Strike is null && attack.Storm is null
         && !attack.NoContact;
 
@@ -3432,6 +3432,8 @@ public static partial class Game
         return outcome;
     }
 
+    const int PietyArcEffect = 2315; // GrantedEffects.PietyArc
+
     // A melee contact at the clip's keyframe: committed at the actual send gate under the monster's action, so a
     // flinch accepted while it was queued suppresses both the packet and the life mutation. A ranged monster's shot commits
     // the same pipeline when its flight reaches the player instead (Program.ProjectileHostile.cs).
@@ -3444,6 +3446,8 @@ public static partial class Game
     {
         if ((use ?? m.Attack) is not { } a) return;
         MonsterHitOutcome? outcome = null;
+        (int X, int Y) contact = default;
+        int release = 0;
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             // Entry protection: the player standing protected on the arrival cell takes no hit.
@@ -3462,13 +3466,67 @@ public static partial class Game
             // Yorishi's area-owned wall is armed on a landed hit (including a minion), never at the cast aim as well.
             if (hammerAim is { } centre && a.Effect is int hammer && !IsYorishiIcePrison(m, a))
                 SpawnVaalGlacialHammerRing(player, id, m, hammer, centre);
-            outcome = CommitMonsterHitLocked(player, id, m, a, now, player.Walk.Position(now), m.Walk.Position(now), checkRange: true, sequence: sequence);
+            contact = player.Walk.Position(now);
+            if (a.Effect == PietyArcEffect) release = unchecked(action - m.RecipientDeathInvalidations);
+            outcome = CommitMonsterHitLocked(player, id, m, a, now, contact, m.Walk.Position(now), checkRange: true, sequence: sequence);
             return outcome?.HitPacket;
         }, ServerTrace.Combat ? $"0x01af monster 0x{id:x} hit on the player (kind 3, sequence 0x{sequence:x4})" : null)) return;
-        if (outcome is not null) await PresentMonsterHit(player, id, outcome);
-        // An essence's Misery rare adds a stack to the player its attack hits (the wiki); a monster without it is a
-        // cheap no-op.
-        if (outcome is not null) MapEssences.MiseryOnAttack(player, m, player);
+        if (outcome is null) return;
+        await PresentMonsterHit(player, id, outcome);
+        MapEssences.MiseryOnAttack(player, m, player);
+        if (a.Effect == PietyArcEffect) await ChainPietyArc(player, id, m, release, sequence, a, contact);
+    }
+
+    static async Task ChainPietyArc(Player first, uint id, SpawnedMonster monster, int release, ushort sequence,
+        MonsterAttack attack, (int X, int Y) from)
+    {
+        if (first.Instance is not { } instance) return;
+        var catalog = SkillsFor(first);
+        var skill = NativeMonsterSkillStats(catalog, PietyArcEffect, monster.Level);
+        int chains = NativeMonsterStat(skill, Stat.NumberOfChains);
+        int range = NativeMonsterStat(skill, Stat.ArcChainDistance);
+        if (range <= 0)
+            range = NativeMonsterStat(NativeMonsterSkillStats(catalog, catalog.EffectRow("Arc"), monster.Level), Stat.ArcChainDistance);
+        if (chains <= 0 || range <= 0) return;
+
+        var visited = new HashSet<uint> { first.Id };
+        // Damage settlement and the death notification can both retire the recipient's queued hits.
+        // Only those bumps are transparent to this release. Flinch, stage and newer orders still cancel it.
+        int ActionForRelease() => unchecked(release + monster.RecipientDeathInvalidations);
+        bool Eligible(Player peer) => !peer.Paused && ReferenceEquals(peer.Instance, instance)
+            && !InGracePeriod(peer) && MonsterActionCurrent(peer, id, monster, ActionForRelease());
+        bool InReach(Player peer, (int X, int Y) at) => Dist(from, at) <= range
+            && (peer.Layout.Sight is not { } sight || !GameServer.Core.World.ClientPathfinder.LineBelow(from, at, sight, 1));
+
+        while (chains > 0)
+        {
+            var next = instance.Presence.PlayersExcept(first.Id)
+                .Where(peer => !visited.Contains(peer.Id) && Eligible(peer))
+                .Select(peer => (Peer: peer, Position: peer.Walk.Position(AreaTime(peer))))
+                .Where(candidate => InReach(candidate.Peer, candidate.Position))
+                .OrderBy(candidate => Dist(from, candidate.Position)).ThenBy(candidate => candidate.Peer.Id)
+                .Select(candidate => candidate.Peer).FirstOrDefault();
+            if (next is null) break;
+            visited.Add(next.Id);
+            MonsterHitOutcome? chained = null;
+            bool selected = false;
+            await SendMonsterAction(next, id, monster, ActionForRelease(), () =>
+            {
+                if (!Eligible(next)) return null;
+                double now = Math.Max(ProjectileWorldTime(next), AreaTime(next));
+                var at = next.Walk.Position(now);
+                if (!InReach(next, at) || MonsterActionFactor(monster, now) == 0) return null;
+                selected = true;
+                chained = CommitMonsterHitLocked(next, id, monster, attack, now, at, from, checkRange: false, sequence: sequence);
+                from = at;
+                return chained?.HitPacket;
+            }, ServerTrace.Combat ? $"0x01af monster 0x{id:x} Piety Arc chain (sequence 0x{sequence:x4})" : null);
+            if (!selected) continue;
+            chains--;
+            if (chained is null) continue;
+            await PresentMonsterHit(next, id, chained);
+            MapEssences.MiseryOnAttack(next, monster, next);
+        }
     }
 
     static int DamageTakenFromMonster(SpawnedMonster? monster, IReadOnlyDictionary<uint, int> stats)

@@ -376,7 +376,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   lifetimes, added physical attack damage and stun duration per Trauma, and physical self-hits. Docs: [11](../docs/protocol/11-skills.md#boneshatter).
 - Eternal Blessing suspends other skills' mana reservations while its aura is active and preserves life reservations.
 - Guardian's Blessing needs a living minion that shares its support link. The minion takes physical damage over time,
-  and the aura ends when the last qualifying minion is gone.
+  including when Generosity makes the aura ally-only. The aura ends when the last qualifying minion is gone.
 
 - Leap Slam: landing hits and full-life stuns; recovery cadence awaits a client check. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
   A lockstep Leap Slam aimed beyond its range is echoed with its in-range point, so the client plays the leap.
