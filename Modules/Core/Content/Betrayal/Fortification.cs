@@ -94,12 +94,24 @@ public sealed partial class BetrayalEncounter
         }
     }
 
+    // A kill can land between unload and registration of the new kill handler.
+    // Reconcile once on restore, before the approach or a new wave can start.
+    static async Task RestoreWalls(Player player)
+    {
+        var down = player.Area.Monsters.Where(p => (p.Value.Dead || p.Value.Life == 0)
+            && p.Value.Variety?.Id is Wall or Wall + "Safehouse").Select(p => p.Key).ToArray();
+        foreach (uint id in down) await OpenWall(player, id);
+    }
+
     static async Task OpenWall(Player player, uint id)
     {
         UnbindFort(player, [id]);
         var origins = player.Instance.World.MonsterOrigins;
-        if (origins.TryGetValue(id, out var source))
-            origins[id] = source with { Object = source.Object with { TerrainBlocked = false } };
+        while (origins.TryGetValue(id, out var source))
+        {
+            if (source.Object is not { TerrainBlocked: true } wall) return;
+            if (origins.TryUpdate(id, source with { Object = wall with { TerrainBlocked = false } }, source)) break;
+        }
         await SendWorldRecord(player, id, InstanceEntities.BlockageUpdate(id, false), $"0x01c6 Fortification wall 0x{id:x} opened");
     }
 

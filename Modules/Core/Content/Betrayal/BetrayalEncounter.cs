@@ -54,6 +54,7 @@ public sealed partial class BetrayalEncounter
         public Arrival? Callout;
         public int[]? CartLegs;
         public Healing? Fort;
+        public bool CheckWalls;
         public Wave[] Waves = [];
         public double NextGuardCheck;
         public readonly SyndicateBanner Banners = new();
@@ -102,7 +103,8 @@ public sealed partial class BetrayalEncounter
             if (!instance.ContentState.TryGetValue(SaveKey, out var text)) return [];
             all = lives.GetValue(instance, _ => [.. (JsonSerializer.Deserialize<Saved[]>(text, Json) ?? []).Select(s =>
                 new Live(BetrayalRun.Restore(s.Run)) { Reinforcement = s.Reinforcement, Kneel = s.Kneel, Revive = s.Revive, Beams = s.Beams,
-                    Rage = s.Rage, Callout = s.Callout, Waves = s.Waves ?? [], Snapshot = s })]);
+                    Rage = s.Rage, Callout = s.Callout, Waves = s.Waves ?? [], Snapshot = s,
+                    CheckWalls = s.Run.Plan is { Job: Job.Fortification, MastermindStage: 0 } })]);
         }
         Live[] snapshot;
         lock (all)
@@ -425,6 +427,11 @@ public sealed partial class BetrayalEncounter
         {
             await Retreat(player, all);
             return;
+        }
+        if (all[0].CheckWalls)
+        {
+            await RestoreWalls(player);
+            all[0].CheckWalls = false;
         }
         foreach (var live in all) await AdvanceOne(player, live, seconds);
         var primary = all[0];
