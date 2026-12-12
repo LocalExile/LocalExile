@@ -1501,14 +1501,18 @@ public static partial class Game
     static (int X, int Y)? FindBackoffCell(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) threat,
         int minDistance, double maxRange)
     {
+        double desired = Math.Clamp(minDistance + 10.0, minDistance + 4.0, Math.Max(minDistance + 4.0, maxRange - 4.0));
+        double currentDist = Dist(from, threat);
+        double step = Math.Max(4.0, desired - currentDist);
+        return FindBackoffCell(player, m, from, threat, currentDist, [step, Math.Max(4.0, step * 0.6)]);
+    }
+
+    static (int X, int Y)? FindBackoffCell(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) threat,
+        double currentDist, ReadOnlySpan<double> distances)
+    {
         int size = Math.Max(0, LivingCollision.Size(m));
         double away = from == threat ? AreaRng(player).NextDouble() * Math.Tau
             : Math.Atan2(from.Y - threat.Y, from.X - threat.X);
-        double desired = Math.Clamp(minDistance + 10.0, minDistance + 4.0, Math.Max(minDistance + 4.0, maxRange - 4.0));
-        double currentDist = Dist(from, threat);
-        double step1 = Math.Max(4.0, desired - currentDist);
-        double step2 = Math.Max(4.0, step1 * 0.6);
-        ReadOnlySpan<double> distances = [step1, step2];
         ReadOnlySpan<double> angles = [0, 0.52, -0.52, 1.05, -1.05];
         for (int di = 0; di < distances.Length; di++)
         {
@@ -1586,17 +1590,6 @@ public static partial class Game
         m.Walk.Order(leg.X, leg.Y, at);
         m.Leg = leg;
         return leg;
-    }
-
-    // The nearest other cell a monster can stand on, or its own when it has none.
-    static (int X, int Y) NextCell(Player player, SpawnedMonster m, int x, int y)
-    {
-        int size = Math.Max(0, LivingCollision.Size(m));
-        for (int reach = 1; reach <= 3; reach++)
-            foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
-                if (player.Layout.WalkableFor(x + dx * reach, y + dy * reach, size) && !player.Barrier.Contains((x + dx * reach, y + dy * reach)))
-                    return (x + dx * reach, y + dy * reach);
-        return (x, y);
     }
 
     public static async Task StepMonsterAi(Player player,

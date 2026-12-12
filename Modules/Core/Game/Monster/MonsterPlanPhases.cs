@@ -193,10 +193,12 @@ public static partial class Game
         }
         // GGG ends a predictive chase with S→C 0x1ac before the give-up Move (925 of 1166 live give-ups).
         plan.EndedActions.Add(id);
-        // A Move to its own cell does not replace the attack a predictive client is still chasing with, so it
-        // goes to the next cell.
-        var stay = NextCell(player, m, mx, my);
-        plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, stay, now), stay, "gives up"));
+        // The client refuses a Move within two cells and continues chasing. Use the short backoff
+        // away from the player, allowing for a few steps of prediction error. If boxed in,
+        // keep the same walk on both sides rather than stopping only the server estimate.
+        if (FindBackoffCell(player, m, at, player.Walk.Position(now), distance, [6, 4]) is { } retreat)
+            plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, retreat, now), retreat, "gives up"));
+        else NextPlannedAction(m);
         return true;
     }
 
