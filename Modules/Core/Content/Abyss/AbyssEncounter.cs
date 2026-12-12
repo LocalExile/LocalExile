@@ -21,7 +21,6 @@ namespace GameServer.Modules.Abyss;
 public sealed partial class AbyssEncounter
 {
     static readonly LootConstant TroveJewelRareChance = new("abyss.trove.jewel_rare_chance_pct", 65);
-    static readonly LootConstant LichBiasChance = new("abyss.trove.lich_bias_chance_pct", 75);
     static readonly LootConstant EliteQuantity = new("abyss.elite.item_quantity_pct", 50);
     static readonly LootConstant EliteExperience = new("abyss.elite.experience_pct", 50);
 
@@ -1244,7 +1243,7 @@ public sealed partial class AbyssEncounter
         return result;
     }
 
-    static readonly HashSet<string> JewelleryClasses = ["Ring", "Amulet", "Belt", "Jewel", "AbyssJewel"];
+    static readonly HashSet<string> JewelleryClasses = ["Ring", "Amulet", "Belt"];
     static readonly HashSet<string> ArmourClasses = ["Body Armour", "Helmet", "Gloves", "Boots", "Shield"];
 
     static List<ItemDrops.Drop> TroveDrops(Player player, State state, int want, int areaIir)
@@ -1256,15 +1255,16 @@ public sealed partial class AbyssEncounter
         var catalog = ItemsFor(player);
         var rolls = RollsFor(player);
         var stats = AreaLeagueStats(player);
-        var abyssJewels = catalog.All.Where(t => t.Supported && t.Class == "AbyssJewel" && t.DropLevel <= state.Level).ToArray();
-        // KeywordPopups AbyssFaction* gives the family pools. LichBiasChance estimates their weight.
-        string[] lichJewels = state.Plan.Family switch
+        // KeywordPopups AbyssFaction* lists the Eye Jewels for each family. Assembled Eye is a
+        // special base (abyss_jewel_special) without ordinary family affixes.
+        bool FamilyJewel(ItemCatalog.BaseType type) => state.Plan.Family switch
         {
-            "Lightless" => ["JewelAbyssSummoner"],
-            "Blackblooded" => ["JewelAbyssCaster"],
-            _ => ["JewelAbyssMelee", "JewelAbyssRanged"],
+            "Lightless" => type.Tags.Contains("abyss_jewel_summoner"),
+            "Blackblooded" => type.Tags.Contains("abyss_jewel_caster"),
+            _ => type.Tags.Contains("abyss_jewel_melee") || type.Tags.Contains("abyss_jewel_ranged"),
         };
-        var aligned = abyssJewels.Where(t => lichJewels.Any(id => t.Id.EndsWith("/" + id, StringComparison.Ordinal))).ToArray();
+        var abyssJewels = catalog.All.Where(t => t.Supported && t.Class == "AbyssJewel"
+            && t.DropLevel <= state.Level && FamilyJewel(t)).ToArray();
         bool Filler(ItemCatalog.BaseType type) => state.Plan.Family switch
         {
             "Lightless" => ArmourClasses.Contains(type.Class),
@@ -1284,8 +1284,7 @@ public sealed partial class AbyssEncounter
             byte ilvl = (byte)Math.Clamp((int)state.Level, 1, 100);
             for (int j = 0; j < jewelCount; j++)
             {
-                var pool = aligned.Length > 0 && state.Random.Next(100) < LichBiasChance.Value ? aligned : abyssJewels;
-                var jt = pool[state.Random.Next(pool.Length)];
+                var jt = abyssJewels[state.Random.Next(abyssJewels.Length)];
                 var jItem = ItemCatalog.Create(jt, random: state.Random) with { ItemLevel = ilvl };
                 var rarity = state.Random.Next(100) < TroveJewelRareChance.Value ? ItemRarity.Rare : ItemRarity.Magic;
                 jItem = rolls.Roll(jItem, rarity, state.Random) with { Identified = false };
