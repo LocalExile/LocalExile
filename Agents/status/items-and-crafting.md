@@ -242,8 +242,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   `MemoryStrands.Unravel` consumes all strands to attempt explicit mod upgrades. Of the crafting bench options only
   the three rerolls (Reroll the Rarity, Reroll 3 / a random modifier) rate tiers and spend 0-50 strands, as Orb of
   Chance and Chaos Orb do (`MemoryStrands.Bench`; not checked live).
-  Estimated: the uniform consumption, the Exalted √mods scaling, the bench rerolls' tier rating and the community
-  Unravelling model (poewiki Memory strand). Scroll of Wisdom gives no identify bonus.
+  Spend maxima are poewiki's measured ones (Exalted 16-38 for 1-6 mods, Foulborn 62 at 5). Estimated: 0-mod items
+  (Exalted 14, Foulborn 24), Foulborn 40 at 2 mods and √mods for its other counts, the uniform consumption, the
+  bench rerolls' tier rating and the community Unravelling model (poewiki Memory strand). Scroll of Wisdom gives no
+  identify bonus.
 - **Influenced Exalted Orbs** (right-click and Allflame crafting; not checked live): a rare item with no influence gets
   the orb's influence and one mod of its pool; Ichors and Embers refuse influenced items, and influenced drops get an
   influenced affix. Docs: [13](../docs/protocol/13-items.md) §2f.

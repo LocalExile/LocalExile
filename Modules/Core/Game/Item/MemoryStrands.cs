@@ -53,16 +53,35 @@ public static class MemoryStrands
     public static bool SpendsMemoryStrands(string? action) => action is not null && Costs.ContainsKey(action);
 
     /// <summary>The item's Memory Strands after a craft by <paramref name="action"/> (<see cref="SpendsMemoryStrands"/>)
-    /// added random explicit mods to <paramref name="before"/>: 0 to 2 × Cost are consumed (poewiki Memory strand,
-    /// measured on 3.29 by /u/Macookta: Chaos 0-50, essences 0-80). ESTIMATED: a uniform draw, and for the actions that
-    /// scale, a maximum of 2 × Cost × √(explicit mods before the craft), which fits the measured Exalted maxima 16, 22,
-    /// 26, 32 and 34 for 1-5 mods and Foulborn Exalted's 62 for 5.</summary>
+    /// added random explicit mods to <paramref name="before"/>: 0 to <see cref="MaxSpend"/> are consumed.
+    /// ESTIMATED: a uniform draw.</summary>
     public static byte SpendMemoryStrands(Item before, string action, Random random)
     {
         var (cost, perMod) = Costs[action];
-        int explicits = before.Mods.Count(m => m.Section == ModSection.Explicit);
-        int max = (int)(2 * cost * (perMod ? Math.Sqrt(Math.Max(1, explicits)) : 1));
+        int max = MaxSpend(cost, perMod, before.Mods.Count(m => m.Section == ModSection.Explicit));
         return (byte)Math.Max(0, before.MemoryStrands - random.Next(max + 1));
+    }
+
+    /// <summary>Maximum strands spent by the actions that scale with the item's explicit mods, by Cost, indexed by
+    /// explicit mods before the craft: the Cost 8 Exalted Orbs (plain, Eldritch, influenced, Tainted) and Foulborn
+    /// Exalted (Cost 14). Measured on 3.29 by /u/Macookta (poewiki Memory strand): Exalted 16, 22, 26, 32, 34 for 1-5
+    /// mods and 38 for 6 (Tainted only), Foulborn 62 for 5. ESTIMATED (no measurement): 14 and 24 for 0 mods,
+    /// Foulborn 40 for 2.</summary>
+    static readonly Dictionary<int, int?[]> KnownMaxima = new()
+    {
+        [8] = [14, 16, 22, 26, 32, 34, 38],
+        [14] = [24, null, 40, null, null, 62],
+    };
+
+    /// <summary>The most strands one craft can spend: 2 × Cost for actions that do not scale (measured: Chaos 0-50,
+    /// essences 0-80), <see cref="KnownMaxima"/> for those that do. EXTRAPOLATED where neither has a value (Foulborn
+    /// Exalted at 1, 3, 4 and 6+ mods, more than 6 mods): 2 × Cost × √mods.</summary>
+    static int MaxSpend(int cost, bool perMod, int explicits)
+    {
+        if (!perMod) return 2 * cost;
+        if (KnownMaxima.TryGetValue(cost, out var known) && explicits < known.Length && known[explicits] is { } max)
+            return max;
+        return (int)(2 * cost * Math.Sqrt(Math.Max(1, explicits)));
     }
 
     /// <summary>Memory Strands' modifier tier rating, 3.29 (poewiki Memory strand, measured by /u/Macookta): with
