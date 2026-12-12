@@ -11,11 +11,12 @@ public sealed partial class BetrayalEncounter
     const string FinalForm = "Metadata/Monsters/LeagueBetrayal/BetrayalCatarina2";
     const string Entrance = "Metadata/Monsters/LeagueBetrayal/CatarinaArenaObjects/ArenaMiddle";
     const string Garden = "Metadata/Monsters/LeagueBetrayal/CatarinaArenaObjects/ArenaMiddle2";
+    const string Volatile = "Metadata/Monsters/LeagueBetrayal/BetrayalCatarinaHalfSkeleton";
     static readonly (string Id, int Offset)[] ReinforcementWave =
     [
         ("Metadata/Monsters/LeagueBetrayal/BetrayalNecromancerCatarina", -5),
         ("Metadata/Monsters/LeagueBetrayal/BetrayalOssuaryWitchCatarina", 5),
-        ("Metadata/Monsters/LeagueBetrayal/BetrayalCatarinaHalfSkeleton", 0),
+        (Volatile, 0),
     ];
     const string WaveKey = "Betrayal.Catarina.wave";
 
@@ -83,8 +84,9 @@ public sealed partial class BetrayalEncounter
     async Task AdvanceMastermind(Player player, Live live)
     {
         var run = live.Run;
-        if (run.Current >= Stage.Defeated) return;
         bool last = run.Plan.MastermindStage == 2;
+        if (last && run.Current == Stage.Fight) await AdvanceVolatiles(player);
+        if (run.Current >= Stage.Defeated) return;
         var all = AllOf(player);
         if (run.Current == Stage.Waiting)
         {
@@ -119,7 +121,10 @@ public sealed partial class BetrayalEncounter
                     if (Monsters.Find(kind) is { Supported: true } add)
                     {
                         var at = player.Layout.Near((centre.X + offset, centre.Y));
-                        await SpawnMonster(player, add, run.Level, MonsterRarity.Normal, at.X, at.Y);
+                        if (kind == Volatile)
+                            await SpawnMonster(player, add, run.Level, MonsterRarity.Normal, at.X, at.Y,
+                                scripted: true, owned: (_, skeleton) => skeleton.NoRewards = true);
+                        else await SpawnMonster(player, add, run.Level, MonsterRarity.Normal, at.X, at.Y);
                     }
             }
             finally
@@ -130,6 +135,7 @@ public sealed partial class BetrayalEncounter
             return;
         }
         if (!run.Advance(Stage.Fight)) return;
+        if (last) await AdvanceVolatiles(player, retire: true);
         if (!last)
         {
             await SetMonsterStateAsync(player, run.Member, body, "finished", 1);
@@ -156,6 +162,68 @@ public sealed partial class BetrayalEncounter
             await SendWorldCreate(player, run.Choice, () => choice, $"0x02bb Execute Catarina at {cell}", awaitBirth: false);
         }
         if (Owner(player) is { } tracker) await MastermindTracker(tracker, all);
+    }
+
+    // The half skeleton grants only BetrayalCatarinaVolatileExplode. Its actor has no SpellAreaOfEffect
+    // clip for a cast. Chase and trigger the geometry spell on contact, once, without a normal attack.
+    static async Task AdvanceVolatiles(Player player, bool retire = false)
+    {
+        double now = AreaTime(player);
+        var skeletons = player.Area.Monsters.Where(p => p.Value is { Dead: false, Scripted: true, Variety.Id: Volatile }).ToArray();
+        if (skeletons.Length == 0) return;
+        var clients = Clients(player);
+        var instance = player.Instance;
+        var catalog = SkillsFor(player);
+        bool removed = false;
+        foreach (var (id, body) in skeletons)
+        {
+            if (body.Dead) continue;
+            var at = body.Walk.Position(now);
+            if (!retire)
+            {
+                if (body.Asleep || body.BusyUntil > now || MonsterActionFactor(body, now) <= 0) continue;
+                if (clients.Where(c => c.PlayerLife > 0 && !InGracePeriod(c))
+                    .MinBy(c => Distance(at, c.Walk.Position(now))) is not { } target) continue;
+                var goal = target.Walk.Position(now);
+                if (Distance(at, goal) > body.Variety!.AttackRange)
+                {
+                    if (body.Walk.MovementBlocked(now)) continue;
+                    body.BusyUntil = now + .5;
+                    int generation = ++body.ActionGeneration;
+                    await SendMonsterAction(player, id, body, generation, () =>
+                    {
+                        var here = body.Walk.Order(goal.X, goal.Y, AreaTime(player));
+                        return InstanceProtocol.ActionStarted(id, here.X, here.Y, goal.X, goal.Y, 0x2909,
+                            player.NextActionSequence(), 0x0408);
+                    });
+                    continue;
+                }
+                var skill = body.SkillIds.FirstOrDefault(s => catalog.EffectId(s.Effect) == "BetrayalCatarinaVolatileExplode");
+                if (skill.Id != 0)
+                {
+                    var blast = BossKits.AttackFor(player, body.Variety, body.Level, skill.Effect, skill.Id);
+                    // Use the common contact blast estimate when the geometry action supplies no radius.
+                    double radius = BossKits.AreaRadius(catalog, skill.Effect, body.Level) ?? 15;
+                    body.Walk.StopAt(now);
+                    await SendWorldRecord(player, id, InstanceProtocol.InstantAction(id, skill.Id, at.X, at.Y, triggered: true),
+                        $"0x01ce Volatile Skeleton 0x{id:x} detonates");
+                    foreach (var client in clients)
+                        await ArenaHazards.Hit(client, id, body, blast, pos => Distance(pos, at) <= radius,
+                            () => !body.Dead && ReferenceEquals(client.Instance, instance));
+                }
+            }
+            using (ProjectileMutation(player))
+            {
+                if (body.Dead || !ReferenceEquals(player.Instance, instance) || player.Area.Monsters.GetValueOrDefault(id) != body) continue;
+                body.Dead = true;
+                body.Life = 0;
+                body.ActionGeneration++;
+                CleanupDeadMonsterLocked(player.Area, id, body);
+                removed = true;
+            }
+            await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, 0), "0x01b1 Volatile Skeleton expires");
+        }
+        if (removed) await SendRemainingMonsters(player);
     }
 
     // Death goes through normal monster kill handling, including the Catarina2 boss pool, only once.
