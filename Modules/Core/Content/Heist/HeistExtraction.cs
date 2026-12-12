@@ -32,7 +32,7 @@ static class HeistExtraction
         return true;
     }
 
-    public static void Died(Player p)
+    public static void Forfeit(Player p)
     {
         if (HeistTrip.WingAt(p) is not { } plan || !Taken(p, plan)) return;
         p.Instance.ClearState(Member(plan, p));

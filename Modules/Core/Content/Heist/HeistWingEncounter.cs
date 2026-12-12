@@ -86,6 +86,7 @@ sealed class HeistWingEncounter(HeistMissionController missions)
         GameEvents.PlayerEntered.Add(id, encounter.Enter);
         GameEvents.LocalGateUsed.Add(id, encounter.Enter);
         GameEvents.AreaTick.Add(id, start => HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash) ? HeistWingGuards.Follow : null);
+        HeistWingGuards.Register(id);
         HeistBarriers.Register(module, missions);
         GameEvents.ObjectUse.Add(id, (p, use, at) => encounter.Use(p, use.TargetId, at));
         GameEvents.Packet(InstanceHeist.BeginJobId).Add(id, (p, bytes) =>
@@ -93,11 +94,19 @@ sealed class HeistWingEncounter(HeistMissionController missions)
                 ? encounter.Use(p, target, AreaTime(p), jobRequest: true) : Task.FromResult(false));
         GameEvents.VendorRecipe.Add(id, HeistRewards.SellObjective);
         GameEvents.VendorSaleCompleted.Add(id, HeistRewards.Sold);
-        GameEvents.PlayerDied.Add(id, (p, _) =>
+        GameEvents.PlayerDied.Add(id, (p, _) => Forfeit(p));
+        // A failed transfer keeps the same player in the wing. Only a real
+        // disconnect or accepted transfer can forfeit an unsecured target.
+        GameEvents.PlayerLeaving.Add(id, (p, reason) =>
+            reason == "disconnected" ? Forfeit(p) : Task.CompletedTask);
+        GameEvents.TransferResolved.Add(id, (p, _, response) =>
+            response.Ok ? Forfeit(p) : Task.CompletedTask);
+
+        static Task Forfeit(Player p)
         {
-            if (HeistTrip.Current(p) is not null) HeistExtraction.Died(p);
+            if (HeistTrip.Current(p) is not null) HeistExtraction.Forfeit(p);
             return Task.CompletedTask;
-        });
+        }
     }
 
     public static bool Supported(Player p, HeistContractPlan plan) =>
