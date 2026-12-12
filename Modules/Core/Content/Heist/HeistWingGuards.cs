@@ -118,7 +118,7 @@ static class HeistWingGuards
         }
     }
 
-    const string CompanionSlot = "Heist.rogue";
+    internal const string CompanionSlot = "Heist.rogue";
 
     static async Task Companion(Player player, HeistContractPlan plan)
     {
@@ -144,7 +144,8 @@ static class HeistWingGuards
                 m.NoRewards = true;
                 instance.ContentState[CompanionSlot] = id.ToString();
             },
-            ownedKit: [strike with { Attack = strike.Attack with { SkillId = 0x4000 } }]);
+            ownedKit: [strike with { Attack = strike.Attack with { SkillId = 0x4000 } },
+                .. HeistRogueJob.KitEntries(player, instance, hired, type, plan.AreaLevel)]);
     }
 
     // The introduction and the wing are disconnected. Use the same follow limits
