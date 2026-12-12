@@ -339,6 +339,9 @@ public static partial class Game
                             : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
     }
 
+    static readonly HashSet<ProjectileEndReason> ImpactReasons =
+        [ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance, ProjectileEndReason.Lifetime];
+
     /// <summary>The flight the server simulates for a monster's shot. A lobbed shot's range is its landing distance; a
     /// straight one flies <paramref name="straightRange"/> cells. A mortar attack the client draws (its record carries the
     /// row and count, MonsterProjectileSkillStats) gets no object, so the player sees one mortar, as from GGG, which creates
@@ -350,9 +353,13 @@ public static partial class Game
         SpreadRadians = projectile.SpreadRadians,
         Range = projectile.Lobbed ? landing : straightRange,
         DirectDamage = !projectile.Lobbed,
-        EndArea = projectile.Lobbed ? new ProjectileAreaRecipe("monster mortar", projectile.AreaRadius > 0 ? projectile.AreaRadius : MonsterMortarRadius()) : null,
+        // A straight shot can carry a terminal blast. The area replaces the
+        // direct hit instead of striking the initial victim twice.
+        EndArea = projectile.Lobbed ? new ProjectileAreaRecipe("monster mortar", projectile.AreaRadius > 0 ? projectile.AreaRadius : MonsterMortarRadius())
+            : projectile is { AreaRadius: > 0, LandingArt: not null } ? new("monster impact", projectile.AreaRadius) : null,
         EndAreaReasons = projectile.Lobbed
-            ? new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain } : null,
+            ? new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain }
+            : projectile is { AreaRadius: > 0, LandingArt: not null } ? ImpactReasons : null,
         HideVisual = projectile.Variation > 0,
     };
 

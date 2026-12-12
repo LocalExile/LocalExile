@@ -78,7 +78,7 @@ internal static class MemberSkills
             return animation == null || catalog.MonsterContactPool(variety.Id, animation) != null;
         }
         var allowed = effects.Where(Playable).ToArray();
-        if (allowed.Length == effects.Count && !allowed.Any(e => e is 6281 or 6930 or 6931)) return null;
+        if (allowed.Length == effects.Count && !allowed.Any(e => e is 6281 or 6930 or 6931 or 8886 or 8889)) return null;
         var kit = BossKits.KitFromEffects(player, variety, level, allowed, modifiers);
         if (kit.FirstOrDefault(k => k.Effect == 7967)?.Attack is { ComboSteps: { Count: > 0 } events } dash
             && dash.ComboControls?.FirstOrDefault(c => c.Kind == "MoveEventType") is { } move
@@ -92,12 +92,40 @@ internal static class MemberSkills
             var attack = dash with { ComboSteps = events.Append(hit).OrderBy(s => s.Ms).ToArray() };
             kit = kit.Where(k => k.Effect != sweep.Effect).Select(k => k.Effect == 7967 ? k with { Attack = attack } : k).ToArray();
         }
+        MonsterAttack? arrowImpact = null;
         return kit.Select(k => k with { Attack = Shape(k.Effect, k.Attack) }).ToArray();
 
         MonsterAttack Shape(int effect, MonsterAttack attack)
         {
             if (attack.ComboSteps is { Count: > 0 } steps)
                 return attack with { ComboSteps = steps.Select(s => s with { ChildAttack = Shape(s.ChildEffect, s.ChildAttack) }).ToArray() };
+            if (effect == 500)
+            {
+                // This is an owned kit. Apply MeleeTora's attack speed to her
+                // ordinary shot only, not to the three separate combo clocks.
+                var stats = catalog.EffectStats(effect, catalog.MaxLevelAt(effect, level));
+                int Get(uint stat) => stats.FirstOrDefault(s => s.Item1 == stat).Item2;
+                return attack with { Seconds = modifiers.AttackSeconds(variety.AttackMs / 1000d,
+                    Get(Stat.AttackSpeedPlusPct), Get(Stat.ActiveSkillAttackSpeedPlusPctFinal)) };
+            }
+            // DeceleratingProjectile is a carrier with no hit damage. The
+            // companion GeometrySpell supplies the blast, including its art.
+            if (effect is 8886 or 8889 && attack.Projectile is { } arrow && attack.Damage.IsZero)
+            {
+                if (arrowImpact != null) return arrowImpact;
+                int explosion = effect == 8886 ? 6942 : 9220;
+                if (!effects.Contains(explosion)) return attack;
+                var geometry = ClientTables.Table("GeometryAttack").By("Id")[catalog.BehaviourVariation(explosion)].Single();
+                if (geometry.Ints("Animation") is not [int art]
+                    || ClientTables.Table("MiscAnimated")[art].Text("AOFile") is not { Length: > 0 } ao) return attack;
+                var hit = Shape(explosion, BossKits.AttackFor(player, variety, level, explosion, attack.SkillId));
+                if (hit.Damage.IsZero || hit.AreaRadius <= 0) return attack;
+                return arrowImpact = attack with
+                {
+                    Damage = modifiers.Hit(hit.Damage, level, hit.SkillPhysicalToFire, hit.SkillPhysicalToCold, hit.SkillPhysicalToLightning),
+                    Projectile = arrow with { AreaRadius = hit.AreaRadius * modifiers.AreaScaleFactor, LandingArt = ao },
+                };
+            }
             // Some child effects share generic monster action classes. An unshaped
             // ranged spell would otherwise fall through to the ordinary arrow flight.
             if (SkillCatalog.ActionTypeId(effect) is "GeometrySpell" or "GeometryAttack"
