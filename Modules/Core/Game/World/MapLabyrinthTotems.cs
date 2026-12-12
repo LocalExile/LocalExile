@@ -28,7 +28,16 @@ public static class MapLabyrinthTotems
     const double ReviveDelay = 6;
     const double TickEvery = .25;
 
-    public static bool IsTotem(int row) => row is EndlessPain or EndlessHazard or UnendingLethargy;
+    // The shield variants have the same aura and revival skill plus PopUpTotemProximityShield (7565).
+    public static int? BaseRow(int? row) => row switch
+    {
+        4793 => EndlessPain,
+        4794 => EndlessHazard,
+        4798 => UnendingLethargy,
+        _ => row,
+    };
+
+    public static bool IsTotem(int row) => BaseRow(row) is EndlessPain or EndlessHazard or UnendingLethargy;
 
     sealed class Entry(uint id, SpawnedMonster monster, MonsterCatalog.Variety variety, (int X, int Y) at)
     {
@@ -65,6 +74,9 @@ public static class MapLabyrinthTotems
     {
         monster.NoRewards = true;
         monster.ExcludedFromRemaining = true;
+        // Daemon 2950 grants GE 2838 with infinite_skill_effect_duration, tied to this living source.
+        if (BaseRow(variety.Row) != variety.Row)
+            StartMonsterCastProximityShieldLocked(area, id, monster, area.Time, double.PositiveInfinity);
         var entry = new Entry(id, monster, variety, monster.Walk.Position(area.Time));
         if (daemon is not null)
         {
@@ -154,7 +166,7 @@ public static class MapLabyrinthTotems
         var state = Areas.GetValue(area, _ => new());
         foreach (var (id, m) in area.Monsters.ToArray())
             if (m.Hostile && m.Variety is { } v && IsTotem(v.Row))
-                Register(area, id, m, v, v.Row == EndlessHazard ? NativeMonsterSkillStats(SkillsFor(player), MovementEffect, m.Level) : null);
+                Register(area, id, m, v, BaseRow(v.Row) == EndlessHazard ? NativeMonsterSkillStats(SkillsFor(player), MovementEffect, m.Level) : null);
         return state;
     }
 }

@@ -1518,7 +1518,16 @@ public static partial class Game
                         foreach (bool support in new[] { false, true })
                             if (player.Instance.IsStartWeapon(TutorialObjects.DropKey(CharacterName(player), tutorial, support), id))
                                 return TutorialObjects.Claim(CharacterName(player), support, ground.Item, Put);
-                    return questFlags is not null ? QuestItems.Claim(CharacterName(player), questFlags, Put, HasLeague) : Put();
+                    InventoryItem? Claim() => questFlags is not null ? QuestItems.Claim(CharacterName(player), questFlags, Put, HasLeague) : Put();
+                    if (shape.Class != "AtlasUpgradeItem" || ItemsFor(player).ByHash(itemToPut.TypeHash) is not { } type
+                        || MapBossFights.Current?.StoneByItem(type.Id) is null)
+                        return Claim();
+                    return Saves.Atomically(() =>
+                    {
+                        var acquired = Claim();
+                        if (acquired is not null) RecordVoidstoneAcquired(player);
+                        return acquired;
+                    });
                 }, id, origin, held);
                 if (placed is not null)
                 {
