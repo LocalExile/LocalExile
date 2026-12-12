@@ -428,7 +428,9 @@ public sealed class HeistCacheEncounter
         if (escape < 0 || escape >= 128) return null;
 
         byte bpLevel = (byte)Math.Clamp(areaLevel, 50, 83);
-        int maxJobLevel = HeistContracts.MaxJobLevel(bpLevel);
+        var tiers = HeistJobTiers.At(bpLevel);
+        jobs = jobs.Where(tiers.ContainsKey).ToArray();
+        if (jobs.Length == 0) return null;
         int wingCount = rng.Next(3, 5);
         var wings = new List<HeistWing>(wingCount);
         for (int w = 0; w < wingCount; w++)
@@ -456,7 +458,7 @@ public sealed class HeistCacheEncounter
 
             wings.Add(new(
                 revealed,
-                [.. pickedJobs.Select(j => new HeistJob((byte)j, (byte)rng.Next(1, maxJobLevel + 1)))],
+                [.. pickedJobs.Select(j => new HeistJob((byte)j, (byte)tiers[j][rng.Next(tiers[j].Length)]))],
                 [.. Enumerable.Repeat((byte)0xff, jobCount)],
                 wingRooms));
         }

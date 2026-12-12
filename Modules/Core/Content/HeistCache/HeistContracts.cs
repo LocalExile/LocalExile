@@ -5,13 +5,14 @@ namespace GameServer.Modules.HeistCache;
 
 static class HeistContracts
 {
-    internal sealed record Contract(ItemCatalog.BaseType Type, int[] Jobs);
+    internal sealed record Contract(ItemCatalog.BaseType Type, int[] Jobs, IReadOnlyDictionary<int, int[]> Tiers);
 
     public static Contract[] Eligible(ItemCatalog catalog, int level)
     {
         if (!ClientTables.Has("HeistObjectives") || !ClientTables.Has("HeistObjectiveValueDescriptions")) return [];
         var areas = ClientTables.TableOrEmpty("HeistAreas");
         var jobs = ClientTables.TableOrEmpty("HeistJobs");
+        var tiers = HeistJobTiers.At(Math.Min(83, level));
         List<Contract> result = [];
         foreach (var row in ClientTables.TableOrEmpty("HeistContracts"))
         {
@@ -20,18 +21,17 @@ static class HeistContracts
                 || area.IntOrNull("Contract_BaseItemTypesKey") != item
                 || catalog.Row(item) is not { Class: "HeistContract" } type
                 || type.DropLevel > level || !Item.CanSerializeContract(type.Components)) continue;
-            var allowed = area.Ints("HeistJobsKeys").Where(j => j >= 0 && j < jobs.Count && j <= byte.MaxValue).ToArray();
-            if (allowed.Length > 0) result.Add(new(type, allowed));
+            var allowed = area.Ints("HeistJobsKeys").Where(j => j >= 0 && j < jobs.Count && j <= byte.MaxValue
+                && tiers.ContainsKey(j)).ToArray();
+            if (allowed.Length > 0) result.Add(new(type, allowed, tiers));
         }
         return [.. result];
     }
 
-    public static int MaxJobLevel(int level) => Math.Clamp((level - 40) / 10 + 1, 1, 5);
-
     public static Item? Roll(Contract contract, int level, IReadOnlyDictionary<uint, int>? atlas, Random rng)
     {
         // The client gives the eligible rows and value cutoffs, but no server drop weights.
-        // Use equal weight per row before the Atlas multipliers and the blueprint job-level curve.
+        // Use equal weight per row before applying Atlas multipliers.
         int Draw(IEnumerable<int> rows, Func<int, uint> stat)
         {
             var weighted = rows.Select(row => (Row: row,
@@ -53,7 +53,8 @@ static class HeistContracts
             _ => 0,
         });
         byte areaLevel = (byte)Math.Clamp(level, 1, 83);
-        int required = Draw(Enumerable.Range(1, MaxJobLevel(areaLevel)), n => n switch
+        if (job < 0) return null;
+        int required = Draw(contract.Tiers[job], n => n switch
         {
             3 => Stat.MapHeistContractLevel3JobChancePlusPctFinalFromAtlasPassive,
             4 => Stat.MapHeistContractLevel4JobChancePlusPctFinalFromAtlasPassive,
@@ -71,7 +72,7 @@ static class HeistContracts
                 3 => Stat.MapHeistContractPreciousTargetChancePlusPctFinalFromAtlasPassive,
                 _ => 0,
             });
-        if (job < 0 || required < 0 || target < 0) return null;
+        if (required < 0 || target < 0) return null;
 
         // The unsigned item carries one job and no assigned rogue.
         uint seed = (uint)rng.NextInt64(1, 1L << 32);

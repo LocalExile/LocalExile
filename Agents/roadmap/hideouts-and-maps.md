@@ -36,6 +36,7 @@ bench.
   witnessing/Crucible, Eldritch influence/Altars/28-map trackers, Zana/Eagon Memory Tears, Astrolabes/Shaped Regions,
   Memory Vaults, 3.29 Atlas Anomalies, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
 - **Open (Atlas passives)** Calibrate Abyss pit odds, Natural Selection and contract weights against recorded runs.
+  Heist job tier eligibility comes from `HeistJobsExperiencePerLevel.MinLevel`. Relative weights remain estimates.
   The dagger guard has no confirmed Ruin stat. Kurgal packs still lead to one of the two supported Depths arenas.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
 - **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick, rewards for the
