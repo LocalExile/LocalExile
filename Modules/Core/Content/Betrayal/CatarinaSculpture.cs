@@ -8,12 +8,20 @@ public sealed partial class BetrayalEncounter
     const string Sculpture = "Metadata/Monsters/LeagueBetrayal/CatarinaArenaObjects/CatarinaSculpture";
     const string SculptureKey = "Betrayal.Catarina.sculpture";
 
-    static async Task RevealSculpture(Player p)
+    // Take the same party snapshot for DefeatedCatarina and the Bloodline. Death packets
+    // and kill rewards can yield long enough for a guest to leave or another to enter.
+    static List<Player> Witnesses(Player p)
     {
         var witnesses = Clients(p);
+        if (Descendancies.Find("Catarina") is { } bloodline)
+            RecordBloodlineDefeat(p, bloodline.Index, witnesses);
+        return witnesses;
+    }
+
+    static async Task RevealSculpture(Player p, List<Player> witnesses)
+    {
         foreach (var peer in witnesses) await Investigation.Mark(peer, 536); // DefeatedCatarina
-        if (Descendancies.Find("Catarina") is not { } bloodline) return;
-        RecordBloodlineDefeat(p, bloodline.Index, witnesses);
+        if (Descendancies.Find("Catarina") == null) return;
         if (p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == Sculpture) is not { } at) return;
         var type = ObjectTypes.All().FirstOrDefault(t => t.Type == Sculpture);
         if (type.Type == null || ObjectTypes.StateMachine(type.Row, ObjectTypes.SharedStates()) is not { } states) return;

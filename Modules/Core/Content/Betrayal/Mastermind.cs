@@ -269,11 +269,12 @@ public sealed partial class BetrayalEncounter
             CollectVaalSoulAtDeathLocked(player, body);
             run.Advance(Stage.Chosen);
         }
+        var witnesses = Witnesses(player);
         await SendWorldRemoval(player, run.Choice, "0x02bd Catarina executed");
         run.Choice = 0;
         await SendWorldRecord(player, run.Member, InstanceProtocol.LifeUpdate(run.Member, 0), "0x01b1 Catarina dies");
         await MonsterKilled(player, run.Member, body, byHit: false);
-        await RevealSculpture(player);
+        await RevealSculpture(player, witnesses);
         await MastermindTracker(player, all);
     }
 
