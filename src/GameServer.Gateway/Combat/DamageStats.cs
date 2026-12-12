@@ -137,13 +137,14 @@ public static class DamageStats
         + SpellAttackIncrease(get, wieldingWand, retaliation, includeIronWill: false)
         + AttackStrengthBonus(get, melee, projectile, type == DamageType.Physical, wieldingWand, retaliation);
 
-    /// <summary>Strength's damage bonus as PoB's actor.strDmgBonus does it: floor(Strength / 5), 0 with
-    /// gain_no_inherent_bonus_from_strength.</summary>
+    internal static long InherentStrengthDamage(long strength, bool ironFortress) =>
+        ironFortress ? Math.Max(0, strength) / 10 * 3 : Math.Max(0, strength) / 5;
     public static double StrengthDamageBonus(Func<uint, int> get)
     {
         int disabled = get(Stat.GainNoInherentBonusFromStrength) != 0 ? 1 : 0;
         long strength = (long)get(Stat.Strength) + get(Stat.MeleeDamageBonusAttributesFromJewels);
-        double code = disabled != 0 ? 0 : Math.Max(0L, strength) / 5;
+        double code = disabled != 0 ? 0 : InherentStrengthDamage(strength,
+            get(Stat.StrengthDamageBonusGrantsMeleePhysicalDamagePlus3PctPer10StrengthInstead) != 0);
         return !Quantities.HasOverrides ? code : Quantities.OfDouble("strength_damage_bonus", code, StrengthBonusInputs, [strength, disabled]);
     }
 
