@@ -23,6 +23,8 @@ internal static class MemberSkills
 
         Bind("EmptyActionAttackAislinBackflip", ("dagger_left", "BetrayalAislinKnifeLeft"), ("dagger_right", "BetrayalAislinKnifeRight"));
         Bind("EmptyActionAttackAislinBombThrow", ("contact", "BetrayalAislinBombMortar"));
+        // The other ten events in flying_spellcast_aoe_01 control the warp and its effects.
+        Bind("TeleportBetrayalCatarinaSlam", ("womp", "BetrayalCatarinaUnearthSlam"));
         Bind("EmptyActionSpellCameriaOrbShatter", ("contact", "BetrayalCameriaIceShard"));
         Bind("EmptyActionBetrayalBreachProjectile", ("projectile1", "BetrayalBreachProjectile2"), ("projectile2", "BetrayalBreachProjectile3"));
         Bind("EmptyActionAttackBreachCombo", ("projectile", "BetrayalBreachProjectile4"), ("stomp", "BetrayalBreachSlamHand"));
