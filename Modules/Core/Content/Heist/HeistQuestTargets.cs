@@ -98,9 +98,17 @@ static partial class HeistQuest
                     var (x, y, angle) = AreaObjects.Place(room, point.X, point.Y, point.Angle);
                     await SpawnMonster(p, type, plan.AreaLevel, MonsterRarity.Unique, x, y, friendly: true,
                         instanceOwned: true, nonBlocking: true, rotation: angle, unrisen: false,
-                        ownedCurrent: () => instance == p.Instance, ownedAdmission: () => instance.SetState("Heist.quest.vox"),
-                        owned: (_, m) => { m.DamageImmune = true; m.NoRewards = true; }, ownedKit: []);
+                        ownedCurrent: () => instance == p.Instance, ownedAdmission: () => instance.SetState(Vox),
+                        owned: (id, m) =>
+                        {
+                            m.DamageImmune = m.NoRewards = true;
+                            instance.ContentState[Vox] = id.ToString();
+                        }, ownedKit: []);
                 }
+            await Create(p, line, Controller, new QuestObject(line.X, line.Y, ["Positioned", "BaseEvents", "StateMachine", "ControlZone"])
+            {
+                StateMachine = MeetingState(0),
+            });
         }
         else await Create(p, line, TargetKey, Object(line, instance.HasState(Planted)));
 
@@ -145,11 +153,10 @@ static partial class HeistQuest
             int dx = position.X - at.X, dy = position.Y - at.Y;
             return dx * dx + dy * dy <= distance * distance;
         }
-        // Kurai's negotiation is a control zone. The rescue uses the same proximity
-        // marker alongside the cat model, which has no client Targetable component.
         if (instance.RememberedPosition(Meeting) is { } marker)
         {
-            if (Close(marker, 15)) await Take(p, plan, missions);
+            if (HeistTrip.WingAt(p)?.WingIndex != plan.WingIndex) return;
+            await MeetingTick(p, tracker, plan, marker, Close(marker, 15), alarm != 0, missions);
         }
         else if (Close(goal, 20))
         {

@@ -229,6 +229,7 @@ static partial class HeistQuest
         public HeistContractPlan? Plan;
         public (int X, int Y)? Goal;
         public int Alarm;
+        public Conversation? Dialogue;
 
         public bool Add(string[] flags)
         {
@@ -252,6 +253,7 @@ static partial class HeistQuest
     public static void Clear(InstanceState instance)
     {
         instance.ContentState.TryRemove(Phase, out _);
+        instance.ContentState.TryRemove(ConversationKey, out _);
         Tracks.Remove(instance);
     }
 
