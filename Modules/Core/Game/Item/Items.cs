@@ -2640,6 +2640,7 @@ public static partial class Game
         bool foreseeing = target.Item.Foreseeing;
         var random = foreseeing ? ItemRolls.ForeseeRandom(target.Item, used.Item.TypeHash) : AreaRng(player);
         Item? result = null;
+        GameEvents.PaidCurrencyCraft? paidCraft = null;
         bool handledByCurrencyUse = false;
         if (!target.Item.Mirrored
             && type?.Id is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
@@ -2733,12 +2734,23 @@ public static partial class Game
                     ? (ItemsFor(player).ByHash(target.Item.TypeHash) is { } lensGemType
                         ? CurrencyEffects.ApplyFacetorsLens(target.Item, ItemsFor(player).Gem(lensGemType), used.Item.GemExperience)
                         : null)
-                : (!foreseeing && await GameEvents.ResolveCurrencyCrafting(player, target.Item, used.Item.TypeHash, random) is { } crafted
-                    // A guaranteed unique from an Omen of Fortune bypasses the ordinary Chance roll.
-                    ? target.Item.MemoryStrands > 0 && type?.Id == CurrencyEffects.OrbOfChance
-                        ? MemoryStrands.Craft(target.Item, ItemsFor(player).CurrencyAction(type), random, () => crafted)
-                        : crafted
-                    : CurrencyResult(player, target.Item, used.Item, random));
+                : await RollCurrency();
+
+            async Task<Item?> RollCurrency()
+            {
+                if (foreseeing) return CurrencyResult(player, target.Item, used.Item, random);
+                foreach (var (owner, run) in GameEvents.CurrencyCraftingWithCost.Subscribers(player))
+                {
+                    if (GameEventOwners.Guard(owner, nameof(GameEvents.CurrencyCraftingWithCost),
+                        () => { paidCraft = run(player, target.Item, used.Item.TypeHash, random); }) && paidCraft is not null) break;
+                }
+                var crafted = paidCraft?.Result ?? await GameEvents.ResolveCurrencyCrafting(player, target.Item, used.Item.TypeHash, random);
+                if (crafted is null) return CurrencyResult(player, target.Item, used.Item, random);
+                // A guaranteed unique from an Omen of Fortune bypasses the ordinary Chance roll.
+                return target.Item.MemoryStrands > 0 && type?.Id == CurrencyEffects.OrbOfChance
+                    ? MemoryStrands.Craft(target.Item, ItemsFor(player).CurrencyAction(type), random, () => crafted)
+                    : crafted;
+            }
         }
         // A double corruption can destroy its target: the currency and the item leave together. Under Hinekora's Lock there
         // is no preview of a destruction, so the foreseen use is refused (nothing is spent).
@@ -2847,10 +2859,11 @@ public static partial class Game
         }
         // The currency and the changed item are saved together, with the quest flags the use sets (GameEvents.CurrencyQuestFlags).
         var useFlags = GameEvents.QuestFlagsOfCurrencyUse(player, used.Item);
-        var expected = type?.Id is CurrencyEffects.TaintedDivineTeardrop or CurrencyEffects.TaintedMythicOrb ? target.Item : null;
+        var expected = paidCraft is not null || type?.Id is CurrencyEffects.TaintedDivineTeardrop or CurrencyEffects.TaintedMythicOrb
+            ? target.Item : null;
         bool uniqueReveal = target.Item.Rarity != ItemRarity.Unique && result.Rarity == ItemRarity.Unique;
         if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, useFlags, uniqueReveal,
-            useEffect: type.Id != VaalCorruption.VolatileOrb, expected: expected)
+            useEffect: type.Id != VaalCorruption.VolatileOrb, expected: expected, paidCraft: paidCraft)
             is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
         {
@@ -3084,8 +3097,9 @@ public static partial class Game
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
         ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held,
         IReadOnlyCollection<string>? questFlags = null, bool revealFlash = false, bool useEffect = true,
-        bool heldAfterUse = false, Item? expected = null)
+        bool heldAfterUse = false, Item? expected = null, GameEvents.PaidCurrencyCraft? paidCraft = null)
     {
+        PlayerInventories.Consumption? payment = null;
         bool flagged = questFlags is { Count: > 0 };
         (InventoryItem? Left, InventoryItem? Changed, InventoryItem? Held)? applied;
         try
@@ -3093,7 +3107,19 @@ public static partial class Game
             applied = Saves.Atomically(() =>
             {
                 var moved = ItemMoves.UseInTransaction(items, stash, used, target, change, held, expected);
-                if (moved is not null && flagged) CharacterSaves.ChangeQuestFlags(CharacterName(player), questFlags!, true);
+                if (moved is null) return null;
+                if (paidCraft is { } craft)
+                {
+                    if (!items.Items(craft.Row).Contains(craft.Cost)) throw new ItemMoves.CurrencyTargetChanged();
+                    if (craft.InstanceKey is { } key)
+                    {
+                        var state = player.Instance.ContentState;
+                        if (!state.TryAdd(key, "1")) throw new ItemMoves.CurrencyTargetChanged();
+                        Saves.Db.OnRollback(() => state.TryRemove(key, out _));
+                    }
+                    payment = items.ConsumeOne(craft.Row, craft.Cost.Id) ?? throw new ItemMoves.CurrencyTargetChanged();
+                }
+                if (flagged) CharacterSaves.ChangeQuestFlags(CharacterName(player), questFlags!, true);
                 return moved;
             });
         }
@@ -3105,6 +3131,12 @@ public static partial class Game
         }
         Task SendPlace(ItemMoves.Spot spot, List<uint> gone, List<InventoryItem> now, string what) =>
             SendItemPlace(player, items, stash, spot, gone, now, what);
+        if (paidCraft is not null && payment is not null)
+        {
+            await SendPlace(new(null, paidCraft.Row, paidCraft.Cost.Id), [paidCraft.Cost.Id],
+                payment.Left is { } rest ? [rest] : [], "additional crafting cost");
+            await paidCraft.AfterCommit();
+        }
         List<InventoryItem> usedNow = left is { } l ? [l] : [];
         string spent = $"{name} used" + (left is null ? ", stack gone" : $", {left.Item.StackSize} left");
         // Retail order for a held copy that comes with a change (a current retail client's Reflecting Mist capture): the

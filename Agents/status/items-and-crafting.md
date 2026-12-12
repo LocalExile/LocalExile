@@ -174,13 +174,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   `chance_orb_base_unique_chance_pct` (0.4% default, scaled by `min(1, TotalWeight / cap)` at cap 0.406) and calibrated
   tier weights (T0/T1 estimates also affect world drops and rewards). Crafting Bench
   `Action 7` and Omen of Fortune share the pool. Synthesised, Fractured, Eldritch and Runesmithing bases are excluded.
+  The pool excludes encounter-only, Replica and Foulborn uniques. Corrupted and mirrored targets are refused.
+  Crafting Omens and their orbs are spent in the same transaction as the resulting item.
+  Docs: [13](../docs/protocol/13-items.md), "Orb of Chance", [admission](../docs/re/chance-coe.md).
 - **Ancient Orb** (live 2026-12-11: item level outcomes, a different unique each time, influence removed, unique
   jewels and flasks refused, quality to 0, sockets, links and the defence roll rerolled, a vestigial unique becomes a
   regular one).
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
-- **Orb of Chance** (local rule): upgrades Normal bases into chanceable Uniques weighted by `ItemDrops.UniqueWeight`
-  (excludes Synthesised/Fractured/encounter-only/Replica/Foulborn/corrupted/mirrored; refuses Eldritch implicits).
-  Docs: [13](../docs/protocol/13-items.md), "Orb of Chance", [admission](../docs/re/chance-coe.md).
 - **Vaal Orb and corruption** (fresh client check pending): full 3.29 retail outcomes across gems, equipment (normal
   through unique, 3.29 white-to-coloured socket corruption, `GenerationType = 5` implicits, one of several implicits
   replaced, metamod-respecting 6-affix rare bricks with 1/36 max-link, a bricked unique keeping its art), maps/MapKeys
