@@ -44,7 +44,8 @@ public sealed partial class DelveModule
         var player = kill.Player;
         var m = kill.Monster;
         if (kill.VarietyId != GuardianType || player.Instance is not { } instance
-            || !instance.ClearState(GuardianKey(m.ObjectId)) || Packs.Find(GuardianPack) is not { FixedCount: > 0 } pack) return;
+            || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(m.ObjectId), m)
+            || Packs.Find(GuardianPack) is not { FixedCount: > 0 } pack || !instance.ClearState(GuardianKey(m.ObjectId))) return;
 
         // The client identifies the pack, but does not publish its payout. Estimate one base
         // deposit per complete pack, shared by nearby accounts like a deposit. No mining buffs.
@@ -52,9 +53,18 @@ public sealed partial class DelveModule
                 && !p.Closed && !p.LeavingArea && MapSulphite.Distance(p.Walk.Position(AreaTime(p)), kill.At) <= 150)
             .DistinctBy(PersonalStashOf).ToArray();
         int gain = MapSulphite.Yield(m.Level, MapMods.None, owner: false, recipients.Length) / pack.FixedCount;
-        foreach (var member in recipients)
+        // Commit the whole split before a transfer can discard combat output.
+        (ushort Before, ushort After)[] credits;
+        try { credits = Saves.Atomically(() => recipients.Select(member => CreditBonusSulphite(member, gain)).ToArray()); }
+        catch
         {
-            var (before, after) = CreditBonusSulphite(member, gain);
+            instance.SetState(GuardianKey(m.ObjectId));
+            throw;
+        }
+        for (int i = 0; i < recipients.Length; i++)
+        {
+            var member = recipients[i];
+            var (before, after) = credits[i];
             if (after <= before) continue;
             var packet = InstanceDelve.SulphiteChanged(before, after);
             string reason = $"Guarded Hoards: {before} -> {after}";
