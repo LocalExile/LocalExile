@@ -220,7 +220,8 @@ internal static class Act6To8Driver
         Alive(boss) && !boss.WorldHidden && now >= boss.BusyUntil && now >= boss.FlinchUntil && MonsterActionFactor(boss, now) > 0;
 
     /// <summary>Sends a native walk action toward <paramref name="goal"/>, stopping at <paramref name="stopRange"/>.</summary>
-    public static async Task MoveToward(Player runner, uint id, SpawnedMonster boss, (int X, int Y) goal, double now, double stopRange = 10)
+    public static async Task MoveToward(Player runner, uint id, SpawnedMonster boss, (int X, int Y) goal, double now,
+        double stopRange = 10, string? log = null)
     {
         if (boss.Variety is { MovementSpeed: 0 } or { Immobile: true } || boss.Walk.MovementBlocked(now)) return;
         var pos = boss.Walk.Position(now);
@@ -236,7 +237,7 @@ internal static class Act6To8Driver
             var here = boss.Walk.Position(AreaTime(runner));
             boss.Walk.Order(dest.X, dest.Y, AreaTime(runner));
             return InstanceProtocol.ActionStarted(id, here.X, here.Y, dest.X, dest.Y, MoveSkillId, runner.NextActionSequence(), 0x0408);
-        }, null);
+        }, log);
     }
 
     /// <summary>Starts a boss skill action, freezes walk in place, bumps <c>ActionGeneration</c> and <c>BusyUntil</c>.</summary>
