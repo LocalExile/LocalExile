@@ -114,6 +114,7 @@ public static partial class Game
         // Emerge monsters (Gravel Eater, Tide Strider …) are placed waiting and rise near the player (MonsterEmerge.cs).
         bool taxEncounter = layout.Id == DeathAndTaxes.Area && DeathAndTaxes.Markers(layout.Level?.RoomObjects) is not null;
         bool maoKunEncounter = layout.Id == MaoKun.Area && MaoKun.FindRoom(layout.Level?.RoomObjects) is not null;
+        bool twilightTemple = layout.Id == TwilightTemple.Area && TwilightTemple.Plan(layout.Level?.RoomObjects).Length > 0;
         var quests = QuestsOf(player);
         bool useWetlandsFallback = false;
         // A boss a quest brings (an NPC that turns into it, a second form, an object's use: Quests.QuestSpawned) is not
@@ -126,6 +127,7 @@ public static partial class Game
             && !Machinarium.HoldsBoss(layout.Id, v.Id)
             && !(taxEncounter && DeathAndTaxes.IsAvatar(v.Id))
             && !(maoKunEncounter && v.Id == MaoKun.Boss)
+            && !(twilightTemple && TwilightTemple.IsBoss(v.Row))
             && (!quests.QuestSpawned(layout.Id, v.Id) || useWetlandsFallback && v.Id == RyslathaEncounter.Boss);
         // A boss's later form (Abberath2, Shakari2, Malachai's second form, The Depraved Trinity) comes with its fight.
         area = AreaPopulation.LaterForms(area, row => Monsters.Find(row.ToString()) is { } v ? (v.Id, v.Name) : null);
