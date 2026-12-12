@@ -1149,7 +1149,14 @@ public static partial class Game
         int chaosEffect = spell && (sourceEffect >= 0 || sourceSkill != 0)
             ? (sourceEffect >= 0 ? sourceEffect : SupportedSkill(player, sourceSkill).Effect) : -1;
         bool chaosSpell = chaosEffect >= 0 && SkillsFor(player).HasType(chaosEffect, "Chaos");
-        HitDebuffsOnHitLocked(m, name => Player(name) + Skill(name), spell, critical, now, random,
+        int ContactStat(uint name)
+        {
+            int value = Player(name) + Skill(name);
+            if (name != Stat.CoverInAshOnHitPct || !owned || m.Invulnerable) return value;
+            int burning = Player(Stat.CoverInAshOnHitPctWhileYouAreBurning);
+            return burning > 0 && PlayerBurningAt(player, now) ? value + burning : value;
+        }
+        HitDebuffsOnHitLocked(m, ContactStat, spell, critical, now, random,
             targetWasFullLife: false, minionAttack: false, chaosSpell: chaosSpell);
         // Retaliation Mastery: "Retaliation Skills Debilitate Enemies for 3 seconds on Hit".
         if (Player(Stat.RetaliationSkillsDebilitateOnHitMs) is > 0 and int debilitateMs && (ownHit ?? playerHit)
