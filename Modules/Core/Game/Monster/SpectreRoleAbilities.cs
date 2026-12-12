@@ -154,19 +154,21 @@ public static partial class Game
             int impactEffect = action.Ability.Effect == DemonHarpyScreechCast ? DemonHarpyScreechImpact : RhexScreechImpact;
             if (fighter.Abilities.FirstOrDefault(a => a.Effect == impactEffect) is { } screech)
             {
+                var hit = MinionEchoImpact(fighter, action, screech);
                 double radius = Math.Max(screech.Radius, 28);
+                if (screech.Radius > 0) radius *= hit.Radius / screech.Radius;
                 var at = fighter.Monster.Walk.Position(now);
                 foreach (var (enemyId, enemy) in player.Area.MonstersNear(at, radius + 8).ToArray())
                     if (enemy is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
                         && Dist(enemy.Walk.Position(now), at) <= radius + LivingCollision.Size(enemy))
-                        GolemHitLocked(player, fighter, screech, enemyId, enemy, now);
+                        GolemHitLocked(player, fighter, hit, enemyId, enemy, now);
             }
             return true;
         }
         if (action.Ability.Effect != NavalCannonFire) return false;
         if (fighter.Abilities.FirstOrDefault(a => a.Effect == NavalCannonImpact) is { } impact
             && NamedProjectile(SkillsFor(player), "Metadata/Projectiles/GhostCannonball", lobbed: true) is { } payload)
-            GolemLaunch(player, fighter, impact with { Projectile = payload }, action.Aim, now);
+            GolemLaunch(player, fighter, MinionEchoImpact(fighter, action, impact with { Projectile = payload }), action.Aim, now);
         return true;
     }
 

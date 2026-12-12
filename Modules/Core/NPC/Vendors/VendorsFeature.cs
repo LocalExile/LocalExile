@@ -709,7 +709,7 @@ static class VendorsFeature
                     refused = "Not enough room in your inventory for the complete vendor reward.";
             }
             if (refused is null)
-                try { paid = VendorSales.Reveal(sale.QuotedRewards, Game.AreaRng(player)); }
+                try { paid = VendorSales.Reveal(sale.QuotedRewards, Game.AreaRng(player), player); }
                 catch (InvalidOperationException ex) { refused = ex.Message; }
             var offeredInPlace = refused is null ? items.OfferedInPlace() : [];
             if (refused is null && (added = items.Sell(paid, ShapeOf)) is null)

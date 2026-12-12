@@ -94,6 +94,8 @@ public static partial class Game
             FlaskToLinkedTargetsLocked(player, flask.Item, local, utility, Get);
             QueueMapFlaskMeteor(player, now);
             TriggerTauntingContraptionOnFlaskUseLocked(player, now);
+            if (local.GetValueOrDefault(Stat.LocalFlaskInflictFireColdLightningExposureOnNearbyEnemiesOnUse) != 0)
+                ExposeNearbyFlaskEnemiesLocked(player, now, Get);
             TryRestoreBrokenWard(player, now, Get(Stat.WardPctChanceToRestoreOnFlaskUse), AreaRng(player));
             if (Get(Stat.CannotBeAffectedByFlasks) == 0) ProtectFlaskMovementDebuffsLocked(player, local, now);
             RemoveFlaskMovementDebuffsLocked(player, Get(Stat.RemoveMaimAndHinderOnFlaskUse));
@@ -108,8 +110,10 @@ public static partial class Game
             // The "during effect" suffix buffs this use sends — one buff instance per suffix, on the
             // flask's slot with the flask's duration (UtilityFlasks.ShowBuffs), so the effect carries them and
             // EndBuffs removes exactly those.
-            var suffixBuffs = UtilityFlasks.SuffixBuffRowsFor(local, ItemsFor(player).SuffixBuffRows)
-                .Select(row => (Buff: player.NextBuff++, Row: row)).ToArray();
+            var suffixRows = UtilityFlasks.SuffixBuffRowsFor(local, ItemsFor(player).SuffixBuffRows);
+            bool petrifies = local.GetValueOrDefault(Stat.LocalFlaskIsPetrified) != 0;
+            if (petrifies) suffixRows = [.. suffixRows, BuffRow("flask_petrification", 614)];
+            var suffixBuffs = suffixRows.Select(row => (Buff: player.NextBuff++, Row: row)).ToArray();
             var effect = new UtilityFlasks.Active(flask.Id, (byte)slot, type.Name, utility, player.NextBuff++,
                 utility.Extra is null ? null : player.NextBuff++, stats, now, now + seconds)
                 {
@@ -120,6 +124,13 @@ public static partial class Game
             if (player.UtilityFlaskEffects.Of(flask.Id) is { } previous)
                 QueueUtilityFlaskEnd(player, state, previous, "refreshed");
             UtilityFlasks.Start(player, effect, () => RecomputePoolsAndSpeed(player));
+            if (petrifies && EffectivePlayerActionFactor(player) <= 0)
+            {
+                CancelMeleeRepeats(player, now);
+                Interlocked.Increment(ref player.ActionCount);
+                SetChannelSkill(player, 0, now);
+                player.Walk.Cancel(now);
+            }
             gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, spentCharges, now, effectPower, Get);
             if (local.GetValueOrDefault(Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) != 0)
                 RefreshVaalSouls(player);
@@ -170,6 +181,28 @@ public static partial class Game
             await EnemyDebuffsTick(player, AreaTime(player));
         }
         return true;
+    }
+
+
+    static IEnumerable<SpawnedMonster> NearbyFlaskEnemies(Player player, (int X, int Y) at, int radius, double now)
+    {
+        foreach (var (_, enemy) in player.Area.MonstersNear(at, radius))
+            if (enemy is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, EntranceGrace: false, WorldHidden: false }
+                && Dist(enemy.Walk.Position(now), at) <= radius)
+                yield return enemy;
+    }
+
+    static void ExposeNearbyFlaskEnemiesLocked(Player player, double now, Func<uint, int> get)
+    {
+        var at = player.Walk.Position(now);
+        var magnitudes = ExposureTypes.Select(type => InflictedExposure(get, type, DefaultExposure)).ToArray();
+        foreach (var enemy in NearbyFlaskEnemies(player, at, Slayer.NearbyRadius, now))
+        {
+            if (enemy.Effects[Stat.ImmuneToExposure] != 0) continue;
+            for (int i = 0; i < magnitudes.Length; i++)
+                if (magnitudes[i] < 0)
+                    Expose(enemy, i, magnitudes[i], now);
+        }
     }
 
     /// <summary>What one use of a utility flask applies, from the character's stats <paramref name="get"/>: the effect's

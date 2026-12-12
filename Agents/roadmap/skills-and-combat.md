@@ -28,7 +28,6 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   and .ao in `scripts/re/anim_contacts.py` instead of `SpectralThrowRelease`'s table.
   Done when: each hit lands as the drawn weapon reaches the monster, out and back, for every class and weapon.
 - Verify Ice Nova of Deep Freeze with repeat supports.
-- Verify Greater Spell Echo repeat area and Awakened Spell Echo final-repeat double damage on minion spells.
 - **Cyclone's area:** check the `/set_aoe` radius live.
 
 ### The player's real stats
@@ -57,6 +56,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   global added damage, flat crit chance, on-hit effects, their native art and the wave delay ([11](../docs/protocol/11-skills.md) §10i).
 - **Character panel (#75)** ([11](../docs/protocol/11-skills.md) §14):
   - Regeneration: other conversions than Zealot's Oath, named conditional/more modifiers and other recovery systems.
+    Verify the mana globe live as Soul Catcher starts and ends with percentage mana loss equipped.
   - Charges: the Affliction non-damaging effect and Absorption recoup consumers.
     Executing the secondary hits
     beyond Bear Trap's hit (Herald of Ice, Bear Trap's immobilise and decaying debuff).
@@ -135,6 +135,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     automated coverage; live real-client verification and remaining unmapped projectile/combo families stay open.
   - Player stun: verify substituted thresholds, conditional avoidance and monster stun modifiers live.
   - Verify the missing-Energy-Shield Armour Mastery against incoming physical hits in the supported client.
+  - Check overlapping Garb auras and timed Maim in a live party when one wearer leaves and rejoins.
   - Criticals: other conditional more chance, guaranteed-critical effects, off-hand chance/multiplier publication and
     execution, critical modifiers active while Focused, and curse lifecycles. The off-hand range/timing publication has no critical fields: do not infer
     completion from its other weapon fields.

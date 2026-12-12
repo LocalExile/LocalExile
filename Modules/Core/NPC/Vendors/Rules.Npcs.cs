@@ -14,6 +14,7 @@ static partial class VendorsRules
 
     static bool HasAvailableReward(Player player, NpcCatalog.Npc npc, int offer)
     {
+        if (Program.LeagueFor(player).Rules.QuestRewardsAtAnyNpc) return true;
         var flags = Quests.Names(PlayerQuestFlags(player));
         if (!GameEvents.UsesNpcLeagueFlags(player, npc))
             return Npcs.HasAvailableReward(npc, offer, flags);

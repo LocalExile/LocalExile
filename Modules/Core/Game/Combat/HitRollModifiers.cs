@@ -204,14 +204,19 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         RollBeforeCritical(hit, random, criticalDoubleDamage, out _);
 
     internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage,
-        out PreCriticalLightningRoll lightningLuck)
+        out PreCriticalLightningRoll lightningLuck) =>
+        RollBeforeCritical(hit, random, criticalDoubleDamage, out lightningLuck, out _);
+
+    internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage,
+        out PreCriticalLightningRoll lightningLuck, out DamagePacket rolledRange)
     {
         lightningLuck = default;
         bool nonCritLucky = NeedsNonCritLightningLuck;
-        if (criticalDoubleDamage == 0 && !nonCritLucky) return RollOutgoingHit(hit, random);
+        if (criticalDoubleDamage == 0 && !nonCritLucky) return RollOutgoingHit(hit, random, out rolledRange);
         double factor = DamageFactor * RollAreaMoreFactor(random);
         hit = WithRolledChaosGain(hit, random);
         var scaled = factor == 1 ? hit : hit.Scale(factor);
+        rolledRange = scaled;
         var rolled = RollHitPacket(scaled, random);
         if (nonCritLucky)
         {
@@ -255,11 +260,14 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 
     /// <summary>Apply the less damage and roll the triple-damage chance, then the double-damage one, then roll each damage
     /// type independently. Critical strike multiplication and target mitigation still belong to the caller.</summary>
-    public DamagePacket RollOutgoingHit(DamagePacket hit, Random random)
+    public DamagePacket RollOutgoingHit(DamagePacket hit, Random random) => RollOutgoingHit(hit, random, out _);
+
+    DamagePacket RollOutgoingHit(DamagePacket hit, Random random, out DamagePacket range)
     {
         double factor = DamageFactor * RollDamageMultiplier(random) * RollAreaMoreFactor(random);
         hit = WithRolledChaosGain(hit, random);
-        return RollHitPacket(factor == 1 ? hit : hit.Scale(factor), random);
+        range = factor == 1 ? hit : hit.Scale(factor);
+        return RollHitPacket(range, random);
     }
 
     /// <summary>A hit rolled without the double/triple damage multiplier: Brands and their placed area hits, reservation

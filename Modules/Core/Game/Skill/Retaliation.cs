@@ -146,7 +146,9 @@ public static partial class Game
     static bool RecordRetaliationUse(Player player, int effect, double now)
     {
         player.RecentEvents.RecordIndexed(RetaliationUseHistory, effect, now, RetaliationUseSeconds);
-        if (player.StatSourcesCache?.Sources.GetValueOrDefault(Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds) is not (null or 0))
+        var sources = player.StatSourcesCache?.Sources;
+        if (sources?.GetValueOrDefault(Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds) is not (null or 0)
+            || sources?.GetValueOrDefault(Stat.TrackNumberOfRetaliationSkillsUsedInPast10Seconds) is not (null or 0))
             MarkPlayerStats(player, PlayerStatStep.Sources);
 
         if (PlayerStatValues(player).GetValueOrDefault(Stat.EveryFourthRetaliationUsedIsACriticalStrike) == 0)

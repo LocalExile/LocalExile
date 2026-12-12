@@ -264,13 +264,10 @@ public static partial class Game
         }
 
         state.FinalSpellRepeat = state.Spell && context.Repeat > 0 && context.Repeat == SpellRepeats(player, skillId, gem.Effect);
-        state.AreaStats = state.SkillStats;
         int RepeatAreaStat(uint key) => key == global::Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct
             ? ActorScale.Saturate((long)state.SkillStat(key) + PlayerStat(player, key)) : state.SkillStat(key);
         int repeatArea = state.Spell ? RepeatSpellAreaIncrease(RepeatAreaStat, context.Repeat, state.FinalSpellRepeat) : 0;
-        if (repeatArea != 0)
-            state.AreaStats = new Dictionary<uint, int>(state.SkillStats)
-            { [SkillArea.BaseIncreased] = ActorScale.Saturate((long)state.SkillStats.GetValueOrDefault(SkillArea.BaseIncreased) + repeatArea) };
+        state.AreaStats = WithIncreasedSkillArea(state.SkillStats, ActorScale.Saturate((long)repeatArea + overlay.FistArea));
 
         state.FlameSurgeBurningMore = state.EffectId == "FlameSurge" ? state.SkillStat(global::Stat.FlameWhipDamagePlusPctFinalVsBurningEnemies) : 0;
         state.FlameSurgeExistingIgnite = state.EffectId == "FlameSurge" ? state.SkillStat(global::Stat.FlameSurgeIgniteDamageAsBurningGroundDamagePct) : 0;
@@ -280,6 +277,7 @@ public static partial class Game
         state.InfernalStrike = overlay.InfernalBlast is null && IsInfernalBlow(state.EffectId);
         state.ViperStrike = IsViperStrike(state.EffectId);
         state.Immolation = state.EffectId == "InfernalBlowAltX";
+        if (state.InfernalStrike && state.Immolation) state.ImmolationUse = overlay.ImmolationUse ?? new();
         state.PestilentStrike = IsPestilentStrike(state.EffectId);
         state.KatabasisStrike = state.EffectId == "FrostBladesAltX";
         state.FlickerStrike = !state.Spell && state.AreaAction == FlickerStrike.Action;
@@ -512,7 +510,7 @@ public static partial class Game
             {
                 SchedulePerforateLocked(player, gem, state.AdmittedGem, state.From, state.To, context.Sequence, context.Repeat,
                     state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, state.RadiusMore * state.ChargeRadius,
-                    state.DamageMore, state.Ruthless, state.CryExerted == true, state.SeismicExerted, now, state.RallyingDamage);
+                    state.DamageMore, state.Ruthless, state.CryExerted == true, state.SeismicExerted, now, state.RallyingDamage, areaStats: state.AreaStats);
                 return false;
             }
             if (state.StormPeriod is double interval && context.StrikeIndex == 0)
@@ -595,7 +593,7 @@ public static partial class Game
                     state.DamageMore, state.DamageMore, "fissure", state.CryExerted == true, state.OtherWarcries, state.RallyingDamage, state.CriticalRoll);
                 ScheduleSnakingFissureLocked(player, skillId, gem, source, state.From, state.To, now, fissureAction,
                     context.Sequence, context.Repeat, state.RadiusMore * state.ChargeRadius, state.CriticalRoll,
-                    state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, state.PaidVaal);
+                    state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, state.PaidVaal, state.AreaStats);
                 return false;
             }
             if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.EffectId == VaalEarthquakeEffect)
@@ -609,7 +607,7 @@ public static partial class Game
             else if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.SkillStat(global::Stat.IsPlayerEarthquake) != 0)
                 ScheduleEarthquakeAftershockLocked(player, skillId, gem, state.AdmittedGem, state.Centre, context.Sequence,
                     state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, now, state.RadiusMore, state.DamageMore,
-                    state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage);
+                    state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, areaStats: state.AreaStats);
             if (!state.Spell && context.StrikeIndex == 0 && overlay.ScheduledSession is null && context.TriggeredCurrent is null)
             {
                 bool cataclysm = state.SkillStat(global::Stat.QualityDisplayAlternateTectonicSlamIsGem) != 0;
@@ -897,7 +895,7 @@ public static partial class Game
                 state.FissureEnd = VolcanicFissureSweep.End(player.Layout, state.From, state.To, state.Radius);
                 ScheduleFissureEruption(player, ProjectilesFor(player), skillId, gem, state.From, state.FissureEnd,
                     now, state.Epoch, state.CriticalRoll, context.Sequence, context.Repeat, state.DamageMore,
-                    state.CryExerted == true, state.SeismicExerted, state.RadiusMore, state.RallyingDamage);
+                    state.CryExerted == true, state.SeismicExerted, state.RadiusMore, state.RallyingDamage, overlay.FistArea);
             }
             state.Targets = [.. found.Select(f => (f.Key, f.Value))];
             if (state.VaalSweep && state.OwnerContact && state.SkillStat(global::Stat.VaalSweepAdditionalBaseRadiusForPush) is > 0 and var extraPushRadius)
@@ -932,9 +930,16 @@ public static partial class Game
             {
                 var merged = SkillAreaStats(player, SupportedSkill(player, skillId).Stats, gem.Effect);
                 int SplashStat(uint key) => merged.GetValueOrDefault(key);
-                if (state.ElementalHit) state.ElementalHitSplash = MeleeSplash.Settings(SplashStat);
-                else if (MeleeSplash.Settings(SplashStat) is { } splash)
+                var ordinarySplash = MeleeSplash.Settings(SplashStat);
+                if (state.ElementalHit) state.ElementalHitSplash = ordinarySplash;
+                else if (ordinarySplash is { } splash)
                     SetPendingMeleeSplash(state, splash);
+                else if (state.EffectId == "GlacialHammer" && SplashStat(global::Stat.GlacialHammerMeleeSplashWithColdDamage) != 0
+                    && MeleeSplash.Settings(SplashStat, inherentDamagePct: 0) is { } coldSplash)
+                {
+                    state.ColdOnlySplash = true;
+                    SetPendingMeleeSplash(state, coldSplash);
+                }
             }
         }
 

@@ -126,7 +126,9 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         }
     }
 
-    bool InsideBeam((int X, int Y) at)
+    bool InsideBeam((int X, int Y) at) => InsideBeam(at, beamStart, beamEnd);
+
+    internal static bool InsideBeam((int X, int Y) at, (int X, int Y) beamStart, (int X, int Y) beamEnd)
     {
         double dx = beamEnd.X - beamStart.X, dy = beamEnd.Y - beamStart.Y;
         double x = at.X - beamStart.X, y = at.Y - beamStart.Y;

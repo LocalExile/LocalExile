@@ -287,6 +287,8 @@ public static partial class MonsterSkills
         !ChimeraSmokeOwnsSkill(player, m, a.Effect)
         && (!a.IsDischarge || HasAnyMonsterCharge(m))
         && (a.Effect is not (6193 or 6824) || BuffRecipient(player, m, a.Effect.Value, now) is not null)
+        && (a.Effect is not int volatileEffect || !SyntheteVolatiles.Handles(m.Variety, volatileEffect)
+            || SyntheteVolatiles.CanUse(player, m, volatileEffect, now))
         && (!(a.Use?.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0)
             || MonsterEnergyShieldOf(m) is var shield && shield.Current < shield.Max)
         && (a.Use is not { OnCorpse: true } || a.Effect == ExileCorpseWarp || CorpseFor(player, m, a, now, cachedAreaLists) is not null)
@@ -296,6 +298,7 @@ public static partial class MonsterSkills
         && (a.Summon is not { Limit: > 0 } summon
             || Game.ResolveMonsterSummon(player, m, summon) is var resolved
                 && Game.LivingSummonsLocked(player, id, resolved, cachedAreaLists) < resolved.Limit)
+        && TowerPair.Allows(player, m, a.Effect, now)
         // A summon on its cooldown or at the cap of living summons waits too: chosen, the boss stood until it could.
         && Game.SummonReadyLocked(player, id, m, a, now, cachedAreaLists);
 
@@ -602,6 +605,36 @@ public static partial class MonsterSkills
         }
         bool isCyclone = use.Shape == MonsterSkillShape.Travel
             && a.Effect is int cycEffect && SkillCatalog.ActionTypeId(cycEffect) == "Cyclone";
+        if (TowerProjectiles(m.Variety, a.Effect))
+        {
+            await PlayTowerProjectiles(player, id, m, action, a, use.Seconds);
+            return;
+        }
+        if (TowerLevitation(m.Variety, a.Effect))
+        {
+            await PlayTowerLevitation(player, id, m, action, a);
+            return;
+        }
+        if (TowerWallHook(m.Variety, a.Effect))
+        {
+            await PlayTowerWallHook(player, id, m, action, a);
+            return;
+        }
+        if (TowerPair.EmpowerSkill(m.Variety, a.Effect))
+        {
+            await TowerPair.Play(player, id, m, action, a, use.Seconds);
+            return;
+        }
+        if (StrandBladeFlurry(m.Variety, a.Effect))
+        {
+            await PlayStrandBladeFlurry(player, id, m, action, a, use.Stats);
+            return;
+        }
+        if (JeineiCloneArrows.Handles(m.Variety, a.Effect))
+        {
+            await JeineiCloneArrows.Play(player, id, m, action, a);
+            return;
+        }
         if (isCyclone)
         {
             await MonsterCyclone(player, id, m, action, a);
@@ -609,7 +642,7 @@ public static partial class MonsterSkills
         }
         string? effectId = a.Effect is int effectRow && use.Shape == MonsterSkillShape.Travel
             ? SkillsFor(player).EffectId(effectRow) : null;
-        bool memoryPhase = player.Layout.Id == DistantMemory.Area && m.Variety is { } variety
+        bool memoryPhase = m.Variety is { } variety && DistantMemory.IsGuardianArea(player.Layout.Id, variety.Row)
             && a.Effect is int memoryEffect && DistantMemory.IsPhaseEffect(variety, memoryEffect);
         bool delayedWarp = use.Shape == MonsterSkillShape.Travel && a.Effect is int warpEffect
             && SkillCatalog.ActionTypeId(warpEffect) == "LightningWarp";
@@ -747,6 +780,12 @@ public static partial class MonsterSkills
                         await DistantMemory.BeginWave(player, id, m);
                     return;
                 }
+                if (a.Effect is int volatileEffect && SyntheteVolatiles.Handles(m.Variety, volatileEffect))
+                {
+                    if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                        await SyntheteVolatiles.Execute(player, id, m, action, volatileEffect);
+                    return;
+                }
                 if (recipient is { } selected)
                 {
                     if (!selected.Monster.Dead && selected.Monster.Life > 0 && MonsterPresent(player, selected.Id, selected.Monster))
@@ -776,6 +815,12 @@ public static partial class MonsterSkills
                     if (a.Effect is int auraEffect && TemporaryExileAura(auraEffect))
                         BuffNearbyAllies(player, id, m, use, auraEffect, radius: 45);
                 }
+                break;
+            case MonsterSkillShape.TargetDebuff when SyntheteMark.Handles(m.Variety, a.Effect):
+                double markAt = AreaTime(player);
+                if (player.PlayerLife > 0 && !InGracePeriod(player)
+                    && Dist(player.Walk.Position(markAt), m.Walk.Position(markAt)) <= a.Range)
+                    await SyntheteMark.Start(player, id, m, action, use);
                 break;
             case MonsterSkillShape.Curse:
                 await Curse(player, id, use);

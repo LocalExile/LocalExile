@@ -53,8 +53,8 @@ public static partial class Game
         || SoulEaterStatPresent(stats) && AnyFlaskEffect(player, stats);
 
     public static bool SoulEaterActive(Player player, IReadOnlyDictionary<uint, int> stats) =>
-        TimedNearbySoulsActive(player) || NearbySoulsActive(player, stats) || SoulEaterHitCooldownMs(stats) > 0
-        || HasWeaponSoulEaterOnKill(player) || DevouredSoulsActive(player);
+        TimedNearbySoulsActive(player) || DevouredSoulsActive(player) || NearbySoulsActive(player, stats) || SoulEaterHitCooldownMs(stats) > 0
+        || stats.GetValueOrDefault(Stat.EatSoulAfterHex90PctCurseExpire) > 0 || HasWeaponSoulEaterOnKill(player);
 
     static bool HasWeaponSoulEaterOnKill(Player player)
     {
@@ -97,7 +97,8 @@ public static partial class Game
     {
         bool flask = NearbySoulsActive(player, stats);
         int hitCooldown = SoulEaterHitCooldownMs(stats);
-        bool active = TimedNearbySoulsActive(player) || flask || hitCooldown > 0 || HasWeaponSoulEaterOnKill(player) || DevouredSoulsActive(player);
+        bool active = TimedNearbySoulsActive(player) || DevouredSoulsActive(player) || flask || hitCooldown > 0 || stats.GetValueOrDefault(Stat.EatSoulAfterHex90PctCurseExpire) > 0
+            || HasWeaponSoulEaterOnKill(player);
         player.SoulEater.Enabled = active;
         player.SoulEater.FlaskFed = flask;
         player.SoulEater.HitFed = hitCooldown > 0;

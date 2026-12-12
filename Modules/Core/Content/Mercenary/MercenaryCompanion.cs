@@ -263,6 +263,7 @@ public sealed partial class MercenaryModule
             id = resume.Id;
             if (!player.Area.Monsters.TryGetValue(id, out monster!) || !monster.IsAlliedCompanion
                 || monster.Dead || monster.Life == 0) return;
+            monster.IsPermanentCompanion = merc.IsPermanent;
         }
         else
         {
@@ -272,7 +273,11 @@ public sealed partial class MercenaryModule
             id = await SpawnMonster(player, allied, merc.Level, MonsterRarity.Unique, at.X, at.Y,
                 friendly: true, instanceOwned: false, scripted: true, ownedLooks: looks,
                 mods: computed.Mods, extraStats: computed.ClientStats,
-                owned: (_, _) => { },
+                owned: (_, m) =>
+                {
+                    m.IsAlliedCompanion = true;
+                    m.IsPermanentCompanion = merc.IsPermanent;
+                },
                 ownedSkills: actorSkills,
                 ownedBaseData: self => [(MonsterObject.OwnerKey, 0, player.Id), (MonsterObject.SelfKey, 1, self)],
                 ownedMaximumLife: computed.MaxLife, ownedMaximumEnergyShield: computed.MaxEnergyShield,
@@ -281,6 +286,7 @@ public sealed partial class MercenaryModule
                 {
                     Name = displayName,
                     Team = MercenaryWire.AlliedTeam,
+                    IsMinion = true,
                     StateMachine = hired,
                     MercenaryBuild = build.Hash16,
                     NpcFlags = 0,
@@ -290,8 +296,6 @@ public sealed partial class MercenaryModule
 
         monster.States = hired;
         monster.Mods = computed.Mods;
-        monster.IsAlliedCompanion = true;
-        monster.IsPermanentCompanion = merc.IsPermanent;
         monster.Aggro = true;
         RecordEntitySync(player, id, looks, computed.ClientStats, monster.Life);
         RecordPlayerSnapshot(player);

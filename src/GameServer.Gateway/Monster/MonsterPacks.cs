@@ -80,6 +80,10 @@ public sealed class PackCatalog
         /// pack whose Id prefix is a sibling area never spawns that sibling's boss as a roaming mini-boss).</summary>
         public IReadOnlySet<int> AllWorldBosses { get; init; } = new HashSet<int>();
 
+        /// <summary>Which magic/rare chances the packs roll with: true the map's, false the campaign's, null by the area
+        /// (<see cref="ServerLevels.IsMapArea"/>). A league can set it with campaign packs (<see cref="GameEvents.InstancePacks"/>).</summary>
+        public bool? MapRarity { get; init; }
+
         /// <summary>The instance's scattered packs with a positive range, by their full Id: a room point may name one
         /// directly, without "%area%-" (Kaom's Stronghold: "kaomwarriorpack"; Wraeclast Pantheon: "pantheon-piety1").
         /// Only this list counts, so a pack name in another area's room (a hideout's PvP markers) places nothing.</summary>
@@ -965,7 +969,7 @@ public static class AreaPopulation
                 notes.Add($"named mini-boss pack {miniPack.Id} at {at}");
             }
         }
-        bool mapArea = ServerLevels.IsMapArea(area.AreaId);
+        bool mapArea = area.MapRarity ?? ServerLevels.IsMapArea(area.AreaId);
         foreach (var request in additionalPacks ?? [])
         {
             int placed = 0, first = spawns.Count;

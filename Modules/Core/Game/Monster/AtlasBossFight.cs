@@ -85,7 +85,14 @@ abstract class AtlasBossFight
     }
 
     /// <summary>A viewer left the area: its next entry is a new stay and must get the bar (and its effects) again.</summary>
-    internal void Unbind(Player player) { lock (players) bound.Remove(player); }
+    internal void Unbind(Player player)
+    {
+        lock (players)
+        {
+            bound.Remove(player);
+            players.Remove(player);
+        }
+    }
 
     /// <summary>The runner's step: the phase the boss is in decides what happens, everything else is the rotation of
     /// <see cref="Act"/>.</summary>
@@ -100,7 +107,8 @@ abstract class AtlasBossFight
         // /ai off is the dev command's monster pause, and a scripted fight is monsters too. Timed effects above still
         // finish: they belong to the clip that started them, not to the rotation.
         if (!player.AiEnabled) return;
-        bool watched = players.Any(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0);
+        bool watched;
+        lock (players) watched = players.Any(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0);
         if (!watched)
         {
             // Nobody is left to fight: the arena idles. An intermission that was running ends and resets subclass phase
@@ -245,8 +253,7 @@ abstract class AtlasBossFight
 
     protected async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale = 1)
     {
-        uint effect;
-        effect = player.NextObjectId++;
+        uint effect = player.TakeObjectId();
         var obj = new EffectObject(at.X, at.Y, ao) { Scale = scale };
         await All(InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob()));
         await All(InstanceProtocol.EnterWakeZone(effect));
@@ -258,7 +265,7 @@ abstract class AtlasBossFight
     {
         if (effect == 0) return;
         effects.RemoveAll(e => e.Id == effect);
-        foreach (var player in players) lock (player.QuestObjects) player.QuestObjects.Remove(effect);
+        foreach (var player in Present()) lock (player.QuestObjects) player.QuestObjects.Remove(effect);
         await All(InstanceProtocol.RemoveObject(effect));
     }
 
@@ -333,12 +340,10 @@ abstract class AtlasBossFight
     protected async Task All(byte[] bytes, bool monster = false)
     {
         if (stopped) return;
-        foreach (var player in Watchers().Where(p => !monster || Awake(p)))
-        {
-            // Send encrypts in place: every recipient needs its own plaintext, including effect broadcasts.
-            await Send(player, [.. bytes], null,
-                still: () => !stopped && !player.Closed && !player.LeavingArea && (!monster || Awake(player)));
-        }
+        // A framed entity record is already shared. A second send duplicates it for every viewer.
+        await SendToAreaMembers(Present().Where(p => !monster || Awake(p)), player =>
+            Send(player, [.. bytes], null,
+                still: () => !stopped && !player.Closed && !player.LeavingArea && (!monster || Awake(player))));
     }
 
     protected bool Awake(Player player)
@@ -371,6 +376,12 @@ abstract class AtlasBossFight
         stopped = true;
         if (Phases is { } gate) gate.DamageTakenPercent = 100;
         OnStop();
+        if (effects.Count > 0)
+        {
+            var ids = effects.Select(e => e.Id).ToArray();
+            effects.Clear();
+            ArenaHazards.RetireObjects(area, ids);
+        }
         Player? actor;
         lock (players)
         {

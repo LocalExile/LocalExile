@@ -30,7 +30,8 @@ static class DelveTerrain
         {
             int at = 10 + (path[i].Y * w + path[i].X) * 5;
             byte biome = BiomeFor(mine.Seed, plan.Route[i]);
-            byte feature = i == 0 ? previousFeature : i == path.Count - 1 ? destination : (byte)random.Next(10, 21);
+            // Only the endpoints are checkpoints. Feature zero lets the native generator place dark side rooms.
+            byte feature = i == 0 ? previousFeature : i == path.Count - 1 ? destination : (byte)0;
             // Feature 7 (Azurite1_Q) only exists in Mines (biome 0); map it to Azurite1_1 in deeper biomes.
             if (biome != 0 && feature == 7) feature = 10;
             // 3.28.0: a Breach room (DelveFeatures 8) sits on the way, one per trip, never on the start or the destination.

@@ -77,6 +77,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   `/tp` (dev) teleports the player to a cell or next to a named monster, NPC, transition, waypoint or captured object.
   Code: `AreaLayout.Arrival`, Gateway; `/tp` is the `gm-commands` mod's (`Rules.TeleportTargets.cs`, LocalExile-Mods).
   Docs: [09](../docs/protocol/09-area-change.md) §4.
+- Campaign chests and breakables keep the same seeded positions across entry routes and leave entrances clear.
 - Instances: one per town (all 12 act towns from WorldAreas `IsTown`);
   other areas get private instances that live 6 minutes once empty.
   Code: `InstanceRegistry.cs`, `WorldAreaTowns.cs`.
@@ -278,6 +279,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   grid, the walkability and projectile grids, the doodads, every cell's ground height (`CellHeights.cs`) and the area
   transitions and waypoints (`AreaObjects.cs`: the tiles' objects, and a room's `Waypoint` line where no tile places
   one, as The Ledge's `waypoint.arm`).
+  Dungeon floors share one Vaal side-area roll until a floor keeps an entrance or places the fallback room.
   1669 of the 1671 seed-1 traces match the client in tile hash, both grids, every random draw the port makes and every doodad,
   and 2884 of the 2886 loads the 3.29.3 client logged match by tile hash (`scripts/re/levelgen/gate.ps1`); of the 118
   loads the client itself failed to generate, the port fails 112 the same way (115 expected once the gate reruns:

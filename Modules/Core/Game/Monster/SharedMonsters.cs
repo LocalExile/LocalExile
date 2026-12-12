@@ -143,8 +143,8 @@ public static partial class Game
             if (OwnedFighter(left, id) is { } fighter)
             {
                 ClearItemHarbingerLocked(left, fighter);
-                ClearEffigyHexesLocked(fighter);
-                ClearSkitterAuraLocked(fighter);
+                ClearEffigyHexesLocked(fighter, AreaTime(left));
+                ClearSkitterAuraLocked(fighter, AreaTime(left));
                 ClearSpectreSpecialAuras(left, fighter);
                 ClearSharedMinionAuras(left, id);
             }
@@ -498,9 +498,23 @@ public static partial class Game
     static void AddMonsterCreate(Player player, uint id, SpawnedMonster m, double now, Player? only = null, Player? except = null)
     {
         var area = player.Area;
-        var o = player.Instance.World.MonsterOrigins.GetValueOrDefault(id)
-            ?? (m.OwnerId is uint owner && player.Frames.Players().FirstOrDefault(p => p.Id == owner) is { } master
-                ? master.MinionOrigins.GetValueOrDefault(id) : null);
+        // Followers travel with their player, but have no summoned-minion OwnerId. Replay the full create
+        // from that player's origins so a late joiner sees the same body, equipment and skills.
+        SharedMonsterOrigin? o;
+        if (m.IsAlliedCompanion)
+        {
+            o = null;
+            foreach (var member in player.Instance.InGamePlayers())
+                if (ReferenceEquals(member.Instance, player.Instance) && member.MinionOrigins.TryGetValue(id, out o))
+                {
+                    if (ReferenceEquals(member, only)) return;
+                    break;
+                }
+        }
+        else
+            o = player.Instance.World.MonsterOrigins.GetValueOrDefault(id)
+                ?? (m.OwnerId is uint owner && player.Frames.Players().FirstOrDefault(p => p.Id == owner) is { } master
+                    ? master.MinionOrigins.GetValueOrDefault(id) : null);
         if (o is null) return;
         bool dormant = area.DormantMonsters.ContainsKey(id);
         bool corpse = (m.Dead || m.Life == 0) && m.CreatedAsCorpse && !m.CorpseConsumed;

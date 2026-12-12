@@ -10,7 +10,7 @@ using static Game;
 /// rows, not confirmed in the client. Each live player in the map gets its own timer and the ambush spawns near that
 /// player. Only the kinds registered in <see cref="Kinds"/> run (Bloodstained Sawblades, row 16; Drowning Orbs, row 17;
 /// Marked Ground, row 20); a new kind is one line there plus its behaviour. Nothing runs outside a map (towns and hideouts have no map mods).</summary>
-public static class MapAmbushes
+public static partial class MapAmbushes
 {
     public const string Content = "MapAmbushes";
 
@@ -18,6 +18,7 @@ public static class MapAmbushes
     /// its Stat column (a stats row index, so id - 1), never by a hard-coded row number.</summary>
     static readonly (uint MapStat, Func<IAmbush> Create)[] Kinds =
     [
+        (Stat.MapExarchTraps, () => new SearingRunes()),
         (Stat.MapUberSawbladesAmbush, () => new Sawblades()),
         (Stat.MapUberDrowningOrbAmbush, () => new DrowningOrbs()),
         (Stat.MapPlayerPeriodicallyAffectedByRandomMarks, () => new MarkedGround()),
@@ -38,6 +39,8 @@ public static class MapAmbushes
             found[(uint)stat + 1] = new(row.Index, (uint)stat + 1, row.Int("__col2"), row.Int("__col4"), row.Int("__col5"),
                 Math.Max(1, row.Int("__col6")), row.Ints("Monsters"));
         }
+        // The Exarch daemon has no InfluenceAmbushVariations row. Estimate placement and cadence from the boss fight.
+        found[Stat.MapExarchTraps] = new(-1, Stat.MapExarchTraps, 12, 12, 12, 3, [10308]);
         variations = found;
     }
 
@@ -46,6 +49,7 @@ public static class MapAmbushes
     static bool Enabled(MapMods? mods)
     {
         if (mods is null) return false;
+        if (mods.Get(Stat.MapRareMonstersShaperTouched) > 0) return true;
         foreach (var (stat, _) in Kinds) if (mods.Get(stat) > 0 && variations.ContainsKey(stat)) return true;
         return false;
     }
@@ -88,6 +92,7 @@ public static class MapAmbushes
         readonly Dictionary<(uint Stat, Player Player), double> due = [];
         readonly List<(uint Stat, Variation Variation, IAmbush Ambush)> active = [];
         public readonly SemaphoreSlim Gate = new(1);
+        readonly ShaperApparitions? shaper = MapModsOf(first)?.Get(Stat.MapRareMonstersShaperTouched) > 0 ? new() : null;
         double step;
         volatile bool stopped;
         public bool Current => !stopped && CurrentGameWork && ReferenceEquals(CombatLifetime, lifetime);
@@ -120,6 +125,8 @@ public static class MapAmbushes
                 foreach (var (stat, create) in Kinds)
                     if (mods.Get(stat) > 0 && variations.TryGetValue(stat, out var variation)) active.Add((stat, variation, create()));
             var present = Present.ToArray();
+            if (shaper is not null) await shaper.Step(this, runner, present, now);
+            if (!Current) return;
             foreach (var (stat, variation, ambush) in active)
             {
                 foreach (var player in present)
@@ -155,6 +162,7 @@ public static class MapAmbushes
         public async Task Leave(Player player)
         {
             players.Remove(player);
+            if (shaper is not null) await shaper.Leave(this, player);
             foreach (var key in due.Keys.Where(k => k.Player == player).ToArray()) due.Remove(key);
             foreach (var id in Shown) Scenes(player).Remove(id);
             foreach (var (_, _, ambush) in active) ambush.Leave(player);
@@ -171,6 +179,7 @@ public static class MapAmbushes
 
         void Retire(GameArea world)
         {
+            shaper?.Retire(this, world);
             foreach (var (_, _, ambush) in active) ambush.Retire(this, world);
             foreach (var player in players)
             {

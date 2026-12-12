@@ -14,10 +14,10 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, RetainedAreaAttack source,
         (int X, int Y) from, (int X, int Y) aim, double now, ushort actionHash, ushort sequence, int repeat,
         double radiusMore, SkillCriticalRoll criticalRoll, RuthlessUse ruthlessUse, bool cryExerted, bool seismicExerted, int? rallyingDamage,
-        VaalUseReservation? payment)
+        VaalUseReservation? payment, IReadOnlyDictionary<uint, int> areaStats)
     {
         var session = ProjectilesFor(player);
-        var stats = SkillAreaStats(player, source.Gem.Stats, gem.Effect);
+        var stats = SkillAreaStats(player, areaStats, gem.Effect);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         int body = (int)Math.Floor(SkillArea.Radius(10, Get, spell: false) * radiusMore);
         int blast = (int)Math.Floor(SkillArea.Radius(14, Get, spell: false) * radiusMore);
@@ -25,7 +25,7 @@ public static partial class Game
         int additional = Math.Max(0, Get(Stat.VaalVolcanicFissureCrackRepeatCount));
         var volley = SkillsFor(player).EffectId(gem.Effect) == VaalVolcanicFissureEffect
             ? CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: source.Hand,
-                sequence, cryExerted: cryExerted, repeat: repeat, from: from, capturedSkill: source.Gem,
+                sequence, cryExerted: cryExerted, repeat: repeat, from: from, capturedSkill: source.Gem with { Stats = areaStats },
                 hitAndAilmentMore: source.HitMore, rallyingDamage: rallyingDamage, seismicExerted: seismicExerted)
             : null;
         // Detached legs and their path hits belong to this cast even after a later Vaal use replaces player.VaalUse.
