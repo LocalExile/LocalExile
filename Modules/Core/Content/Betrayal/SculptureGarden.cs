@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GameServer.Core;
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 
@@ -19,6 +20,7 @@ public sealed partial class BetrayalEncounter
         public int Active { get; set; } = -1;
         public double Charge { get; set; }
         public double NextAttack { get; set; }
+        public double RemoveWaveAt { get; set; }
         public int Strike { get; set; }
         public int X { get; set; }
         public int Y { get; set; }
@@ -153,39 +155,69 @@ public sealed partial class BetrayalEncounter
         garden.Save(p);
     }
 
-    // Alternate a telegraphed strike under a living player with a pulse from the central pillar.
-    // Cadence, radii without an effect stat and charge time are encounter tuning.
+    // GrantedEffects.SkillID names GeometryAttack.Id, which can differ from the row index.
+    // As for SawBlades and GAMeteorOnFlaskUse, __col3 is delay in ms and __col6 is reach.
+    static ClientRow Geometry(SkillCatalog catalog, int effect) =>
+        ClientTables.Table("GeometryAttack").By("Id")[catalog.BehaviourVariation(effect)].Single();
+
+    // Shape 3 (also used by LegionViperQuadCoreRectangle). Treat __col7 as full width.
+    static bool InWave((int X, int Y) origin, (int X, int Y) aim, (int X, int Y) pos, int length, int width)
+    {
+        double dx = aim.X - origin.X, dy = aim.Y - origin.Y;
+        double distance = double.Hypot(dx, dy);
+        double x = pos.X - origin.X, y = pos.Y - origin.Y;
+        double along = dx * x + dy * y;
+        return distance > 0 && along >= 0 && along <= length * distance && 2 * Math.Abs(dx * y - dy * x) <= width * distance;
+    }
+
+    // Alternate a strike under a living player with a wave from the pillar.
+    // Wave direction, cadence and charge time are encounter tuning.
     static async Task AdvanceStaff(Player p, BetrayalRun run, SpawnedMonster body, GardenFight garden)
     {
         double now = AreaTime(p);
+        if (garden.RemoveWaveAt > 0 && now >= garden.RemoveWaveAt)
+        {
+            await EndWarning(p, garden);
+            garden.Save(p);
+        }
         if (now < garden.NextAttack || body.Dead) return;
         bool pulse = garden.Strike % 2 != 0;
         var catalog = SkillsFor(p);
         int effect = catalog.EffectRow(pulse ? PillarWave : StaffSpark);
         if (effect < 0) return;
         var clients = Clients(p);
-        var origin = (garden.OriginX, garden.OriginY);
+        var origin = (X: garden.OriginX, Y: garden.OriginY);
         if (garden.Ground.Count == 0)
         {
             garden.NextAttack = now + .5;
             var targets = clients.Where(c => c.PlayerLife > 0 && !InGracePeriod(c) && Distance(c.Walk.Position(now), origin) < 150).ToList();
             if (targets.Count == 0) return;
             (garden.X, garden.Y) = targets[garden.Strike % targets.Count].Walk.Position(now);
-            // Keep the visible path and damaging segment in sync even if the target moves.
-            int count = pulse ? Math.Clamp((int)Math.Ceiling(Distance(origin, (garden.X, garden.Y)) / 14), 1, 10) : 1;
-            for (int i = 1; i <= count; i++)
+            uint id = p.Instance.World.TakeObjectId();
+            if (pulse)
             {
-                int x = garden.OriginX + (garden.X - garden.OriginX) * i / count;
-                int y = garden.OriginY + (garden.Y - garden.OriginY) * i / count;
-                uint id = p.Instance.World.TakeObjectId();
-                var obj = new QuestObject(x, y, ["Positioned", "BaseEvents", "Buffs", "Animated", "Transitionable"], TransitionState: 2);
-                if (await SendWorldCreate(p, id, () => BetrayalWire.Create(id, StaffGround, obj.Blob()),
-                    $"0x02bb Catarina staff warning at ({x}, {y})", wake: true, awaitBirth: false))
-                    garden.Ground.Add(id);
+                if ((garden.X, garden.Y) == origin) garden.Y--;
+                var geometry = Geometry(catalog, effect);
+                var art = ClientTables.Table("MiscAnimated")[geometry.Ints("Animation").Single()];
+                var wave = new EffectObject(origin.X, origin.Y, art.Text("AOFile")!)
+                {
+                    Rotation = MathF.Atan2(garden.X - garden.OriginX, garden.OriginY - garden.Y),
+                    Flags0 = EffectObject.FixedRotation,
+                };
+                if (!await SendWorldCreate(p, id, () => BetrayalWire.Create(id, EffectObject.TypePath, wave.Blob()),
+                    $"0x02bb Catarina pillar wave from {origin} towards ({garden.X}, {garden.Y})", wake: true, awaitBirth: false)) return;
+                garden.NextAttack = now + geometry.Int("__col3") / 1000d;
             }
+            else
+            {
+                var obj = new QuestObject(garden.X, garden.Y, ["Positioned", "BaseEvents", "Buffs", "Animated", "Transitionable"], TransitionState: 2);
+                if (!await SendWorldCreate(p, id, () => BetrayalWire.Create(id, StaffGround, obj.Blob()),
+                    $"0x02bb Catarina staff warning at ({garden.X}, {garden.Y})", wake: true, awaitBirth: false)) return;
+                garden.NextAttack = now + catalog.CastTimeMs(effect) / 1000d;
+            }
+            garden.Ground.Add(id);
             await SetMonsterStateAsync(p, run.Member, body, "staff_empower", 0);
             await SetMonsterStateAsync(p, run.Member, body, "staff_pre_empower", 1);
-            garden.NextAttack = now + catalog.CastTimeMs(effect) / 1000d;
         }
         else
         {
@@ -193,16 +225,23 @@ public sealed partial class BetrayalEncounter
             await SetMonsterStateAsync(p, run.Member, body, "staff_pre_empower", 0);
             await SetMonsterStateAsync(p, run.Member, body, "staff_empower", 1);
             var hit = BossKits.AttackFor(p, body.Variety!, body.Level, effect, 0) with { Effect = effect };
-            if (!pulse) LaunchStaffSpark(catalog, clients, run.Member, body, hit, effect, target);
+            if (!pulse)
+            {
+                LaunchStaffSpark(catalog, clients, run.Member, body, hit, effect, target);
+                await EndWarning(p, garden);
+            }
             else
             {
+                var geometry = Geometry(catalog, effect);
+                int length = geometry.Int("__col6"), width = geometry.Int("__col7");
+                var art = ClientTables.Table("MiscAnimated")[geometry.Ints("Animation").Single()];
+                garden.RemoveWaveAt = garden.NextAttack + (art.Int("__col4") - geometry.Int("__col3")) / 1000d;
                 double factor = DamageToMinions(catalog, effect, body.Level);
                 var instance = p.Instance;
                 foreach (var c in clients)
-                    await ArenaHazards.Hit(c, run.Member, body, hit, pos => OnSegment(origin, target, pos, 9),
+                    await ArenaHazards.Hit(c, run.Member, body, hit, pos => InWave(origin, target, pos, length, width),
                         () => !body.Dead && ReferenceEquals(c.Instance, instance), factor);
             }
-            await EndWarning(p, garden);
             garden.Strike++;
             garden.NextAttack = now + 3;
         }
@@ -259,17 +298,11 @@ public sealed partial class BetrayalEncounter
         }
     }
 
-    static bool OnSegment((int X, int Y) a, (int X, int Y) b, (int X, int Y) p, double radius)
-    {
-        double dx = b.X - a.X, dy = b.Y - a.Y;
-        double t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / Math.Max(1, dx * dx + dy * dy), 0, 1);
-        return double.Hypot(p.X - a.X - t * dx, p.Y - a.Y - t * dy) <= radius;
-    }
-
     static async Task EndWarning(Player p, GardenFight garden)
     {
         foreach (uint id in garden.Ground) await SendWorldRemoval(p, id, "0x02bd Catarina staff strike");
         garden.Ground.Clear();
+        garden.RemoveWaveAt = 0;
     }
 
     static async Task EndGarden(Player p, BetrayalRun run, SpawnedMonster body, GardenFight garden)

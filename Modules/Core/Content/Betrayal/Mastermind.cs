@@ -245,8 +245,7 @@ public sealed partial class BetrayalEncounter
                 // The spawned attack has already applied the skill's 50% physical-to-fire conversion.
                 if (skill.Id != 0 && body.Attack is { } blast && blast.Effect == skill.Effect)
                 {
-                    // Use the common contact blast estimate when the geometry action supplies no radius.
-                    double radius = BossKits.AreaRadius(catalog, skill.Effect, body.Level) ?? 15;
+                    double radius = SkillArea.Radius(Geometry(catalog, skill.Effect).Int("__col6"), key => body.Effects[key], spell: true);
                     body.Walk.StopAt(now);
                     await SendWorldRecord(player, id, InstanceProtocol.InstantAction(id, skill.Id, at.X, at.Y, triggered: true),
                         $"0x01ce Volatile Skeleton 0x{id:x} detonates");
