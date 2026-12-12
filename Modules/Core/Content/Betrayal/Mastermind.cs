@@ -100,6 +100,7 @@ public sealed partial class BetrayalEncounter
     {
         var run = live.Run;
         bool last = run.Plan.MastermindStage == 2;
+        if (live.Revive?.At != null) await RaiseDjinn(player, live, AreaTime(player));
         if (run.Current >= Stage.Defeated) return;
         var all = AllOf(player);
         if (run.Current == Stage.Waiting)
@@ -117,6 +118,7 @@ public sealed partial class BetrayalEncounter
             run.Advance(Stage.Waiting);
             BindMastermind(player, run, spawned);
             if (last) await SetMonsterStateAsync(player, run.Member, spawned, "engage", 1);
+            else await StartRevival(player, live);
             if (Owner(player) is { } owner) await MastermindTracker(owner, all);
             return;
         }

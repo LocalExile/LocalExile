@@ -48,6 +48,7 @@ public sealed partial class BetrayalEncounter
         public readonly SemaphoreSlim Gate = new(1, 1);
         public StateMachineData? Kneel;
         public GardenFight? GardenState;
+        public Revival? Revive;
         public int[]? CartLegs;
         public Healing? Fort;
         public Wave[] Waves = [];
@@ -62,6 +63,7 @@ public sealed partial class BetrayalEncounter
         [property: JsonConverter(typeof(SavedMonster.StateMachineSnapshotConverter))] StateMachineData? Kneel)
     {
         public Wave[]? Waves { get; init; }
+        public Revival? Revive { get; init; }
     }
     const string SaveKey = "Betrayal.encounter.v1";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
@@ -70,6 +72,7 @@ public sealed partial class BetrayalEncounter
     {
         live.Snapshot = new(live.Run.Save(), live.Reinforcement, live.Kneel)
         {
+            Revive = live.Revive,
             Waves = live.Waves.Length == 0 ? null : [.. live.Waves]
         };
         if (!lives.TryGetValue(player.Instance, out var all)) return;
@@ -92,7 +95,7 @@ public sealed partial class BetrayalEncounter
         {
             if (!instance.ContentState.TryGetValue(SaveKey, out var text)) return [];
             all = lives.GetValue(instance, _ => [.. (JsonSerializer.Deserialize<Saved[]>(text, Json) ?? []).Select(s =>
-                new Live(BetrayalRun.Restore(s.Run)) { Reinforcement = s.Reinforcement, Kneel = s.Kneel, Waves = s.Waves ?? [], Snapshot = s })]);
+                new Live(BetrayalRun.Restore(s.Run)) { Reinforcement = s.Reinforcement, Kneel = s.Kneel, Revive = s.Revive, Waves = s.Waves ?? [], Snapshot = s })]);
         }
         Live[] snapshot;
         lock (all)
@@ -214,6 +217,7 @@ public sealed partial class BetrayalEncounter
             var fight = PlaceMastermind(area);
             instance.ContentState["Betrayal.owner"] = MapRunOf(player)?.Owner ?? CharacterName(player);
             lives.AddOrUpdate(instance, fight);
+            if (fight.Count == 2) await PlaceDjinn(player, fight[0]);
             foreach (var stage in fight) Persist(player, stage);
             return;
         }
