@@ -124,7 +124,7 @@ static class TempleSacrifice
                 int level = MapRunOf(player)!.Area.Level;
                 next = DropsFor(player).UniqueDrop(level, random, t => w.Tier == 1 || t.Class == type.Class)?.Item;
             }
-            if (next is null) return null;
+            if (next is null || Active(player) != w || !w.Area.OpenChest(w.At.X, w.At.Y)) return null;
             foreach (var input in inputs)
             {
                 if (items.Remove(Row, input.Id) is null) throw new InvalidOperationException("Sacrifice input disappeared");
@@ -138,7 +138,6 @@ static class TempleSacrifice
             return;
         }
         Windows.Remove(player);
-        w.Area.OpenChest(w.At.X, w.At.Y);
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(Row), items.NextRevision(Row), gone, []), "Sacrifice inputs spent");
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
             items.NextRevision(PlayerInventories.Cursor), [], [result]), "Altar of Sacrifice reward");

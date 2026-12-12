@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+using System.Collections.Concurrent;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
@@ -66,19 +66,20 @@ static class TempleRun
         catch (JsonException) { return null; }
     }
 
-    static readonly ConditionalWeakTable<Player, SemaphoreSlim> Redemption = new();
+    // While a device is opening, reject a second redemption even from a replacement connection.
+    static readonly ConcurrentDictionary<string, byte> Redemption = new(StringComparer.OrdinalIgnoreCase);
 
     public static async Task Redeem(Player player, bool itemise)
     {
-        var gate = Redemption.GetValue(player, static _ => new(1, 1));
-        if (!gate.Wait(0)) return;
+        string name = CharacterName(player);
+        if (!Redemption.TryAdd(name, 0)) return;
         try { await UsePlan(player, itemise); }
-        finally { gate.Release(); }
+        finally { Redemption.TryRemove(name, out _); }
     }
 
     static async Task UsePlan(Player player, bool itemise)
     {
-        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
+        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
         var world = WorldOf(player);
         var saved = world.CharacterData.Get(IncursionEncounter.TempleKey);
         if (IncursionTemple.FromJson(saved) is not { IsOpen: true } temple)
@@ -105,7 +106,8 @@ static class TempleRun
             // Use the device's shared portals in a hideout or the Karui Shores. An existing map keeps its portals.
             if (MapDevice.OpenPortalsFromDevice is { } open && MapDeviceHere(player) is { Campaign: false }
                 && (OwnHideout(player) || player.Layout.Id == MapDevice.EndgameTownArea)
-                && MapDevice.OpenOf(CharacterName(player)) is not { PortalsLeft: > 0 })
+                && MapDevice.OpenOf(CharacterName(player)) is not { PortalsLeft: > 0 }
+                && MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber) is not { PortalsLeft: > 0 })
             {
                 if (await open(player, area, mods, content, MapDevice.PortalCount) is not { } opened)
                 {

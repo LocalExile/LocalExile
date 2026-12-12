@@ -183,8 +183,15 @@ static class TempleRewards
 
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var state)
-            || !state.Closed.TryGetValue(use.TargetId, out var cache)) return false;
+        if (player.Instance is not { } instance) return false;
+        if (!Areas.TryGetValue(instance, out var state))
+        {
+            // Hot reload preserves area objects but drops the module's interaction bindings.
+            if (!TempleRun.IsTemple(player)) return false;
+            await Entered(player);
+            if (!Areas.TryGetValue(instance, out state)) return false;
+        }
+        if (!state.Closed.TryGetValue(use.TargetId, out var cache)) return false;
         var at = cache.Marker;
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea
             || !await WorldOf(player).WalkUpTo(at.X, at.Y, cache.Chest.Size, requestedAt)) return true;

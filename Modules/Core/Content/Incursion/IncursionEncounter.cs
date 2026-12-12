@@ -279,34 +279,22 @@ public sealed class IncursionEncounter
 
         int level = request.Map is { Area.Level: > 0 } map ? Math.Clamp(map.Area.Level, 1, 100) : ServerLevels.AreaLevel(areaId);
         string templeOwner = request.Map?.Owner ?? request.Character;
-        var temple = IncursionTemple.FromJson(CharacterSaves.ModuleData(templeOwner, TempleKey))
-            ?? IncursionTemple.Create(templeOwner, level);
+        var saved = CharacterSaves.ModuleData(templeOwner, TempleKey);
+        var temple = saved is null ? IncursionTemple.Create(templeOwner, level) : IncursionTemple.FromJson(saved);
+        if (temple is null) return null;
 
         var pickRng = new Random(unchecked((int)request.Seed) ^ 0x50617374);
-        int count = SpotCount(request.AreaStats, temple?.Done ?? 0);
+        int count = SpotCount(request.AreaStats, temple.Done);
         if (count == 0) return null;
         var states = new List<(ushort Plugin, byte[] State)>(count);
         var usedSlots = new HashSet<int>();
-        var usedClientSlots = new HashSet<int>();
-        var fillers = IncursionTables.FillerRooms.Where(r => r.Hash16 is > 0 and <= ushort.MaxValue && r.PastArm.Length > 0).ToList();
-
         for (int i = 0; i < count; i++)
         {
-            if (temple?.Pick(level, pickRng, usedSlots) is { } pick
-                && pick.Room >= 0 && pick.Room < IncursionTables.AllRooms.Count
-                && IncursionTables.AllRooms[pick.Room] is { Hash16: > 0 and <= ushort.MaxValue, PastArm.Length: > 0 } room
-                && temple.ClientSlotIndex(pick.Slot) is int clientSlot and >= 0)
-            {
-                usedSlots.Add(pick.Slot);
-                usedClientSlots.Add(clientSlot);
-                states.Add((plugin, IncursionPastGeneration.EncodeState((ushort)room.Hash16, clientSlot)));
-                continue;
-            }
-            if (fillers.Count == 0) break;
-            var filler = fillers[pickRng.Next(fillers.Count)];
-            int fallbackSlot = Enumerable.Range(0, IncursionTemple.RoomNodes).FirstOrDefault(s => !usedClientSlots.Contains(s), i % IncursionTemple.RoomNodes);
-            usedClientSlots.Add(fallbackSlot);
-            states.Add((plugin, IncursionPastGeneration.EncodeState((ushort)filler.Hash16, fallbackSlot)));
+            if (temple.Pick(level, pickRng, usedSlots) is not { } pick
+                || IncursionTables.AllRooms[pick.Room] is not { Hash16: > 0 and <= ushort.MaxValue, PastArm.Length: > 0 } room
+                || temple.ClientSlotIndex(pick.Slot) is not (>= 0 and var clientSlot)) break;
+            usedSlots.Add(pick.Slot);
+            states.Add((plugin, IncursionPastGeneration.EncodeState((ushort)room.Hash16, clientSlot)));
         }
         return states.Count > 0 ? states : null;
     }
@@ -452,6 +440,10 @@ public sealed class IncursionEncounter
                 live.Merchant = ids.GetValueOrDefault(live.Merchant);
             }
             if (live.Building) { await Rollback(player, live); live.Building = false; }
+            // An empty instance has no runner to clean up an interrupted room. Do this before
+            // exposing the portal again, even if the returning character has the same name.
+            if (live.Run.Current == IncursionRun.Stage.Inside && (live.Owner is null || !Current(live.Owner)))
+                await Abandon(player, live);
             await SyncPlayer(player, live);
             Persist(player, live);
         }
@@ -467,6 +459,9 @@ public sealed class IncursionEncounter
             try
             {
                 lock (live.Inside) live.Inside.Remove(player);
+                if (ReferenceEquals(live.Owner, player)) live.Owner = null;
+                // A closed connection cannot publish object removals. A remaining party member's
+                // runner, or the first returning visitor, will abandon the room and remove its stones.
                 await DropHeldPassageStones(player, live);
                 Persist(player, live);
             }
@@ -650,7 +645,7 @@ public sealed class IncursionEncounter
     public async Task<bool> ViewTemple(Player player)
     {
         int level = LiveOf(player)?.Run.Level ?? ServerLevels.AreaLevel(player.Layout.Id);
-        if (await TempleFor(player, level) is not { } temple) return false;
+        if (IncursionTemple.FromJson(await PlanFor(player, level)) is not { } temple) return false;
         await SendTempleUi(player, temple, open: true);
         await Send(player, InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options again (the temple panel is open)");
         return true;
@@ -781,7 +776,7 @@ public sealed class IncursionEncounter
         var run = live.Run;
         if (run.Current == IncursionRun.Stage.Inside)
         {
-            if (live.Building || !live.Started) return;
+            if (live.Building || !live.Started || live.Owner is null || !Current(live.Owner)) return;
             // Someone already inside who clicks the portal by Alva is not teleported again.
             lock (live.Inside) if (!live.Inside.Add(player)) return;
             await Place(player, live.Landing);
@@ -825,12 +820,13 @@ public sealed class IncursionEncounter
     }
 
     /// <summary>Save the character's first plan once. A malformed save must never be overwritten by viewing it.</summary>
-    static async Task<IncursionTemple?> TempleFor(Player player, int level)
+    static async Task<string?> PlanFor(Player player, int level)
     {
         var saves = WorldOf(player).CharacterData;
-        if (saves.Get(TempleKey) is { } saved) return IncursionTemple.FromJson(saved);
-        var temple = IncursionTemple.Create(CharacterName(player), level);
-        if (temple is not null && saves.Change(TempleKey, old => old is null ? temple.ToJson() : null)) return temple;
+        if (saves.Get(TempleKey) is { } saved) return saved;
+        var plan = IncursionTemple.Create(CharacterName(player), level)?.ToJson();
+        if (plan is not null && saves.Change(TempleKey, old => old is null ? plan : null)) return plan;
+        if (saves.Get(TempleKey) is { } raced) return raced;
         await PlayerOf(player).Tell("Incursion: the temple plan could not be saved for this character.");
         return null;
     }
@@ -883,8 +879,8 @@ public sealed class IncursionEncounter
         live.RoomCentre = centre;
 
         // The room: match the generated past sub-area's slot & room when present, else draw from the owner's temple plan.
-        var temple = live.Temple = await TempleFor(player, level);
-        live.InitialPlan = WorldOf(player).CharacterData.Get(TempleKey);
+        live.InitialPlan = await PlanFor(player, level);
+        var temple = live.Temple = IncursionTemple.FromJson(live.InitialPlan);
         live.Merchant = 0;
         IncursionTemple.PickedRoom? pick = null;
         if (temple is not null && !temple.IsOpen)
@@ -897,21 +893,18 @@ public sealed class IncursionEncounter
         }
         live.Pick = pick;
 
-        IncursionTables.Room? room;
-        List<IncursionTables.Architect> architects;
+        // A previously generated area can point into an older plan. Never spend a spot on
+        // unbound architects or overwrite the current plan with a pick from another save.
         if (pick is null)
         {
-            var fillers = IncursionTables.FillerRooms;
-            room = declaredRoom ?? (fillers.Count == 0 ? null : fillers[rng.Next(fillers.Count)]);
-            architects = ArchitectsFor(level, rng, null);
+            live.Owner = null;
+            await PlayerOf(player).Tell("This incursion no longer matches your temple plan.");
+            return;
         }
-        else
-        {
-            room = declaredRoom ?? IncursionTables.AllRooms[pick.Room];
-            architects = ArchitectsFor(level, rng, pick);
-        }
-        live.RoomId = room?.Id ?? "";
-        live.Room = room is null ? null : IncursionRoom.Read(room.PastArm);
+        var room = declaredRoom ?? IncursionTables.AllRooms[pick.Room];
+        var architects = ArchitectsFor(level, rng, pick);
+        live.RoomId = room.Id;
+        live.Room = IncursionRoom.Read(room.PastArm);
         // The ground the character lands on: a point of the room that is not on floor connected to it is not placed.
         if (subRecord is not null)
         {
@@ -1107,7 +1100,7 @@ public sealed class IncursionEncounter
         var item = ItemCatalog.Create(type, random: rng) with
         {
             ItemLevel = live.Run.Level, Identified = true,
-            IncursionTemple = copy.ItemData(live.Run.Level, rng, randomizeTiers: false),
+            IncursionTemple = copy.ItemData(live.Run.Level, rng, randomizeTiers: true),
         };
         var ground = new WorldItemObject(kill.At.X, kill.At.Y, item);
         uint groundId = kill.Player.Instance.Ground.Add(ground, kill.Player);
@@ -1176,30 +1169,37 @@ public sealed class IncursionEncounter
     {
         var run = live.Run;
         var inside = InsideClients(player, live);
-        await SendProgress(() => inside, run);
-        await Return(player, live, inside);
-        var temple = live.Temple;
+        if (live.Temple is not { } temple || live.Pick is not { } pick || live.Owner is not { } owner
+            || live.InitialPlan is null || !Clients(player).Contains(owner))
+        {
+            await Abandon(player, live);
+            return;
+        }
+
+        // Commit the exact plan we entered with before teardown can yield to a disconnect.
         var killed = run.KilledArchitects;
+        ApplyOutcome(owner, temple, pick, killed, run);
+        string updated = temple.ToJson();
+        var saves = WorldOf(owner).CharacterData;
+        if (!saves.Change(TempleKey, old => old == live.InitialPlan ? updated : null))
+        {
+            live.Temple = IncursionTemple.FromJson(saves.Get(TempleKey)) ?? temple;
+            await Abandon(player, live);
+            await PlayerOf(owner).Tell("Incursion: your temple changed during the encounter. Your current plan was kept.");
+            return;
+        }
         bool spotSuccess = killed.Count > 0 || run.Killed > 0;
         if (spotSuccess) live.AnySuccess = true;
+        await SendProgress(() => inside, run);
+        await Return(player, live, inside);
         var leftovers = run.Finish();
         await RemoveRoom(player, live, leftovers);
-        if (temple is not null)
-        {
-            if (live.Pick is { } pick && live.Owner is { } owner && Clients(player).Contains(owner))
-            {
-                ApplyOutcome(owner, temple, pick, killed, run);
-                if (!WorldOf(owner).CharacterData.Change(TempleKey, old => old == live.InitialPlan ? temple.ToJson() : null))
-                    await PlayerOf(owner).Tell("Incursion: your temple changed during the encounter. Your current plan was kept.");
-            }
-            // The panel closes for everyone inside, whether or not the owner is still here to be given the outcome.
-            await SendTempleUi(inside, temple, open: false);
-        }
+        await SendTempleUi(inside, temple, open: false);
         if (live.Effect != 0) await RemoveEffect(player, live);
         await Component(player, live.Alva, InstanceEntities.StateMachineUpdate(live.Alva, IncursionWire.AlvaStateMachine, new StateMachineData([2, 1, 0], 0)), "Alva lookat 2");
         await Component(player, live.Portal, InstanceEntities.TransitionableUpdate(live.Portal, IncursionWire.PortalTransitionable, 3), "IncursionPortal1 transitionable 3");
         uint finishedAlva = live.Alva;
-        if (temple?.IsOpen != true || run.Current != IncursionRun.Stage.Over) live.Alva = 0;
+        if (!temple.IsOpen || run.Current != IncursionRun.Stage.Over) live.Alva = 0;
         live.Portal = live.Effect = 0;
         live.Owner = null;
         if (run.Current == IncursionRun.Stage.Over) live.MissionFailed = !live.AnySuccess;
@@ -1242,8 +1242,8 @@ public sealed class IncursionEncounter
     }
 
     static bool OwnsMap(Player player) => MapOwnerOf(player) is not { } owner || owner == CharacterName(player);
-    static bool CanStart(Player player) => OwnsMap(player)
-        && IncursionTemple.FromJson(WorldOf(player).CharacterData.Get(TempleKey)) is not { IsOpen: true };
+    static bool CanStart(Player player) => OwnsMap(player) && player.PlayerLife > 0
+        && (WorldOf(player).CharacterData.Get(TempleKey) is not { } saved || IncursionTemple.FromJson(saved) is { IsOpen: false });
 
     internal static async Task SyncTempleFlags(Player player, bool standing)
     {

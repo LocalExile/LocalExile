@@ -294,7 +294,8 @@ public sealed class IncursionTemple
         catch (JsonException) { return null; }
         if (save is not { Version: SaveVersion, Rooms: { } rooms, Doors: { } doors, Levels: { } levels, Killed: { } killed }
             || rooms.Length != graph.Slots.Count || doors.Length != graph.Edges.Count || save.Done is < 0 or > RunsToOpen || levels.Length != save.Done
-            || rooms.Any(r => r < 0 || r >= IncursionTables.AllRooms.Count) || doors.Any(d => d is not (0 or 1))
+            || rooms.Any(r => IncursionTables.RoomMods(IncursionTables.RoomHash16(r)) is null)
+            || doors.Any(d => d is not (0 or 1))
             || levels.Any(l => l is <= 0 or > 100) || killed.Any(row => IncursionTables.ArchitectByRow(row) is null))
             return null;
         var temple = new IncursionTemple(graph) { Done = save.Done };
