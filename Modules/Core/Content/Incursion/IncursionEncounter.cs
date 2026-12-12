@@ -83,6 +83,7 @@ public sealed class IncursionEncounter
         /// <summary>Read by a click before it takes <see cref="Gate"/>, written under it.</summary>
         public readonly ConcurrentDictionary<uint, Treasure> Treasures = [];
         public readonly ConcurrentDictionary<uint, PassageDoor> Doors = [];
+        public readonly List<Reward> Rewards = [];
         public readonly HashSet<uint> PassageStones = [];
         public readonly Dictionary<string, int> HeldStones = new(StringComparer.Ordinal);
         public double Clock, EnteredAt, EffectAt;
@@ -95,6 +96,7 @@ public sealed class IncursionEncounter
         public int Dirty;
     }
 
+    internal sealed record Reward(string By, Item Item);
     internal sealed record Body(uint Id, int Variety, int X, int Y);
     sealed record Saved(IncursionRun.Snapshot Run, uint Alva, uint Portal, uint Effect,
         (int X, int Y) AlvaCell, (int X, int Y) PortalCell, (int X, int Y) Centre, (int X, int Y) Landing,
@@ -103,11 +105,11 @@ public sealed class IncursionEncounter
         double Clock, double EnteredAt, double EffectAt, bool Started, bool Building, Body[] Bodies,
         bool AnySuccess = false, bool MissionFailed = false,
         Dictionary<uint, PassageDoor>? Doors = null, uint[]? PassageStones = null, Dictionary<string, int>? HeldStones = null,
-        uint Merchant = 0, string? InitialPlan = null);
+        uint Merchant = 0, string? InitialPlan = null, Reward[]? Rewards = null);
     const string SaveKey = "Incursion.encounter.v1";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
 
-    static void Persist(Player player, Live live)
+    static void Persist(Player player, Live live, bool unloading = false)
     {
         int revision = Volatile.Read(ref live.Dirty);
         var bodies = new List<Body>();
@@ -121,11 +123,14 @@ public sealed class IncursionEncounter
         uint[] stones;
         Dictionary<string, int> held;
         lock (live.PassageStones) { stones = [.. live.PassageStones]; held = new(live.HeldStones, StringComparer.Ordinal); }
+        // Like Blight, keep the potentially large reward list out of the periodic snapshot.
+        Reward[]? rewards = null;
+        if (unloading) lock (live.Rewards) rewards = [.. live.Rewards];
         player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(new Saved(live.Run.Save(), live.Alva, live.Portal, live.Effect,
             live.AlvaCell, live.PortalCell, live.RoomCentre, live.Landing, live.Owner is null ? null : CharacterName(live.Owner), inside,
             live.Temple?.ToJson(), live.Pick, live.RoomId, [.. live.RoomObjects], spawned, new(live.Treasures),
             live.Clock, live.EnteredAt, live.EffectAt, live.Started, live.Building, [.. bodies],
-            live.AnySuccess, live.MissionFailed, new(live.Doors), stones, held, live.Merchant, live.InitialPlan), Json);
+            live.AnySuccess, live.MissionFailed, new(live.Doors), stones, held, live.Merchant, live.InitialPlan, rewards), Json);
         Interlocked.CompareExchange(ref live.Dirty, 0, revision);
     }
 
@@ -146,6 +151,7 @@ public sealed class IncursionEncounter
         live.RoomObjects.AddRange(s.Objects); live.Spawned.AddRange(s.Spawned);
         foreach (var (id, treasure) in s.Treasures) live.Treasures[id] = treasure;
         foreach (var (id, door) in s.Doors ?? []) live.Doors[id] = door;
+        if (s.Rewards is not null) live.Rewards.AddRange(s.Rewards);
         live.PassageStones.UnionWith(s.PassageStones ?? []);
         foreach (var (name, count) in s.HeldStones ?? []) live.HeldStones[name] = count;
         foreach (string name in s.Inside) if (Member(name) is { } member) live.Inside.Add(member);
@@ -158,7 +164,7 @@ public sealed class IncursionEncounter
     public void Clear()
     {
         foreach (var (_, live) in lives)
-            if (Volatile.Read(ref live.Dirty) != 0 && live.Owner is { } owner) Persist(owner, live);
+            if (live.Owner is { } owner) Persist(owner, live, unloading: true);
         lives.Clear();
     }
 
@@ -1040,7 +1046,17 @@ public sealed class IncursionEncounter
     public void Drops(DropRoll roll)
     {
         TempleRewards.Drops(roll);
-        if (LiveOf(roll.Player) is not { } live || !live.Run.TakeDrop(roll.Monster.ObjectId)) return;
+        if (LiveOf(roll.Player) is not { } live || !live.Run.AwaitingDrop(roll.Monster.ObjectId)) return;
+        // Only a committed placement can claim the drops, after all stacking and map modifiers.
+        roll.AddPlacing(drops =>
+        {
+            lock (live.Rewards)
+            {
+                if (live.Run.TakeDrop(roll.Monster.ObjectId))
+                    foreach (var drop in drops) live.Rewards.Add(new(CharacterName(roll.Player), drop.Item));
+                drops.Clear();
+            }
+        });
         roll.Quantity *= Math.Max(0, 1 + (MapModsOf(roll.Player)?.Get(Stat.MapIncursionItemQuantityPlusPct) ?? 0) / 100d);
         if (roll.Monster.Rarity == MonsterRarity.Unique
             && live.Run.KilledArchitects.Any(row => IncursionTables.ArchitectByRow(row)?.Path == roll.Monster.VarietyId))
@@ -1087,27 +1103,25 @@ public sealed class IncursionEncounter
         }
         Interlocked.Increment(ref live.Dirty);
         if (kill.Monster.Rarity == MonsterRarity.Rare) DropPassageStone(kill, live);
-        if (live.Run.Used != live.Run.Spots.Count - 1 || live.Run.KilledArchitects.Count == 0
-            || MapModsOf(kill.Player)?.Get(Stat.MapFinalIncursionArchitectCopiesTemple) is not > 0
-            || live.Temple is null
-            || Items.Find(TempleRun.Chronicle) is not { Supported: true } type) return;
-        string key = "Incursion.Timelines.reward";
-        if (!kill.Player.Instance.ContentState.TryAdd(key, "1")) return;
-        var copy = IncursionTemple.FromJson(live.Temple.ToJson());
-        if (copy is null) { kill.Player.Instance.ContentState.TryRemove(key, out _); return; }
-        if (live.Pick is { } pick) ApplyOutcome(kill.Player, copy, pick, live.Run.KilledArchitects, live.Run);
-        var rng = new Random(live.Run.Seed ^ 0x54494d45);
-        var item = ItemCatalog.Create(type, random: rng) with
-        {
-            ItemLevel = live.Run.Level, Identified = true,
-            IncursionTemple = copy.ItemData(live.Run.Level, rng, randomizeTiers: true),
-        };
-        var ground = new WorldItemObject(kill.At.X, kill.At.Y, item);
-        uint groundId = kill.Player.Instance.Ground.Add(ground, kill.Player);
-        kill.Later(() => SendGroundItem(kill.Player, groundId, ground, "Timelines architect temple", justDropped: true));
     }
 
-    // The Timelines copy and the plan saved on timeout must use the same Resource Reallocation roll.
+    // Generate Timelines once from the committed plan. A disconnected owner's retry has earned no copy yet.
+    static void AddChronicle(Player owner, Live live, IncursionTemple temple)
+    {
+        var run = live.Run;
+        if (run.Used != run.Spots.Count - 1 || run.KilledArchitects.Count == 0
+            || MapModsOf(owner)?.Get(Stat.MapFinalIncursionArchitectCopiesTemple) is not > 0
+            || ItemsFor(owner).Find(TempleRun.Chronicle) is not { Supported: true } type
+            || !owner.Instance.ContentState.TryAdd("Incursion.Timelines.reward", "1")) return;
+        var rng = new Random(run.Seed ^ 0x54494d45);
+        var item = ItemCatalog.Create(type, random: rng) with
+        {
+            ItemLevel = run.Level, Identified = true,
+            IncursionTemple = temple.ItemData(run.Level, rng, randomizeTiers: true),
+        };
+        live.Rewards.Add(new(CharacterName(owner), item));
+    }
+
     static void ApplyOutcome(Player player, IncursionTemple temple, IncursionTemple.PickedRoom pick,
         IReadOnlyList<int> killed, IncursionRun run)
     {
@@ -1156,8 +1170,9 @@ public sealed class IncursionEncounter
         await Component(player, target, InstanceEntities.ComponentUpdate(target, IncursionWire.TreasureInteraction, [0]), "cursed treasure interaction 0");
         await Component(player, target, InstanceEntities.ComponentUpdate(target, IncursionWire.TreasureMagicProperties, [0x08, 0x00, 0x00, 0x00]),
             "cursed treasure magic properties");
-        foreach (var drop in ItemDrops.Stacked(TempleLoot.Roll(player, IncursionWire.TreasureType, "Cursed", live.Run.Level, treasure.Cell)))
-            await TempleRewards.Drop(player, drop.Item, treasure.Cell, "Alva's cursed treasure");
+        var drops = ItemDrops.Stacked(TempleLoot.Roll(player, IncursionWire.TreasureType, "Cursed", live.Run.Level, treasure.Cell));
+        lock (live.Rewards)
+            foreach (var drop in drops) live.Rewards.Add(new(CharacterName(player), drop.Item));
     }
 
     // ---- the end -------------------------------------------------------------------------------------------------
@@ -1192,7 +1207,16 @@ public sealed class IncursionEncounter
         if (spotSuccess) live.AnySuccess = true;
         await SendProgress(() => inside, run);
         await Return(player, live, inside);
-        var leftovers = run.Finish();
+        IReadOnlyList<uint> leftovers;
+        Reward[] rewards;
+        lock (live.Rewards)
+        {
+            AddChronicle(owner, live, temple);
+            leftovers = run.Finish();
+            rewards = [.. live.Rewards];
+            live.Rewards.Clear();
+        }
+        await PayRewards(player, live.AlvaCell, rewards);
         await RemoveRoom(player, live, leftovers);
         await UpdateTemple(inside, temple);
         if (live.Effect != 0) await RemoveEffect(player, live);
@@ -1225,6 +1249,43 @@ public sealed class IncursionEncounter
         lock (live.Inside) live.Inside.Clear();
     }
 
+    // Commit all items to the instance before publishing any. Allocation runs exactly once, for the
+    // original killer when present. A party member leaving during the burst must not take the rest with them.
+    static async Task PayRewards(Player player, (int X, int Y) at, Reward[] rewards)
+    {
+        if (rewards.Length == 0 || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
+        var instance = player.Instance;
+        var party = Clients(player).ToArray();
+        var rng = AreaRng(player);
+        var placed = new List<(uint Id, WorldItemObject Ground)>(rewards.Length);
+        foreach (var reward in rewards)
+        {
+            var by = Array.Find(party, p => CharacterName(p) == reward.By) ?? player;
+            if (!GameEvents.AllowsLoot(by)) continue;
+            var cell = ScatterDropPosition(player, at, rng);
+            var ground = new WorldItemObject(cell.X, cell.Y, reward.Item);
+            placed.Add((instance.Ground.Add(ground, by), ground));
+        }
+        int sender = 0;
+        foreach (var (id, ground) in placed)
+        {
+            while (sender < party.Length)
+            {
+                var speaker = party[sender];
+                if (!Current(speaker) || !ReferenceEquals(speaker.Instance, instance)) { sender++; continue; }
+                try
+                {
+                    await SendGroundItem(speaker, id, ground, $"Incursion reward 0x{id:x} at ({ground.GridX}, {ground.GridY})", justDropped: true);
+                    break;
+                }
+                catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException)
+                {
+                    sender++;
+                }
+            }
+        }
+    }
+
     /// <summary>The run's owner has gone: its monsters and objects are removed, those still inside are put back, nothing is
     /// counted and the portal stays open for the next time.</summary>
     async Task Abandon(Player player, Live live)
@@ -1232,7 +1293,12 @@ public sealed class IncursionEncounter
         var inside = InsideClients(player, live);
         await SendTimer(inside, 0);
         await Return(player, live, inside);
-        var rest = live.Run.Abandon();
+        IReadOnlyList<uint> rest;
+        lock (live.Rewards)
+        {
+            rest = live.Run.Abandon();
+            live.Rewards.Clear();
+        }
         await RemoveRoom(player, live, rest);
         await UpdateTemple(inside, live.Temple);
         live.Owner = null;

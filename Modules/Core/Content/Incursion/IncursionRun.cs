@@ -73,6 +73,7 @@ public sealed class IncursionRun(IReadOnlyList<(int X, int Y)> spots, byte level
     public IReadOnlyList<uint> RoomMonsters { get { lock (gate) return [.. monsters]; } }
 
     // The kill callback removes the monster before the game rolls its loot.
+    internal bool AwaitingDrop(uint id) { lock (gate) return awaitingDrops.Contains(id); }
     internal bool TakeDrop(uint id) { lock (gate) return awaitingDrops.Remove(id); }
 
     /// <summary>Moves a spot's stage on by one step (Hidden → PortalShown → Shown → Open); false when it is not at
