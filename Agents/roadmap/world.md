@@ -130,9 +130,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Start** (remaining polish and follow-ups):
   1. Encounter levels: run the levelgen gate on the seed-1 traces of `DeepwaterEncounter` and `DeepwaterEncounterVoyage`
      ([server-side level generation](#server-side-level-generation)).
-  2. Chart & Voyage polish: the six
-     unsupported chart stats (Wildwood Wisps, Pantheon rare mods, rare fracture-on-death, Friendly Jellyfish AI, wealthy
-     barrel clusters, highly fishy), and account+league shared Chart
+  2. Chart & Voyage polish: Friendly Jellyfish behaviour after spawning, the five unsupported chart stats
+     (Wildwood Wisps, Pantheon rare mods, rare fracture-on-death, wealthy barrel clusters, highly fishy),
+     and account+league shared Chart
      Locker / charted storage (`Inventories.__col6` = 1) once an account-wide inventory store exists.
      Presentation left: dynamic placement weights for barnacle/sea-mine traps, altars, shrines, and brine coral
      (server-only spawn weights), miniboss burrow states, rowboat animation, encounter chest open-clip loot waits,

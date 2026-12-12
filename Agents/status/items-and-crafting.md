@@ -164,6 +164,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   2026-12-08: 5 sold to Nessa); the offer shows one "A random Scarab" per scarab and the scarab is drawn on accept
   (live 2026-12-09).
   Docs: [13](../docs/protocol/13-items.md), "Veiled Scarab".
+- **Orb of Chance** (estimated 3.29 model): upgrades Normal bases into chanceable Uniques using
+  `chance_orb_base_unique_chance_pct` (0.4% default, scaled by `min(1, TotalWeight / cap)` at cap 0.406) and calibrated
+  tier weights (T0/T1 estimates also affect world drops and rewards). Crafting Bench
+  `Action 7` and Omen of Fortune share the pool. Synthesised, Fractured, Eldritch and Runesmithing bases are excluded.
 - **Ancient Orb** (live 2026-12-11: item level outcomes, a different unique each time, influence removed, unique
   jewels and flasks refused, quality to 0, sockets, links and the defence roll rerolled, a vestigial unique becomes a
   regular one).
