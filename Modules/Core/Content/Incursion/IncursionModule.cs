@@ -94,7 +94,8 @@ public sealed class IncursionModule : IModule
         GameEvents.ObjectUse.Add(id, encounter.OnUse);
         GameEvents.ObjectUse.Add(id, TempleRewards.Use);
         GameEvents.GroundItemUse.Add(id, encounter.UsePassageStone);
-        GameEvents.GroundItemUse.Add(id, TempleRewards.TakeKeg);
+        GameEvents.PlayerLeaving.Add(id, TempleRewards.DropKegs);
+        GameEvents.AreaRuleset.Add(id, TempleRewards.Ruleset);
     }
 
     public static Item Prepare(Player player, Item item)

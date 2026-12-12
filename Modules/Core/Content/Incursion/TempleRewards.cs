@@ -14,6 +14,9 @@ static class TempleRewards
     const string Keg = "Metadata/Items/Incursion/IncursionBomb";
     const string Door = "Metadata/Terrain/Leagues/Incursion/Objects/ClosedDoorPresent";
     static QuestObjectTypes.Info? Bomb;
+    static byte? TempleRules;
+    public static (byte Row, byte? PreloadGroup)? Ruleset(Player player) =>
+        TempleRules is byte row && TempleRun.IsTemple(player) ? (row, null) : null;
     sealed record Choice(QuestObjectTypes.Info Chest, int MinLevel, int MaxLevel, int Weight);
     sealed record Reward(string Marker, string Kind, int Count, Choice[] Choices);
     sealed record Cache(PlacedTileObject Marker, QuestObjectTypes.Info Chest, string Kind);
@@ -28,6 +31,8 @@ static class TempleRewards
     public static void LoadGameData()
     {
         Rewards.Clear();
+        TempleRules = ClientTables.TableOrEmpty("Rulesets").FirstOrDefault(r => r.Text("Id") == "IncursionTempleRules")
+            is { Table: not null, Index: >= 0 and <= 255 } rule ? (byte)rule.Index : null;
         var chests = ClientTables.TableOrEmpty("Chests");
         Bomb = null;
         foreach (var row in chests)
@@ -149,31 +154,31 @@ static class TempleRewards
         player.UpdateBarrier();
     }
 
-    // Like Stones of Passage, kegs stay with the carrier in this instance, including portal trips.
-    static int Held(Player player, out string key)
+    // IncursionTempleRules (0x14172ade0, 0x14172afb0) listens to the bag, cursor and expanded
+    // inventory for IncursionBomb. The client enables targeting on untransitioned doors only while held.
+    static readonly byte[] Bags = [PlayerInventories.MainInventory, PlayerInventories.Cursor, PlayerInventories.ExpandedInventory];
+    static IEnumerable<(byte Row, uint Id)> Kegs(Player player)
     {
-        key = "Incursion.kegs." + CharacterName(player);
-        return int.TryParse(player.Instance.ContentState.GetValueOrDefault(key), out int count) ? count : 0;
+        if (ItemsFor(player).Find(Keg) is not { Supported: true } keg) yield break;
+        var items = ItemsOf(player);
+        foreach (byte row in Bags)
+            foreach (var entry in items.Items(row))
+                if (entry.Item.TypeHash == keg.Hash && !items.IsOffered(entry.Id)) yield return (row, entry.Id);
     }
 
-    public static async Task<bool> TakeKeg(Player player, uint id, WorldItemObject ground,
-        InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    // ClientStrings.IncursionBombDescription: unused kegs drop on the ground upon leaving the Temple.
+    public static async Task DropKegs(Player player, string reason)
     {
-        if (ItemsFor(player).ByHash(ground.Item.TypeHash)?.Id != Keg) return false;
-        if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var state)
-            || !await WorldOf(player).WalkUpTo(ground.GridX, ground.GridY, 3, requestedAt)) return true;
-        await state.Gate.WaitAsync();
-        try
+        if (!TempleRun.IsTemple(player)) return;
+        var sender = player.Instance.PlayersExcept(player.Id).FirstOrDefault(c => !c.LeavingArea && !c.Closed);
+        var at = player.Walk.Position(AreaTime(player));
+        foreach (var (row, itemId) in Kegs(player))
         {
-            if (player.Closed || player.LeavingArea || player.Instance != instance || player.PlayerLife == 0
-                || instance.Ground.Take(id, ground) is null) return true;
-            int count = Held(player, out string key) + 1;
-            instance.ContentState[key] = count.ToString();
-            await SendWorldRemoval(player, id, "Flashpowder Keg picked up");
-            await PlayerOf(player).Tell($"Picked up a Flashpowder Keg. You are carrying {count}.");
+            if (ItemsOf(player).Remove(row, itemId) is not { } item) continue;
+            var ground = new WorldItemObject(at.X, at.Y, item.Item);
+            uint id = player.Instance.Ground.Add(ground, player);
+            if (sender != null) await SendGroundItem(sender, id, ground, "Flashpowder Keg dropped on leaving", justDropped: true);
         }
-        finally { state.Gate.Release(); }
-        return true;
     }
 
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -189,17 +194,25 @@ static class TempleRewards
             if (player.Closed || player.LeavingArea || player.Instance != instance || player.PlayerLife == 0) return true;
             if (cache.Kind == "Door")
             {
-                int count = Held(player, out string key);
-                if (count <= 0)
+                uint id = use.TargetId;
+                if (!state.Closed.ContainsKey(id) || instance.ChestOpened(at.X, at.Y)) return true;
+                var (row, itemId) = Kegs(player).FirstOrDefault();
+                var items = ItemsOf(player);
+                if (itemId == 0 || items.Remove(row, itemId) is not { } spent)
                 {
                     await PlayerOf(player).Tell("You need a Flashpowder Keg to destroy this wall.");
                     return true;
                 }
-                uint id = use.TargetId;
-                if (!state.Closed.TryRemove(id, out _) || !instance.OpenChest(at.X, at.Y)) return true;
-                instance.ContentState[key] = (count - 1).ToString();
+                if (!instance.OpenChest(at.X, at.Y))
+                {
+                    items.Put(row, spent);
+                    return true;
+                }
+                state.Closed.TryRemove(id, out _);
                 foreach (var member in instance.PlayersExcept(player.Id).Prepend(player))
                     if (member.Instance == instance) BlockDoor(member, id, at, true);
+                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
+                    items.NextRevision(row), [itemId], []), "Place Explosives");
                 int index = QuestObject.TransitionableIndex(cache.Chest.Components);
                 await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, 2), "Flashpowder Keg detonates");
                 await SendWorldRecord(player, id, InstanceEntities.BlockageUpdate(id, false), null);
