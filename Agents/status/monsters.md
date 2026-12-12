@@ -178,7 +178,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`MapWorldsElderArena`, TheElder; TheElderUber) and Sirus (`AtlasExilesBoss5` "Eye of the Storm", AtlasExile5;
   the Gauntlet and standalone rows fight the same way) fight with their own kits instead of one granted effect as a plain
   swing. All are scripted (the ordinary AI skips them), own their whole effect list on the actor under ids 0x4000-0x4005
-  (Shaper), 0x4010-0x4015 (Elder) and 0x4200-0x4247 (Sirus, 36 effects) — never a gem id — and play it from one controller per
+  (Shaper), 0x4010-0x4015 (Elder) and 0x4200-0x4247 (Sirus) — never a gem id — and play it from one controller per
   monster: the Shaper's melee (481), Celestial Beam (6093, a three-second degen whose fire/cold/lightning come from its
   per-minute stats), accelerating projectiles (6106), flicker slam (6091), retreat (6089) and the bullet-hell ring (6111,
   twelve in a circle) behind `immune_shield.ao` at 75/50/25%; the Elder's melee (406), siphon (9058, a physical degen
