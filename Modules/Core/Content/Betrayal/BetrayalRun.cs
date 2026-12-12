@@ -28,13 +28,16 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     Stage stage;
     double clock;
 
+    public sealed record GearCast(int Effect, double Ready, uint[] Summons, bool Pending = false, int X = 0, int Y = 0);
+    internal GearCast[] Casts { get; set; } = [];
+
     public sealed record Snapshot(BetrayalPlan.Plan Plan, byte Level, Stage Stage, double Clock,
         (double At, Due What)[] Timers, uint Jun, uint[] Carts, uint[] Spawners, uint Portal, uint Member,
-        uint Choice, (int X, int Y)? ChoiceCell, uint Cache = 0);
+        uint Choice, (int X, int Y)? ChoiceCell, uint Cache = 0, GearCast[]? Casts = null);
 
     public Snapshot Save()
     {
-        lock (gate) return new(Plan, Level, stage, clock, [.. timers], Jun, [.. Carts], [.. Spawners], Portal, Member, Choice, ChoiceCell, Cache);
+        lock (gate) return new(Plan, Level, stage, clock, [.. timers], Jun, [.. Carts], [.. Spawners], Portal, Member, Choice, ChoiceCell, Cache, Casts.Length == 0 ? null : [.. Casts]);
     }
 
     public static BetrayalRun Restore(Snapshot saved)
@@ -42,7 +45,7 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
         var run = new BetrayalRun(saved.Plan, saved.Level)
         {
             stage = saved.Stage, clock = saved.Clock, Jun = saved.Jun, Portal = saved.Portal,
-            Member = saved.Member, Choice = saved.Choice, ChoiceCell = saved.ChoiceCell, Cache = saved.Cache,
+            Member = saved.Member, Choice = saved.Choice, ChoiceCell = saved.ChoiceCell, Cache = saved.Cache, Casts = saved.Casts ?? [],
         };
         run.timers.AddRange(saved.Timers); run.Carts.AddRange(saved.Carts); run.Spawners.AddRange(saved.Spawners);
         return run;

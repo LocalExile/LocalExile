@@ -387,6 +387,8 @@ public sealed partial class BetrayalEncounter
                         && (body.Dead || body.Life == 0 || body.LifePhases is { } phases && phases.Begin(body.Life, body.MaxLife))
                         && run.Advance(BetrayalRun.Stage.Fight))
                         await Defeat(player, live, body);
+                    else if (run.Casts.Length > 0 && run.MemberBody is SpawnedMonster caster)
+                        await AdvanceGear(player, live, caster);
                     break;
             }
         }
@@ -454,7 +456,9 @@ public sealed partial class BetrayalEncounter
                     equipment = b.Roster[plan.Member.Row].Equipment;
                     return true;
                 });
-            var effects = MonsterModRolls.SpeciesEffects(Upgrades.Where(u => equipment.Contains(u.Row))
+            var upgrades = Upgrades.Where(u => equipment.Contains(u.Row)).ToArray();
+            run.Casts = GearCasts(upgrades, AreaTime(player));
+            var effects = MonsterModRolls.SpeciesEffects(upgrades.Where(u => u.Skill == null)
                 .SelectMany(u => u.Mods).ToArray(), AreaRng(player));
             var lifeMods = new MonsterModSet([], [], effects.Plus(MonsterModCatalog.EncounterLifeStat, MoreLife(run.Level)));
             uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, cell.X, cell.Y, rotation: (float)plan.MemberRotation,
@@ -548,6 +552,7 @@ public sealed partial class BetrayalEncounter
         var run = live.Run;
         var plan = run.Plan;
         var instance = player.Instance;
+        if (run.Casts.Length > 0) await DismissGear(player, run);
         var cell = body.Walk.Position(AreaTime(player));
         var variety = Monsters.All.ElementAtOrDefault(plan.Member.Variety);
         if (!body.Dead && body.Life > 0 && variety is not null)

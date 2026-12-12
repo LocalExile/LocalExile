@@ -29,7 +29,7 @@ public static class BetrayalTables
 
     sealed record DialogueEntry(int? Job, int? PartnerRow, ushort NpcRow, ushort AudioRow);
 
-    internal sealed record Upgrade(int Row, int Slot, int[] Mods, int? WeaponClass);
+    internal sealed record Upgrade(int Row, int Slot, int[] Mods, int? WeaponClass, int? Skill);
     internal static Upgrade[] Upgrades { get; private set; } = [];
     static int leagueRow = -1;
     static byte? assassinationRules;
@@ -75,13 +75,25 @@ public static class BetrayalTables
                 })];
         members = [.. targets.Where(m => m.Job is >= Job.Fortification and <= Job.Research)];
         candidates = [.. targets.Where(m => m.OnInitialBoard)];
-        // A skill-only mod, or one missing its main stat in the monster pipeline, would be a cosmetic upgrade.
-        // The client stores a target's weapon class separately from its equipment slots.
+        // Mods without a primary stat can instead grant a daemon through MonsterMetadata.
         var mods = ClientTables.TableOrEmpty("Mods");
+        var abilities = ClientTables.TableOrEmpty("GrantedEffects");
+        var daemons = ClientTables.TableOrEmpty("MonsterVarieties")
+            .Where(r => r.TextOrNull("Id")?.Contains("/BetrayalUpgrades/BetrayalDaemon", StringComparison.Ordinal) == true)
+            .ToDictionary(r => r.Text("Id")!, r => r.Ints("GrantedEffectsKeys").Where(i =>
+                abilities.Row(i)?.TextOrNull("Id") is "BetrayalModSummonUnholySentinel" or "BetrayalModSummonUnholyRelic"
+                    or "BetrayalModUpgradeDevour" or "BetrayalUpgradeModPetrificationStatue"
+                    or "MonsterDetonateDeadBetrayalUpgrade" or "BetrayalModUpgradeVinesExplode").Cast<int?>().FirstOrDefault());
+        int? Skill(int row) => mods.Row(row)?.TextOrNull("MonsterMetadata") is { } path ? daemons.GetValueOrDefault(path) : null;
         Upgrades = [.. ClientTables.TableOrEmpty("BetrayalUpgrades")
             .Where(r => r.Index is > 0 and <= byte.MaxValue && r.IntOrNull("BetrayalUpgradeSlotsKey") is >= 0 and < 5)
-            .Select(r => new Upgrade(r.Index, r.Int("BetrayalUpgradeSlotsKey"), r.Ints("ModsKey"), r.IntOrNull("ItemClassesKey")))
-            .Where(u => u.Mods.Length > 0 && u.Mods.All(row => mods.Row(row)?.IntOrNull("StatsKey1") is int primary
+            .Select(r =>
+            {
+                var rows = r.Ints("ModsKey");
+                return new Upgrade(r.Index, r.Int("BetrayalUpgradeSlotsKey"), rows, r.IntOrNull("ItemClassesKey"),
+                    rows.Length == 1 ? Skill(rows[0]) : null);
+            })
+            .Where(u => u.Skill != null || u.Mods.Length > 0 && u.Mods.All(row => mods.Row(row)?.IntOrNull("StatsKey1") is int primary
                 && MonsterModCatalog.Modelled.Contains((uint)primary + 1)))];
         lifeScaling = ClientTables.TableOrEmpty("BetrayalTargetLifeScalingPerLevel")
             .Where(row => row.IntOrNull("Level") is > 0)
