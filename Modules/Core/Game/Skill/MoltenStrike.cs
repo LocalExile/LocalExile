@@ -585,7 +585,7 @@ public static partial class Game
                         weapon.ItemClass, skillStats, playerStats: playerStats, target: m);
                 CombatRushOnHit(player, skillStats, now);
                 HallowOnMeleeHit(player, m, skillStats, now, playerStats);
-                ExcommunicateOnMeleeHit(player, m, skillStats, now);
+                ExcommunicateOnMeleeHit(player, m, skillStats, now, playerStats);
                 if (isStrikeTarget)
                 {
                     BeheadOnStrikeLocked(player, m, skillStats, hit.Life == 0, weapon.ItemClass is not null && weapon.Melee);

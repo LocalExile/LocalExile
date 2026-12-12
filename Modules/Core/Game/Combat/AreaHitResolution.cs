@@ -1116,7 +1116,7 @@ public static partial class Game
                     GainValourFromMeleeLocked(player, m, applied.Value.Life == 0, at, playerStats);
                     CombatRushOnHit(player, skillStats, at);
                     HallowOnMeleeHit(player, m, skillStats, at, playerStats);
-                    ExcommunicateOnMeleeHit(player, m, skillStats, at);
+                    ExcommunicateOnMeleeHit(player, m, skillStats, at, playerStats);
                 }
                 ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, at, playerStats, skillStats,
                     spell: state.Spell, secondary: state.HitPlan.Kind == SkillHitKind.Secondary);
