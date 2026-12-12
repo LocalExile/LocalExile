@@ -133,7 +133,11 @@ public static class IncomingResourceDefences
             + (inCausticCloud ? get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0), int.MinValue, int.MaxValue);
 
     public static int TakenOverTime(double damage, Func<uint, int> get, ref double carry, int lessPct = 0,
-        int typedIncreasedPct = 0, int reductionPct = 0, int finalTakenPct = 0, bool increasedApplied = false)
+        int typedIncreasedPct = 0, int reductionPct = 0, int finalTakenPct = 0) =>
+        TakenOverTime(damage, get, ref carry, lessPct, false, typedIncreasedPct, reductionPct, finalTakenPct);
+
+    internal static int TakenOverTime(double damage, Func<uint, int> get, ref double carry, int lessPct,
+        bool increasedApplied, int typedIncreasedPct, int reductionPct = 0, int finalTakenPct = 0)
     {
         long totalInc = increasedApplied ? 0 : (long)get(Stat.BaseDamageTakenPlusPct) + get(Stat.DegenEffectPlusPct) + typedIncreasedPct;
         double overTimeFactor = FinalOverTimeTakenFactor(get, lessPct);
