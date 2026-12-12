@@ -1191,7 +1191,7 @@ public sealed class IncursionEncounter
 
     /// <summary>The timer reached 0: the timer and the progress go to 0, everyone inside is put at Alva + (−3, −9)
     /// [capture 1/1], the run's entities are removed, the outcome goes to the owner's temple plan, Alva's state machine goes
-    /// to (2, 1, 0) and the portal's Transitionable to 3. The finished pair stays, as in the captures.</summary>
+    /// to (2, 1, 0) and the portal's Transitionable to 3. The finished Alva stays, as in the captures.</summary>
     async Task Finish(Player player, Live live)
     {
         var run = live.Run;
@@ -1234,6 +1234,8 @@ public sealed class IncursionEncounter
         if (live.Effect != 0) await RemoveEffect(player, live);
         await Component(player, live.Alva, InstanceEntities.StateMachineUpdate(live.Alva, IncursionWire.AlvaStateMachine, new StateMachineData([2, 1, 0], 0)), "Alva lookat 2");
         await Component(player, live.Portal, InstanceEntities.TransitionableUpdate(live.Portal, IncursionWire.PortalTransitionable, 3), "IncursionPortal1 transitionable 3");
+        // A late join replays the transition without its opening animation, which leaves a clickable Time Portal.
+        await SendWorldRemoval(player, live.Portal, "spent incursion portal");
         uint finishedAlva = live.Alva;
         if (!temple.IsOpen || run.Current != IncursionRun.Stage.Over) live.Alva = 0;
         live.Portal = live.Effect = 0;
