@@ -272,7 +272,11 @@ public sealed partial class MercenaryModule
             id = await SpawnMonster(player, allied, merc.Level, MonsterRarity.Unique, at.X, at.Y,
                 friendly: true, instanceOwned: false, scripted: true, ownedLooks: looks,
                 mods: computed.Mods, extraStats: computed.ClientStats,
-                owned: (_, _) => { },
+                owned: (_, m) =>
+                {
+                    m.IsAlliedCompanion = true;
+                    m.IsPermanentCompanion = merc.IsPermanent;
+                },
                 ownedSkills: actorSkills,
                 ownedBaseData: self => [(MonsterObject.OwnerKey, 0, player.Id), (MonsterObject.SelfKey, 1, self)],
                 ownedMaximumLife: computed.MaxLife, ownedMaximumEnergyShield: computed.MaxEnergyShield,
@@ -281,6 +285,7 @@ public sealed partial class MercenaryModule
                 {
                     Name = displayName,
                     Team = MercenaryWire.AlliedTeam,
+                    IsMinion = true,
                     StateMachine = hired,
                     MercenaryBuild = build.Hash16,
                     NpcFlags = 0,

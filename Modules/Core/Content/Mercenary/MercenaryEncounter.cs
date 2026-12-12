@@ -1269,7 +1269,7 @@ public sealed partial class MercenaryModule
                         InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(v.Id, run.Level)),
                         new MonsterObject(at.X, at.Y, m.Life, v.ComponentsOrBase, Rarity: MonsterRarity.Unique,
                             StateMachine: m.States, Team: MercenaryWire.AlliedTeam)
-                        { Name = displayName, MercenaryBuild = build.Hash16 },
+                        { Name = displayName, IsMinion = true, MercenaryBuild = build.Hash16 },
                         (ushort)v.Row, run.Level, MonsterRarity.Unique);
                 }
                 lock (run) run.Hired = comp.EntityId;
