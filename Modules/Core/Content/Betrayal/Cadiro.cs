@@ -37,7 +37,7 @@ internal static class Cadiro
         GameEvents.AreaQuestFlags.Add(id, player => Owner(player) && Safehouses.Current(player)?.Job == Job.Research
             ? ["IsMapOwner"] : []);
         GameEvents.PlayerEntered.Add(id, Enter);
-        GameEvents.NpcOptionPicked.Add(id, Show);
+        GameEvents.NpcOptionPicked.Add(id, OpenDealer);
         GameEvents.NpcDialogueClosing.Add(id, Close);
         GameEvents.PlayerLeaving.Add(id, (player, _) => Close(player));
         GameEvents.PlayerDied.Add(id, (player, _) => Close(player));
@@ -76,7 +76,7 @@ internal static class Cadiro
 
     // Handle before generic NPCTalk sets CadiroOfferSeen. Opening and closing without buying
     // must preserve the same offer, and taking it must only consume it in this raid.
-    static async Task<bool> Show(Player player, NpcCatalog.Talk talk)
+    static async Task<bool> OpenDealer(Player player, NpcCatalog.Talk talk)
     {
         if (talk.Row is not (3754 or 3764 or 3774) || Safehouses.Current(player)?.Job != Job.Research) return true;
         if (!Owner(player) || !GameEvents.AllowsLoot(player) || player.TalkingTo == 0) return false;

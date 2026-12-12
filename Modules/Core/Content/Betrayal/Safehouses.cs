@@ -171,18 +171,20 @@ internal static class Safehouses
     // defenders, scaled to the rank of the cache. The pack size and positions are local calibration.
     static async Task Ambush(Player player, BetrayalRun run, (int X, int Y) cell)
     {
-        const string prefix = "Metadata/Monsters/LeagueBetrayal/";
         var (melee, ranged) = run.Plan.Member.Job switch
         {
-            Job.Fortification => ("BetrayalSkeletonMeleeSiegeGuard", "BetrayalSkeletonRangedSiegeGuard"),
-            Job.Research => ("LaboratoryScientist1Safehouse_", "LaboratoryScientist2Safehouse"),
-            _ => ("BetrayalOriathBlackguardMelee1", "BetrayalOriathBlackguardRanged"),
+            Job.Fortification => ("Metadata/Monsters/LeagueBetrayal/BetrayalSkeletonMeleeSiegeGuard",
+                "Metadata/Monsters/LeagueBetrayal/BetrayalSkeletonRangedSiegeGuard"),
+            Job.Research => ("Metadata/Monsters/LeagueBetrayal/LaboratoryScientist1Safehouse_",
+                "Metadata/Monsters/LeagueBetrayal/LaboratoryScientist2Safehouse"),
+            _ => ("Metadata/Monsters/LeagueBetrayal/BetrayalOriathBlackguardMelee1",
+                "Metadata/Monsters/LeagueBetrayal/BetrayalOriathBlackguardRanged"),
         };
         var layout = player.Layout;
         int count = 2 + run.Plan.Member.Rank;
         for (int i = 0; i < count; i++)
         {
-            if (Monsters.Find(prefix + (i % 2 == 0 ? melee : ranged)) is not { Supported: true } guard) continue;
+            if (Monsters.Find(i % 2 == 0 ? melee : ranged) is not { Supported: true } guard) continue;
             double angle = Math.Tau * i / count;
             var at = layout.Near((cell.X + (int)(Math.Cos(angle) * 9), cell.Y + (int)(Math.Sin(angle) * 9)));
             if (layout.WalkableFor(at.X, at.Y, 1))
