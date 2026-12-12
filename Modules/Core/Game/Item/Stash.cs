@@ -187,6 +187,11 @@ public static partial class Game
             await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, player.StashObject, StashSelectAffinity),
                 $"0x007b open the stash on tab {stash.LastTab} \"{stash.NameOf(stash.LastTab)}\" (affinity {StashSelectAffinity})",
                 still: () => PlayerActionCurrent(player, action));
+            // The area's tab list (0x21) gave the last tab affinity bit StashSelectAffinity so this open would select it,
+            // and the panel draws that bit as an affinity mark on the tab. The tab list again without it takes the mark
+            // away, as the one after the tab settings does (it keeps the panel on its tab).
+            await Send(player, InstanceStash.TabList(stash.Records(null, player.Connection.StashTabsSent), stash.StashKind),
+                "0x0136 stash tab list without the last tab's select bit");
         }
         else
         {
