@@ -442,7 +442,7 @@ public static partial class Game
                 fire.Number("count"), fire.Number("spread"), now);
             string kind = fire.Word("ground") ?? "";
             foreach (var point in points)
-                PlaceRuleGroundLocked(fire.Conn, kind, point, patchRadius, seconds, now);
+                PlaceRuleGroundLocked(fire.Conn, kind, point, patchRadius, seconds, now, fire.Stat);
         }, (parameter, word) => parameter switch
         {
             "ground" => word is "consecrated_ground" or "chilled_ground" or "shocked_ground" or "profane_ground" or "smoke_cloud",
