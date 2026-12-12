@@ -108,7 +108,7 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         keepEnergyShield = get(Stat.EnergyShieldLeechDoesNotStopOnFullEnergyShield) != 0;
         keepAttackEnergyShield = get(Stat.EnergyShieldLeechFromAttacksDoesNotStopOnFullEnergyShield) != 0;
         recoverLife = get(Stat.CannotRecoverLife) == 0;
-        recoverEnergyShield = get(Stat.CannotRecoverEnergyShield) == 0;
+        recoverEnergyShield = get(Stat.CannotRecoverEnergyShield) == 0 && get(Stat.NoEnergyShieldRecovery) == 0;
         recoverMana = get(Stat.CannotLeechOrRegenerateMana) == 0 && get(Stat.NoManaRecovery) == 0;
         vaalPact = get(Stat.KeystoneVaalPact) != 0;
         LifeOnIgnite = recoverLife && !vaalPact ? get(Stat.RecoverXLifeOnEnemyIgnited) : 0;
