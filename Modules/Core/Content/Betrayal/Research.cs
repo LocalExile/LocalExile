@@ -6,27 +6,26 @@ namespace GameServer.Modules.Betrayal;
 public sealed partial class BetrayalEncounter
 {
     const string EvidenceMarker = "Metadata/Terrain/Leagues/Betrayal/Objects/BetrayalEvidenceMarker";
-    const string ScientistMarker = "Metadata/Monsters/LeagueBetrayal/BetrayalScientistBeamTarget";
+    const string Scientist = "Metadata/Monsters/LeagueBetrayal/LaboratoryScientist";
 
     // The .arm markers distinguish tall evidence (BetrayalEvidence5–8) from short
-    // evidence (1–4 and 9–13). Bind each cache to a scientist in the same room.
+    // evidence (1–4 and 9–13). The laboratory rooms pair 54 evidence markers with
+    // 54 named scientist points. Their separate BeamTarget objects are server-only.
     static async Task StartResearch(Player player, BetrayalRun run)
     {
         if (player.Layout.Level is not { } level) return;
-        bool Floor(int x, int y) => player.Layout.WalkableFor(x, y, 1);
         var rng = AreaRng(player);
         var targets = new List<BetrayalRun.Evidence>();
-        var positions = level.RoomObjects.Where(o => o.Type == ScientistMarker).ToList();
+        var positions = level.RoomObjects.Where(o => o.Type is Scientist + "1" or Scientist + "2").ToList();
         foreach (var marker in level.RoomObjects.Where(o => o.Type is EvidenceMarker or EvidenceMarker + "High"))
         {
             if (positions.Where(p => ReferenceEquals(marker.SourceRoom, p.SourceRoom))
-                    .MinBy(p => Distance((marker.X, marker.Y), (p.X, p.Y))) is not { } point
-                || BetrayalPlan.Snap(Floor, (point.X, point.Y), 5) is not { } guard) continue;
+                    .MinBy(p => Distance((marker.X, marker.Y), (p.X, p.Y))) is not { } point) continue;
             int kind = marker.Type != EvidenceMarker ? rng.Next(5, 9) : rng.Next(1, 10);
             if (marker.Type == EvidenceMarker && kind > 4) kind += 4;
             string suffix = kind == 12 ? "12_" : kind.ToString();
             if (Monsters.Find("Metadata/Monsters/LeagueBetrayal/LaboratoryEvidence" + suffix) is not { Supported: true } evidence
-                || Monsters.Find("Metadata/Monsters/LeagueBetrayal/LaboratoryScientist" + rng.Next(1, 3)) is not { Supported: true } scientist)
+                || Monsters.Find(point.Type) is not { Supported: true } scientist)
                 continue;
             uint id = await SpawnMonster(player, evidence, run.Level, MonsterRarity.Normal, marker.X, marker.Y,
                 rotation: marker.Rotation, friendly: true, instanceOwned: true, scripted: true, nonBlocking: true,
@@ -38,7 +37,8 @@ public sealed partial class BetrayalEncounter
                 });
             if (id == 0) continue;
             positions.Remove(point);
-            uint agent = await SpawnMonster(player, scientist, run.Level, MonsterRarity.Normal, guard.X, guard.Y);
+            uint agent = await SpawnMonster(player, scientist, run.Level, MonsterRarity.Normal, point.X, point.Y,
+                rotation: point.Rotation, placement: MonsterPlacement.Established);
             targets.Add(new(id, agent));
         }
         if (targets.Count == 0) return;
