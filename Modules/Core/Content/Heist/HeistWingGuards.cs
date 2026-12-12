@@ -130,6 +130,19 @@ static partial class HeistWingGuards
         }
     }
 
+    // Antagonist's and of Bloodlines still increase pack counts. They don't grant
+    // the modern extra-modifier stats. Heist areas are non-map WorldAreas, so use
+    // the ordinary non-map pack rates as an estimate. Roll from opposite ends
+    // so increasing one rarity promotes normal packs without displacing the other.
+    static MonsterRarity PatrolRarity(Random rng, int rareIncrease, int magicIncrease)
+    {
+        int roll = rng.Next(10_000);
+        var settings = SystemSettings.Default;
+        if (roll < settings.CampaignPackRareChancePct * Math.Max(0L, 100L + rareIncrease)) return MonsterRarity.Rare;
+        if (roll >= 10_000 - settings.CampaignPackMagicChancePct * Math.Max(0L, 100L + magicIncrease)) return MonsterRarity.Magic;
+        return MonsterRarity.Normal;
+    }
+
     static IEnumerable<Guard> Guards(Player player, HeistContractPlan plan, bool lockdown)
     {
         if (MapRunOf(player)?.Mods.Get(Stat.MapMonstrousTreasureNoMonsters) > 0) yield break;
@@ -155,6 +168,8 @@ static partial class HeistWingGuards
         int patrolIcon = Icon("HeistSpottedPatrol"), bossIcon = Icon("HeistSpottedMiniBoss");
         int rare = Bonus(Stat.HeistGuardsAreRare), magic = Bonus(Stat.HeistGuardsAreMagic);
         int patrolRare = Bonus(Stat.HeistPatrolsAreRare), patrolMagic = Bonus(Stat.HeistPatrolsAreMagic);
+        var packRolls = new Random(seed ^ 0x52414e4b);
+        int rarePacks = Bonus(Stat.MapNumberOfRarePacksPlusPct), magicPacks = Bonus(Stat.MapNumberOfMagicPacksPlusPct);
         MonsterRarity Rarity(int r, int m) => r > 0 && rolls.Next(100) < r ? MonsterRarity.Rare
             : m > 0 && rolls.Next(100) < m ? MonsterRarity.Magic : MonsterRarity.Normal;
         int Copies(int extra)
@@ -250,6 +265,10 @@ static partial class HeistWingGuards
                 int x = cx + (slot % 3 - 1) * 7, y = cy + (slot / 3 - 1) * 7;
                 return new(NextSlot(), type, x, y, rank, patrol, i, boss ? bossIcon : slot == 0 ? patrolIcon : 0, true);
             }
+            // As in AreaPopulation, one rare leads a pack while a magic pack
+            // upgrades every ordinary member. Leave a guaranteed rare leader alone.
+            var packRarity = pack is { UniqueBossPack: false, BossCount: > 0, BossChance: 100, BossVarieties.Count: > 0 }
+                ? MonsterRarity.Normal : PatrolRarity(packRolls, rarePacks, magicPacks);
             foreach (var (row, count) in pack.FixedEntries)
                 if (Monsters.Find(row.ToString()) is { Supported: true } type)
                 {
@@ -257,7 +276,12 @@ static partial class HeistWingGuards
                     for (int j = 0; j < count; j++)
                     {
                         int copies = Copies(size);
-                        for (int k = 0; k < copies; k++) yield return At(type, Rarity(patrolRare, patrolMagic));
+                        for (int k = 0; k < copies; k++)
+                        {
+                            var rolled = Rarity(patrolRare, patrolMagic);
+                            yield return At(type, rolled == MonsterRarity.Normal ? packRarity : rolled);
+                            if (packRarity == MonsterRarity.Rare) packRarity = MonsterRarity.Normal;
+                        }
                     }
                 }
             if (pack.BossVarieties.Count == 0 || random.Next(100) >= pack.BossChance) continue;
