@@ -575,6 +575,7 @@ public static class ServerLevels
                 PluginName = AreaTerrainPlugins.NameOf,
                 IncursionRoomWorldArea = IncursionRoomWorldAreaFor,
                 IncursionPastArm = IncursionPastArmFor,
+                IncursionPresentRoom = hash => TempleRooms.Value.TryGetValue(hash, out var room) ? room : null,
             };
             if (PlayedStats.TryGetValue((areaId, seed), out var played) && played.Count > 0)
                 area = area with { Stats = played.ToDictionary(s => (int)s.Key, s => s.Value) };
@@ -765,6 +766,10 @@ public static class ServerLevels
             if (min <= level) found = wa;
         return found >= 0 ? found : brackets.Count > 0 ? brackets[0].WorldArea : -1;
     }
+
+    static readonly Lazy<Dictionary<ushort, (string Id, string Path)>> TempleRooms = new(() =>
+        ClientTables.TableOrEmpty("IncursionRooms").Where(r => r.IntOrNull("HASH16") is > 0 and <= ushort.MaxValue)
+            .ToDictionary(r => (ushort)r.Int("HASH16"), r => (r.Text("Id") ?? "", r.Text("PresentARMFile") ?? "")));
 
     static string? IncursionPastArmFor(ushort roomHash)
     {

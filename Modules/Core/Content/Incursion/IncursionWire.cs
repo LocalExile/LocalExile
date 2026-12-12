@@ -82,8 +82,8 @@ public static class IncursionWire
     /// <item>bytes 2-3: 0x7d81 little-endian in every sample.</item>
     /// <item>bytes 4-25: the plan's 11 rooms' IncursionRooms HASH16, u16 little-endian, in slot order (every value of
     /// the samples is an IncursionRooms row, and the one slot a run changes is the room it opened).</item>
-    /// <item>bytes 26-35: not decoded (they grow with the temple's progress); bytes 29 (0x60) and 30 (0x90) are
-    /// constant in every sample and sent, the rest 0.</item>
+    /// <item>bytes 26-35: finished incursions in the low nibble of 26, open passage bits at 29-32
+    /// (3.29.3d 0x1404f5cd0 and 0x1404f82e0). The other fields are unknown and left zero.</item>
     /// <item>bytes 36-39: the run's two architects' MonsterVarieties HASH16, big-endian, the room's resident first;
     /// 0 and 0 when no run is going.</item>
     /// <item>bytes 40-43: u32 big-endian, the slot the run opens as an index into the 11, 0xffffffff when no run is
@@ -95,12 +95,12 @@ public static class IncursionWire
         var body = new byte[44];
         body[1] = 0xe0;
         BinaryPrimitives.WriteUInt16LittleEndian(body.AsSpan(2), 0x7d81);
-        var slots = temple.Slots;
+        var slots = temple.ClientSlots;
         for (int i = 0; i < 11 && i < slots.Count; i++)
             BinaryPrimitives.WriteUInt16LittleEndian(body.AsSpan(4 + i * 2), IncursionTables.RoomHash16(temple.Rooms[slots[i]]));
-        body[29] = 0x60;
-        body[30] = 0x90;
-        int ordinal = open && pick is not null ? IndexOfSlot(slots, pick.Slot) : -1;
+        body[26] = (byte)temple.Done;
+        BinaryPrimitives.WriteUInt32LittleEndian(body.AsSpan(29), temple.Connections);
+        int ordinal = open && pick is not null ? temple.ClientSlotIndex(pick.Slot) : -1;
         if (ordinal >= 0)
         {
             int? challenger = pick!.Resident is not null ? pick.First : pick.Second;
@@ -118,13 +118,6 @@ public static class IncursionWire
     /// a run's start, 7 messages after the 0x223 state [capture 4/4]; when it closes it is not measured (the captured
     /// close came long after the run's end), so this module closes it with the end state.</summary>
     public const byte TempleUiKind = 0x18;
-
-    static int IndexOfSlot(IReadOnlyList<int> slots, int slot)
-    {
-        for (int i = 0; i < slots.Count; i++)
-            if (slots[i] == slot) return i;
-        return -1;
-    }
 
     /// <summary>ClosedDoorPast: the position, <c>00 00</c>, the variant byte (4 or 5 in the captures; what draws it is
     /// not decoded, so 4 is sent), <c>00 11 00 00 00 cc b6 0b c3 40</c>, the state (1, 1) and <c>00 00</c>

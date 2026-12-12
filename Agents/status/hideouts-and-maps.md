@@ -345,8 +345,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Dannig (discounted exchanges `0x0173`) persist stock across restarts and refresh via `0x0171`
   ([protocol](../docs/protocol/21-hideouts.md#expedition-logbooks-explosives-and-vendors-3293cd)).
   Map and Act 6 Coast encounters are client-verified; Logbook, subarea, boss and vendor flows need live checks.
-- Incursions have per-instance past rooms and portals, one architect choice per room and Time Dilation.
-  A Stone of Passage opens a selected connection and removes its door. The present-day temple is pending.
+- [Alva and Chronicles](../docs/game/league-encounters.md) opened a level 83 temple live.
+  Live checks on 3.29.3d covered both corruption altars, a vial upgrade, blasting a passage and walking through,
+  the Omnitect’s shield phase, lightning wall hits and portal re-entry after death.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
   A completed mission sets LQF 592 (Jun's Invite to Hideout); Jun stands in the Oasis vault, Highgate, Karui Shores.
 

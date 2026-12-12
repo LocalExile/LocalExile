@@ -352,10 +352,52 @@ exchanges) enforce level 35+, persist stock across restarts, and apply Runic Ast
 
 The four Incursion inputs force eligible Alva missions, add the table's 12-16 map packs, increase room population and
 roll the Champions minimum rarity once per incursion. Timelines copies the final incursion's architect outcome once
-per map. Newly found temples randomize room tiers without changing the character's plan. The item retains the eleven
-room hashes and the server graph's open-edge mask. The d-client's item reader format is verified; retail door-bit
-ordering and polarity remain unverified. The past-room terrain section, temple area and its reward encounters remain
-base-module work.
+per map.
+Timelines randomizes the copy's tiers independently of the plan.
+Treasure Hunt enables cursed treasures. Each costs eight seconds to open.
+The additional rare rewards for killing architects guarantee one Temple modifier per item.
+The Omnitect rolls the four room bonuses for those rares independently.
+Base types and weights for these modifiers are estimates.
+
+After 12 incursions Alva offers Enter Temple and Take Temple Chronicle.
+The first option opens six portals at a free map device in the player's hideout or the Karui Shores.
+Elsewhere and when another map has portals left, Alva takes the player straight in once.
+At the map device, select the Temple of Atzoatl node next to Cage to open a Chronicle.
+The single-item recipe uses Atlas node `0x329b` and grants six portals.
+It uses the same level, room mods and connections.
+The panel, the Chronicle and the terrain plugin share the client's room and passage order.
+The panel reads 26 open passage bits starting at byte 29 of the plan.
+Character saves retain the original graph order and store closed passages.
+The map owner starts the room and commits progress at timeout. If the owner leaves early,
+party members return to Alva and the room stays available for another attempt.
+
+Currency, map, gem, armour, weapon, jewellery and Storage Room caches use the room's chest markers.
+The client tables supply chest weights and separate Ruthless pools.
+The six Vial families use the matching base uniques in tier-three rooms.
+Treat the cache and cursed treasure rolls and the Omnitect's Vial weights as estimates.
+
+The Locus of Corruption and Doryani's Institute each give the map owner one use.
+The button spends a hidden currency in inventory row 38.
+Closing the window or trying an invalid target preserves the charge.
+The charge also expires on a successful double corruption that destroys the item.
+
+At half life the Omnitect stops attacking while Energised Phantasms approach.
+Killing a phantasm prevents its share of the shield refill.
+The eight starting positions come from the boss room's movement markers.
+Wave size, shield increments and the timeout for blocked phantasms are estimates.
+The Forge and Lightning rooms activate attacks at the Omnitect's turret and wall positions.
+Each lightning initiator starts five pairs of wall turrets. Tier III adds the perpendicular bank.
+The client scripts give the 1.5 second charge and 250 ms contact delay.
+The spacing between casts and the Forge sweep coverage are estimates.
+
+The Altar of Sacrifice takes one unique equipment item. Tier II and III keep its item class.
+At tier III a matching vial upgrades the unique instead. The eleven pairs come from
+`IncursionUniqueUpgradeComponents`. The equipment and vial share inventory row 32.
+Unused inputs return to the backpack on leaving when space permits.
+
+Explosives rooms place one Flashpowder Cache per tier.
+The Temple needs `IncursionTempleRules` on entry for Place Explosives to appear while carrying a keg.
+Each wall costs one keg. Leaving drops unused kegs in the Temple.
 
 The four Betrayal inputs use the supported Transportation and Intervention encounters. Available unassigned targets
 can join either supported mission; all writable Syndicate targets can reinforce it. Each member owns its kneel and

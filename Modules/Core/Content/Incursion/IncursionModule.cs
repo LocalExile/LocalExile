@@ -37,7 +37,12 @@ public sealed class IncursionModule : IModule
     readonly IncursionEncounter encounter = new();
 
     /// <summary>This module's game data, built once when it loads.</summary>
-    public static void LoadData() => IncursionTables.LoadGameData();
+    public static void LoadData()
+    {
+        IncursionTables.LoadGameData();
+        TempleRewards.LoadGameData();
+        TempleSacrifice.Load();
+    }
 
     /// <inheritdoc/>
     public void Load(IModuleContext module)
@@ -49,22 +54,35 @@ public sealed class IncursionModule : IModule
         GameEvents.ExtraTownNpcs.Add(id, ExtraTownNpcs);
         GameEvents.MapOpening.Add(id, Opening);
         InstanceEvents.TerrainPluginStates.Add(id, PlanTerrain);
-        GameEvents.GroundItemPreparing.Add(id, Prepare);
         module.Lifetime.Own(new Cleanup(encounter.Clear));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
         GameEvents.AreaPopulated.Add(id, encounter.Populated);
         GameEvents.BeforeEnterMessages.Add(id, encounter.EntryMessages);
         GameEvents.PlayerEntered.Add(id, encounter.Entered);
+        TempleDevices.Register(id);
+        TempleSacrifice.Register(id);
+        GameEvents.PlayerEntered.Add(id, Omnitect.Entered);
+        GameEvents.AreaTick.Add(id, GameEvents.Always(Omnitect.Tick));
+        GameEvents.PlayerEntered.Add(id, TempleRewards.Entered);
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
         GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.Leaving(player));
         GameEvents.PlayerDeath.Add(id, encounter.OnDeath);
         GameEvents.Kill.Add(id, encounter.Killed);
+        GameEvents.Drops.Add(id, encounter.Drops);
         // "Enter Incursion": NPCTalkCategory OpenIncursionPortal on Metadata/NPC/League/Incursion/TreasureHunterWild,
         // whose script ends the chat (FinishNPCChat) before the portal opens. Only the instance's own Alva.
         GameEvents.NpcOption.Add(id, async talk =>
         {
             // "View Temple" (ViewIncursionTemple) opens the character's temple plan; its script is a ruleset event, not a chat end.
-            if (talk.Category == "ViewIncursionTemple") return await encounter.ViewTemple(talk.Player);
+            if (talk.Category is "ViewIncursionTemple" or "OpenIncursionTemple" or "ItemiseIncursionTemple")
+            {
+                lock (talk.Player.Npcs)
+                    if (!talk.Player.Npcs.TryGetValue(talk.Player.TalkingTo, out var npc)
+                        || !npc.Npc.Id.StartsWith(AlvaNpc, StringComparison.Ordinal)) return false;
+                if (talk.Category == "ViewIncursionTemple") return await encounter.ViewTemple(talk.Player);
+                await TempleRun.Redeem(talk.Player, talk.Category == "ItemiseIncursionTemple");
+                return true;
+            }
             if (talk.Category != "OpenIncursionPortal") return false;
             var player = talk.Player;
             uint alva = encounter.AlvaOf(player);
@@ -73,30 +91,22 @@ public sealed class IncursionModule : IModule
             return await encounter.Talk(player);
         });
         GameEvents.ObjectUse.Add(id, encounter.OnUse);
+        GameEvents.ObjectUse.Add(id, TempleRewards.Use);
         GameEvents.GroundItemUse.Add(id, encounter.UsePassageStone);
-    }
-
-    public static Item Prepare(Player player, Item item)
-    {
-        if (item.IncursionTemple is not { } temple || MapModsOf(player)?.Get(Stat.MapFinalIncursionArchitectCopiesTemple) is not > 0) return item;
-        var rng = AreaRng(player);
-        return item with { IncursionTemple = temple with { Rooms = [.. temple.Rooms.Select(hash =>
-        {
-            if (IncursionTables.AllRooms.FirstOrDefault(r => r.Hash16 == hash)?.ArchitectKey is not { } family
-                || !IncursionTables.TempleFamilies.TryGetValue(family, out var tiers)) return hash;
-            var choices = tiers.Where(t => t.Key is >= 1 and <= 3).OrderBy(t => t.Key).Select(t => t.Value).ToArray();
-            return choices.Length == 0 ? hash : IncursionTables.RoomHash16(choices[rng.Next(choices.Length)]);
-        })] } };
+        GameEvents.PlayerLeaving.Add(id, TempleRewards.DropKegs);
+        GameEvents.AreaRuleset.Add(id, TempleRewards.Ruleset);
     }
 
     public static void Opening(MapOpening request)
     {
+        if (TempleRun.Opening(request)) return;
         if (!request.Campaign && request.Opening is { } opening && MapDevices.IsMapArea(opening.Area.Hash16)
             && IncursionTables.RulesetRow is not null && IncursionTemple.TempleGraph is not null) request.HandledContent.Add("Incursion");
     }
 
     public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request) =>
-        IncursionEncounter.PlanTerrain(request);
+        IncursionTables.AreaId(request.Area)?.StartsWith("Incursion_Temple", StringComparison.Ordinal) == true
+            ? TempleRun.PlanTerrain(request) : IncursionEncounter.PlanTerrain(request);
 
     sealed class Cleanup(Action clean) : IDisposable
     {
