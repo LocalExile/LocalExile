@@ -1051,6 +1051,8 @@ public static partial class Game
         if (!blocked && !a.Attack.Spell && !a.Attack.Secondary)
             TryConsumeHallowingFlameLocked(player, target, ref rolled, now, isMinion: true);
         if (fireOnlySplash) rolled = DamagePacket.Empty.Add(DamageType.Fire, rolled[DamageType.Fire]);
+        if (GolemStat(currentPlayer, Stat.MinionDealNoNonColdDamage) != 0)
+            rolled = DamagePacket.Empty.Add(DamageType.Cold, rolled[DamageType.Cold]);
         bool ignoreElemental = g.Shield > 0
             && (GolemStat(g.Player, Stat.MinionHitsIgnoreEnemyElementalResistancesWhileHasEnergyShield) != 0
                 || g.Monster.Mods.Effects[Stat.HitsIgnoreEnemyElementalResistancesWhileHasEnergyShield] != 0);
@@ -1550,6 +1552,11 @@ public static partial class Game
                         recentDamage *= maim.Average(Math.Max(from, g.SummonedAt), Math.Min(through, g.SummonedAt + 8),
                             percent => Taken(percent));
                     taken = 1;
+                }
+                if (hazard.Type != DamageType.Cold && CharacterPlayerStats(player).GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0)
+                {
+                    hazard.DamageCarry.Remove(id);
+                    continue;
                 }
                 if (m.Effects.IsImmuneTo(hazard.Type)) continue;
                 double raw = (normalDamage + recentDamage) * MeatShieldDamage(player, g.Own, m, now);
