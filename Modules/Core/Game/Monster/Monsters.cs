@@ -22,6 +22,14 @@ public static partial class Game
         effect < 0 ? null : MonsterNativeSkillStats.GetValue(catalog, _ => new()).GetOrAdd((effect, level), key =>
             GolemData.TrySkill(catalog, key.Effect, key.Level, out var native) ? native.Stats : null);
 
+    static double NativeActionSeconds(MonsterModEffects mods, double swing, bool spell, IReadOnlyDictionary<uint, int>? stats) =>
+        spell ? mods.CastSeconds(swing,
+            NativeMonsterStat(stats, Stat.BaseCastSpeedPlusPct) + NativeMonsterStat(stats, Stat.CastSpeedPlusPct),
+            NativeMonsterStat(stats, Stat.ActiveSkillCastSpeedPlusPctFinal))
+        : stats is null ? mods.AttackSeconds(swing, false)
+        : mods.AttackSeconds(swing, NativeMonsterStat(stats, Stat.AttackSpeedPlusPct),
+            NativeMonsterStat(stats, Stat.ActiveSkillAttackSpeedPlusPctFinal));
+
     static int NativeMonsterStat(IReadOnlyDictionary<uint, int>? stats, uint key) =>
         stats is not null ? stats.GetValueOrDefault(key) : 0;
 
@@ -862,15 +870,8 @@ public static partial class Game
             || NativeMonsterStat(nativeStats, Stat.CastTimeOverridesAttackDuration) != 0) && catalog.CastTimeMs(effect) > 0
             ? catalog.CastTimeMs(effect) / 1000.0 : variety.AttackMs / 1000.0;
         double attackSeconds = summon is { CastSeconds: > 0 } ? summon.CastSeconds
-            : spell && !kingActor && !brine && !atlas
-                ? mods.Effects.CastSeconds(swing,
-                    NativeMonsterStat(nativeStats, Stat.BaseCastSpeedPlusPct) + NativeMonsterStat(nativeStats, Stat.CastSpeedPlusPct),
-                    NativeMonsterStat(nativeStats, Stat.ActiveSkillCastSpeedPlusPctFinal))
-            : !kingActor && !brine && !atlas && nativeStats is not null
-                ? mods.Effects.AttackSeconds(swing,
-                    NativeMonsterStat(nativeStats, Stat.AttackSpeedPlusPct),
-                    NativeMonsterStat(nativeStats, Stat.ActiveSkillAttackSpeedPlusPctFinal))
-            : mods.Effects.AttackSeconds(swing, spell);
+            : kingActor || brine || atlas ? mods.Effects.AttackSeconds(swing, spell)
+            : NativeActionSeconds(mods.Effects, swing, spell, nativeStats);
         double cooldownSeconds = !kingActor && !brine && !atlas && summon is null && effect >= 0 && (rangedAttack || spell)
             ? catalog.CooldownMs(effect, catalog.MonsterEffectLevel(effect, level)) / 1000.0 : 0;
         var baseDamage = !kingActor && !brine && !atlas && spell
@@ -1150,6 +1151,7 @@ public static partial class Game
                 if (player.Area.Monsters.TryGetValue(id, out var empowered)) MapWisps.Show(player, id, empowered);
         void AddMonsterLocked()
         {
+            bool refreshKit = !friendly && !scripted && !ownKit && kit.Count > 0 && extraKit is not { Count: > 0 };
             var made = new SpawnedMonster($"{variety.Name}@{level}", player.NewMonsterWalk(id, x, y, walkSpeed, bodySize, rarity == MonsterRarity.Unique, movement.ThroughBodies),
                 variety.AggroRange, Math.Max(2, variety.ObjectSize + 1), life)
             {
@@ -1160,7 +1162,9 @@ public static partial class Game
                 PresentationChanged = MonsterPresentationNotifier(player.Frames, id),
                 Asleep = asleep,
                 Attack = skill is null && kit.Count == 0 ? null : kit.Count > 0 ? kit[0].Attack : attack,
-                Kit = kit, OwnedSkillEffects = ownKit ? kit.Select(k => k.Effect).ToArray() : null,
+                // Ordinary kit templates can be shared. Only a private copy may receive a spirit's modifiers.
+                Kit = refreshKit ? kit.ToArray() : kit,
+                OwnedSkillEffects = ownKit ? kit.Select(k => k.Effect).ToArray() : null,
                 SkillIds = skillIds, Hostile = !friendly, Variety = variety, Level = level, Rarity = rarity, Movement = movement,
                 Scripted = scripted || !friendly && atlas,
                 NonBlocking = nonBlocking || noBodyUntilReleased,
@@ -1178,6 +1182,8 @@ public static partial class Game
                 EntranceGrace = waitingForBanditChoice || !friendly && (brine && player.Layout.Id == "2_6_15" || player.Layout.Id == Sirus.Area && Sirus.IsActor(variety) || KitavaActFive.IsActor(variety) || KitavaActTen.IsActor(variety) || DepravedTrinity.IsBoss(variety) || VaalOversoul.IsBoss(variety) || DoedreSewers.IsBoss(variety)
                     || player.Layout.Id == SolarisLunaris.Area && (SolarisLunaris.IsBody(variety) || SolarisLunaris.IsCelestial(variety))),
             };
+            if (refreshKit)
+                RememberKit(made, fromOrdinaryKit, effect, attack, baseDamage, swing, nativeStats);
             if (!friendly && made.LifePhases is null) RestoreChimeraPhases(player, variety, made);
             if (owned is null && MapFinalGasp.Applies(player, rarity, friendly, scripted)) MapFinalGasp.Arm(player, id, made);
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);

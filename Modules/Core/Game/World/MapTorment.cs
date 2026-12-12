@@ -514,7 +514,7 @@ public static partial class MapTorment
             stats[Stat.BaseDamageTakenPlusPct] = stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPct) + taken;
         var before = m.Effects;
         m.Mods = m.Mods with { Mods = [.. m.Mods.Mods, .. mods], Effects = m.Mods.Effects.Combine(stats) };
-        if (m.Attack is { } attack)
+        if (!RefreshTormentKit(player, m) && m.Attack is { } attack)
             m.Attack = attack with
             {
                 Damage = MonsterModEffects.AddedTo(attack.Damage, stats),

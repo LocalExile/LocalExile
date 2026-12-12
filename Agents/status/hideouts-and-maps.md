@@ -318,6 +318,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - A monster's Massive Shrine aura now updates the life pool, retained maximum life and actor size for new
   observers. If a spirit has marked the monster, its saved stat update is refreshed too. Checked with two
   3.29.3d clients joining the same instance after possession and aura removal.
+- Possession and touch rebuild the ordinary and boss AI skills from the same inputs as spawn, retaining
+  skill slots and cooldowns. Verified the hit and timing of both Massier skills with a T16 Strand boss
+  damage/speed modifier and a fresh spawn carrying the same modifiers. Also checked a rare Noxious Crawler.
 - Tormented Spirits in maps and the campaign: touch, possession, rewards, the Torment scarabs, the Atlas tree's stats
   and the Idols' once they reach maps (#1091) (name plate update: [14](../docs/protocol/14-monster-packs.md) §5).
   Not yet: the spirits' and Grips' own skills (#1129).
