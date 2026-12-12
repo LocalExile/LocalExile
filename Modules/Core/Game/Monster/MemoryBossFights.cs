@@ -292,6 +292,16 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
     static readonly ushort[] SpearLines = [21193, 21194];
     const double VoiceGap = 7;
 
+    const string FissureDaemon = "Metadata/Monsters/InvisibleFire/InvisibleFireMoveDaemonAngerSlam";
+
+    sealed record FissureTravel(uint Id, SpawnedMonster Body, (int X, int Y) End, double Arrives,
+        MonsterAttack Trail, double Interval)
+    {
+        public double Next { get; set; }
+    }
+
+    readonly List<FissureTravel> fissures = [];
+
     protected override string Name => "[IncarnationOfFear]";
     protected override ushort ImmunityRow => AtlasBosses.ShaperImmunityRow;
     protected override string ShieldArt => SolarOrbArt;
@@ -315,7 +325,7 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
     readonly List<(uint Id, (int X, int Y) At)> orbs = [];
     readonly List<((int X, int Y) At, double Until)> burning = [];
     /// <summary>The combo's strikes: each homes on the nearest player when it lands.</summary>
-    readonly List<(double At, MonsterAttack Attack)> homing = [];
+    readonly List<double> homing = [];
     /// <summary>A thrown spear: released at <c>At</c> from <c>From</c> toward where its target stands then.</summary>
     readonly List<(double At, (int X, int Y) From)> spears = [];
     double beamFrom, beamUntil, beamAngle, beamTickAt;
@@ -346,6 +356,7 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
 
     protected override async Task Ticks(Player player, double now)
     {
+        await TickFissure(player, now);
         foreach (var orb in solarOrbs.ToArray())
         {
             if (now >= orb.RemoveAt || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(orb.Id), orb.Body))
@@ -484,8 +495,7 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
             SwingWith(player, combo with { NoContact = true, Seconds = Math.Max(combo.Seconds, ComboStrikes[^1] + 0.3) },
                 AtlasBosses.FearFissureCastEffect);
             await Say(ComboLines, now);
-            var strike = Attack(player, AtlasBosses.FearFissureSlamEffect);
-            foreach (double t in ComboStrikes) homing.Add((now + t + HomingFlight, strike));
+            foreach (double t in ComboStrikes) homing.Add(now + t);
             return;
         }
         // Staff Slam ("Lingering pain!"/"Blinding agony!"): the spear into the ground, leaving Burning Ground.
@@ -694,21 +704,14 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
         }
     }
 
-    /// <summary>How long a combo fissure travels before it lands under its target.</summary>
-    const double HomingFlight = 0.5;
-
     async Task HomingStrikes(Player player, double now)
     {
-        foreach (var strike in homing.Where(h => h.At <= now).ToArray())
+        foreach (var strike in homing.Where(h => h <= now).ToArray())
         {
             homing.Remove(strike);
             var from = boss.Walk.Position(now);
             if (Watchers().MinBy(p => Distance(from, p.Walk.Position(now))) is not { } prey) continue;
-            var at = prey.Walk.Position(now);
-            await Effect(player, at, FissureArt, 1.4, 1.2f);
-            foreach (var peer in Watchers())
-                if (Distance(peer.Walk.Position(now), at) <= 7)
-                    await Hit(peer, strike.Attack, at);
+            await StartFissure(player, from, prey.Walk.Position(now), now);
         }
     }
 
@@ -762,6 +765,90 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
         }
     }
 
+    internal static (int X, int Y) FissureEnd((int X, int Y) from, (int X, int Y) aim, double range)
+    {
+        double distance = Distance(from, aim);
+        if (distance <= 0) return from;
+        return (from.X + (int)Math.Round((aim.X - from.X) * range / distance),
+            from.Y + (int)Math.Round((aim.Y - from.Y) * range / distance));
+    }
+
+    async Task StartFissure(Player player, (int X, int Y) origin, (int X, int Y) target, double now)
+    {
+        var move = ClientTables.TableOrNull("MoveDaemon")?.Row(100);
+        double duration = Math.Max(.1, (move?.Int("__col33") ?? 150) / 100d);
+        var end = player.Layout.Near(FissureEnd(origin, target, move?.Int("__col2") ?? 60));
+        var initial = NativeFireAttack(player, AtlasBosses.FearFissureSlamEffect);
+        int radius = ClientTables.TableOrNull("GeometryAttack")?.Row(1172)?.Int("__col6") ?? 18;
+        await Effect(player, origin, FissureArt, 1.1);
+        foreach (var peer in Watchers())
+            if (Distance(peer.Walk.Position(now), origin) <= radius)
+                await Hit(peer, initial, origin);
+
+        if (Monsters.Find(FissureDaemon) is { Supported: true } shape)
+        {
+            uint daemon = await SpawnMonster(player, shape, boss.Level, MonsterRarity.Normal,
+                origin.X, origin.Y, friendly: true, scripted: true, nonBlocking: true, instanceOwned: true,
+                extraStats: [(Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1), (Stat.IsHiddenMonster, 1)]);
+            if (daemon != 0 && player.Area.Monsters.GetValueOrDefault(daemon) is { } body)
+            {
+                var from = body.Walk.Position(now);
+                body.Walk.Slide(end.X, end.Y, duration, now);
+                await SendWorldRecord(player, daemon, InstanceProtocol.ActionStarted(daemon,
+                    from.X, from.Y, end.X, end.Y, AtlasBosses.MoveSkill, player.NextActionSequence(),
+                    player.MonsterOrderFlags), null);
+                var trail = NativeFireAttack(player, AtlasBosses.FearFissureTrailEffect);
+                double interval = Math.Max(.05, (ClientTables.TableOrNull("GeometryAttack")?.Row(1173)?.Int("__col3") ?? 150) / 1000d);
+                fissures.Add(new(daemon, body, end, now + duration, trail, interval) { Next = now + interval });
+            }
+        }
+    }
+
+    async Task TickFissure(Player player, double now)
+    {
+        for (int index = fissures.Count - 1; index >= 0; index--)
+        {
+            var active = fissures[index];
+            if (now >= active.Next) await AdvanceFissure(player, active, now);
+        }
+    }
+
+    async Task AdvanceFissure(Player player, FissureTravel active, double now)
+    {
+        var at = now >= active.Arrives ? active.End : active.Body.Walk.Position(now);
+        active.Next = Math.Min(active.Arrives, now + active.Interval);
+        double reach = ClientTables.TableOrNull("GeometryAttack")?.Row(1173)?.Int("__col6") ?? 5;
+        await Effect(player, at, BurningGroundArt, .4, .6f);
+        foreach (var peer in Watchers())
+            if (Distance(peer.Walk.Position(now), at) <= reach)
+                await Hit(peer, active.Trail, at);
+        if (now >= active.Arrives) await RemoveFissure(player, active);
+    }
+
+    MonsterAttack NativeFireAttack(Player player, int effect)
+    {
+        var data = GolemData.Skill(SkillsFor(player), effect, boss.Level);
+        var (min, max) = Monsters.BaseDamage(Variety, boss.Level) ?? (1, 1);
+        return Attack(player, effect) with
+        {
+            Effect = effect,
+            Damage = DamagePacket.Of(DamageType.Fire, min, max).Scale(data.Multiplier),
+            Ailments = IncomingAilmentSettings(stat => data.Stats.GetValueOrDefault(stat)),
+        };
+    }
+
+    async Task RemoveFissure(Player player, FissureTravel active)
+    {
+        fissures.Remove(active);
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(active.Id), active.Body)) return;
+            player.Area.Monsters.Remove(active.Id);
+            player.Instance.World.MonsterOrigins.TryRemove(active.Id, out _);
+        }
+        await SendWorldRemoval(player, active.Id, "[IncarnationOfFear] fissure ends");
+    }
+
     async Task<SolarOrb?> SpawnSolarOrb(Player player, MonsterCatalog.Variety variety, (int X, int Y) at)
     {
         uint orbId = await SpawnMonster(player, variety, boss.Level, MonsterRarity.Normal, at.X, at.Y,
@@ -806,6 +893,7 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
     {
         if (boss.Dead || boss.Life == 0) await Speak(id, FearDeath, FearSpeaker);
         await arena.Clear(player, all: true);
+        foreach (var active in fissures.ToArray()) await RemoveFissure(player, active);
         foreach (var orb in solarOrbs.ToArray()) await RemoveSolarOrb(player, orb);
         await ClearArena(player);
     }
