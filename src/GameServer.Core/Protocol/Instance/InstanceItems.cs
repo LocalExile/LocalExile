@@ -231,12 +231,15 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public string? CustomName { get; init; }
 
     /// <summary>Server-side data a module or mod keeps with this item: what an item needs to remember beyond its mods,
-    /// keyed by the owner. Saved with the item. Sent to the client only as the SanctumKey and CocoonedItem components' bytes
-    /// (<see cref="SanctumKeyContentKey"/>, <see cref="CocoonedItemContentKey"/>).</summary>
+    /// keyed by the owner. Saved with the item. Only the component-specific writers below send their own stored bytes.</summary>
     public IReadOnlyDictionary<string, string>? ContentData { get; init => field = Owned.StringMap(value); }
 
     /// <summary>The MapKey component's optional fields (<see cref="MapKeyData"/>); null for a plain map key.</summary>
     public MapKeyData? MapKey { get; init; }
+
+    /// <summary>Unsigned contract, component 153 (writer 0x1424ac540, reader 0x1424ac770). The module saves
+    /// the seed, area level, objective, job and crew counts, job pairs and crew rows as one hex blob.</summary>
+    public const string HeistContractContentKey = "HeistContract";
 
     /// <summary><see cref="ContentData"/> key holding the SanctumKey component's bytes (hex), as the module that owns the
     /// item wrote them; absent: an empty component.</summary>
@@ -349,7 +352,34 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
         return cached.Map.GetValueOrDefault(visualIdentity);
     }
 
+    // A bare contract has no safe default objective or job. Keep it out of generic base-type rolls.
     public static bool CanSerialize(IEnumerable<string> components) => components.All(Supported.Contains);
+
+    /// <summary>Whether supplying the contract component would complete this base.</summary>
+    public static bool CanSerializeContract(IReadOnlyList<string> components) =>
+        components.Contains("HeistContract") && components.All(c => c == "HeistContract" || Supported.Contains(c));
+
+    byte[]? ContractBytes()
+    {
+        const int header = 8, maxBytes = header + 2 * byte.MaxValue + byte.MaxValue;
+        if (ContentData?.GetValueOrDefault(HeistContractContentKey) is not { } hex
+            || hex.Length < 2 * (header + 2) || hex.Length > 2 * maxBytes
+            || (hex.Length & 1) != 0 || !hex.All(char.IsAsciiHexDigit)) return null;
+        byte[] bytes = Convert.FromHexString(hex);
+        int jobs = bytes[6], crew = bytes[7];
+        if (jobs == 0 || bytes.Length != header + 2 * jobs + crew || bytes[4] == 0
+            || bytes[5] >= ClientTables.TableOrEmpty("HeistObjectives").Count) return null;
+        int jobRows = ClientTables.TableOrEmpty("HeistJobs").Count;
+        for (int i = 0; i < jobs; i++)
+            if (bytes[header + 2 * i] >= jobRows || bytes[header + 2 * i + 1] == 0) return null;
+        if (crew > 0)
+        {
+            int rogues = ClientTables.TableOrEmpty("HeistNPCs").Count;
+            for (int i = 0; i < crew; i++)
+                if (bytes[header + 2 * jobs + i] >= rogues) return null;
+        }
+        return bytes;
+    }
 
     /// <summary>
     /// The item data the reader 0x1421f2d00 takes (all little-endian: it reads with memcpy): u32 type hash, u16 flags
@@ -358,7 +388,8 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// </summary>
     public byte[] Payload()
     {
-        if (!CanSerialize(Components)) throw new ArgumentException($"unsupported item components: {string.Join(", ", Components.Where(c => !Supported.Contains(c)))}");
+        if (!CanSerialize(Components) && !CanSerializeContract(Components))
+            throw new ArgumentException($"unsupported item components: {string.Join(", ", Components.Where(c => !Supported.Contains(c)))}");
         ushort headerFlags = (ushort)((HeaderFlags | (MercenaryLocked ? MercenaryLockedHeaderFlag : 0)) & 0x01ff);
         var w = new BlobWriter().U32(TypeHash).U16(headerFlags);
         foreach (string c in Components)
@@ -456,6 +487,9 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     if (key?.RewardWord is uint word) w.U32(word);
                     if (key?.Area is ushort keyArea) w.U16(keyArea);
                     if (key?.Extra is byte extra) w.U8(extra);
+                    break;
+                case "HeistContract":
+                    w.Bytes(ContractBytes() ?? throw new ArgumentException("Missing or invalid HeistContract data"));
                     break;
                 case "HeistBlueprint":
                     (HeistBlueprint ?? new HeistBlueprintState(0, 1, 1, false, [])).Write(w);

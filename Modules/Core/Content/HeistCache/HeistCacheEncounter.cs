@@ -320,10 +320,7 @@ public sealed class HeistCacheEncounter
 
         // 2. Contracts (DropLevel <= areaLevel, L48-60+; scaled by Atlas map_heist_contract_item_drop_chance_+% and league rules).
         double leagueScale = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
-        var contracts = catalog.All
-            .Where(t => t.Class == "HeistContract" && t.Supported && t.DropLevel <= level
-                && !t.Id.Contains("/QuestContracts/", StringComparison.OrdinalIgnoreCase))
-            .ToArray();
+        var contracts = HeistContracts.Eligible(catalog, level);
         if (contracts.Length > 0)
         {
             double contractScale = Math.Max(0, 100 + stats.GetValueOrDefault(Stat.MapHeistContractItemDropChancePlusPct)) / 100.0 * leagueScale;
@@ -332,10 +329,9 @@ public sealed class HeistCacheEncounter
             int contractCount = (int)Math.Floor(expected) + (contractScale != 1.0 && rng.NextDouble() < expected - Math.Floor(expected) ? 1 : 0);
             for (int i = 0; i < contractCount; i++)
             {
-                var cType = contracts[rng.Next(contracts.Length)];
-                var item = ItemCatalog.Create(cType) with { ItemLevel = (byte)level };
-                item = RollHeistItemRarity(item, rolls, rng);
-                drops.Add(new(item, cType));
+                var contract = contracts[rng.Next(contracts.Length)];
+                if (HeistContracts.Roll(contract, level, isCampaign ? null : stats, rng) is { } item)
+                    drops.Add(new(RollHeistItemRarity(item, rolls, rng), contract.Type));
             }
         }
 
@@ -432,7 +428,7 @@ public sealed class HeistCacheEncounter
         if (escape < 0 || escape >= 128) return null;
 
         byte bpLevel = (byte)Math.Clamp(areaLevel, 50, 83);
-        int maxJobLevel = Math.Clamp((bpLevel - 40) / 10 + 1, 1, 5);
+        int maxJobLevel = HeistContracts.MaxJobLevel(bpLevel);
         int wingCount = rng.Next(3, 5);
         var wings = new List<HeistWing>(wingCount);
         for (int w = 0; w < wingCount; w++)
