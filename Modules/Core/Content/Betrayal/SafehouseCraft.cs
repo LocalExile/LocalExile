@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
 
 namespace GameServer.Modules.Betrayal;
@@ -144,13 +145,25 @@ public sealed partial class BetrayalEncounter
             }
             if (CraftFor(run.Plan.Member, ruthless) is not { } craft) return true;
             var items = ItemsOf(player);
-            if (items.Items(CraftSlot) is not [var slot]
-                || Craft(ItemsFor(player), DropsFor(player), slot.Item, craft, run.Level, AreaRng(player)) is not { } result)
+            if (items.Items(CraftSlot) is not [var slot])
             {
-                await PlayerOf(player).Tell("This craft requires one eligible item without socketed gems.");
+                await CraftError(player, id, 1208); // ItemErrorNoTargetItem
                 return true;
             }
-            if (items.Change(CraftSlot, slot.Id, _ => result) is not { } changed) return true;
+            if (Craft(ItemsFor(player), DropsFor(player), slot.Item, craft, run.Level, AreaRng(player)) is not { } result
+                || items.Change(CraftSlot, slot.Id, _ => result) is not { } changed)
+            {
+                int error = slot.Item switch
+                {
+                    { Corrupted: true } => 1203, // ItemErrorTargetCorrupted
+                    { Identified: false } => 1211, // ItemErrorTargetNotIdentified
+                    { StackSize: > 1 } when craft.Action == "card" => 4489, // ItemErrorBYOTooManyDivinationCards
+                    _ when slot.Item.Sockets.Any(s => s.Gem != null) => 1229, // ItemErrorSocketsNotEmpty
+                    _ => 5261, // ItemErrorCraftingGenericFailure
+                };
+                await CraftError(player, id, error);
+                return true;
+            }
             run.Cache = 0;
             Persist(player, live);
             await ShowResult(player, changed);
@@ -160,6 +173,13 @@ public sealed partial class BetrayalEncounter
         }
         finally { live.Gate.Release(); }
     }
+
+    // Only BYOI latches its Craft button after 0x0259. Dispatcher case 0xc5 → 0x1403921e0
+    // clears +0x2f4 on a matching station and nonzero ClientStrings row + 1. The next
+    // inventory insertion can then enable the button (0x140391e10).
+    static Task CraftError(Player player, uint id, int row) =>
+        Send(player, new LoginWriter().U16(0x025c).U32(id).U16(checked((ushort)(row + 1))).ToArray(),
+            $"0x025c safehouse craft rejected 0x{id:x} (ClientStrings {row})");
 
     static async Task ShowResult(Player player, InventoryItem changed)
     {
