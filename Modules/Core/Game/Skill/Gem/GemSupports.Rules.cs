@@ -1516,6 +1516,12 @@ public static partial class Game
             uint placedDamage = placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct;
             long increased = (long)GolemStat(stats, placedDamage) + GolemStat(stats, Stat.TrapOrMineDamagePlusPct);
             if (increased != 0) stats[Stat.DamagePlusPct] = ActorScale.Saturate(stats.GetValueOrDefault(Stat.DamagePlusPct) + increased);
+            if (GolemStat(stats, Stat.TrapAndMineMinimumAddedPhysicalDamage) is int physicalMin and not 0)
+                stats[Stat.GlobalMinimumAddedPhysicalDamage] = ActorScale.Add(Stat.GlobalMinimumAddedPhysicalDamage,
+                    GolemStat(stats, Stat.GlobalMinimumAddedPhysicalDamage), physicalMin);
+            if (GolemStat(stats, Stat.TrapAndMineMaximumAddedPhysicalDamage) is int physicalMax and not 0)
+                stats[Stat.GlobalMaximumAddedPhysicalDamage] = ActorScale.Add(Stat.GlobalMaximumAddedPhysicalDamage,
+                    GolemStat(stats, Stat.GlobalMaximumAddedPhysicalDamage), physicalMax);
             if (placed.Mine && GolemStat(stats, Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) is int recentArea and not 0
                 && player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)))
                 stats[Stat.AreaDamagePlusPct] = ActorScale.Add(Stat.AreaDamagePlusPct, GolemStat(stats, Stat.AreaDamagePlusPct), recentArea);
