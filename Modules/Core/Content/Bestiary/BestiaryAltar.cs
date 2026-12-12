@@ -530,6 +530,16 @@ public static class BestiaryAltar
 
         var made = result.Made;
         var ids = picked.Select(b => b.Id).ToList();
+        var spared = new HashSet<ulong>();
+        foreach (var beast in picked.Where(b => b.Red))
+            foreach (var mod in beast.Mods)
+                if (ItemsFor(player).Mods.ByHash(mod.Hash) is { Stats: [var stat] }
+                    && stat.Id == Stat.BeastPctChanceToNotBeConsumed && mod.Values is [var chance]
+                    && AreaRng(player).Next(100) < chance)
+                {
+                    spared.Add(beast.Id);
+                    break;
+                }
         var (committed, commitRefusal) = Saves.Atomically<(Commit?, string?)>(() =>
         {
             // Validate the slot item before mutating so a moved/offered item never throws and rolls back caches/lifetimes.
@@ -539,7 +549,7 @@ public static class BestiaryAltar
                 if (current is null || !ReferenceEquals(current.Item, slot.Item) || items.IsOffered(slot.Id))
                     return (null, "The item in the Blood Altar moved before the craft completed.");
             }
-            if (!BestiaryCaptures.Consume(account, ids))
+            if (!BestiaryCaptures.Consume(account, ids, spared))
                 return (null, "The beasts for this recipe are no longer in your Menagerie.");
             InventoryItem? changed = null, placed = null;
             bool removed = false;
@@ -586,8 +596,10 @@ public static class BestiaryAltar
         int n = 0;
         foreach (var item in committed.Ground)
             await DropBeside(player, altar, item, n++, $"Blood Altar {recipe.Id}");
-        await Send(player, InstanceBestiary.RemoveBeasts([.. picked.Select(b => BestiaryCaptures.WireId(b.Id))]),
-            $"0x021c Blood Altar {recipe.Id}: {picked.Count} beasts sacrificed");
+        var consumed = ids.Where(id => !spared.Contains(id)).Select(BestiaryCaptures.WireId).ToArray();
+        if (consumed.Length > 0)
+            await Send(player, InstanceBestiary.RemoveBeasts(consumed),
+                $"0x021c Blood Altar {recipe.Id}: {consumed.Length} beasts sacrificed");
         if (result.PortalArea is { } area)
             await OpenPortal(player, altar, area, recipe);
         module.Log($"{modPlayer.Character} crafted {recipe.Id} ({recipe.Text}) with beasts [{string.Join(", ", picked.Select(b => $"{b.Variety}@{b.Level}"))}]"

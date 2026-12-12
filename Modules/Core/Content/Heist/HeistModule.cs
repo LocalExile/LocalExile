@@ -195,6 +195,8 @@ public sealed partial class HeistModule : IModule
             }
         });
 
+        HeistTrip.Register(module);
+        HeistWingEncounter.Register(module, _missions);
         GameEvents.AreaTick.Add(id, start =>
             HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash) ? _missions.OnTick : null);
 
@@ -215,7 +217,7 @@ public sealed partial class HeistModule : IModule
             if (talk.Category == "EndlessHeistContracts")
             {
                 await WorldOf(talk.Player).NpcClose("0x0084 close NPC dialogue for Heist screen");
-                await talk.ModPlayer.Tell("Adiyah's contract shop requires HeistContract item support and the unported HeistPlugin terrain generator.");
+                await talk.ModPlayer.Tell("Adiyah's Endless Heist contract shop is unavailable.");
                 return true;
             }
 
@@ -267,6 +269,11 @@ public sealed partial class HeistModule : IModule
     {
         if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
             || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
+        if (HeistTrip.Current(player) is not null)
+        {
+            await PlayerOf(player).Tell("Use the portal at the entrance to leave this Heist.");
+            return;
+        }
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistVisitedHub))
         {
             await PlayerOf(player).Tell("Use a Rogue's Marker in a town or hideout (Act 6+) to unlock the Rogue Harbour.");

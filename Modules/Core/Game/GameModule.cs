@@ -303,6 +303,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.ObjectUse.Add(module.Manifest.Id, CampaignChests.Use);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::VaalSideAreas.Entered);
         GameEvents.ObjectUse.Add(module.Manifest.Id, global::VaalSideAreas.Use);
+        GameEvents.Packet(InstanceItems.UseItemOnObjectId).Add(module.Manifest.Id, global::VaalSideAreas.UseOrb);
+        GameEvents.Packet(InstanceItems.UseItemTypeOnObjectId).Add(module.Manifest.Id, global::VaalSideAreas.RepeatOrb);
         GameEvents.ChestsOpened.Add(module.Manifest.Id, CampaignChests.OpenNear);
         GameEvents.BreakablesHit.Add(module.Manifest.Id, CampaignChests.BreakablesHit);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { CampaignChests.Leave(player); return Task.CompletedTask; });
@@ -353,6 +355,8 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(IncomingResourceDefences.HandOverOverTimeMoreStat(Stat.DamageTakenOverTimePlusPctFinal));
         module.Lifetime.Own(EnergyShield.HandOverRechargeMoreStat(Stat.UniqueSoullessEleganceEnergyShieldRechargeRatePlusPctFinal));
         module.Lifetime.Own(MonsterModEffects.HandOverMore(Rules.AtlasMoreLife, Rules.AtlasMoreDamage));
+        module.Lifetime.Own(MonsterModEffects.HandOverMore([Stat.VaalSideAreaBossMaximumLifePlusPctFinal],
+            [Stat.VaalSideAreaBossDamagePlusPctFinal, Stat.UpgradedVaalSideAreaMonsterDamagePlusPctFinal]));
         module.Lifetime.Own(MonsterModEffects.HandOverMore([MapTorment.LifeStat, MapBeyond.LifeStat], [], [MapTorment.TaperStat]));
         // Secrets of Suffering's "Cannot Ignite, Chill, Freeze or Shock" and Stormblood's Sap and Brittle
         // (MonsterAlternateAilments).

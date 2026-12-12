@@ -49,11 +49,11 @@ public static class BestiaryCaptures
     }
 
     /// <summary>Removes these beasts together: false, removing none, when any of them is no longer stored.</summary>
-    public static bool Consume(ISavedData account, IReadOnlyCollection<ulong> ids) => account.Change(StorageKey, text =>
+    public static bool Consume(ISavedData account, IReadOnlyCollection<ulong> ids, IReadOnlySet<ulong>? spared = null) => account.Change(StorageKey, text =>
     {
         var store = Read(text);
         if (!ids.All(id => store.Beasts.Any(b => b.Id == id))) return null;
-        store.Beasts.RemoveAll(b => ids.Contains(b.Id));
+        store.Beasts.RemoveAll(b => ids.Contains(b.Id) && spared?.Contains(b.Id) != true);
         return JsonSerializer.Serialize(store);
     });
 

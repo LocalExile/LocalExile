@@ -382,6 +382,7 @@ public sealed class ProjectileEntity
         RewardRandomSource = new(seed ^ 0x5e418ac3);
         ReactionRandomSource = new(seed ^ 0x1a736d49);
         Speed = use.Profile.Speed;
+        Acceleration = use.Profile.Acceleration;
         ExpiresAt = at + use.Profile.Lifetime;
     }
     public long Id { get; }
@@ -401,6 +402,9 @@ public sealed class ProjectileEntity
     public double Distance { get; internal set; }
     internal double DistanceAtSpawn;
     public double Speed { get; internal set; }
+    // Immutable for this flight. Keep it with Speed so moving every flight after each contact
+    // does not dereference two cold objects (Use.Profile) per movement step.
+    internal readonly double Acceleration;
     public int Form { get; internal set; }
     public int GroundBounces { get; internal set; }
     public int ChainsRemaining => Chain;
@@ -437,6 +441,7 @@ public sealed class ProjectileEntity
     // The first actor this flight meets (its place in the step's actors, -1 for none, and when), as last worked out
     // (ProjectileRuntime.NextContact), with the runtime's contactEpoch and the flight's path then: kept while both stand.
     internal long ContactEpoch = -1, ContactAt, ContactEnd;
+    internal long SweepFrom; // Earliest possible contact given the last sweep's actor boxes.
     internal int ContactIndex = -1;
     internal ProjectileVector ContactFrom, ContactTo;
     // Clear straight terrain segment already traced in this terrainEpoch (no wall between TerrainOrigin and

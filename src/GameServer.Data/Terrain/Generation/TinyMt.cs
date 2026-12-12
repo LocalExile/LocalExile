@@ -18,7 +18,39 @@ struct TinyMt
         for (int i = 0; i < 8; i++) Next();
     }
 
-    uint Next()
+    // 0x1413ce240, init_by_array with the two-word key used for individual Heist wings.
+    public TinyMt(uint seed, uint index)
+    {
+        Span<uint> state = stackalloc uint[] { 0, Mat1, Mat2, TMat };
+        for (int step = 0; step < 12; step++)
+        {
+            int i = step & 3, j = (step + 1) & 3, k = (step + 2) & 3, l = (step + 3) & 3;
+            if (step < 8)
+            {
+                uint x = state[i] ^ state[j] ^ state[l];
+                uint mix = unchecked((x ^ (x >> 27)) * 0x19660du);
+                state[j] += mix;
+                mix += (uint)i + (step switch { 0 => 2u, 1 => seed, 2 => index, _ => 0u });
+                state[k] += mix;
+                state[i] = mix;
+            }
+            else
+            {
+                uint x = state[i] + state[j] + state[l];
+                uint mix = unchecked((x ^ (x >> 27)) * 0x5d588b65u);
+                state[j] ^= mix;
+                mix -= (uint)i;
+                state[k] ^= mix;
+                state[i] = mix;
+            }
+        }
+        (_s0, _s1, _s2, _s3) = (state[0], state[1], state[2], state[3]);
+        for (int i = 0; i < 8; i++) Next();
+    }
+
+    public int Range(int min, int max) => min + (int)Pick((uint)(max - min + 1));
+
+    public uint Next()
     {
         uint x = (_s0 & 0x7fffffff) ^ _s1 ^ _s2;
         uint y = _s3 ^ (_s3 << 1);

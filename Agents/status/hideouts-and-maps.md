@@ -30,6 +30,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   Automated tests cover raw rows/costs, every supported operation family, payment, insufficient funds and save
   rollback; station, window and the request were confirmed live.
   See [21](../docs/protocol/21-hideouts.md), Horticrafting Station.
+- Atlas passives (3.29.3d) affect Abyss families, pit rewards, density, experience and Depths, Bestiary family rolls,
+  modifiers and altar consumption, extra Heist caches, contract jobs and targets, and Ultimatum waves and rewards.
+  Guarded Hoards spawns sulphite guards and The Price of Progress resolves Doomed Spirits at mortar impact.
+  Trial of Glory can upgrade the shared offering. Grasp the Past applies Lucky to Memory Strand counts.
+  Vaal side areas can roll Alluring, stronger bosses and duplicate vessel rewards. Lucid Dreams removes
+  corruption and random mods. The opener can craft an unvisited entrance and its roll survives re-entry.
+  Cache contracts, blueprints and Whakano’s stock use the client’s per-job minimum levels.
+  Regular contracts support hiring, generated wings, alert, lockdown and extraction. Grand Heists remain pending.
+  The Trialmaster base chance is estimated at 3% in level 81+ areas. All four Ruin tiers select guard families
+  by seed. Six guards use special attacks, with dagger stacks inferred from the two Ruin clone strikes.
 - Generic 3.29 maps, first slice (2026-10-27): `MapKeyTierN` items serialize their MapKey component and `/item Map
   (Tier N)` creates one; the map device accepts them and uses `MapKeys.dat` for the tier. The native hideout Atlas
   window (S→C 0x7b kind 0x2b) shows the four starting layouts; a node click (C→S 0x00e7) selects one and Activate opens
@@ -203,7 +213,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Guild hideouts (`0x7b` `0x22` arg 1, `0x1f2`/`0x1f5` guild bit, `0x254` bit 15, `Hideout2`): offline verified.
 - Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
   and drop fully revealed Blueprints. Open caches stay open on re-entry.
-- Rogue Harbour: NPCs and stashes at the room's cells; Heist screens open (0x34, 0x35, 0x36), no contract start yet.
+- Rogue Harbour has NPCs, stashes and Heist screens (0x34, 0x35, 0x36). Contract planning checks rogue job levels
+  and predicts the destination, introduction, entrance and goal. The wing layout and portals remain unavailable.
 - Tier 17 Marked for Death follows rare/unique kills; monster impales detonate on the fifth stack (checked offline).
 - Rogue Harbour: PlanningNPCs, 0x27c/0x164, 0x279/0x27d–0x27f planning ([21](../docs/protocol/21-hideouts.md)).
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania

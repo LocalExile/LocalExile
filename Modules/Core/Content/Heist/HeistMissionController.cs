@@ -144,6 +144,11 @@ public sealed class HeistMissionController
 
         if (nextSec is int sec)
         {
+            if (sec == 0 && HeistTrip.Current(player) is { } plan)
+            {
+                await HeistWingEncounter.Timeout(player);
+                await HeistWingGuards.Populate(player, plan, true);
+            }
             var pkt = sec > 0
                 ? InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Heist, (uint)sec)
                 : InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Heist);

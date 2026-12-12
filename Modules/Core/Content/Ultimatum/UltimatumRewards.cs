@@ -40,6 +40,20 @@ public sealed partial class UltimatumModule
         }
     }
 
+    void TrialDrops(DropRoll drop)
+    {
+        if (Of(drop.Player) is not { } live || !live.Members.ContainsKey(drop.Monster.ObjectId)) return;
+        if (drop.Monster.VarietyId != UltimatumTables.Boss)
+        {
+            drop.Cancel = true;
+            drop.Gold = 0;
+            return;
+        }
+        if (Stats(drop.Player).GetValueOrDefault(Stat.MapTrialmasterDropsStackOfCatalysts) > 0
+            && RewardPool(drop.Player, live.Level, "catalyst") is { Length: > 0 } catalysts)
+            drop.Stacks.Add((catalysts[Random.Shared.Next(catalysts.Length)].Id, 10));
+    }
+
     static ItemCatalog.BaseType[] RewardPool(Player p, byte level, string category)
     {
         var items = ItemsFor(p);
@@ -139,6 +153,25 @@ public sealed partial class UltimatumModule
         return item;
     }
 
+    static ClientRow? PickInscribedReward(ClientRow[] rows, IReadOnlyDictionary<uint, int> stats, Random rng)
+    {
+        int currency = stats.GetValueOrDefault(Stat.MapInscribedUltimatumRewardCurrencyItemsChancePlusPct);
+        int cards = stats.GetValueOrDefault(Stat.MapInscribedUltimatumRewardDivinationCardsChancePlusPct);
+        int uniques = stats.GetValueOrDefault(Stat.MapInscribedUltimatumRewardUniqueItemsChancePlusPct);
+        if (currency == 0 && cards == 0 && uniques == 0) return rows[rng.Next(rows.Length)];
+
+        // Weight the native rows, preserving their relative frequencies. Type 3 mirrors a rare.
+        long Weight(ClientRow row) => Math.Max(0L, 100L + (row.Int("RewardType") switch
+        {
+            1 => currency, 2 => cards, 4 => uniques, _ => 0,
+        }));
+        long total = rows.Sum(Weight);
+        if (total == 0) return null;
+        long pick = rng.NextInt64(total);
+        foreach (var row in rows) if ((pick -= Weight(row)) < 0) return row;
+        return null;
+    }
+
     public static Item? CreateInscribedReward(Player p, byte level, Random rng)
     {
         var items = ItemsFor(p);
@@ -146,7 +179,7 @@ public sealed partial class UltimatumModule
         var rows = ClientTables.Table("UltimatumItemisedRewards").Where(r => !r.Text("Id")!.StartsWith("HardMode", StringComparison.Ordinal)
             && r.Int("RewardType") is >= 1 and <= 4).ToArray();
         if (rows.Length == 0 || UltimatumTables.PickEncounter(rng, _ => 0) is not { } encounter) return null;
-        var row = rows[rng.Next(rows.Length)];
+        if (PickInscribedReward(rows, Stats(p), rng) is not { } row) return null;
         uint sacrifice = uint.MaxValue, result = uint.MaxValue;
         int rewardType = row.Int("RewardType");
         if (rewardType == 2)
@@ -166,7 +199,7 @@ public sealed partial class UltimatumModule
         var modifiers = new List<ushort>();
         for (int i = 0; i < Math.Clamp(level / 15, 1, 6); i++)
         {
-            var offered = UltimatumTables.Offers(modifiers, rng.Next(), i, encounter.Row, faridun: true);
+            var offered = UltimatumTables.Offers(modifiers, rng.Next(), i, encounter.Row, new(Faridun: true));
             if (offered.Count == 0) break;
             ushort selected = offered[rng.Next(offered.Count)];
             if (UltimatumTables.Find(selected)?.Previous is int previous)

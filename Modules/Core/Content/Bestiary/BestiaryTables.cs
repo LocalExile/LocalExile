@@ -200,7 +200,11 @@ public static partial class BestiaryTables
     public static RedKind DrawRed(IReadOnlyList<RedKind> pool, Random rng, IReadOnlyDictionary<uint, int>? stats)
     {
         if (stats is null) return pool[rng.Next(pool.Count)];
-        long Weight(RedKind kind) => Math.Max(0, 100L + stats.GetValueOrDefault(kind.Family switch
+        // The client has no encounter weights. Natural Selection gives each Bestiary group equal
+        // weight before applying family bonuses, favouring the less represented groups [ESTIMATE].
+        bool natural = stats.GetValueOrDefault(Stat.MapRareBeastsMoreCommon) > 0;
+        long Weight(RedKind kind) => (natural && CaptureOf(kind.Row) is { } capture
+            ? 1000 / groupSizes.GetValueOrDefault(capture.Group, 1) : 1) * Math.Max(0, 100L + stats.GetValueOrDefault(kind.Family switch
         {
             "SeaCreatures" => Stat.MapRedBeastFromDeepChancePlusPct,
             "Mammals" => Stat.MapRedBeastFromWildsChancePlusPct,

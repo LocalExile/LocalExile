@@ -62,7 +62,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     Full `DelvePlugin` terrain generation (all 10 biomes, cross-biome seams, chamber/boss sub-areas, obstructions,
     DarkChest corridors, drill shafts, outer end-caps, and `FirstMineTerrain`) and 10-biome rail extraction are ported
     and checked on sampled 3.29.3d layouts.
-  - Heist (80): the contract and blueprint areas; the layout comes from the heist plan.
+  - Regular Heist contracts (brackets 7–9) generate single wings. The 3.29.3d captures cover all 27
+    bracket/biome combinations and 49 job/biome pairs. Remaining checks include failed placements on rare
+    seeds, quest contracts and multi-wing Grand Heists. See [Heist planning](../docs/protocol/21-hideouts.md#heist-planning-rogue-state-planningnpcs-and-alert-hud).
     For the rewards, world.db's `heist_curio_rewards` holds what a Grand Heist curio display offered over 29,287
     recorded curios (169 rewards with their counts); nothing reads it yet.
   - Synthesis (24): the memories (`Synthesis_Main*`, `Synthesis_Single*`).

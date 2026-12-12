@@ -2,7 +2,7 @@ using GameServer.Core.Protocol.Login;
 
 namespace GameServer.Core.Protocol.Instance;
 
-/// <summary>Ultimatum's native messages. The module supplies the trial, choices and progress; this class only frames them.</summary>
+/// <summary>Ultimatum's native messages. The module supplies the trial, choices and rewards; this class only frames them.</summary>
 public static class InstanceUltimatum
 {
     public const byte RulesetRow = 114;
@@ -22,15 +22,18 @@ public static class InstanceUltimatum
     /// <summary>C→S 0x16a (0x1406acc80): the native Take Rewards button, with no payload.</summary>
     public static bool IsWithdraw(ReadOnlySpan<byte> message) => message.Length == 2 && message[0] == 1 && message[1] == 0x6a;
 
-    /// <summary>S→C 0x16d (0x141f98f90): two big-endian progress counters; 0xffffffff suppresses the first counter.</summary>
+    /// <summary>S→C 0x16d (0x141f98f90). The legacy Progress API takes two big-endian inventory IDs.
+    /// The first is the next reward (0x140693cf0), the second the bank (0x140695140), both in manager 1.
+    /// Use 0xffffffff for an absent inventory. The first ID enables selection at 0x1406a1e50.</summary>
     public static byte[] Progress(uint current, uint target) =>
         new LoginWriter().U16(ProgressId).U32(current).U32(target).ToArray();
 
     /// <summary>S→C 0x16e (0x140e27920): UltimatumEncounters row, not its HASH16.</summary>
     public static byte[] Encounter(byte row) => new LoginWriter().U16(EncounterId).U8(row).ToArray();
 
-    /// <summary>S→C 0x16f (0x1421b5c70, reader 0x1421b5d90). The five flag bytes retain native field order:
-    /// +0x4c, +0x4d, +0x4e, +0x50, +0x4f. The two modifier vectors have big-endian u16 counts and raw little-endian
+    /// <summary>S→C 0x16f (0x1421b5c70, reader 0x1421b5d90). The five bytes are player count,
+    /// zero-based round, round limit, Trialmaster override (0x140694460) and selected index (255 for none).
+    /// Historical parameter names are retained for named callers. The two modifier vectors have big-endian u16 counts and raw little-endian
     /// UltimatumModifiers row indices (0x1421bfb90), unlike ordinary network u16 vectors. The receiver's
     /// 0x14232db30 bounds-checks each index and multiplies it by the 0xee-byte row size; HASH16 is not a wire key here.</summary>
     public static byte[] Choices(uint stage, float remainingSeconds, byte round, byte firstFlag, byte secondFlag,
@@ -50,8 +53,8 @@ public static class InstanceUltimatum
         foreach (ushort value in values) writer.U8((byte)value).U8((byte)(value >> 8));
     }
 
-    /// <summary>Ruleset 114 sub 0 (0x141760b30): the reward preview inventory id, little-endian. The client resolves it
-    /// in manager 1 (+0xca10), through 0x141761151 / 0x141d65830.</summary>
+    /// <summary>Ruleset 114 sub 0 (0x141760b30): separate little-endian item inventory ID (+0x174).
+    /// Manager 1 resolves it at 0x141761151. The decision panel uses 0x16d.</summary>
     public static byte[] RewardInventory(uint inventory) =>
         InstanceRulesets.Data(RulesetRow, new BlobWriter().U8(0).U32(inventory).ToArray());
 
@@ -63,13 +66,15 @@ public static class InstanceUltimatum
         return InstanceRulesets.Data(RulesetRow, w.ToArray());
     }
 
-    /// <summary>S→C 0x170 (0x1421a6f10): u8 count and raw 8-byte records, u32 LE voter id, u8 choice, three padding bytes.</summary>
-    public static byte[] Votes(IReadOnlyList<(uint Player, byte Choice)> votes)
+    /// <summary>S→C 0x170 (0x1421a6f10): u8 count and raw 8-byte records, u32 LE offer index, u8 confirmed,
+    /// three padding bytes. 0x140697900 tallies selections and confirmations by index. The offer count itself
+    /// represents withdrawal (0x1406acc80, 0x1417608b0).</summary>
+    public static byte[] Votes(IReadOnlyList<(uint Index, byte Confirmed)> votes)
     {
         if (votes.Count > byte.MaxValue) throw new ArgumentOutOfRangeException(nameof(votes));
         var w = new LoginWriter().U16(0x170).U8((byte)votes.Count);
         foreach (var vote in votes)
-            w.Bytes(new BlobWriter().U32(vote.Player).U8(vote.Choice).U8(0).U8(0).U8(0).ToArray());
+            w.Bytes(new BlobWriter().U32(vote.Index).U8(vote.Confirmed).U8(0).U8(0).U8(0).ToArray());
         return w.ToArray();
     }
 }

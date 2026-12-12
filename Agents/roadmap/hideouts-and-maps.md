@@ -35,6 +35,11 @@ bench.
   Generic `MapKeyTierN` items, `MapKeys.dat` tiers, Atlas saved progress (`0x01a3`/`0x01a4`), 4-slot Voidstones, Maven
   witnessing/Crucible, Eldritch influence/Altars/28-map trackers, Zana/Eagon Memory Tears, Astrolabes/Shaped Regions,
   Memory Vaults, 3.29 Atlas Anomalies, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
+- **Open (Atlas passives)** Calibrate Abyss pit odds, Natural Selection and contract weights against recorded runs.
+  Check unique side area outcomes from Chance Orbs and the timing of Doomed Spirits in client recordings.
+  Calibrate guard sulphite, Doomed Spirits outcomes, Mortal fragments and improved Offering weights.
+  Heist job tier eligibility comes from `HeistJobsExperiencePerLevel.MinLevel`. Relative weights remain estimates.
+  Verify dagger Ruin stacks per clone strike and guard family odds in recorded trials. Kurgal packs still lead to one of the two supported Depths arenas.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
 - **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick, rewards for the
   content anomalies; Mansion (HeistMansion9) and the Caravan Syndicate Hideout need server-generated areas. The rest of
