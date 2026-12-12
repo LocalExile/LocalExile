@@ -715,7 +715,6 @@ public static partial class Game
             if (projectileSkill) types.Add(2);
             var supportStats = golem.Own.Select(p => (Id: p.Key, p.Value))
                 .Where(p => multistrike || p.Id != Stat.SupportMultipleAttackDamagePlusPctFinal).ToArray();
-            bool onlyCold = GolemStat(playerStats, Stat.MinionDealNoNonColdDamage) != 0;
             bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
             (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited)
             {

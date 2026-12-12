@@ -43,6 +43,9 @@ public static partial class Game
     {
         var active = StrongestArcaneSurge(surge.Instances, now);
         var area = surge.Area;
+        if (surge.Shown.CastSpeed != active.CastSpeed && ally is TotemState.Totem proxy
+            && surge.TotemOwner is { } caster && caster.Area == area)
+            RefreshTotemProxySpeed(caster, proxy, now);
         if (active.Until <= now)
         {
             surge.Expiry?.Cancel();

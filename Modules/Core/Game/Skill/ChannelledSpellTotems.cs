@@ -180,7 +180,7 @@ public static partial class Game
 
     static void TickFlameblastTotem(Player player, TotemState.Totem totem, double range, double now, WorldRecordBuilder bytes)
     {
-        if (TotemCastSeconds(player, totem.SkillId) is not double interval) return;
+        if (TotemCastSeconds(player, totem, now) is not double interval) return;
         var spell = SupportedSkill(player, totem.SkillId);
         var stats = spell.Stats;
         var target = PickSpellTotemTarget(player, totem, range, now, preferSight: true);

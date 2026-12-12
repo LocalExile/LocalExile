@@ -41,17 +41,17 @@ public static partial class Game
             || local?.GetValueOrDefault(Stat.LocalEnergyShieldRegenerationPerMinutePctIfCritRecently) > 0)
             ? (hand == AttackHand.Off ? ActiveOffHand(player) : ActiveMainHand(player))?.Item : null;
 
-    static void RecordWeaponContactLocked(Player player, double now, Item? source, bool critical, Item? second = null)
+    static void RecordWeaponContactLocked(Player player, double now, Item? source, bool critical, Item? second = null, bool secondCritical = false)
     {
         player.RecentEvents.Record(StatConditions.HitEnemyWithWeapon, now);
-        if (source is not null) Record(source);
-        if (second is not null && !ReferenceEquals(source, second)) Record(second);
+        if (source is not null) Record(source, critical);
+        if (second is not null && !ReferenceEquals(source, second)) Record(second, secondCritical);
 
-        void Record(Item weapon)
+        void Record(Item weapon, bool confirmed)
         {
             var contact = SkeletonWeaponHits.GetOrCreateValue(player).GetValue(weapon, static _ => new());
             contact.At = now;
-            if (!critical || player.PlayerLife == 0 || ItemModStats.LocalValue(weapon, ItemsFor(player).Mods,
+            if (!confirmed || player.PlayerLife == 0 || ItemModStats.LocalValue(weapon, ItemsFor(player).Mods,
                 Stat.LocalEnergyShieldRegenerationPerMinutePctIfCritRecently) <= 0) return;
             contact.CriticalAt = now;
             contact.CriticalEpoch = player.IncomingHitEpoch;

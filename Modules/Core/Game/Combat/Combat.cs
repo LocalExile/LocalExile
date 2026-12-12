@@ -2399,7 +2399,7 @@ public static partial class Game
 
     static Action PrepareTriggeredWintryBlast(Player player, ProjectileSession session, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, uint targetId,
-        (int X, int Y) aim, Func<bool> current)
+        (int X, int Y) aim, Func<bool> current, SpawnedMonster? brandedTarget)
     {
         var critical = CaptureSkillCriticalRoll(player, skillId);
         var sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem, triggered: true);
@@ -2419,8 +2419,8 @@ public static partial class Game
             if (landing != origin) await Hit(landing);
         });
 
-        Task Hit((int X, int Y) centre) => AreaSkillHit(player, skillId, gem, centre, centre,
-            immediate: true, sacrifice: sacrifice, criticalRoll: critical, triggeredCurrent: Current);
+        Task Hit((int X, int Y) centre) => AreaSkillHitForUse(null, player, skillId, gem, centre, centre,
+            immediate: true, sacrifice: sacrifice, criticalRoll: critical, triggeredCurrent: Current, brandedTarget: brandedTarget);
     }
 
     // Aura skills toggle: the first cast reserves their mana and puts their buff on the player, the next cast turns them

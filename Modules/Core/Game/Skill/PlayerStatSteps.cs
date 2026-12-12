@@ -696,14 +696,7 @@ public static partial class Game
                 SuppressionChance = spellDefences.Suppression,
             }, StatSnapshotStage.Critical);
         });
-        Step(PlayerStatStep.LeechingDefences, (player, stats, _) =>
-        {
-            WithLeechingDefences(stats);
-            int leech = GetIn(stats, Stat.LifeLeechFromSpellDamagePermyriadIfShieldHas30PctBlockChance);
-            if (leech > 0 && ActiveOffHand(player) is { Type.Class: "Shield" } shield
-                && ItemModStats.ShieldBlock(ItemsFor(player), shield.Item, shield.Type) >= 30)
-                AddTo(stats, Stat.BaseLifeLeechFromSpellDamagePermyriad, leech);
-        });
+        Step(PlayerStatStep.LeechingDefences, (player, stats, _) => WithLeechingDefences(stats));
         Step(PlayerStatStep.AuraRestriction, (player, stats, _) => stats[OwnAuraRestriction.Disabled] = OwnAuraRestrictionValue(player));
         Step(PlayerStatStep.AlwaysHit, (_, stats, _) =>
         {

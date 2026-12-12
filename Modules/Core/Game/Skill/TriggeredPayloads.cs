@@ -55,6 +55,8 @@ public static partial class Game
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
         if (skill.Name is null || !TriggerPayloadAvailable(player, gem)) return null;
         string? selfBuff = SkillsFor(player).EffectId(gem.Effect);
+        // Travel cannot land for a dead caster. Reject before wrapping a triggerbot or paying for the release.
+        if (allowDead && selfBuff == "FrostblinkAltX") return null;
         bool focus = FocusTriggerSupport(gem) is not null;
         if (focus || damageTaken && DamageTakenSelfBuff(selfBuff))
         {
@@ -105,7 +107,7 @@ public static partial class Game
             return () => ScheduleLightningWarp(player, skill, aim, current,
                 CaptureSkillCriticalRoll(player, id), triggered: true);
         if (SkillsFor(player).EffectId(gem.Effect) == "FrostblinkAltX")
-            return PrepareTriggeredWintryBlast(player, session, id, skill, preferredTarget, aim, current);
+            return PrepareTriggeredWintryBlast(player, session, id, skill, preferredTarget, aim, current, brandedTarget);
         if (SkillsFor(player).EffectId(gem.Effect) == AmbushEffect)
             return PrepareTriggeredAmbush(player, session, gem, id, preferredTarget, aim, current);
         if (SkillsFor(player).EffectId(gem.Effect) is MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect)

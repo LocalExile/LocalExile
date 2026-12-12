@@ -1365,9 +1365,7 @@ public static partial class Game
                 chance = CriticalChanceOn(Player, contact.Target.Id, shot.CriticalChance, shot.VsBlindedCriticalChance,
                     shot.VsGroundCriticalChance, applyTargetStateFactors: false);
             chance = TargetStateCriticalChance(Player, target, chance, player, shot.SkillStats, shot.Spell, includeFullLifeIncrease: true,
-                at: at, targetId: contact.Target.Id, melee: false,
-                extraIncreased: MasteryMechanics.ArrowDistanceCriticalIncrease(
-                    contact.Projectile.Distance, player, shot.SkillStats, shot.Spell, !shot.Spell && shot.WeaponClass == "Bow"));
+                at: at, targetId: contact.Target.Id, melee: false);
             if (player.GetValueOrDefault(Stat.PiercingProjectilesCriticalStrikeChancePlusPct) is int pierceCrit and not 0
                 && !contact.Projectile.Profile.CannotPierce && !contact.Projectile.Profile.StopOnEnemy
                 // Only a target this contact pierces: an earlier pierce does not make the next target a pierced one.

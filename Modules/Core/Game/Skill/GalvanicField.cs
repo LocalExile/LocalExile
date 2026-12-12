@@ -19,7 +19,7 @@ public static partial class Game
             Action<(int X, int Y), int, uint, double> Hit);
 
         sealed class GalvanicSphere(GalvanicCharge charge, SpawnedMonster anchor, (int X, int Y) at,
-            long until, long interval, long retarget, int radius, int chains, double damage)
+            long until, long interval, long retarget, int radius, int chains, int chainRadius, double damage)
         {
             public GalvanicCharge Charge { get; } = charge;
             public SpawnedMonster Anchor { get; } = anchor;
@@ -29,6 +29,7 @@ public static partial class Game
             public long Retarget { get; } = retarget;
             public int Radius { get; } = radius;
             public int Chains { get; } = chains;
+            public int ChainRadius { get; } = chainRadius;
             public double Damage { get; } = damage;
             public uint Visual;
             public uint Parent;
@@ -92,11 +93,10 @@ public static partial class Game
             int baseRadius = GalvanicBaseRadius + (int)(magnitude / 10) * Own(Stat.GalvanicFieldRadiusPlusPer10PctIncreasedDamageTakenFromShock);
             int radius = SkillRadius(Player, baseRadius, charge.Source.Stats, spell: true, effect, stats);
             double damage = 1 + (int)(magnitude / 5) * Own(Stat.GalvanicFieldDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShock) / 100d;
-            int chains = Math.Clamp(Own(Stat.NumberOfChains) + stats.GetValueOrDefault(Stat.NumberOfChains)
-                + Own(Stat.GalvanicFieldNumberOfChains), 0, 256);
+            var (chains, chainRadius) = SpellChains(charge.Source.Stats, stats, radius, Own(Stat.GalvanicFieldNumberOfChains));
             long at = Math.Max(Runtime.Now, ProjectileRuntime.Time(now));
             var field = new GalvanicSphere(charge, monster, monster.Walk.Position(now), at + ProjectileRuntime.Time(duration),
-                interval, retarget, radius, chains, damage);
+                interval, retarget, radius, chains, chainRadius, damage);
             galvanicSphere = field;
             PresentGalvanicSphere(field, monster.Dead ? 0 : monster.ObjectId);
             uint surge = Player.TakeObjectId();
@@ -135,17 +135,19 @@ public static partial class Game
             uint from = field.Visual;
             for (int remaining = field.Chains; remaining >= 0; remaining--)
             {
+                int reach = remaining == field.Chains ? field.Radius : field.ChainRadius;
+                if (reach <= 0) break;
                 uint target = 0;
                 (int X, int Y) position = default;
                 double best = double.PositiveInfinity;
-                foreach (var (id, monster) in Player.Area.MonstersNear(origin, field.Radius))
+                foreach (var (id, monster) in Player.Area.MonstersNear(origin, reach))
                 {
                     if (at < field.TargetReady.GetValueOrDefault(id)
                         || monster is not { Hostile: true, Life: > 0, Dead: false, WorldHidden: false, Invulnerable: false }
                         || ArenaHazards.Untargetable(Player, monster)) continue;
                     var cell = monster.Walk.Position(now);
                     double distance = Dist(origin, cell);
-                    if (distance >= best || distance > field.Radius) continue;
+                    if (distance >= best || distance > reach) continue;
                     target = id;
                     position = cell;
                     best = distance;
@@ -155,7 +157,7 @@ public static partial class Game
                 GalvanicBeam(origin, from, position, target);
                 if (ServerTrace.Projectiles)
                     Console.WriteLine($"[galvanic-beam] target={target:x} at={now:F3} centre={field.At.X},{field.At.Y}");
-                field.Charge.Hit(origin, field.Radius, target, field.Damage);
+                field.Charge.Hit(origin, reach, target, field.Damage);
                 origin = position;
                 from = target;
             }

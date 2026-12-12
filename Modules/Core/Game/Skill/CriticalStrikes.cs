@@ -174,11 +174,11 @@ public static partial class Game
     // Dual-wield attacks that hit with both weapons at once (Dual Strike, Viper Strike, Cleave, etc.) roll and confirm
     // critical strikes independently per hand; the combined hit is a critical strike if either hand crits.
     internal static bool RollDualWieldBothHandsCriticalStrike(Player player, int mainChance, int offChance,
-        out bool twice, IReadOnlyDictionary<uint, int>? own = null, int mainHitChance = 100, int offHitChance = 100,
+        out (bool Main, bool Off) confirmed, IReadOnlyDictionary<uint, int>? own = null, int mainHitChance = 100, int offHitChance = 100,
         SkillCriticalRoll? skillRoll = null, IReadOnlyDictionary<uint, int>? playerStats = null,
         bool forced = false, Random? random = null)
     {
-        twice = false;
+        confirmed = default;
         playerStats ??= CharacterPlayerStats(player);
         if (CriticalProhibitedBy(playerStats, attack: true, own)) return false;
         bool always = forced || skillRoll?.Forced == true || AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0);
@@ -186,11 +186,11 @@ public static partial class Game
         int luck = skillRoll is null ? CriticalExtraRollsFor(player, playerStats, own) : 0;
         bool mainCrit = always || mainChance > 0
             && (skillRoll?.Check(mainChance, random) ?? CriticalStrikePolicy.Roll(mainChance, random, luck));
-        if (mainCrit && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(mainHitChance, player.AttackAccuracyRandom))
-            return true;
+        confirmed.Main = mainCrit && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(mainHitChance, player.AttackAccuracyRandom);
         bool offCrit = always || offChance > 0
             && (skillRoll?.CheckSecond(offChance, random) ?? CriticalStrikePolicy.Roll(offChance, random, luck));
-        return offCrit && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(offHitChance, player.AttackAccuracyRandom);
+        confirmed.Off = offCrit && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(offHitChance, player.AttackAccuracyRandom);
+        return confirmed.Main || confirmed.Off;
     }
 
     static bool BifurcatesSpellCritical(IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? own) =>

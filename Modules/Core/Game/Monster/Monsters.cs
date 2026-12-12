@@ -3447,6 +3447,7 @@ public static partial class Game
         if ((use ?? m.Attack) is not { } a) return;
         MonsterHitOutcome? outcome = null;
         (int X, int Y) contact = default;
+        int release = 0;
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             // Entry protection: the player standing protected on the arrival cell takes no hit.
@@ -3466,16 +3467,17 @@ public static partial class Game
             if (hammerAim is { } centre && a.Effect is int hammer && !IsYorishiIcePrison(m, a))
                 SpawnVaalGlacialHammerRing(player, id, m, hammer, centre);
             contact = player.Walk.Position(now);
+            if (a.Effect == PietyArcEffect) release = unchecked(action - m.RecipientDeathInvalidations);
             outcome = CommitMonsterHitLocked(player, id, m, a, now, contact, m.Walk.Position(now), checkRange: true, sequence: sequence);
             return outcome?.HitPacket;
         }, ServerTrace.Combat ? $"0x01af monster 0x{id:x} hit on the player (kind 3, sequence 0x{sequence:x4})" : null)) return;
         if (outcome is null) return;
         await PresentMonsterHit(player, id, outcome);
         MapEssences.MiseryOnAttack(player, m, player);
-        if (a.Effect == PietyArcEffect) await ChainPietyArc(player, id, m, action, sequence, a, contact);
+        if (a.Effect == PietyArcEffect) await ChainPietyArc(player, id, m, release, sequence, a, contact);
     }
 
-    static async Task ChainPietyArc(Player first, uint id, SpawnedMonster monster, int action, ushort sequence,
+    static async Task ChainPietyArc(Player first, uint id, SpawnedMonster monster, int release, ushort sequence,
         MonsterAttack attack, (int X, int Y) from)
     {
         if (first.Instance is not { } instance) return;
@@ -3488,8 +3490,11 @@ public static partial class Game
         if (chains <= 0 || range <= 0) return;
 
         var visited = new HashSet<uint> { first.Id };
+        // Damage settlement and the death notification can both retire the recipient's queued hits.
+        // Only those bumps are transparent to this release. Flinch, stage and newer orders still cancel it.
+        int ActionForRelease() => unchecked(release + monster.RecipientDeathInvalidations);
         bool Eligible(Player peer) => !peer.Paused && ReferenceEquals(peer.Instance, instance)
-            && !InGracePeriod(peer) && MonsterActionCurrent(peer, id, monster, action);
+            && !InGracePeriod(peer) && MonsterActionCurrent(peer, id, monster, ActionForRelease());
         bool InReach(Player peer, (int X, int Y) at) => Dist(from, at) <= range
             && (peer.Layout.Sight is not { } sight || !GameServer.Core.World.ClientPathfinder.LineBelow(from, at, sight, 1));
 
@@ -3505,7 +3510,7 @@ public static partial class Game
             visited.Add(next.Id);
             MonsterHitOutcome? chained = null;
             bool selected = false;
-            await SendMonsterAction(next, id, monster, action, () =>
+            await SendMonsterAction(next, id, monster, ActionForRelease(), () =>
             {
                 if (!Eligible(next)) return null;
                 double now = Math.Max(ProjectileWorldTime(next), AreaTime(next));

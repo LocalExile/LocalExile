@@ -209,7 +209,7 @@ public static partial class Game
     static void TickIncinerateTotem(Player player, TotemState.Totem totem, double range, double now, WorldRecordBuilder bytes)
     {
         if (TotemChannels.TryGetValue(totem, out var existing) && existing.PendingRelease) return;
-        if (TotemCastSeconds(player, totem.SkillId) is not double interval) return;
+        if (TotemCastSeconds(player, totem, now) is not double interval) return;
         var spell = SupportedSkill(player, totem.SkillId);
         var own = spell.Stats;
         var caster = TotemCasterStats(CharacterPlayerStats(player));

@@ -58,8 +58,22 @@ public static partial class Game
     internal sealed record AnimatedSource(uint Id, WorldItemObject? Ground, Dictionary<byte, Item> Equipment,
         AnimatedGuardianGear? GuardianGear = null, BladefallTrarthusState? BladeSource = null, (int X, int Y)? BladeAt = null);
 
-    sealed record GuardianItemDefences(ItemCatalog Catalog, int Armour, int Evasion, int EnergyShield);
+    sealed record GuardianItemDefences(ItemCatalog Catalog, IReadOnlyDictionary<uint, int> Sources,
+        int Armour, int Evasion, int EnergyShield);
     static readonly RuleTable<Item, GuardianItemDefences> GuardianDefenceValues = new();
+
+    static GuardianItemDefences GuardianDefences(Item item, ItemCatalog catalog)
+    {
+        // LocalReadOnly replaces the snapshot on a mod revision, extra provider change or league switch.
+        var sources = ItemModStats.LocalReadOnly(item, catalog.Mods);
+        if (GuardianDefenceValues.TryGetValue(item, out var values) && ReferenceEquals(values.Catalog, catalog)
+            && ReferenceEquals(values.Sources, sources)) return values;
+        var local = catalog.ByHash(item.TypeHash) is { } type && catalog.Defences(type) is { } basis
+            ? ItemDefences.Calculate(item, basis, catalog.Mods) : default;
+        values = new(catalog, sources, local.Armour, local.Evasion, local.EnergyShield);
+        GuardianDefenceValues.AddOrUpdate(item, values);
+        return values;
+    }
 
     static (int Armour, int Evasion, int EnergyShield) SharedGuardianDefences(Player player, GolemState.Golem weapon,
         IReadOnlyDictionary<uint, int> playerStats)
@@ -76,13 +90,7 @@ public static partial class Game
         long armour = 0, evasion = 0, shield = 0;
         foreach (var item in guardian.Equipment.Values)
         {
-            if (!GuardianDefenceValues.TryGetValue(item, out var values) || !ReferenceEquals(values.Catalog, catalog))
-            {
-                var local = catalog.ByHash(item.TypeHash) is { } type && catalog.Defences(type) is { } basis
-                    ? ItemDefences.Calculate(item, basis, catalog.Mods) : default;
-                values = new(catalog, local.Armour, local.Evasion, local.EnergyShield);
-                GuardianDefenceValues.AddOrUpdate(item, values);
-            }
+            var values = GuardianDefences(item, catalog);
             armour += values.Armour;
             evasion += values.Evasion;
             shield += values.EnergyShield;

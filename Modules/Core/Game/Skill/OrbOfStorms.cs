@@ -169,14 +169,13 @@ public static partial class Game
             if (stormOrbs.TryGetValue(caster, out var previous)) RemoveStormOrb(previous);
             bool squalls = SkillsFor(Player).EffectId(effect) == "OrbOfStormsAltX";
             int radius = SkillRadius(Player, own, spell: true, effect);
-            int splitRadius = SkillRadius(Player, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), own, spell: true, effect);
+            var stats = PlayerStatValues(Player);
+            int splitRadius = SkillRadius(Player, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), own, spell: true, effect, stats);
             int splits = Math.Max(0, Own(Stat.ProjectileNumberToSplit));
-            int chains = (int)Math.Clamp((long)Own(Stat.NumberOfChains) + PlayerStat(Player, Stat.NumberOfChains), 0, 256);
-            int chainRadius = chains == 0 ? 0 : (int)Math.Clamp(Math.Round(splitRadius * Math.Max(0,
-                1 + ((double)Own(Stat.ChainingRangePlusPct) + PlayerStat(Player, Stat.ChainingRangePlusPct)) / 100)), 0, int.MaxValue);
+            var (chains, chainRadius) = SpellChains(own, stats, splitRadius);
             int channelMs = Own(Stat.OrbOfStormsBaseChannellingBoltFrequencyMs);
             double rate = 1 + (Own(Stat.OrbOfStormStrikeRateWhileChannellingPlusPct)
-                + (double)PlayerStat(Player, Stat.OrbOfStormStrikeRateWhileChannellingPlusPct)) / 100;
+                + (double)stats.GetValueOrDefault(Stat.OrbOfStormStrikeRateWhileChannellingPlusPct)) / 100;
             long channelInterval = channelMs <= 0 ? 0
                 : ProjectileRuntime.Time(Math.Max(TickSeconds, channelMs / (1000 * Math.Max(.01, rate))));
             uint id = Player.TakeObjectId();
