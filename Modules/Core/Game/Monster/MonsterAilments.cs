@@ -492,7 +492,7 @@ public static partial class Game
             m.IntimidatedUntil = double.PositiveInfinity;
             m.PresentationChanged?.Invoke();
         }
-        if (playerStats(Stat.NearbyEnemiesChilledOnBlock) != 0)
+        if (!ItemEffectRules.Enabled && playerStats(Stat.NearbyEnemiesChilledOnBlock) != 0)
             foreach (var target in BlockAilmentTargets(player, now, Slayer.NearbyRadius))
                 InflictedLocked(player, target, target.Ailments.WithoutDamage(Kind.Chill, 2, now, playerStats,
                     name => target.Effects[name], area));

@@ -165,7 +165,10 @@ public static partial class Game
             foreach (var enemy in enemies)
             {
                 string hex = HexNamed(curseName, rng);
-                CurseOnHitLocked(fire.Conn, enemy.Monster, hex, level, stats, now, refresh, unlimited);
+                if (taken is ChargeEvent.Block && hex == "Flammability")
+                    ApplyItemCurseLocked(fire.Conn, enemy.Monster, hex, level, now, stats, unlimited, addedEffect: 20);
+                else
+                    CurseOnHitLocked(fire.Conn, enemy.Monster, hex, level, stats, now, refresh, unlimited);
             }
         }, (parameter, word) => parameter switch
         {
