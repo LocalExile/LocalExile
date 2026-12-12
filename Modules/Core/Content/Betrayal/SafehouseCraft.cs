@@ -8,7 +8,7 @@ namespace GameServer.Modules.Betrayal;
 public sealed partial class BetrayalEncounter
 {
     internal const ushort CraftId = 0x0259;
-    const byte CraftSlot = Unveiling.Slot;
+    const byte CraftSlot = PlayerInventories.CraftingBench;
     const string CraftWindow = "Betrayal.craft.";
 
     internal sealed record Recipe(int Row, string Action, int Rolls, string? Kind);
@@ -37,7 +37,7 @@ public sealed partial class BetrayalEncounter
     }
 
     // 0x142169dd0 kind 0x23 -> 0x140391ac0 (object, inventory id, BYOCrafting row).
-    // 0x140391eb0 binds the supplied inventory to a 2x4 grid. Reuse Jun's single-item slot.
+    // 0x140391eb0 binds the supplied inventory to a 2x4 grid. Use the general bench slot so non-veiled items can be inserted.
     internal static async Task<bool> OpenCraft(Player player, BetrayalRun run)
     {
         if (CraftFor(run.Plan.Member, LeagueFor(player).HardMode) is not { } craft) return false;
