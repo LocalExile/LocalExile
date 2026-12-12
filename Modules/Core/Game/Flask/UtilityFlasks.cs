@@ -92,6 +92,9 @@ public static partial class Game
                 foreach (var minion in FlaskMinions(player, raisedOnly: true))
                     ApplyMinionUtilityFlaskLocked(player, minion, flask, type, utility, local, Get, now);
             FlaskToLinkedTargetsLocked(player, flask.Item, local, utility, Get);
+            if (type.Id == "Metadata/Items/Flasks/FlaskUtility6"
+                && Get(Stat.QuicksilverFlasksApplyToNearbyAllies) != 0)
+                ShareQuicksilverFlaskLocked(player, flask, type, utility, local, Get, now);
             QueueMapFlaskMeteor(player, now);
             TriggerTauntingContraptionOnFlaskUseLocked(player, now);
             if (local.GetValueOrDefault(Stat.LocalFlaskInflictFireColdLightningExposureOnNearbyEnemiesOnUse) != 0)
@@ -475,6 +478,26 @@ public static partial class Game
         active.PeriodicThrough = clock.Through = last + elapsed;
         int count = ActorScale.Saturate((long)elapsed * active.LocalStats!.GetValueOrDefault(stat));
         ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Endurance, count, "utility flask periodic effect"));
+    }
+
+    static void ShareQuicksilverFlaskLocked(Player player, InventoryItem flask, ItemCatalog.BaseType type,
+        UtilityFlasks.Utility utility, IReadOnlyDictionary<uint, int> local, Func<uint, int> character, double now)
+    {
+        var origin = player.Walk.Position(now);
+        var (stats, seconds) = ItemUtilityFlaskFor(utility, flask.Item, local,
+            key => key is Stat.FlaskEffectPlusPct or Stat.MagicUtilityFlaskEffectPlusPct ? 0 : character(key),
+            finalMultiplier: MapFlaskEffectMultiplier(player));
+        foreach (var ally in AreaPlayers(player))
+        {
+            if (ally != player && (!LinkPeerPresent(player, ally) || ally.PlayerLife == 0)) continue;
+            if (ally != player && Dist(ally.Walk.Position(now), origin) <= AuraCatalog.BaseRadius
+                && PlayerStat(ally, Stat.CannotBeAffectedByFlasks) == 0)
+                ApplyLinkedPeerFlaskLocked(player, ally, utility, stats, seconds, now);
+            foreach (var minion in FlaskMinions(ally, raisedOnly: false))
+                if (Dist(minion.Monster.Walk.Position(now), origin) <= AuraCatalog.BaseRadius
+                    && minion.Monster.Effects[Stat.CannotBeAffectedByFlasks] == 0)
+                    ApplyMinionUtilityFlaskLocked(ally, minion, flask, type, utility, local, character, now);
+        }
     }
 
     static bool IsProtectedMagicUtilityEffect(UtilityFlasks.Active effect, IReadOnlyList<InventoryItem> bar, ItemCatalog catalog)
