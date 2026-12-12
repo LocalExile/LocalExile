@@ -42,6 +42,10 @@ static class TempleRewards
                 && QuestObjectTypes.Find(parent) is { } chest && QuestObject.CanSerialize(chest.Components)
                 && row.Texts("AOFiles").FirstOrDefault() is { } model)
                 Bomb = chest with { Type = BombChest, Model = model };
+        // Some native strongboxes inherit from Chest. Never fall back to an
+        // unguarded cache if the shared strongbox catalog cannot create one.
+        var strongboxes = ClientTables.TableOrEmpty("Strongboxes")
+            .Select(row => row.IntOrNull("ChestsKey")).OfType<int>().ToHashSet();
         var choices = new Dictionary<int, Choice>();
         foreach (var row in ClientTables.TableOrEmpty("IncursionChests"))
         {
@@ -49,13 +53,18 @@ static class TempleRewards
             var choice = new Choice(row.Int("MinLevel"), row.Int("MaxLevel"), row.Int("Weight"));
             if (row.IntOrNull("UniqueChestsKey") is int key && ClientTables.Table("UniqueChests").Row(key)?.TextOrNull("Id") is { } unique)
             {
-                choices[row.Index] = choice with { Unique = unique };
+                if (StrongboxCatalog.FindUnique(unique) is { } box)
+                    choices[row.Index] = choice with { Unique = box.Id };
                 continue;
             }
             if (row.IntOrNull("ChestsKey") is not int index || chests.Row(index)?.TextOrNull("Id") is not { } type) continue;
-            if (type.StartsWith("Metadata/Chests/StrongBoxes/", StringComparison.Ordinal))
-                choices[row.Index] = choice with { Box = type };
-            else if (chests[index].TextOrNull("InheritsFrom") is { } parent
+            if (strongboxes.Contains(index))
+            {
+                if (StrongboxCatalog.Find(type) is { } box)
+                    choices[row.Index] = choice with { Box = box.Id };
+                continue;
+            }
+            if (chests[index].TextOrNull("InheritsFrom") is { } parent
                 && QuestObjectTypes.Find(parent) is { } info && QuestObject.CanSerialize(info.Components)
                 && chests[index].Texts("AOFiles").FirstOrDefault() is { } model)
                 choices[row.Index] = choice with { Chest = info with { Type = type, Model = model } };
