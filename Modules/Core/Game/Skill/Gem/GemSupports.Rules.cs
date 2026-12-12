@@ -1761,6 +1761,7 @@ public static partial class Game
         var conversion = DamageStats.Conversion(stats, Stats, secondary ? null : attack);
         if (attackWeapon is not null && !secondary)
             SupportedAttackDamage.WithWeaponGains(conversion, attackWeapon, Get);
+        bool meleeWeaponHit = attack && types.Contains(19) && !projectile && !SkillsFor(player).RequiresShield(gem.Effect);
         int burningWeaponModifier = attackWeapon is not null && !secondary && types.Contains(19) && !projectile
             && !totem && !placed.Trap && !placed.Mine && !skills.RequiresShield(gem.Effect)
             ? BurningWeaponMeleeModifier(attackWeapon) : 0;
@@ -1774,10 +1775,10 @@ public static partial class Game
             ApplyTriggeredSpellPoison = applyTriggeredSpellPoison,
             AddedDamageEffectiveness = addedDamageEffectiveness,
             WeaponIncreased = attackWeapon is not null && !secondary ? SupportedAttackDamage.WeaponIncrease(attackWeapon, Get,
-                gem.Stats.GetValueOrDefault(Stat.BaseProjectileSpeedPlusPct))
+                gem.Stats.GetValueOrDefault(Stat.BaseProjectileSpeedPlusPct), meleeWeaponHit)
                 : !attack && !secondary && Get(Stat.SpellStaffDamagePlusPct) is int staff and not 0
                     && WeaponTypeDamage.FamilyOf(WeaponFor(player).ItemClass) == "staff" ? staff : 0,
-            WeaponTypedIncreases = attackWeapon is null || secondary ? default : WeaponTypeDamage.Of(attackWeapon, Get),
+            WeaponTypedIncreases = attackWeapon is null || secondary ? default : WeaponTypeDamage.Of(attackWeapon, Get, meleeWeaponHit),
             WeaponStats = secondary ? null : attackWeapon?.LocalSources,
             BurningWeaponMeleeModifier = burningWeaponModifier,
             BurningWeaponMeleeBonus = burningWeaponModifier != 0 && PlayerBurningAt(player, ProjectileWorldTime(player))
