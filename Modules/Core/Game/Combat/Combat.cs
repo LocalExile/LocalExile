@@ -994,7 +994,7 @@ public static partial class Game
                     HallowOnMeleeHit(player, m, ownPenetration, contactAt, playerStats);
                 }
                 m.PlayerHitAt = AreaTime(player);
-                RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt);
+                RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt, playerStats);
                 // The "recently" stats (issue #504): hit an enemy, and crit with it when the roll was a critical one.
                 player.RecentEvents.RecordHit(m.PlayerHitAt, critical, attack: true);
                 if (m.Hostile)
@@ -4377,6 +4377,7 @@ public static partial class Game
         if (!dot) RecordMonsterPreHitEsLocked(m, shieldBefore, hitNow);
         uint before = m.Life;
         var hitStats = cullPlayer ?? playerStats;
+        var flaskStats = hitStats;
         if (!dot && allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
         (m.Life, bool starts) = dot
             ? TakeOwnerDamageLocked(player, m, lifeDamage, rampageSource, playerStats)
@@ -4387,7 +4388,9 @@ public static partial class Game
             if (ownHit ?? (allyAt is null))
             {
                 AlchemistChargeOnHitLocked(player, m, hitNow);
-                NonUniqueFlaskChargeOnHitLocked(player, m, hitStats, hitNow);
+                // Both flask charge rolls can share a single source lookup when the hit has no snapshot.
+                if (allyAt is null && m.Hostile) flaskStats ??= StatSourceValues(player);
+                NonUniqueFlaskChargeOnHitLocked(player, m, flaskStats, hitNow);
                 TryRestoreWardOnHitLocked(player, hitNow, hitStats);
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
             }
@@ -4404,7 +4407,7 @@ public static partial class Game
         if (!dot && allyAt is null)
         {
             m.PlayerHitAt = hitNow;
-            RecordOwnerEnemyHitLocked(player, m, hitNow);
+            RecordOwnerEnemyHitLocked(player, m, hitNow, flaskStats);
             player.RecentEvents.Record(StatConditions.HitEnemy, m.PlayerHitAt);
             GainConvergenceOnHitLocked(player, m, m.PlayerHitAt, hitStats);
         }

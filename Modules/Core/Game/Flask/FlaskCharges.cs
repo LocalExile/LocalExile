@@ -313,6 +313,34 @@ public static partial class Game
         return sources;
     }
 
+    // Field Medicine gives the owner's life flasks a charge when the owner hits an enemy.
+    sealed class LifeFlaskHitCooldown
+    {
+        public GameArea? Area;
+        public double ReadyAt;
+    }
+
+    static readonly RuleTable<Player, LifeFlaskHitCooldown> LifeFlaskHitCooldowns = new();
+
+    static void TryGainLifeFlaskChargesOnEnemyHitLocked(Player player, double now,
+        IReadOnlyDictionary<uint, int>? playerStats)
+    {
+        if (player.PlayerLife == 0 || ItemsOf(player).Items(PlayerInventories.Flask).Count == 0) return;
+        if ((playerStats ?? StatSourceValues(player)).GetValueOrDefault(Stat.LifeFlasksGainAChargeOnHitOncePerSecond) <= 0) return;
+        var cooldown = LifeFlaskHitCooldowns.GetOrCreateValue(player);
+        if (ReferenceEquals(cooldown.Area, player.Area) && now < cooldown.ReadyAt) return;
+        cooldown.Area = player.Area;
+        cooldown.ReadyAt = now + 1;
+        _ = AreaFrames.Start(() => GainLifeFlaskCharges(player, 1, "enemy hit"));
+    }
+
+    static Task GainLifeFlaskCharges(Player player, int charges, string reason)
+    {
+        var catalog = ItemsFor(player);
+        return GainFlaskCharges(player, (flask, _) =>
+            catalog.ByHash(flask.Item.TypeHash) is { } type && catalog.FlaskOf(type)?.LifePerUse > 0 ? charges : 0, reason);
+    }
+
     // An accepted enemy hit, including a blocked hit: "Gain # Charges when you are Hit by an Enemy" (local_flask_gain_X_charges_when_hit)
     // and "Gain # Flask Charges when you take a Critical Strike" (local_recharge_on_take_crit).
     public static Task GainFlaskChargesWhenHit(Player player) => GainFlaskChargesWhenHit(player, critical: false);
