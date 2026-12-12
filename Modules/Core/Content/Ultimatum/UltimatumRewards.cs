@@ -176,8 +176,12 @@ public sealed partial class UltimatumModule
     {
         var items = ItemsFor(p);
         if (items.Find(UltimatumTables.ItemisedTrial) is not { Supported: true } type) return null;
-        var rows = ClientTables.Table("UltimatumItemisedRewards").Where(r => !r.Text("Id")!.StartsWith("HardMode", StringComparison.Ordinal)
-            && r.Int("RewardType") is >= 1 and <= 4).ToArray();
+        bool ruthless = LeagueFor(p).HardMode;
+        var rows = ClientTables.Table("UltimatumItemisedRewards")
+            .Where(r => r.Text("Id")!.StartsWith("HardMode", StringComparison.Ordinal) == ruthless
+                && r.Int("RewardType") is >= 1 and <= 4
+                && (r.Int("RewardType") != 1 || r.IntOrNull("SacrificeItem") is int key && items.Row(key) is { Supported: true }))
+            .ToArray();
         if (rows.Length == 0 || UltimatumTables.PickEncounter(rng, _ => 0) is not { } encounter) return null;
         if (PickInscribedReward(rows, Stats(p), rng) is not { } row) return null;
         uint sacrifice = uint.MaxValue, result = uint.MaxValue;
@@ -190,11 +194,27 @@ public sealed partial class UltimatumModule
         }
         else if (rewardType == 4)
         {
-            var uniques = UniquesFor(p).All.Where(u => !u.EncounterOnly && UniquesFor(p).NameWord(u) is not null
-                && items.Find(u.BaseTypeId) is { Supported: true } baseType && baseType.DropLevel <= level).ToArray();
-            if (uniques.Length < 2) return null;
-            sacrifice = UniquesFor(p).NameWord(uniques[rng.Next(uniques.Length)])!.Value;
-            result = UniquesFor(p).NameWord(uniques[rng.Next(uniques.Length)])!.Value;
+            var catalog = UniquesFor(p);
+            var drops = DropsFor(p);
+            var uniques = catalog.All.Where(u => !u.EncounterOnly && drops.IsDropEligibleUnique(u, level)
+                && catalog.NameWord(u) is not null && items.Find(u.BaseTypeId) is { Supported: true })
+                .DistinctBy(catalog.NameWord).ToArray();
+            // Only the Ruthless rows name the two rarity bands. [ESTIMATE] Group the drop
+            // catalog's six unique tiers into Common, Uncommon, Rare and Mythic.
+            int Band(UniqueCatalog.Definition unique) => drops.UniqueTierOf(unique.Name) switch
+            {
+                "T0" or "T1" => 3, "T2" => 2, "T3" => 1, _ => 0,
+            };
+            int band = row.Text("Id") switch
+            {
+                "HardModeCommonUncommon" => 0, "HardModeUncommonRare" => 1, "HardModeRareMythic" => 2, _ => -1,
+            };
+            var inputs = band < 0 ? uniques : uniques.Where(u => Band(u) == band).ToArray();
+            if (inputs.Length == 0) return null;
+            sacrifice = catalog.NameWord(inputs[rng.Next(inputs.Length)])!.Value;
+            var outputs = uniques.Where(u => catalog.NameWord(u) != sacrifice && (band < 0 || Band(u) == band + 1)).ToArray();
+            if (outputs.Length == 0) return null;
+            result = catalog.NameWord(outputs[rng.Next(outputs.Length)])!.Value;
         }
         var modifiers = new List<ushort>();
         for (int i = 0; i < Math.Clamp(level / 15, 1, 6); i++)
