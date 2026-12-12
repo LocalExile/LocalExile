@@ -30,6 +30,7 @@ internal static class MemberSkills
         Bind("EmptyActionAttackBreachCombo", ("projectile", "BetrayalBreachProjectile4"), ("stomp", "BetrayalBreachSlamHand"));
         Bind("EmptyActionAttackGraviciusCombo", ("contact", "BetrayalGraviciusComboSlam"), ("throw", "BetrayalGraviciusWeaponThrow"));
         Bind("EmptyActionAttackGrennCombo1", ("trigger1", "BetrayalGrennCombo1"), ("trigger2", "BetrayalGrennCombo2"), ("trigger3", "BetrayalGrennCombo3"));
+        Bind("EmptyActionAttackGrennCombo2", ("bolt", "BetrayalGrennDashBolt"), ("contact", "BetrayalGrennDashEnd"));
         Bind("EmptyActionSpellKeemaMortar", ("mortar", "BetrayalKeemaMortar"));
         Bind("EmptyActionAttackLeoCombo", ("trigger1", "BetrayalLeoCombo1"), ("trigger2", "BetrayalLeoCombo2"), ("trigger3", "BetrayalLeoCombo3"));
         Bind("EmptyActionAttackRikerMultiShot", ("arrow_shot", "BetrayalRikerMultiShot"));
@@ -61,6 +62,9 @@ internal static class MemberSkills
         if (variety.GrantedEffects is not { Count: > 0 } effects || !catalog.HasMonsterContacts(variety.Id)) return null;
         bool Playable(int effect)
         {
+            // EAASanctumRinSnipe repeats the Snipe animation without firing
+            // an arrow. Her native shot already plays it with a six-second cooldown.
+            if (effect == 8275 && effects.Contains(5156)) return false;
             string? animation = SkillCatalog.EffectAnimationName(effect) ?? (SkillCatalog.ActionTypeId(effect) switch
             {
                 "Melee" => "Melee",
@@ -76,6 +80,18 @@ internal static class MemberSkills
         var allowed = effects.Where(Playable).ToArray();
         if (allowed.Length == effects.Count && !allowed.Any(e => e is 6281 or 6930 or 6931)) return null;
         var kit = BossKits.KitFromEffects(player, variety, level, allowed, modifiers);
+        if (kit.FirstOrDefault(k => k.Effect == 7967)?.Attack is { ComboSteps: { Count: > 0 } events } dash
+            && dash.ComboControls?.FirstOrDefault(c => c.Kind == "MoveEventType") is { } move
+            && kit.FirstOrDefault(k => k.Effect == 9164) is { } sweep)
+        {
+            // MoveEventType is a control event, so the combo binder consumes it
+            // before matching child hits. Grenn's damage starts with the slide.
+            ushort id = (ushort)(kit.SelectMany(k => k.Attack.ComboSteps ?? []).Max(s => s.ChildAttack.SkillId) + 1);
+            var child = sweep.Attack with { SkillId = id };
+            var hit = new MonsterComboStep("move", move.Ms, move.Fraction, sweep.Effect, child, MonsterComboDispatch.TriggeredAction);
+            var attack = dash with { ComboSteps = events.Append(hit).OrderBy(s => s.Ms).ToArray() };
+            kit = kit.Where(k => k.Effect != sweep.Effect).Select(k => k.Effect == 7967 ? k with { Attack = attack } : k).ToArray();
+        }
         return kit.Select(k => k with { Attack = Shape(k.Effect, k.Attack) }).ToArray();
 
         MonsterAttack Shape(int effect, MonsterAttack attack)
