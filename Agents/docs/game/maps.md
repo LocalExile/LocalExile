@@ -142,7 +142,7 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
   tier 16 in a quadrant with a socketed Voidstone, saying *"Map Item tier is too low ... at least tier N"*
   ([PoEwiki Map Device](https://www.poewiki.net/wiki/Map_Device)); the check runs before Twist of Fate. A map below the
   node's natural tier gives no bonus objective (3.26.0). Standard catch-up (3.28.0): on permanent leagues, once the
-  account has acquired a Voidstone (flag in its Standard stash), completing a node completes every normal and unique map
+  account has acquired a Voidstone (recorded in its Standard stash on pickup or socketing), completing a node completes every normal and unique map
   node of the same or lower tier (not the Synthesis memory nodes). A run that met its own bonus objective also
   completes the normal nodes' bonus objectives and grants their points; unique maps are only completed. As in retail
   3.30 (capture 204225), each node gets its own 0x1a4, after a 0x0018 and the active preset's 0x3d when it brought a

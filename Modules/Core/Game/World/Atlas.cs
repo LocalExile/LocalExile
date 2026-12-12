@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Text.Json;
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Modding;
@@ -15,6 +16,15 @@ public static partial class Game
     public const string AtlasActiveKey = "atlas.active", AtlasRespecKey = "atlas.respec",
         AtlasFreeResetKey = "atlas.free_reset", AtlasPassivesKey = "atlas.passives.v1",
         AtlasSelectedLayoutKey = "atlas.selected_layout", AtlasMigratedCharsKey = "atlas.migrated.v1";
+
+    // Catch-up depends on ever having acquired a stone, even in another league or before first socketing.
+    public const string VoidstoneAcquiredKey = "atlas.voidstone_acquired";
+
+    public static AccountStash VoidstoneAccount(Player player) =>
+        AccountStash.For(AccountStash.Key(player.Character.Account ?? CharacterName(player), LeagueCatalog.Standard), ItemsFor(player));
+
+    public static void RecordVoidstoneAcquired(Player player) =>
+        VoidstoneAccount(player).ChangeModuleData(VoidstoneAcquiredKey, old => old ?? "1");
 
     public sealed record SavedAccountAtlasPassives(List<List<ushort>> Presets, ushort Points);
 
