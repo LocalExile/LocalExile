@@ -10,6 +10,10 @@ namespace GameServer.Modules.Incursion;
 /// inherited components and model. Keep the cells authoritative across visitors, re-entry and a module reload.</summary>
 static class TempleRewards
 {
+    const string BombChest = "Metadata/Chests/IncursionChests/IncursionChestBomb";
+    const string Keg = "Metadata/Items/Incursion/IncursionBomb";
+    const string Door = "Metadata/Terrain/Leagues/Incursion/Objects/ClosedDoorPresent";
+    static QuestObjectTypes.Info? Bomb;
     sealed record Choice(QuestObjectTypes.Info Chest, int MinLevel, int MaxLevel, int Weight);
     sealed record Reward(string Marker, string Kind, int Count, Choice[] Choices);
     sealed record Cache(PlacedTileObject Marker, QuestObjectTypes.Info Chest, string Kind);
@@ -25,6 +29,12 @@ static class TempleRewards
     {
         Rewards.Clear();
         var chests = ClientTables.TableOrEmpty("Chests");
+        Bomb = null;
+        foreach (var row in chests)
+            if (row.TextOrNull("Id") == BombChest && row.TextOrNull("InheritsFrom") is { } parent
+                && QuestObjectTypes.Find(parent) is { } chest && QuestObject.CanSerialize(chest.Components)
+                && row.Texts("AOFiles").FirstOrDefault() is { } model)
+                Bomb = chest with { Type = BombChest, Model = model };
         var choices = new Dictionary<int, Choice>();
         foreach (var row in ClientTables.TableOrEmpty("IncursionChests"))
         {
@@ -86,6 +96,12 @@ static class TempleRewards
         {
             foreach (var cache in Plan(level, MapRunOf(player)!.Area.Level, player.Seed, LeagueFor(player).HardMode))
                 await Present(player, state, cache);
+            if (Bomb is { } bomb)
+                foreach (var at in level.RoomObjects.Where(m => m.Type == BombChest))
+                    await Present(player, state, new(at, bomb, "Bomb"));
+            if (QuestObjectTypes.Find(Door) is { } door && QuestObject.CanSerialize(door.Components))
+                foreach (var at in level.TileQuestObjects.Where(m => m.Type == Door))
+                    await Present(player, state, new(at, door with { Model = at.Model }, "Door"));
             foreach (var at in level.RoomObjects.Where(m => TempleSacrifice.Altar(m.Type)))
                 await Present(player, state, new(at, new(at.Type, ["Positioned", "BaseEvents", "Animated", "InteractionAction",
                     "Transitionable", "MinimapIcon"], 2, 4, false, null), "Sacrifice"));
@@ -105,13 +121,59 @@ static class TempleRewards
         {
             id = player.TakeObjectId();
             var obj = new QuestObject(at.X, at.Y, info.Components, at.Rotation, float.IsNaN(at.Z) ? null : at.Z,
-                info.Model, TransitionState: (byte)(opened ? info.States : 1), Opened: opened);
+                info.Model, TransitionState: (byte)(opened ? info.States : 1), Opened: opened, Blocked: cache.Kind == "Door" && !opened)
+                { InteractionFlags = (byte)(cache.Kind == "Door" && !opened ? 1 : 0) };
             if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
                 InstanceEntities.ObjectTypeHash(info.Type), obj.Blob()), info.Type, wake: true, awaitBirth: false)) return;
             player.Instance.ContentState[key] = id.ToString();
         }
         if (!opened) state.Closed[id] = cache;
-        if (info.Blocking) player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest);
+        if (cache.Kind == "Door") BlockDoor(player, id, at, opened);
+        else if (info.Blocking) player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest);
+    }
+
+    static void BlockDoor(Player player, uint id, PlacedTileObject at, bool opened)
+    {
+        if (opened)
+        {
+            player.RemoveBlocker(id);
+            player.DoorBarriers.Remove(id);
+            player.SightDoorBarriers.Remove(id);
+        }
+        else if (ServerLevels.ModelWalkCells(at.Model, at.X, at.Y, at.Rotation) is { Count: > 0 } cells)
+        {
+            player.DoorBarriers[id] = cells;
+            player.SightDoorBarriers[id] = ServerLevels.ModelSightCells(at.Model, at.X, at.Y, at.Rotation);
+        }
+        else player.SetBlocker(id, at.X, at.Y, 4);
+        player.UpdateBarrier();
+    }
+
+    // Like Stones of Passage, kegs stay with the carrier in this instance, including portal trips.
+    static int Held(Player player, out string key)
+    {
+        key = "Incursion.kegs." + CharacterName(player);
+        return int.TryParse(player.Instance.ContentState.GetValueOrDefault(key), out int count) ? count : 0;
+    }
+
+    public static async Task<bool> TakeKeg(Player player, uint id, WorldItemObject ground,
+        InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        if (ItemsFor(player).ByHash(ground.Item.TypeHash)?.Id != Keg) return false;
+        if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var state)
+            || !await WorldOf(player).WalkUpTo(ground.GridX, ground.GridY, 3, requestedAt)) return true;
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (player.Closed || player.LeavingArea || player.Instance != instance || player.PlayerLife == 0
+                || instance.Ground.Take(id, ground) is null) return true;
+            int count = Held(player, out string key) + 1;
+            instance.ContentState[key] = count.ToString();
+            await SendWorldRemoval(player, id, "Flashpowder Keg picked up");
+            await PlayerOf(player).Tell($"Picked up a Flashpowder Keg. You are carrying {count}.");
+        }
+        finally { state.Gate.Release(); }
+        return true;
     }
 
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -125,6 +187,24 @@ static class TempleRewards
         try
         {
             if (player.Closed || player.LeavingArea || player.Instance != instance || player.PlayerLife == 0) return true;
+            if (cache.Kind == "Door")
+            {
+                int count = Held(player, out string key);
+                if (count <= 0)
+                {
+                    await PlayerOf(player).Tell("You need a Flashpowder Keg to destroy this wall.");
+                    return true;
+                }
+                uint id = use.TargetId;
+                if (!state.Closed.TryRemove(id, out _) || !instance.OpenChest(at.X, at.Y)) return true;
+                instance.ContentState[key] = (count - 1).ToString();
+                foreach (var member in instance.PlayersExcept(player.Id).Prepend(player))
+                    if (member.Instance == instance) BlockDoor(member, id, at, true);
+                int index = QuestObject.TransitionableIndex(cache.Chest.Components);
+                await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, 2), "Flashpowder Keg detonates");
+                await SendWorldRecord(player, id, InstanceEntities.BlockageUpdate(id, false), null);
+                return true;
+            }
             if (cache.Kind == "Sacrifice")
             {
                 await TempleSacrifice.Open(player, use.TargetId, at, cache.Chest.Size);
@@ -160,6 +240,7 @@ static class TempleRewards
         string kind = cache.Kind;
         ItemDrops.Drop? Base(string id) => ItemsFor(player).Find(id) is { Supported: true } type
             ? new(ItemCatalog.Create(type), type) : null;
+        if (kind == "Bomb") return Base(Keg);
         if (RoomUniques.TryGetValue(kind, out string? name))
         {
             if (UniquesFor(player).Create(name, rng) is { } item && ItemsFor(player).ByHash(item.TypeHash) is { } unique)
