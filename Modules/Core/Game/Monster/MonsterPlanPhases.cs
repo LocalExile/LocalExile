@@ -18,6 +18,39 @@ readonly record struct MonsterTargetPhaseResult(
 
 public static partial class Game
 {
+    const int HomeRadius = 6;
+
+    static void PlanReturnHome(in MonsterPlanStep step)
+    {
+        var (player, id, m, plan, _, now, at, _) = step;
+        var home = m.SpawnAnchor;
+        m.LastTarget = home;
+        var to = home;
+        var from = at;
+        if (double.IsNaN(plan.FrameStart))
+        {
+            var before = m.Walk.Save();
+            // The leash is satisfied inside the home radius. A crowded anchor itself may be
+            // blocked on just one side. Send a reachable cell in the band as the final Move,
+            // leaving at least three cells for Move admission. Only the sent order spends step time.
+            double distance = Dist(at, home);
+            int size = LivingCollision.Size(m);
+            if (!player.Connection.LockstepClient && distance <= LegCells + HomeRadius
+                && size >= 0 && !m.Movement.ThroughBodies
+                && GameServer.Core.World.ClientPathfinder.ObjectBlocks(player.MonsterBlockers(id),
+                    home.X, home.Y, size + 1, size + 4))
+            {
+                int radius = Math.Min(HomeRadius, (int)distance - 3);
+                var path = m.Walk.Approach(home.X, home.Y, radius, now);
+                if (m.Walk.ReachedGoal && LockstepTakesMove(path.Here, path.Stop)) to = path.Stop;
+                m.Walk.Restore(before);
+            }
+            from = m.Walk.Order(to.X, to.Y, now);
+            to = CutToLeg(m, to, now, before);
+        }
+        plan.MoveLegs.Add((id, m, NextPlannedAction(m), from, to));
+    }
+
     /// <summary>Leash, target ownership, aggro acquisition, and the brain mirror. Returns <c>Skip</c> when the caller must
     /// continue to the next monster; otherwise <c>Decoy</c> is the decoy the later branches use.</summary>
     static MonsterTargetPhaseResult PlanMonsterTarget(in MonsterPlanStep step, bool runner, double distance, double playerNoticeFactor)
@@ -63,7 +96,7 @@ public static partial class Game
                 }
                 // Fall through to normal aggro/combat on this player.
             }
-            else if (homeDist <= 6 || (m.Walk.Reached && !m.Walk.ReachedGoal && m.LastTarget == m.SpawnAnchor))
+            else if (homeDist <= HomeRadius || (m.Walk.Reached && !m.Walk.ReachedGoal && m.LastTarget == m.SpawnAnchor))
             {
                 MonsterBrains.SetReturningHome(m, false, now);
                 m.LastTarget = null;
@@ -76,11 +109,8 @@ public static partial class Game
                 if (LockstepReorderDue(player, plan, m, cadence, now)
                     && cadence.TryChase(m, m.SpawnAnchor, now, player, retryAfterArrival: now >= m.Walk.ArrivesAt && !onLeg, walking: now < m.Walk.ArrivesAt || onLeg))
                 {
-                    m.LastTarget = m.SpawnAnchor;
                     m.SwingGeneration = null;
-                    var beforeHome = m.Walk.Save();
-                    var fromHome = PlaceMove(plan, m, m.SpawnAnchor, now);
-                    plan.MoveLegs.Add((id, m, NextPlannedAction(m), fromHome, double.IsNaN(plan.FrameStart) ? CutToLeg(m, m.SpawnAnchor, now, beforeHome) : m.SpawnAnchor));
+                    PlanReturnHome(step);
                 }
                 return new(true, null);
             }
@@ -171,13 +201,10 @@ public static partial class Game
         m.ClientChase = null;
         m.ClientChaseAttack = null;
         m.ClientSwingAt = null;
-        if (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 6 && !m.Walk.MovementBlocked(now))
+        if (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > HomeRadius && !m.Walk.MovementBlocked(now))
         {
             MonsterBrains.SetReturningHome(m, true, now);
-            var beforeLeash = m.Walk.Save();
-            var fromLeash = PlaceMove(plan, m, m.SpawnAnchor, now);
-            m.LastTarget = m.SpawnAnchor;
-            plan.MoveLegs.Add((id, m, NextPlannedAction(m), fromLeash, double.IsNaN(plan.FrameStart) ? CutToLeg(m, m.SpawnAnchor, now, beforeLeash) : m.SpawnAnchor));
+            PlanReturnHome(step);
             return true;
         }
         // On a lockstep client it gets no order, as GGG's gets none when a pursuit ends: any order still at the
