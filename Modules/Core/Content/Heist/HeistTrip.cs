@@ -47,12 +47,9 @@ static class HeistTrip
     // Back through the heist's exit the player arrives outside the mission portal (resolved in the harbour: GameEvents.ArrivalSpot).
     const byte ArrivalOutsideLaunch = 0x48;
 
-    // The heist's own way out: retail's Heist/Objects/MissionExitPortalDisabled ("Return to the Rogue Harbour",
-    // AdiyahPortal/heist_exit_portal.ao). Created with shared state disabled = 1 (hidden, untargetable) and then set to 0,
-    // it plays townportalopen into its townportal loop and turns targetable (MissionExitPortalDisabled.ot).
-    const string ExitType = "Metadata/Terrain/Leagues/Heist/Objects/MissionExitPortalDisabled";
-    static readonly uint ExitTypeHash = InstanceEntities.ObjectTypeHash(ExitType);
-
+    // The heist's way out is a map portal. Retail's Heist/Objects/MissionExitPortalDisabled is placed only by the grand heist
+    // boss-arena rooms (room_doodads), so a contract wing's client never registers that type and a server create of it fails
+    // with "Unknown object type serialized by server".
     static HeistContractPlan? Plan(MapDevice.Run? run)
     {
         if (run?.ContentData?.GetValueOrDefault(StateKey) is not { } hex) return null;
@@ -375,15 +372,12 @@ static class HeistTrip
     {
         var contents = player.Instance.ContentState;
         if (contents.TryGetValue(Portal, out var saved) && uint.TryParse(saved, out uint id) && player.Area.Objects.Has(id)) return true;
-        if (Machine(ExitType) is not var (info, states, machine)) return false;
         var (x, y) = PortalAt(player);
         id = player.Instance.World.TakeObjectId();
-        var obj = new QuestObject(x, y, info.Components, player.PortalRotationRadians) { StateMachine = states.Set("disabled", 1), InteractionFlags = 1 };
-        if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, ExitTypeHash, obj.Blob()),
-            $"0x02bb Heist extraction portal 0x{id:x} at ({x}, {y})", wake: true)) return false;
+        if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
+                new MapPortalObject(x, y, -1, MapPortalType, Open: 1, Rotation: player.PortalRotationRadians).Blob()),
+            $"0x02bb Heist extraction portal 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false)) return false;
         contents[Portal] = id.ToString();
-        await SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)machine, states.Set("disabled", 0)),
-            $"0x02bc Heist extraction portal 0x{id:x} opens");
         return true;
     }
 
