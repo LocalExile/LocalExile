@@ -121,8 +121,8 @@ public static partial class Game
         public long FxOverlayRevision = -1;
         public long StatConditionsRevision = -1;
         public long StatsEventRevision = -1;
-        public long PlayerStatSourcesEventRevision = -1;
-        public long RequirementAttributeRevision = -1;
+        public long DerivedStatsEventRevision = -1;
+        public long SourceHooksRevision = -1;
         public long SkillHooksRevision = -1;
     }
 
@@ -390,17 +390,25 @@ public static partial class Game
             if (frame.StatsEventRevision >= 0) graph.MarkRule((int)PlayerStatStep.Subscribers);
             frame.StatsEventRevision = statsRev;
         }
-        long sourcesRev = GameEvents.PlayerStatSources.Revision;
-        if (frame.PlayerStatSourcesEventRevision != sourcesRev)
+        long derivedRev = GameEvents.DerivedStats.Revision;
+        if (frame.DerivedStatsEventRevision != derivedRev)
         {
-            if (frame.PlayerStatSourcesEventRevision >= 0) graph.MarkRule((int)PlayerStatStep.Sources);
-            frame.PlayerStatSourcesEventRevision = sourcesRev;
+            if (frame.DerivedStatsEventRevision >= 0) graph.MarkRule((int)PlayerStatStep.TailOffence);
+            frame.DerivedStatsEventRevision = derivedRev;
         }
-        long reqAttrRev = GameEvents.RequirementAttribute.Revision;
-        if (frame.RequirementAttributeRevision != reqAttrRev)
+        // Pools are built outside the graph. Stats can also change which items count (the third ring slot).
+        // Revisions only increase, so reloading several providers together needs just one rebuild.
+        long sourcesRev = statsRev + GameEvents.PlayerStatSources.Revision + GameEvents.PoolSources.Revision
+            + GameEvents.ItemStatSources.Revision + GameEvents.ItemExtraMods.Revision + GameEvents.GrantedPassives.Revision
+            + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision;
+        if (frame.SourceHooksRevision != sourcesRev)
         {
-            if (frame.RequirementAttributeRevision >= 0) graph.MarkRule((int)PlayerStatStep.Sources);
-            frame.RequirementAttributeRevision = reqAttrRev;
+            if (frame.SourceHooksRevision >= 0)
+            {
+                RebuildPools(player);
+                graph.MarkRule((int)PlayerStatStep.Sources);
+            }
+            frame.SourceHooksRevision = sourcesRev;
         }
         long skillHooksRev = GameHooks.SkillHooksRevision;
         bool skillHooksChanged = frame.SkillHooksRevision >= 0 && frame.SkillHooksRevision != skillHooksRev;
