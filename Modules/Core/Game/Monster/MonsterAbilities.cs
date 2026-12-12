@@ -260,6 +260,7 @@ sealed class UtilityAbilitySelector : IAbilitySelector
         for (int i = 0; i < count; i++)
         {
             var entry = kit[i];
+            if (entry.ContinuationOnly) continue;
             var attack = entry.Attack;
             if (attack.Range < context.Distance) continue;
             if (BossKits.BlocksRanged(attack, context.RangedBlocked)) continue;

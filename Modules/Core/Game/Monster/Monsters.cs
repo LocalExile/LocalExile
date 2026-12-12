@@ -354,7 +354,20 @@ public static partial class Game
                 scripted: saved.Scripted, ownedLooks: saved.Equipped, dropsAreaCard: saved.DropsAreaCard,
                 owned: saved.NoRewards ? (_, m) => m.NoRewards = true : null,
                 shape: o => o with { StateMachine = saved.States ?? o.StateMachine, CurrentAction = saved.CurrentAction, MercenaryBuild = saved.ActorBuild },
-                ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? BossKits.KitFromEffects(player, variety, saved.Level, effects) : null);
+                ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? OwnedKit(player, variety, saved.Level, effects) : null);
+
+    // A saved own kit: its chosen skills rebuilt, then its continuation-only ones (saved as ~effect) after them as
+    // before, with the actor skill ids they had (0x4000 + their place in the kit).
+    static IReadOnlyList<MonsterKitSkill> OwnedKit(Player player, MonsterCatalog.Variety variety, byte level, IReadOnlyList<int> effects)
+    {
+        var kit = BossKits.KitFromEffects(player, variety, level, [.. effects.Where(e => e >= 0)]);
+        if (effects.All(e => e >= 0)) return kit;
+        List<MonsterKitSkill> all = [.. kit];
+        foreach (int effect in effects.Where(e => e < 0).Select(e => ~e))
+            all.Add(new(effect, BossKits.AttackFor(player, variety, level, effect, (ushort)(0x4000 + all.Count)) with { Effect = effect, NoContact = true },
+                0) { ContinuationOnly = true });
+        return all;
+    }
 
     // An area's monsters are all placed at its first entry (14-monster-packs.md §2). One placed far from the player is
     // held back (InstanceWorld.HeldBackMonsters): it is the instance's, counted and saved with it, but it is not
@@ -1174,7 +1187,8 @@ public static partial class Game
                 Kit = refreshKit ? kit.ToArray() : kit,
                 KitSource = !refreshKit ? null : fromOrdinaryKit ? new(effect, null, DamagePacket.Empty, 0, null)
                     : new(effect, attack, baseDamage, swing, nativeStats),
-                OwnedSkillEffects = ownKit ? kit.Select(k => k.Effect).ToArray() : null,
+                // A continuation-only entry (played by a script, never chosen) is saved complemented (~effect): see OwnedKit.
+                OwnedSkillEffects = ownKit ? kit.Select(k => k.ContinuationOnly ? ~k.Effect : k.Effect).ToArray() : null,
                 SkillIds = skillIds, Hostile = !friendly, Variety = variety, Level = level, Rarity = rarity, Movement = movement,
                 Scripted = scripted || !friendly && atlas,
                 NonBlocking = nonBlocking || noBodyUntilReleased,
