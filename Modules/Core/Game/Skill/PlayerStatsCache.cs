@@ -256,7 +256,7 @@ public static partial class Game
     internal static void PlayerStatInputChanged(Player player, StatInput input)
     {
         if (input == StatInput.Pools) RefreshBloodRageDegen(player);
-        if (input == StatInput.Life && player.ElusiveLowLifeReached) GrantLowLifeElusiveLocked(player);
+        if (input == StatInput.Life) GrantLowLifeElusiveLocked(player);
         if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph) return;
         switch (input)
         {

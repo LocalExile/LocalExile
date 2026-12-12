@@ -7,6 +7,7 @@ public sealed class ElusiveState
 {
     public object? Rules;
     public int Epoch;
+    public int? LowLifeThreshold;
     public string Source = "";
     public int? NightbladeMultiplier;
     public bool FromWitheringStep, FromVaalUse;
@@ -59,18 +60,16 @@ public static partial class Game
         bool alive = CurrentGameWork && !player.Closed && !player.RageRetired && player.PlayerLife > 0;
         int Get(uint n) => GolemStat(raw, n);
         bool lowLifeSource = alive && Get(ElusiveOnLowLife) > 0;
-        player.ElusiveLowLifeThreshold = lowLifeSource ? LowLifeThresholdPct(raw) : null;
-        if (!lowLifeSource) player.ElusiveLowLifeReached = false;
+        state.LowLifeThreshold = lowLifeSource ? LowLifeThresholdPct(raw) : null;
         string identity = "";
         if (alive && (Get(ElusiveOnCritical) > 0 || Get(ElusiveOnKill) > 0 || lowLifeSource))
         {
-            var active = activeItems?.ToArray();
             var sources = ItemsOf(player).EquipmentSnapshot()
-                .Where(e => active is null ? !IsInactive(player, e.Item.Id) : active.Any(i => ReferenceEquals(i, e.Item.Item)))
+                .Where(e => activeItems is null ? !IsInactive(player, e.Item.Id) : activeItems.Any(i => ReferenceEquals(i, e.Item.Item)))
                 .Where(e => PlainItemSum(e.Item.Item, ItemsFor(player).Mods) is var item
                     && (item.GetValueOrDefault(ElusiveOnCritical) > 0 || item.GetValueOrDefault(ElusiveOnKill) > 0
                         || item.GetValueOrDefault(ElusiveOnLowLife) > 0))
-                .Select(e => e.Item.Id).Order().ToArray();
+                .Select(e => e.Item.Id).Order();
             identity = string.Join(',', sources) + ":" + Get(ElusiveOnCritical) + ":" + Get(ElusiveOnKill) + ":" + Get(ElusiveOnLowLife)
                 + ":" + string.Join(',', player.Character.Passives.Where(n => PassivesFor(player).Find(n)?.Stats.Any(s =>
                     s.Key is ElusiveOnCritical or ElusiveOnKill or ElusiveOnLowLife) == true).Order());
@@ -128,15 +127,17 @@ public static partial class Game
         bool fromCharacter = !nightblade && state.Source.Length != 0
             && ((critical && GameServer.Core.World.RandomRolls.Chance(input.Critical, 100, rng))
                 || (kill && GameServer.Core.World.RandomRolls.Chance(input.Kill, 100, rng))
-                || reachingLowLife && player.ElusiveLowLifeThreshold is not null);
+                || reachingLowLife && state.LowLifeThreshold is not null);
         if (!nightblade && !fromCharacter) return false;
         return StartElusiveLocked(player, state, now, rng, nightblade ? skillStats : null, fromVaalUse: false);
     }
 
     static void GrantLowLifeElusiveLocked(Player player)
     {
-        if (!player.ElusiveLowLifeReached) return;
-        player.ElusiveLowLifeReached = false;
+        if (player.PlayerLife == 0 || player.PlayerLife >= player.PreviousLife
+            || !Elusives.TryGetValue(player, out var state) || state.LowLifeThreshold is not int threshold
+            || !LowLife.Is(player.PlayerLife, player.PlayerMaxLife, threshold)
+            || LowLife.Is(player.PreviousLife, player.PlayerMaxLife, threshold)) return;
         TryGainElusiveLocked(player, critical: false, kill: false, ResourceEffectsTime(player),
             random: null, skillStats: null, reachingLowLife: true);
     }
