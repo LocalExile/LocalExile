@@ -22,13 +22,29 @@ public sealed partial class BetrayalEncounter
             string marker = stage == 1 ? ArenaMiddle : ArenaMiddle + "2";
             if (layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == marker) is not { } point
                 || Monsters.Find(VarietyRoot + "BetrayalCatarina" + stage) is not { Supported: true } variety) return [];
-            var cell = layout.Near((point.X, point.Y));
+            // The pack planner has already placed mapboss1 and mapboss2 before AreaPopulated.
+            // Own these same monsters, including their origins and rewards, for the whole fight.
+            var pair = area.Player.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Row == variety.Row && !p.Value.Dead);
+            var cell = pair.Value?.Walk.Position(AreaTime(area.Player)) ?? layout.Near((point.X, point.Y));
             var member = new Member(0, "Catarina", Job.Unassigned, (ushort)variety.Row);
             var plan = new BetrayalPlan.Plan(member, cell, 0, cell, 0, point.Rotation, [], [], []) { MastermindStage = stage };
-            result.Add(new(new(plan, area.Level)));
-            Console.WriteLine($"[betrayal] Catarina {stage} at {cell}");
+            var run = new BetrayalRun(plan, area.Level) { Member = pair.Key, MemberBody = pair.Value };
+            result.Add(new(run));
+            Console.WriteLine($"[betrayal] Catarina {stage} at {cell} mapboss=0x{pair.Key:x}");
         }
+        foreach (var live in result)
+            if (live.Run.MemberBody is SpawnedMonster body) BindMastermind(area.Player, live.Run, body);
         return result;
+    }
+
+    static void BindMastermind(Player player, BetrayalRun run, SpawnedMonster body)
+    {
+        bool waiting = run.Current == Stage.Waiting;
+        body.LifePhases = run.Plan.MastermindStage == 2 ? MastermindGates(player) : new LifePhaseGate([KneelLifePercent]);
+        body.NoRewards = run.Plan.MastermindStage == 1;
+        body.ScriptHeld = waiting;
+        body.DamageImmune = waiting;
+        body.TemporaryAllyUntil = waiting ? double.PositiveInfinity : 0;
     }
 
     // QuestStates 449–454. Reconstruct the tracker on re-entry without starting either fight again.
@@ -67,17 +83,16 @@ public sealed partial class BetrayalEncounter
             var cell = run.Plan.MemberCell;
             if (last && all[0].Run.Current != Stage.Done || !Clients(player).Any(c => CanStart(c, run.Plan, AreaTime(player)))
                 || Monsters.Find(run.Plan.Member.Variety) is not { Supported: true } variety) return;
-            uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, cell.X, cell.Y,
-                rotation: (float)run.Plan.MemberRotation, owned: (_, m) =>
-                {
-                    m.LifePhases = last ? MastermindGates(0) : new LifePhaseGate([KneelLifePercent]);
-                    m.NoRewards = !last;
-                });
-            if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var spawned)) return;
-            run.Member = id;
+            if (run.Member == 0)
+            {
+                run.Member = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, cell.X, cell.Y,
+                    rotation: (float)run.Plan.MemberRotation, owned: (_, m) => BindMastermind(player, run, m));
+            }
+            if (run.Member == 0 || !player.Area.Monsters.TryGetValue(run.Member, out var spawned)) return;
             run.MemberBody = spawned;
             run.Advance(Stage.Waiting);
-            if (last) await SetMonsterStateAsync(player, id, spawned, "engage", 1);
+            BindMastermind(player, run, spawned);
+            if (last) await SetMonsterStateAsync(player, run.Member, spawned, "engage", 1);
             if (Owner(player) is { } owner) await MastermindTracker(owner, all);
             return;
         }

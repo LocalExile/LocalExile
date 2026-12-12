@@ -101,12 +101,13 @@ public sealed partial class BetrayalEncounter
                     if (match.Value is not { } body) continue;
                     used.Add(match.Key);
                     run.Member = match.Key; run.MemberBody = body;
-                    body.LifePhases = run.Plan.MastermindStage == 2 ? MastermindGates(player) : new LifePhaseGate([KneelLifePercent]);
+                    if (run.Plan.MastermindStage > 0) BindMastermind(player, run, body);
+                    else body.LifePhases = new LifePhaseGate([KneelLifePercent]);
                     if (run.Current >= BetrayalRun.Stage.Defeated)
                     {
                         body.ScriptHeld = true; body.Aggro = false; body.BusyUntil = double.PositiveInfinity;
                         body.TemporaryAllyUntil = double.PositiveInfinity;
-                        body.LifePhases.Begin(body.Life, body.MaxLife);
+                        body.LifePhases!.Begin(body.Life, body.MaxLife);
                     }
                 }
         }
