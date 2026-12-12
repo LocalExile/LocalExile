@@ -1,16 +1,30 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
 
 namespace GameServer.Modules.Heist;
 
-static class HeistWingGuards
+static partial class HeistWingGuards
 {
     // Gianna adds the same zero-byte component the regular NPC serializer accepts.
     static HeistWingGuards() =>
         MonsterObject.AllowExtraFor("Brackets", "Metadata/Monsters/LeagueHeist/NPCAllies/NPCAlliesBase");
 
-    sealed record Guard(string Slot, MonsterCatalog.Variety Type, int X, int Y, MonsterRarity Rarity);
+    public static void Register(string id)
+    {
+        GameEvents.Experience.Add(id, gain =>
+        {
+            if (!HeistTables.MissionAreaHashes.Contains(gain.Player.Layout.Hash)
+                || HeistTrip.WingAt(gain.Player) is not { } plan) return;
+            int bonus = HeistCrew.Bonus(gain.Player, plan, Stat.HeistPlayerExperienceGainPlusPct);
+            gain.Experience = (uint)Math.Clamp(Math.Round(gain.Experience * (1 + bonus / 100d)), 0, uint.MaxValue);
+        });
+    }
+
+    sealed record Guard(string Slot, MonsterCatalog.Variety Type, int X, int Y, MonsterRarity Rarity,
+        MonsterModSet Mods, int Room, int Icon = 0, bool Patrol = false);
 
     // The room points name groups, but MonsterGroupEntries only carries the group row.
     // Repeated varieties are intentional (e.g. two each of the common Templar guards).
@@ -49,72 +63,190 @@ static class HeistWingGuards
         return count == 0 ? null : Monsters.Find(entries.ElementAt(random.Next(count)).Int("MonsterVarietiesKey").ToString());
     }
 
+    static string Faction(HeistContractPlan plan) => ClientTables.Table("HeistAreas")[plan.Biome].Text("Id") switch
+    {
+        "Bunker" or "Courts" or "Mansion" => "Military",
+        "Mines" or "Sewers" => "Thug",
+        "Dungeon" or "Library" => "Science",
+        "Reliquary" or "RobotTunnels" => "Robot",
+        _ => ""
+    };
+
     static List<PackCatalog.Pack> Patrols(HeistContractPlan plan)
     {
-        int area = plan.Biome;
-        string faction = ClientTables.Table("HeistAreas")[area].Text("Id") switch
-        {
-            "Bunker" or "Courts" or "Mansion" => "military",
-            "Mines" or "Sewers" => "thug",
-            "Dungeon" or "Library" => "science",
-            "Reliquary" or "RobotTunnels" => "robot",
-            _ => ""
-        };
+        string prefix = $"heist-patrol-{Faction(plan).ToLowerInvariant()}-";
         var packs = ClientTables.Table("MonsterPacks");
         var patrols = new List<PackCatalog.Pack>();
         foreach (var row in ClientTables.Table("HeistPatrolPacks"))
         {
             var pack = packs[row.Int("MonsterPacksKey")];
             if (plan.AreaLevel >= pack.Int("MinLevel") && plan.AreaLevel <= pack.Int("MaxLevel")
-                && pack.Text("Id") is { } id && id.StartsWith($"heist-patrol-{faction}-", StringComparison.Ordinal)
+                && pack.Text("Id") is { } id && id.StartsWith(prefix, StringComparison.Ordinal)
                 && Packs.Find(id) is { } patrol) patrols.Add(patrol);
         }
         return patrols;
     }
 
+    // The client assigns each chokepoint monster one or more formation roles.
+    // Exclude variants reserved for placed posts, summons and named patrols.
+    static IEnumerable<(MonsterCatalog.Variety Type, int[] Roles)> Formation(HeistContractPlan plan)
+    {
+        string prefix = $"Metadata/Monsters/LeagueHeist/{Faction(plan)}/";
+        foreach (var row in ClientTables.Table("HeistChokepointFormation"))
+        {
+            if (row.Int("__col1") != 0 || Monsters.Find(row.Int("__col0").ToString()) is not { Supported: true } type
+                || !type.Id.StartsWith(prefix, StringComparison.Ordinal) || type.Id.Contains("Guard")
+                || type.Id.Contains("Summon") || IsBoss(type)) continue;
+            yield return (type, row.Ints("__col2"));
+        }
+    }
+
+    static bool IsBoss(MonsterCatalog.Variety type) => type.Id.Contains("Miniboss", StringComparison.OrdinalIgnoreCase);
+
+    static IEnumerable<(int X, int Y)> Spawners(PlacedRoom room)
+    {
+        foreach (var tile in room.Room.Slots)
+        {
+            if (tile?.Tag is not ("HeistEmergeOnAlarm" or "EmergeOnAlarm" or "EmergeOnAlarmSide"
+                or "LibraryEmergeOnAlarmSide" or "ThaumaturgyBotSpawner" or "ReliquarySpawner"
+                or "ReliquarySideSpawner" or "RobotTunnelsFloorSpawner" or "RobotTunnelsTowerSpawner"
+                or "RobotTunnelsFloorSpawnerSide")) continue;
+            var (x, y, _) = AreaObjects.Place(room, tile.Column * 23 + 11, tile.Row * 23 + 11, 0);
+            yield return (x, y);
+        }
+    }
+
     static IEnumerable<Guard> Guards(Player player, HeistContractPlan plan, bool lockdown)
     {
         var rooms = HeistTrip.Rooms(player, plan);
-        var random = new Random(unchecked((int)plan.Seed) ^ (plan.WingIndex << 8) ^ (lockdown ? 1 : 0));
+        int seed = unchecked((int)plan.Seed) ^ (plan.WingIndex << 8) ^ (lockdown ? 1 : 0);
+        var random = new Random(seed);
+        var rolls = new Random(seed ^ 0x5126);
         var patrols = Patrols(plan);
+        var formation = Formation(plan).ToArray();
+        var ranks = ClientTables.Table("HeistAreaFormationLayout").By("HeistAreasKey")[plan.Biome]
+            .OrderBy(r => r.Int("__col1")).Select(r => (Size: r.Int("__col5"), Spacing: r.Int("__col3"),
+                Types: formation.Where(x => x.Roles.Contains(r.Int("__col2"))).Select(x => x.Type).ToArray())).ToArray();
+        var elites = formation.Where(x => x.Type.Id.Contains("Elite")).Select(x => x.Type).ToArray();
+        int Bonus(uint stat) => HeistCrew.Bonus(player, plan, stat);
+        int eliteChance = Bonus(Stat.HeistContractPatrolAdditionalEliteChancePlusPct);
+        int size = Bonus(Stat.MapPackSizePlusPct);
+        int sideSize = Bonus(Stat.HeistSideRewardRoomMonstersPlusPct);
+        int alarmSize = Bonus(Stat.HeistMonsterSpawnerAliveLimitPlusPct);
+        bool scout = Bonus(Stat.HeistNenetScoutsNearbyPatrolsAndMiniBosses) > 0;
+        int Icon(string name) => scout ? ClientTables.Table("MinimapIcons").First(r => r.Text("Id") == name).Index + 1 : 0;
+        int patrolIcon = Icon("HeistSpottedPatrol"), bossIcon = Icon("HeistSpottedMiniBoss");
+        int rare = Bonus(Stat.HeistGuardsAreRare), magic = Bonus(Stat.HeistGuardsAreMagic);
+        int patrolRare = Bonus(Stat.HeistPatrolsAreRare), patrolMagic = Bonus(Stat.HeistPatrolsAreMagic);
+        MonsterRarity Rarity(int r, int m) => r > 0 && rolls.Next(100) < r ? MonsterRarity.Rare
+            : m > 0 && rolls.Next(100) < m ? MonsterRarity.Magic : MonsterRarity.Normal;
+        int Copies(int extra)
+        {
+            int pct = Math.Max(0, 100 + extra);
+            return pct / 100 + (rolls.Next(100) < pct % 100 ? 1 : 0);
+        }
+        MonsterModSet Mods(bool side, bool patrol = false)
+        {
+            var stats = new Dictionary<uint, int>();
+            void Add(uint key, int delta)
+            {
+                if (delta != 0) stats[key] = stats.GetValueOrDefault(key) + delta;
+            }
+            if (!lockdown)
+            {
+                Add(Stat.DamagePlusPct, Bonus(patrol ? Stat.HeistContractPatrolDamagePlusPct : Stat.HeistContractGuardingMonstersDamagePlusPct));
+                Add(Stat.BaseDamageTakenPlusPct, Bonus(patrol ? Stat.HeistContractPatrolTakeDamagePlusPct : Stat.HeistContractGuardingMonstersTakeDamagePlusPct));
+            }
+            else
+            {
+                Add(Stat.BaseMovementVelocityPlusPct, Bonus(Stat.HeistReinforcementsMovementsSpeedPlusPct));
+                Add(Stat.AttackSpeedPlusPct, Bonus(Stat.HeistReinforcementsAttackSpeedPlusPct));
+                Add(Stat.BaseCastSpeedPlusPct, Bonus(Stat.HeistReinforcementsCastSpeedPlusPct));
+            }
+            if (side)
+            {
+                Add(Stat.DamagePlusPct, Bonus(Stat.HeistContractSideAreaMonstersDamagePlusPct));
+                Add(Stat.BaseDamageTakenPlusPct, Bonus(Stat.HeistContractSideAreaMonstersTakeDamagePlusPct));
+            }
+            return stats.Count == 0 ? MonsterModSet.None : new([], [], new(stats));
+        }
+        var guards = Mods(false);
+        var branches = Mods(true);
+        var patrol = Mods(false, patrol: true);
         for (int i = 1; i < rooms.Count; i++)
         {
             var room = rooms[i];
-            if (!lockdown)
+            bool side = plan.Route.Rooms[i].Reward >= 0;
+            var mods = side ? branches : guards;
+            int cx = (room.X * 2 + room.Width) * 23 / 2, cy = (room.Y * 2 + room.Height) * 23 / 2;
+            int member = 0;
+            string NextSlot() => $"Heist.patrol.{plan.WingIndex}.{lockdown}.{i}.{member++}";
+            if (lockdown)
             {
-                int n = 0;
-                foreach (var point in room.Room.Points)
+                var points = Spawners(room).ToList();
+                if (points.Count == 0)
                 {
-                    if (Post(point.Name, random) is not { Supported: true } type) continue;
-                    var (x, y, _) = AreaObjects.Place(room, point.X, point.Y, point.Angle);
-                    yield return new($"Heist.post.{plan.WingIndex}.{i}.{n++}", type, x, y, MonsterRarity.Normal);
+                    if (side || HeistTrip.Door(player, plan, i) is not { } door) continue;
+                    points.Add((door.X + Math.Clamp(cx - door.X, -14, 14), door.Y + Math.Clamp(cy - door.Y, -14, 14)));
                 }
+                // One finite wave per room. Formation sizes and spacing use the
+                // layout rows. Distribution among the alarm tiles is estimated.
+                int anchor = random.Next(points.Count);
+                foreach (var rank in ranks)
+                {
+                    if (rank.Types.Length == 0) continue;
+                    var (x, y) = points[anchor++ % points.Count];
+                    int count = 0;
+                    for (int j = 0; j < rank.Size; j++) count += Copies(alarmSize + (side ? sideSize : 0));
+                    for (int j = 0; j < count; j++)
+                    {
+                        int offset = (2 * j + 1 - count) * rank.Spacing / 2;
+                        var type = rank.Types[random.Next(rank.Types.Length)];
+                        bool horizontal = Math.Abs(cx - x) < Math.Abs(cy - y);
+                        yield return new(NextSlot(), type, horizontal ? x + offset : x, horizontal ? y : y + offset,
+                            MonsterRarity.Normal, mods, i);
+                    }
+                }
+                continue;
+            }
+            int n = 0;
+            foreach (var point in room.Room.Points)
+            {
+                if (Post(point.Name, random) is not { Supported: true } type) continue;
+                var (x, y, _) = AreaObjects.Place(room, point.X, point.Y, point.Angle);
+                string slot = $"Heist.post.{plan.WingIndex}.{i}.{n++}";
+                int count = Copies(size + (side ? sideSize : 0));
+                for (int j = 0; j < count; j++)
+                    yield return new(j == 0 ? slot : $"{slot}.{j}", type, x + 6 * j, y, Rarity(rare, magic), mods, i);
             }
 
-            // Patrol density and the alarm wave are estimates. Keep both off the
-            // entrance and side branches. Reinforce the path back to the exit.
-            if (patrols.Count == 0 || plan.Route.Rooms[i].Reward >= 0) continue;
-            int cx = (room.X * 2 + room.Width) * 23 / 2, cy = (room.Y * 2 + room.Height) * 23 / 2;
-            if (lockdown && HeistTrip.Door(player, plan, i) is { } door)
-            {
-                cx = door.X + Math.Clamp(cx - door.X, -14, 14);
-                cy = door.Y + Math.Clamp(cy - door.Y, -14, 14);
-            }
-            int member = 0;
+            // No pack selection weights in HeistPatrolPacks. Use one uniform
+            // eligible draw per main room and the fixed MonsterPackEntries counts.
+            if (patrols.Count == 0 || side) continue;
             var pack = patrols[random.Next(patrols.Count)];
-            Guard At(MonsterCatalog.Variety type, MonsterRarity rarity)
+            var rarity = Rarity(patrolRare, patrolMagic);
+            Guard At(MonsterCatalog.Variety type, MonsterRarity rank, bool boss = false)
             {
-                int slot = member++;
+                int slot = member;
                 int x = cx + (slot % 3 - 1) * 7, y = cy + (slot / 3 - 1) * 7;
-                return new($"Heist.patrol.{plan.WingIndex}.{lockdown}.{i}.{slot}", type, x, y, rarity);
+                return new(NextSlot(), type, x, y, rank, patrol, i, boss ? bossIcon : slot == 0 ? patrolIcon : 0, true);
             }
             foreach (var (row, count) in pack.FixedEntries)
                 if (Monsters.Find(row.ToString()) is { Supported: true } type)
-                    for (int j = 0; j < count; j++) yield return At(type, MonsterRarity.Normal);
+                {
+                    if (IsBoss(type)) { yield return At(type, MonsterRarity.Unique, true); continue; }
+                    for (int j = 0; j < count; j++)
+                    {
+                        int copies = Copies(size);
+                        for (int k = 0; k < copies; k++) yield return At(type, rarity);
+                    }
+                }
+            if (elites.Length != 0 && rolls.Next(100) < eliteChance)
+                yield return At(elites[rolls.Next(elites.Length)], rarity);
             if (pack.BossVarieties.Count == 0 || random.Next(100) >= pack.BossChance) continue;
             for (int j = 0; j < pack.BossCount; j++)
                 if (Monsters.Find(pack.BossVarieties[random.Next(pack.BossVarieties.Count)].ToString()) is { Supported: true } boss)
-                    yield return At(boss, pack.UniqueBossPack ? MonsterRarity.Unique : MonsterRarity.Rare);
+                    yield return At(boss, pack.UniqueBossPack ? MonsterRarity.Unique : MonsterRarity.Rare, true);
         }
     }
 
@@ -124,6 +256,24 @@ static class HeistWingGuards
         p.Instance.ContentState.TryGetValue(CompanionSlot(plan, hired), out var value) && uint.TryParse(value, out uint id)
             ? id : 0;
 
+    // Some door animations and objective-only effects have nonzero damage.
+    // Keep only the rogue attacks, with their own client cooldowns. As for
+    // Einhar, minimum range is measured to the player by the kit selector.
+    static MonsterKitSkill[] CombatKit(Player p, MonsterCatalog.Variety type, byte level)
+    {
+        var skills = SkillsFor(p);
+        return [.. BossKits.KitFromEffects(p, type, level, type.GrantedEffects ?? [])
+            .Where(k => !k.Attack.Damage.IsZero && skills.EffectId(k.Effect) is
+                "MPWHeistLockpickerDaggerToss" or "MPWHeistLockpickerDaggerTossFan"
+                or "MPSHeistNilesSpellProjectile" or "HeistHuckMelee"
+                or "HeistTibbsMelee1" or "HeistTibbsMelee2" or "HeistTibbsMelee3" or "HeistTibbsMelee4" or "GAHeistTibbsSlam"
+                or "HeistNenetMeleeArrow" or "HeistNenetMeleeArrowFan" or "HeistVinderiMelee"
+                or "HeistTullinaMelee" or "Melee2HeistTullina"
+                or "MPSHeistGiannaSpellProjectile" or "MPSHeistGiannaSpellProjectile2" or "MMSHeistIslaMortar"
+                or "HeistSpecialCharMelee")
+            .Select((k, i) => k with { MinRange = 0, Attack = k.Attack with { SkillId = (ushort)(0x4000 + i) } })];
+    }
+
     static async Task Companion(Player player, HeistContractPlan plan, byte hired)
     {
         var instance = player.Instance;
@@ -131,24 +281,20 @@ static class HeistWingGuards
         if (instance.HasState(slot)) return;
         int row = ClientTables.Table("HeistNPCs")[hired].Int("MonsterVarietiesKey");
         if (Monsters.Find(row.ToString()) is not { Supported: true } type) return;
-        var skills = SkillsFor(player);
-        var kit = BossKits.KitFromEffects(player, type, plan.AreaLevel, type.GrantedEffects ?? []);
-        // Door animations and objective-only effects can deal damage too.
-        var strike = kit.FirstOrDefault(k => !k.Attack.Damage.IsZero
-            && skills.EffectId(k.Effect)?.StartsWith("EAA", StringComparison.Ordinal) != true);
+        var kit = CombatKit(player, type, plan.AreaLevel);
         var at = player.Layout.Near(player.Walk.Position(AreaTime(player)));
         await SpawnMonster(player, type, plan.AreaLevel, MonsterRarity.Normal, at.X, at.Y, friendly: true, unrisen: false,
             instanceOwned: true, nonBlocking: true, ownedCurrent: () => ReferenceEquals(instance, player.Instance),
             ownedAdmission: () => instance.SetState(slot),
             owned: (id, m) =>
             {
-                m.AlliedFighter = strike is not null;
+                m.AlliedFighter = kit.Length > 0;
                 m.Aggro = true;
                 m.DamageImmune = true;
                 m.NoRewards = true;
                 instance.ContentState[slot] = id.ToString();
             },
-            ownedKit: strike is null ? [] : [strike with { Attack = strike.Attack with { SkillId = 0x4000 } }]);
+            ownedKit: kit);
     }
 
     // The introduction and the wing are disconnected. Use the same follow limits
@@ -161,7 +307,7 @@ static class HeistWingGuards
         if (player.Frames.MemberCount == 1)
         {
             if (player.PlayerLife > 0 && HeistTrip.WingAt(player) is { } wing)
-                await FollowCrew(player, player, wing);
+                await FollowCrew(player, player, wing, dt);
             return;
         }
         var party = player.Frames.Players();
@@ -175,13 +321,18 @@ static class HeistWingGuards
                 leader ??= member;
                 if (HeistTrip.IsOwner(member)) { leader = member; break; }
             }
-            if (leader is not null) await FollowCrew(player, leader, plan);
+            if (leader is not null) await FollowCrew(player, leader, plan, dt);
         }
     }
 
-    static async Task FollowCrew(Player player, Player leader, HeistContractPlan plan)
+    static async Task FollowCrew(Player player, Player leader, HeistContractPlan plan, double dt)
     {
-        foreach (byte hired in plan.Wing.Crew)
+        var instance = player.Instance;
+        var duty = Watch(player, plan);
+        SupportCrew(player, plan, duty, dt);
+        await Step(player, plan, duty, dt);
+        if (instance != player.Instance || instance != leader.Instance || player.LeavingArea || leader.LeavingArea) return;
+        foreach (byte hired in duty.Hired)
             await FollowRogue(player, leader, CompanionId(player, plan, hired));
     }
 
@@ -240,33 +391,139 @@ static class HeistWingGuards
         }
     }
 
+    sealed class Duty(HeistContractPlan plan)
+    {
+        public readonly byte[] Hired = plan.Wing.Crew.Distinct().ToArray();
+        public readonly ConcurrentDictionary<uint, (int X, int Y)> Patrol = new();
+        public Guard[][]? Waves;
+        public int Next;
+        public double Remaining, Walk, Refresh, NextBuff;
+        public bool Reverse, Casting;
+        public Support[]? Crew;
+    }
+
+    static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<int, Duty>> Watches = new();
+
+    static Duty Watch(Player p, HeistContractPlan plan) =>
+        Watches.GetOrCreateValue(p.Instance).GetOrAdd(plan.WingIndex, static (_, wing) => new(wing), plan);
+
+    // Give idle patrols a short beat within their room. Never cross a job
+    // barrier, move a sleeping monster, or override combat or a pending attack.
+    static async Task March(Player p, Duty duty)
+    {
+        var instance = p.Instance;
+        double now = AreaTime(p);
+        duty.Reverse = !duty.Reverse;
+        foreach (var (id, post) in duty.Patrol)
+        {
+            if (p.Closed || p.LeavingArea || instance != p.Instance || duty.Waves is not null) return;
+            if (!p.Area.Monsters.TryGetValue(id, out var m) || m.Dead)
+            {
+                duty.Patrol.TryRemove(id, out _);
+                continue;
+            }
+            bool Idle() => m.Hostile && !m.Aggro && !m.Asleep && !m.Dead && m.BusyUntil <= now
+                && m.Target is null && !m.Walk.Moving(now);
+            if (!Idle()) continue;
+            var from = m.Walk.Position(now);
+            int dx = post.X + (duty.Reverse ? -14 : 14) - from.X, dy = post.Y - from.Y;
+            int steps = Math.Max(Math.Abs(dx), Math.Abs(dy));
+            if (steps is < 4 or > 32) continue;
+            int x = from.X, y = from.Y;
+            for (int i = 1; i <= steps; i++)
+            {
+                int cx = from.X + dx * i / steps, cy = from.Y + dy * i / steps;
+                if (!p.Layout.WalkableFor(cx, cy, 1) || p.Barrier.Contains((cx, cy))) break;
+                x = cx;
+                y = cy;
+            }
+            if (Math.Max(Math.Abs(x - from.X), Math.Abs(y - from.Y)) < 4) continue;
+            await SendWorldRecord(p, id, () =>
+            {
+                if (instance != p.Instance || p.LeavingArea || !Idle() || duty.Waves is not null) return null;
+                m.Walk.Order(x, y, now);
+                return InstanceProtocol.ActionStarted(id, from.X, from.Y, x, y, 0x2909, 0xffff, p.MonsterOrderFlags);
+            }, null);
+        }
+    }
+
+    static async Task Step(Player player, HeistContractPlan plan, Duty duty, double dt)
+    {
+        if (duty.Waves is not { } waves)
+        {
+            if ((duty.Walk -= dt) > 0) return;
+            duty.Walk = 3;
+            await March(player, duty);
+            return;
+        }
+        if (duty.Next >= waves.Length || (duty.Remaining -= dt) > 0) return;
+        // Estimated stagger. Queue one room at a time from the target back
+        // towards the exit, never another full alarm wave on host handoff.
+        duty.Remaining = 0.8;
+        var instance = player.Instance;
+        await Spawn(player, plan, duty, waves[duty.Next]);
+        if (player.Closed || player.LeavingArea || instance != player.Instance) return;
+        await Alert(player, plan);
+        duty.Next++;
+    }
+
+    static async Task Spawn(Player player, HeistContractPlan plan, Duty duty, IEnumerable<Guard> guards)
+    {
+        var instance = player.Instance;
+        bool Current() => !player.Closed && !player.LeavingArea && ReferenceEquals(instance, player.Instance);
+        // Only mark a slot on actual admission, under the same world gate that
+        // checks current. Kills stay dead and a new host can finish a partial wave.
+        async Task Admit(Guard guard)
+        {
+            bool Available() => Current() && !instance.HasState(guard.Slot);
+            string PatrolKey() => guard.Slot + ".id";
+            if (!Available())
+            {
+                if (guard.Patrol && instance.ContentState.TryGetValue(PatrolKey(), out var prior)
+                    && uint.TryParse(prior, out var id)) duty.Patrol.TryAdd(id, (guard.X, guard.Y));
+                return;
+            }
+            var (x, y) = player.Layout.Validated((guard.X, guard.Y));
+            if (Math.Abs(x - guard.X) > 20 || Math.Abs(y - guard.Y) > 20) return;
+            await SpawnEncounterMonster(player, guard.Type, plan.AreaLevel, guard.Rarity, x, y,
+                guard.Mods, Available, id =>
+                {
+                    instance.SetState(guard.Slot);
+                    if (!guard.Patrol) return;
+                    instance.ContentState[PatrolKey()] = id.ToString();
+                    duty.Patrol.TryAdd(id, (x, y));
+                }, guard.Icon > 0 ? [(Stat.MonsterMinimapIcon, guard.Icon)] : null);
+        }
+        using (HoldMonstersRemaining(player))
+        {
+            if (player.Connection.LockstepClient) await Task.WhenAll(guards.Select(Admit));
+            else foreach (var guard in guards) await Admit(guard);
+        }
+        if (Current()) await SendRemainingMonsters(player);
+    }
+
     public static async Task Populate(Player player, HeistContractPlan plan, bool lockdown)
     {
         var instance = player.Instance;
         bool Current() => !player.Closed && !player.LeavingArea && ReferenceEquals(instance, player.Instance);
         if (!Current()) return;
-        if (!lockdown)
-            foreach (byte hired in plan.Wing.Crew)
-                await Companion(player, plan, hired);
-        if (!Current()) return;
-        // Only mark a slot on actual admission, under the same world gate that
-        // checks current. Kills stay dead and a new host can finish a partial wave.
-        async Task Spawn(Guard guard)
+        var duty = Watch(player, plan);
+        if (lockdown)
         {
-            bool Available() => Current() && !instance.HasState(guard.Slot);
-            if (!Available()) return;
-            var (x, y) = player.Layout.Validated((guard.X, guard.Y));
-            if (Math.Abs(x - guard.X) > 20 || Math.Abs(y - guard.Y) > 20) return;
-            await SpawnEncounterMonster(player, guard.Type, plan.AreaLevel, guard.Rarity, x, y,
-                MonsterModSet.None, Available, _ => instance.SetState(guard.Slot));
+            if (duty.Waves is null)
+            {
+                var waves = Guards(player, plan, true).GroupBy(g => g.Room).OrderByDescending(g => g.Key)
+                    .Select(g => g.ToArray()).ToArray();
+                Interlocked.CompareExchange(ref duty.Waves, waves, null);
+            }
+            await Alert(player, plan);
+            return;
         }
-        using (HoldMonstersRemaining(player))
+        foreach (byte hired in duty.Hired)
         {
-            var guards = Guards(player, plan, lockdown);
-            if (player.Connection.LockstepClient) await Task.WhenAll(guards.Select(Spawn));
-            else foreach (var guard in guards) await Spawn(guard);
+            if (!Current()) return;
+            await Companion(player, plan, hired);
         }
-        if (Current() && lockdown) await Alert(player, plan);
-        if (Current()) await SendRemainingMonsters(player);
+        if (Current()) await Spawn(player, plan, duty, Guards(player, plan, false));
     }
 }

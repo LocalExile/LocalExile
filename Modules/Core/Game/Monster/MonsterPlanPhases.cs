@@ -453,8 +453,10 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             double seconds = repeats?.Seconds ?? ma.Seconds;
             m.BusyUntil = begins + seconds;
             m.LastTarget = null;
-            // Einhar rotates his kit: the skill he swings with goes on cooldown (other allies keep their old choice).
-            if (m.Variety?.Id == Game.EinharMonsterType) BossKits.Consume(m, ma, begins);
+            // Instance allies rotate their combat kits. Player summons and
+            // temporarily allied enemies keep their existing cooldown rules.
+            if (m.Variety?.Id == Game.EinharMonsterType || m.Kit.Count > 1 && AllyNpc(player, id, m))
+                BossKits.Consume(m, ma, begins);
             var attack = new PlayerMinions.Attack(id, m, (mx, my), target.Id, target.Monster, target.At,
                 begins + seconds * (ma.Release?.Fraction ?? .5))
                 { TemporaryAllyUntil = m.TemporarilyAllied ? m.TemporaryAllyUntil : null, Repeats = repeats };
