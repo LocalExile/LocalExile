@@ -365,10 +365,21 @@ The panel, the Chronicle and the terrain plugin share the client's room and pass
 The panel reads 26 open passage bits starting at byte 29 of the plan.
 Character saves retain the original graph order and store closed passages.
 
-Currency, map, gem, armour, weapon and jewellery caches use the room's chest markers.
+Currency, map, gem, armour, weapon, jewellery and Storage Room caches use the room's chest markers.
 The client tables supply chest weights and separate Ruthless pools.
+The six Vial families use the matching base uniques in tier-three rooms.
 Treat the cache and cursed treasure rolls and the Omnitect's Vial weights as estimates.
-Special devices such as the Locus of Corruption and the Omnitect's phase mechanics remain unfinished.
+
+The Locus of Corruption and Doryani's Institute each give the map owner one use.
+The button spends a hidden currency in inventory row 38.
+Closing the window or trying an invalid target preserves the charge.
+The charge also expires on a successful double corruption that destroys the item.
+
+At half life the Omnitect stops attacking while Energised Phantasms approach.
+Killing a phantasm prevents its share of the shield refill.
+The eight starting positions come from the boss room's movement markers.
+Wave size, shield increments and the timeout for blocked phantasms are estimates.
+The sacrifice altar, explosives and scripted turret attacks remain unfinished.
 
 The four Betrayal inputs use the supported Transportation and Intervention encounters. Available unassigned targets
 can join either supported mission; all writable Syndicate targets can reinforce it. Each member owns its kneel and
