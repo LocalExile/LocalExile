@@ -173,6 +173,7 @@ public sealed partial class BetrayalEncounter
             body.ActionGeneration++;
             body.Walk.StopAt(AreaTime(player));
             body.TemporaryAllyUntil = double.PositiveInfinity;
+            await GardenStance(player, run.Member, KneelStance);
             run.ChoiceCell = cell;
             run.Choice = player.Instance.World.TakeObjectId();
             byte[] choice = BetrayalWire.Create(run.Choice, BetrayalWire.ChoiceType,
