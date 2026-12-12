@@ -1908,12 +1908,18 @@ created during its effect keeps its increased damage taken for enemies on it, wi
 per target at the hit (`Game.GroundCritical`, computed with Rational Doctrine's profane increase); Cinderswallow Urn's
 ignites during the effect retain damage taken individually until they end, and a corpse the player consumes while still
 ignited recharges it (paid by the flask-charge loop); Rumi's block adds before increased block; Stormblood lets a critical strike's every damage
-type count for shock, chill, freeze, sap and brittle (the Replica Rumi's Petrified is not modelled); the
+type count for shock, chill, freeze, sap and brittle; Replica Rumi's Petrified sets action speed to 0 during the
+effect (an action-speed floor lifts it) with the flask_petrification buff; Starlight Chalice inflicts Fire, Cold and
+Lightning Exposure on nearby enemies on use; the
 ailment, stun and curse ones (avoid, reduced effect or duration on you, immunities, "chance to Freeze, Shock and
 Ignite", stun recovery) reach the character panel only; life and energy shield leech are not applied (leech is not
 modelled).
-Oriath's End scales through the secondary-damage path, but its explosions still use the shared fixed radius and art
-and do not apply ailments.
+Oriath's End scales through the secondary-damage path; its explosions use the shared kill-explosion radius and art
+and apply no elemental ailments, as in the official client (checked live).
+A unique flask also shows its own BuffDefinitions rows beside the base flask's buff (`Game.UniqueFlaskBuffRows`): the
+visible row named after the unique (Words wordlist 6, "The " dropped for Overflowing Chalice), or for Vessel of Vinktar,
+Lavianga's Cup, Zealot's Oath, Eldritch Battery and Replica Rumi's Rumi's Concoction row, the row of its local stat. No
+client table links them; no capture shows what retail sends.
 Cinderswallow's damage-taken qualifier through ignite proliferation remains unverified.
 
 With `flasks_apply_to_your_linked_targets` (Paladin's Field Medicine), a non-unique utility flask also puts its buff

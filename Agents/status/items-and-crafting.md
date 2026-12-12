@@ -71,8 +71,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Unique-flask mechanics (including Coruscating Elixir, Zerphi's Last Breath, Lion's Roar, Soul Catcher/Ripper,
   Vessel of Vinktar self-shock & nearby shock aura, Witchfire Brew / flask curse auras, Wine of the Prophet
-  divination buffs, degrading-speed flasks, and crit-taken / unusable-flask charge rules); Oriath explosion parity
-  and Replica Rumi's Petrified remain open.
+  divination buffs, degrading-speed flasks, Oriath's End explosions, Replica Rumi's Petrified, Starlight Chalice
+  Exposure on use, unique flasks' own buff icons, and crit-taken / unusable-flask charge rules).
   Docs: [13](../docs/protocol/13-items.md) §8a.
 - Classic unique mechanics: Loreweave elemental max-resistance override, Berek's Respite / Abberath's Hooves
   on-kill ignite proliferation, Dreadarc and unique `curse_on_hit_%_*` hexes, crit life leech & crit-kill IIR,

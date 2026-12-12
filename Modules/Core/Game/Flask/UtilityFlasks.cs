@@ -107,12 +107,13 @@ public static partial class Game
                     PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id), $"0x0263 flask {slot} used"));
                 return;
             }
-            // The "during effect" suffix buffs this use sends — one buff instance per suffix, on the
-            // flask's slot with the flask's duration (UtilityFlasks.ShowBuffs), so the effect carries them and
-            // EndBuffs removes exactly those.
+            // The "during effect" suffix buffs and the unique flask's own buffs this use sends — one buff instance
+            // per row, on the flask's slot with the flask's duration (UtilityFlasks.ShowBuffs), so the effect carries
+            // them and EndBuffs removes exactly those. Replica Rumi's own row is flask_petrification, so it is sent once.
             var suffixRows = UtilityFlasks.SuffixBuffRowsFor(local, ItemsFor(player).SuffixBuffRows);
             bool petrifies = local.GetValueOrDefault(Stat.LocalFlaskIsPetrified) != 0;
             if (petrifies) suffixRows = [.. suffixRows, BuffRow("flask_petrification", 614)];
+            suffixRows = [.. suffixRows.Concat(UniqueFlaskBuffRows(flask.Item, local)).Distinct()];
             var suffixBuffs = suffixRows.Select(row => (Buff: player.NextBuff++, Row: row)).ToArray();
             var effect = new UtilityFlasks.Active(flask.Id, (byte)slot, type.Name, utility, player.NextBuff++,
                 utility.Extra is null ? null : player.NextBuff++, stats, now, now + seconds)
