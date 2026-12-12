@@ -78,6 +78,12 @@ public static partial class Game
     }
 
     // Both accuracy checks use the same target context. Only the first check consumes the defender's entropy.
+    static AttackAccuracyProfile WithSwordMeleeAccuracy(Player player, AttackAccuracyProfile profile,
+        IReadOnlyDictionary<uint, int> stats, bool melee) =>
+        melee && !profile.CannotBeEvaded && stats.GetValueOrDefault(global::Stat.MeleeHitsCannotBeEvadedWhileWieldingSword) != 0
+            && WeaponProfileFor(player, activeSet: true).Sword
+            ? profile with { CannotBeEvaded = true } : profile;
+
     public static int AttackHitChanceAt(Player player, uint id, SpawnedMonster target, double at,
         AttackAccuracyProfile profile, IReadOnlyDictionary<uint, int>? playerStats = null) =>
         AttackHitChanceAt(player, id, target, at, profile, playerStats, ownerAttack: true);
@@ -829,7 +835,8 @@ public static partial class Game
                     || MapEssences.ProximityShieldBlocksLocked(player, m, null)
                     || MonsterProximityShieldBlocksLocked(player, m, null))
                     return true;
-                var effectiveAccuracy = AccuracyAgainst(player, targetId, contactAt, accuracy);
+                var effectiveAccuracy = AccuracyAgainst(player, targetId, contactAt,
+                    WithSwordMeleeAccuracy(player, accuracy, playerStats, weapon.Melee));
                 int hitChance = AttackHitChanceAt(player, targetId, m, contactAt, effectiveAccuracy, playerStats);
                 if (!effectiveAccuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, contactAt, player.AttackAccuracyRandom))
                 {
@@ -951,6 +958,7 @@ public static partial class Game
                 uint lifeBefore = m.Life;
                 uint shieldBefore = CaptureMonsterShieldForHitLocked(player.Area, m);
                 int initialChaosDamage = chaosDamage;
+                bool defaultLowLifeBeforeHit = EnemyOnLowLife(m);
                 var rampageSource = RampageOnMeleeHitLocked(player, m, weapon.Melee, playerStats);
                 int afterShell = AbsorbSomaticShell(m, damage, ref chaosDamage, contactAt, bypassesShell: false);
                 int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, contactAt);
@@ -965,6 +973,8 @@ public static partial class Game
                 ApplyPunishmentOnHitLocked(player, m, contactAt);
                 AlchemistChargeOnHitLocked(player, m, contactAt);
                 NonUniqueFlaskChargeOnHitLocked(player, m, playerStats, contactAt);
+                if (m.Hostile) TryGainLifeFlaskChargesOnEnemyHitLocked(player, contactAt, playerStats);
+                ReplicaHallowOnHitLocked(player, m, contactAt, playerStats);
                 PenanceMarkOnHitLocked(player, m, contactAt);
                 TryRestoreWardOnHitLocked(player, contactAt, playerStats);
                 if (m.Life == 0)
@@ -992,6 +1002,7 @@ public static partial class Game
                     if (GoreShockwaveForHit(player, playerStats) is { } gore)
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
                     HallowOnMeleeHit(player, m, ownPenetration, contactAt, playerStats);
+                    ExcommunicateOnMeleeHit(player, m, ownPenetration, contactAt, playerStats);
                 }
                 m.PlayerHitAt = AreaTime(player);
                 RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt);
@@ -1030,6 +1041,7 @@ public static partial class Game
                     at, AreaRng(player), poison: prehit.Poison,
                     blind: WithWeaponHandBlind(BlindHitInput.Capture(playerStats, weaponLocal: weapon.LocalSources), playerStats, ownPenetration, hand == AttackHand.Off),
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
+                    targetLowLifeBeforeHit: defaultLowLifeBeforeHit,
                     projectileDamage: false, projectileFreezeChance: 0, meleeAttack: weapon.Melee,
                     weaponWitherChance: weapon.LocalSources?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
                     meleeStrike: weapon.Melee, defaultWeaponAttack: true,
@@ -1228,7 +1240,8 @@ public static partial class Game
             return SupportedPoison(player, skillId, spell, playerStats, weapon, additionalIncreased, inputs);
         var get = SupportedAilmentStats(player, skillId, playerStats, inputs);
         var rows = SupportedAilmentRowsFrom(inputs, hand, additionalIncreased, capturePoisonAgainstVines: true);
-        return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get, weapon?.LocalSources, player: player));
+        return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get, weapon?.LocalSources,
+            player: player, melee: inputs.Melee, weaponClass: weapon?.ItemClass));
     }
 
     static MonsterIgnites.Settings MergeSwingAilment(MonsterIgnites.Settings main, MonsterIgnites.Settings? off,
@@ -4378,6 +4391,7 @@ public static partial class Game
         uint before = m.Life;
         var hitStats = cullPlayer ?? playerStats;
         if (!dot && allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
+        if (allyAt is not null || ownHit == false) cull = cull with { Proxy = true };
         (m.Life, bool starts) = dot
             ? TakeOwnerDamageLocked(player, m, lifeDamage, rampageSource, playerStats)
             : TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
@@ -4387,8 +4401,16 @@ public static partial class Game
             if (ownHit ?? (allyAt is null))
             {
                 AlchemistChargeOnHitLocked(player, m, hitNow);
-                NonUniqueFlaskChargeOnHitLocked(player, m, hitStats, hitNow);
+                // Both flask charge rolls can share a single source lookup when the hit has no snapshot.
+                var flaskStats = hitStats;
+                if (allyAt is null && m.Hostile)
+                {
+                    flaskStats ??= StatSourceValues(player);
+                    TryGainLifeFlaskChargesOnEnemyHitLocked(player, hitNow, flaskStats);
+                }
+                NonUniqueFlaskChargeOnHitLocked(player, m, flaskStats, hitNow);
                 TryRestoreWardOnHitLocked(player, hitNow, hitStats);
+                if (allyAt is null) ReplicaHallowOnHitLocked(player, m, hitNow, flaskStats);
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
             }
             PenanceMarkOnHitLocked(player, m, hitNow);

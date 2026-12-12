@@ -611,9 +611,9 @@ public static class PanelStats
             if (get(Stat.LifeRecoveryFromRegenerationIsNotApplied) == 0)
                 result.Add((Stat.LifeRecoveryPerMinute, RecoveryValue(life)));
         }
-        int mana = RecoveryValue(ManaPerMinute(get, maxMana));
-        result.Add((Stat.TotalManaRecoveryPerMinuteFromRegeneration, mana));
-        result.Add((Stat.ManaRecoveryPerMinute, mana));
+        double mana = ManaPerMinute(get, maxMana);
+        result.Add((Stat.TotalManaRecoveryPerMinuteFromRegeneration, RecoveryValue(mana)));
+        result.Add((Stat.ManaRecoveryPerMinute, RecoveryValue(mana - ManaLossPerMinute(get, maxMana))));
         return result;
     }
 
@@ -756,6 +756,9 @@ public static class PanelStats
         }
         return (life, es);
     }
+
+    public static double ManaLossPerMinute(Func<uint, int> get, uint maxMana) =>
+        maxMana * (double)Math.Max(0, get(Stat.ManaDegenerationPerMinutePct)) / 100;
 
     /// <summary>
     /// Character.ot's <see cref="BaseManaRegenPctPerMinute"/> plus <c>mana_regeneration_rate_per_minute_%</c> of maximum

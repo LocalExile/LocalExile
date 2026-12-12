@@ -615,7 +615,7 @@ public static partial class Game
 
     static bool SkillCostLocked(Player player, int effect, IReadOnlyDictionary<uint, int> own,
         IReadOnlyDictionary<uint, int> playerStats, out uint cost, out int life, out uint es, out uint fromEs,
-        out int rage, int costPercent = 100, int focusedPercent = 100, bool allowDead = false)
+        out int rage, int costPercent = 100, int focusedPercent = 100, bool allowDead = false, bool quoteOnly = false)
     {
         cost = 0;
         life = 0;
@@ -707,6 +707,7 @@ public static partial class Game
             es = (uint)((long)es * costPercent / 100);
             rage = (int)((long)rage * costPercent / 100);
         }
+        if (quoteOnly) return true;
         if (es > player.EnergyShield.Current
             || rage > 0 && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Read)).Current < rage)
             return false;
@@ -2092,7 +2093,8 @@ public static partial class Game
                         out double tinctureLifeDrain, ref deactivatedTinctures);
                     double earnedMana = mana + manaRecovery + leeched.Mana;
                     if (RecoveryStat(Stat.NoManaRecovery) != 0) earnedMana = Math.Min(0, earnedMana);
-                    double manaSpent = BladefallManaSpent(player, seconds, waivedManaSeconds) + tinctureManaDrain;
+                    double manaLossPerSecond = PanelStats.ManaLossPerMinute(RecoveryStat, player.Pools.Mana) / 60;
+                    double manaSpent = BladefallManaSpent(player, seconds, waivedManaSeconds) + tinctureManaDrain + manaLossPerSecond * seconds;
                     double availableManaRecovery = SiphonBlocksManaRecovery(player) || RecoveryStat(Stat.NoManaRecovery) != 0
                         ? 0 : Math.Max(0, earnedMana - manaSpent);
                     var (agnosticSacrifice, agnosticLife) = AgnosticStep(lifeBefore, player.PlayerMaxLife, lifeCap,
