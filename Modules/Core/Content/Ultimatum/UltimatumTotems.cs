@@ -38,7 +38,7 @@ public sealed partial class UltimatumModule
         {
             live.TotemEffects.Remove(expired);
             RemoveTotemEffect(p, live, expired);
-            foreach (var peer in Clients(p).Where(peer => peer.Id == expired.Target))
+            if (Clients(p).FirstOrDefault(c => c.Id == expired.Target) is { } peer)
                 await ReleasePlayerDebuff(peer, TotemHolder(live, expired.Hash));
         }
         // Reclaims effects on module reload without restarting their original duration.
