@@ -112,6 +112,9 @@ public sealed partial class BetrayalEncounter
         double now = AreaTime(p);
         if (now < garden.NextAttack || body.Dead) return;
         bool pulse = garden.Strike % 2 != 0;
+        var catalog = SkillsFor(p);
+        int effect = catalog.EffectRow(pulse ? PillarWave : StaffSpark);
+        if (effect < 0) return;
         var clients = Clients(p);
         var origin = (garden.OriginX, garden.OriginY);
         if (garden.Ground.Count == 0)
@@ -134,25 +137,22 @@ public sealed partial class BetrayalEncounter
             }
             await SetMonsterStateAsync(p, run.Member, body, "staff_empower", 0);
             await SetMonsterStateAsync(p, run.Member, body, "staff_pre_empower", 1);
-            garden.NextAttack = now + 1.25;
+            garden.NextAttack = now + catalog.CastTimeMs(effect) / 1000d;
         }
         else
         {
             var target = (garden.X, garden.Y);
             await SetMonsterStateAsync(p, run.Member, body, "staff_pre_empower", 0);
             await SetMonsterStateAsync(p, run.Member, body, "staff_empower", 1);
-            var catalog = SkillsFor(p);
-            int effect = catalog.EffectRow(pulse ? PillarWave : StaffSpark);
-            if (effect >= 0)
-            {
-                var hit = BossKits.AttackFor(p, body.Variety!, body.Level, effect, 0);
-                double radius = BossKits.AreaRadius(catalog, effect, body.Level) ?? 15;
-                var instance = p.Instance;
-                foreach (var c in clients)
-                    await ArenaHazards.Hit(c, run.Member, body, hit, pos => pulse
-                        ? OnSegment(origin, target, pos, 9) : Distance(pos, target) <= radius,
-                        () => !body.Dead && ReferenceEquals(c.Instance, instance));
-            }
+            var hit = BossKits.AttackFor(p, body.Variety!, body.Level, effect, 0);
+            double radius = BossKits.AreaRadius(catalog, effect, body.Level) ?? 15;
+            int vsMinions = catalog.EffectStats(effect, catalog.MaxLevelAt(effect, body.Level))
+                .FirstOrDefault(s => s.Item1 == Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions).Item2;
+            var instance = p.Instance;
+            foreach (var c in clients)
+                await ArenaHazards.Hit(c, run.Member, body, hit, pos => pulse
+                    ? OnSegment(origin, target, pos, 9) : Distance(pos, target) <= radius,
+                    () => !body.Dead && ReferenceEquals(c.Instance, instance), Math.Max(0, 1 + vsMinions / 100d));
             await EndWarning(p, garden);
             garden.Strike++;
             garden.NextAttack = now + 3;

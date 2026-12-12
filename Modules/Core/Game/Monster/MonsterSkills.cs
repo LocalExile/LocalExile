@@ -383,7 +383,7 @@ public static partial class MonsterSkills
     /// <summary>Computes a monster corpse-detonation hit by combining the skill's base spell hit (if any) with the
     /// corpse's <paramref name="corpseMaxLife"/> explosion share (Fire / Chaos / Lightning) scaled by
     /// <paramref name="mods"/>.</summary>
-    internal static DamagePacket CorpseExplosionDamage(SkillCatalog skills, int effect, byte level,
+    public static DamagePacket CorpseExplosionDamage(SkillCatalog skills, int effect, byte level,
         MonsterModEffects mods, uint corpseMaxLife, DamagePacket baseDamage, int physicalToCold = 0)
     {
         if (corpseMaxLife == 0) return baseDamage;

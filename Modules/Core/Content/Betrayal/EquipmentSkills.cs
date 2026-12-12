@@ -7,9 +7,10 @@ namespace GameServer.Modules.Betrayal;
 public sealed partial class BetrayalEncounter
 {
     // Run the upgrade's daemon on its wearer. Only the area's monster runner advances it, on the same
-    // clock as the fight. Initial delay, placement, corpse search and gaze radii are encounter tuning.
-    internal static GearCast[] GearCasts(Upgrade[] upgrades, double now) =>
-        [.. upgrades.Where(u => u.Skill != null).Select(u => new GearCast(u.Skill!.Value, now + 2, []))];
+    // clock as the fight. Use the skill's cast delay and cooldown. Search and gaze radii are estimates.
+    internal static GearCast[] GearCasts(Upgrade[] upgrades, SkillCatalog catalog, double now) =>
+        [.. upgrades.Select(u => u.Skill).OfType<int>().Select(effect =>
+            new GearCast(effect, now + catalog.CastTimeMs(effect) / 1000d, []))];
 
     // Translate the character-style stats on these attachments to the monster combat readers.
     internal static MonsterModEffects GearEffects(Upgrade[] upgrades, Random rng)
@@ -36,6 +37,7 @@ public sealed partial class BetrayalEncounter
                 child.Dead = true;
                 child.Life = 0;
                 child.ActionGeneration++;
+                player.Instance.World.MonsterOrigins.TryRemove(id, out _);
             }
             await SendWorldRemoval(player, id, "Betrayal equipment summon expired");
         }
@@ -92,12 +94,14 @@ public sealed partial class BetrayalEncounter
             // Keep at most one wave per attachment. A living sentinel or relic occupies its slot.
             var ids = cast.Summons.Where(id => player.Area.Monsters.GetValueOrDefault(id) is { Dead: false } m
                 && m.SummonerId == run.Member).ToList();
+            double radius = summon.Count > 1 && summon.PlacementRadiusPercent is int pct ? 20 * (1 + pct / 100d) : 8;
             for (int i = ids.Count; i < summon.Count; i++)
             {
                 double angle = Math.Tau * i / summon.Count;
-                var at = player.Layout.Near((here.X + (int)(Math.Cos(angle) * 8), here.Y + (int)(Math.Sin(angle) * 8)));
+                var at = player.Layout.Near((here.X + (int)(Math.Cos(angle) * radius), here.Y + (int)(Math.Sin(angle) * radius)));
+                if (player.Barrier.Contains(at)) at = here;
                 uint id = await SpawnMonster(player, minion, run.Level, MonsterRarity.Normal, at.X, at.Y,
-                    owned: (_, m) =>
+                    extraKit: BossKits.SummonKit(player, minion, run.Level), owned: (_, m) =>
                     {
                         m.SummonerId = run.Member;
                         m.NoRewards = true;
@@ -158,6 +162,7 @@ public sealed partial class BetrayalEncounter
             return new(effect, now + .5, [id], true, aim.X, aim.Y, now + duration);
         }
 
+        double delay = catalog.CastTimeMs(effect) / 1000d;
         if (cast.Pending)
         {
             var target = (cast.X, cast.Y);
@@ -170,17 +175,23 @@ public sealed partial class BetrayalEncounter
             else if (skill == "MonsterDetonateDeadBetrayalUpgrade")
             {
                 var hit = BossKits.AttackFor(player, body.Variety!, body.Level, effect, 0);
+                hit = hit with
+                {
+                    Damage = MonsterSkills.CorpseExplosionDamage(catalog, effect, body.Level, body.Effects,
+                        cast.CorpseLife, hit.Damage, hit.SkillPhysicalToCold),
+                    Secondary = true,
+                };
                 double radius = BossKits.AreaRadius(catalog, effect, body.Level) ?? 16;
                 foreach (var c in Clients(player))
                     await ArenaHazards.Hit(c, run.Member, body, hit, pos => Distance(pos, target) <= radius,
                         () => !body.Dead && c.Instance == instance);
             }
-            return next with { Ready = now + Math.Max(1, cooldown - 1) };
+            return next with { Ready = now + Math.Max(1, cooldown - delay) };
         }
 
         bool devour = skill == "BetrayalModUpgradeDevour";
         if (devour && body.Life >= body.MaxLife) return next;
-        uint consumed = 0;
+        uint consumed = 0, corpseLife = 0;
         (int X, int Y) spot = default;
         using (ProjectileMutation(player))
         {
@@ -194,13 +205,14 @@ public sealed partial class BetrayalEncounter
                 if (Distance(spot, here) > 45) continue;
                 corpse.CorpseConsumed = true;
                 consumed = id;
+                corpseLife = corpse.MaxLife;
                 if (devour) body.Life = (uint)Math.Min(body.MaxLife, body.Life + (long)Math.Max(0, Value(Stat.CorpseConsumptionLifeToGain)));
                 break;
             }
         }
         if (consumed == 0) return next;
         await SendWorldRemoval(player, consumed, $"Betrayal {skill} consumed corpse");
-        if (!devour) return new(effect, now + 1, [], true, spot.X, spot.Y);
+        if (!devour) return new(effect, now + delay, [], true, spot.X, spot.Y, CorpseLife: corpseLife);
         await SendWorldRecord(player, run.Member, InstanceProtocol.LifeUpdate(run.Member, body.Life), "Betrayal devour");
         return next;
     }

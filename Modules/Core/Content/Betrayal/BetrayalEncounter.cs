@@ -461,7 +461,7 @@ public sealed partial class BetrayalEncounter
                     return true;
                 });
             var upgrades = Upgrades.Where(u => equipment.Contains(u.Row)).ToArray();
-            run.Casts = GearCasts(upgrades, AreaTime(player));
+            run.Casts = GearCasts(upgrades, SkillsFor(player), AreaTime(player));
             var effects = GearEffects(upgrades, AreaRng(player));
             if (MapModsOf(player) is { } mods)
                 effects = effects.Plus(Stat.BaseItemFoundRarityPlusPct, mods.Get(Stat.MapBetrayalTargetItemDropRarityPlusPct)
