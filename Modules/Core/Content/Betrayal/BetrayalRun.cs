@@ -71,7 +71,7 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     /// mission is done.</summary>
     public byte? RulesetPayload
     {
-        get { lock (gate) return Plan.Job != Job.Intervention || stage == Stage.Done ? null : stage == Stage.Fight ? (byte)1 : (byte)0; }
+        get { lock (gate) return Plan.Raid != null || Plan.Job != Job.Intervention || stage == Stage.Done ? null : stage == Stage.Fight ? (byte)1 : (byte)0; }
     }
 
     /// <summary>Moves the mission from <paramref name="from"/> to the next stage: true for the one caller that does it.</summary>

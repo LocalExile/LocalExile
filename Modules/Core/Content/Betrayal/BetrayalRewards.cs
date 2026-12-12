@@ -1,0 +1,70 @@
+using GameServer.Core.Protocol.Instance;
+using static GameServer.Modules.Betrayal.BetrayalTables;
+
+namespace GameServer.Modules.Betrayal;
+
+internal static class BetrayalRewards
+{
+    // Some veils use a member's old name. Match the mod, including its side, rather than inventing a prefix.
+    internal static Item? Veiled(ItemCatalog items, ItemRolls rolls, Member member, int level, bool fractured, Random rng)
+    {
+        string name = member.Id switch
+        {
+            "Guff" => "Brinerot", "Korell" => "Keema", "ItThatFled" => "It", "Aisling" => "Aislin", _ => member.Id,
+        };
+        var veil = items.Mods.All.FirstOrDefault(m => m.Domain == VeiledOrbs.VeiledDomain
+            && m.Id.StartsWith(name + "Veiled", StringComparison.Ordinal));
+        if (veil == null) return null;
+        var bases = items.All.Where(t => t.CanHaveVeiledMods && t.DropLevel <= level && ItemDrops.Droppable(t)
+            && (!fractured || t.CanBeFractured) && !t.Unmodifiable).ToArray();
+        if (bases.Length == 0) return null;
+        for (int i = 0; i < 8; i++)
+        {
+            var type = bases[rng.Next(bases.Length)];
+            var (sockets, links) = items.DropSockets(type, level, rng);
+            var item = ItemCatalog.Create(type, sockets, links, rng) with { ItemLevel = (byte)level };
+            if (rolls.Pool(type, item).Count == 0) continue;
+            item = rolls.Roll(item, ItemRarity.Rare, rng, guaranteed: veil) with { Identified = true };
+            var explicitMods = item.Mods.Where(m => m.Section == ModSection.Explicit).ToList();
+            if (explicitMods.FirstOrDefault()?.Hash != veil.Hash) continue;
+            return fractured ? item with { FracturedCount = 1 } : item;
+        }
+        return null;
+    }
+
+    // BetrayalTraitorRewards names these scarab families for the corresponding division and member.
+    internal static string? Scarab(Member member) => (member.Job, member.Id) switch
+    {
+        (Job.Fortification, "Haku") => "Domination",
+        (Job.Fortification, "Janus") => "Settlers",
+        (Job.Intervention, var id) => id switch
+        {
+            "Haku" => "StrongboxNew", "Elreon" => "Beyond", "Tora" => "Ritual", "Vagan" => "LegionNew",
+            "Vorici" => "Harvest", "Hillock" => "InfluenceNew", "Leo" => "Ultimatum", "Guff" => "BlightNew",
+            "Janus" => "Expedition", "ItThatFled" => "BreachNew", "Gravicius" => "DivinationCardsNew",
+            "Jorgin" => "BeastsNew", "Korell" => "Essence", "Rin" => "MapsNew", "Cameria" => "Delirium",
+            "Aisling" => "TormentNew", "Riker" => "UniquesNew", _ => null,
+        },
+        _ => null,
+    };
+
+    public static async Task Drop(Player player, BetrayalRun run, int count)
+    {
+        var rng = AreaRng(player);
+        var cell = run.ChoiceCell ?? run.Plan.MemberCell;
+        int chance = MapModsOf(player)?.Get(Stat.MapBetrayalPctChanceVeiledItemsToDropWithFracturedVeiledMod) ?? 0;
+        var items = ItemsFor(player);
+        var scarab = run.Plan.Raid != null && Scarab(run.Plan.Member) is { } family
+            ? items.ById($"Metadata/Items/Scarabs/Scarab{family}1") : null;
+        for (int i = 0; i < count; i++)
+        {
+            var item = scarab is { Supported: true } ? ItemCatalog.Create(scarab)
+                : Veiled(items, RollsFor(player), run.Plan.Member, run.Level, rng.Next(100) < chance, rng);
+            if (item == null) continue;
+            var at = player.Layout.Near((cell.X + rng.Next(-5, 6), cell.Y + rng.Next(-5, 6)));
+            var ground = new WorldItemObject(at.X, at.Y, item);
+            uint id = player.Instance.Ground.Add(ground, player);
+            await SendGroundItem(player, id, ground, $"Syndicate reward from {run.Plan.Member.Id}", justDropped: true);
+        }
+    }
+}

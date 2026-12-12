@@ -18,6 +18,8 @@ public static class BetrayalTables
     public sealed record Member(int Row, string Id, Job Job, ushort Variety)
     {
         public int Rank { get; init; }
+        public bool OnInitialBoard { get; init; }
+        public int[] Upgrades { get; init; } = [];
     }
 
     /// <summary>BetrayalDialogue cue categories (__col1).</summary>
@@ -25,6 +27,8 @@ public static class BetrayalTables
 
     sealed record DialogueEntry(int? Job, int? PartnerRow, ushort NpcRow, ushort AudioRow);
 
+    internal sealed record Upgrade(int Row, int Slot, int[] Mods);
+    internal static Upgrade[] Upgrades { get; private set; } = [];
     static int leagueRow = -1;
     static byte? assassinationRules;
     static IReadOnlyList<Member> members = [], targets = [], candidates = [];
@@ -60,9 +64,18 @@ public static class BetrayalTables
         targets = [.. ClientTables.TableOrEmpty("BetrayalTargets")
             .Where(r => r.Index > 0 && r.IntOrNull("MonsterVarietiesKey") is >= 0 and <= ushort.MaxValue)
             .Select(r => new Member(r.Index, r.TextOrNull("Id") ?? "", (Job)(r.IntOrNull("BetrayalJobsKey") ?? 0),
-                (ushort)r.Int("MonsterVarietiesKey")) { Rank = r.IntOrNull("BetrayalRanksKey") ?? 0 })];
+                (ushort)r.Int("MonsterVarietiesKey"))
+                {
+                    Rank = r.IntOrNull("BetrayalRanksKey") ?? 0,
+                    OnInitialBoard = r.IntOrNull("BetrayalJobsKey") is >= 0 and <= 4,
+                })];
         members = [.. targets.Where(m => m.Job is >= Job.Fortification and <= Job.Research)];
-        candidates = [.. targets.Where(m => m.Job is >= Job.Unassigned and <= Job.Research)];
+        candidates = [.. targets.Where(m => m.OnInitialBoard)];
+        // Restrict the initial equipment pool to stat effects supported by the normal monster modifier pipeline.
+        Upgrades = [.. ClientTables.TableOrEmpty("BetrayalUpgrades")
+            .Where(r => r.Text("Id") is "Boots1" or "Boots2" or "Boots4" or "Boots5" or "HelmetAttachment1"
+                or "HelmetAttachment4" or "HelmetAttachment7" or "BackAttachment1" or "BackAttachment4" or "BackAttachment5")
+            .Select(r => new Upgrade(r.Index, r.Int("BetrayalUpgradeSlotsKey"), r.Ints("ModsKey").ToArray()))];
         lifeScaling = ClientTables.TableOrEmpty("BetrayalTargetLifeScalingPerLevel")
             .Where(row => row.IntOrNull("Level") is > 0)
             .ToDictionary(row => row.Int("Level"), row => row.Int("MoreLife"));

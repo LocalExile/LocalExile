@@ -357,12 +357,25 @@ room hashes and the server graph's open-edge mask. The d-client's item reader fo
 ordering and polarity remain unverified. The past-room terrain section, temple area and its reward encounters remain
 base-module work.
 
-The four Betrayal inputs use the supported Transportation and Intervention encounters. Available unassigned targets
-can join either supported mission; all writable Syndicate targets can reinforce it. Each member owns its kneel and
-Interrogate choice. Interrogation excludes the target for three subsequent completed encounters, then releases it
-with one rank lost unless the retained scarab roll preserves it. Reinforcement odds use a calibrated 40% baseline,
-scaled by the map's increased chance. Board relationships, recruitment/Execute choices, Fortification/Research,
-safehouses and Catarina remain separate work. The Allflame scarab multiplies the client table's pack substitution
+Jun's Investigation uses the game's board and choice windows. The 3.29.3d client reads a 187-byte block after
+`0x024a` and four bytes after `0x0248` (target, partner, action, division). The board places four six-byte divisions
+before 14 nine-byte members, three two-byte prisoners at offset 150 and two-bit relationships at offset 161.
+The choice buttons reply with `0x0249` (target, first option, release). The client requests the board with `0x024c`
+and a safehouse with `0x024f` (BetrayalJobs row). The map owner decides. The character's first board imports
+`Betrayal.ranks.v1`. Unassigned prisoners from that save lack a division and earn no retroactive intelligence.
+
+The client calculates intelligence from rank, leadership and the area's intelligence modifier. Interrogation lasts
+three subsequent encounters. The oldest prisoner leaves when all slots are occupied. The 40% reinforcement base,
+relationship weights, choice frequencies and replacement leader order are server estimates. Jun's tutorial flag
+comes from her Investigation dialogue. Janus's reveal, full intelligence, a safehouse clear and entering the
+Mastermind area stand in for the unverified timings of her Janus, safehouse, Catarina and Syndicate Leader gossip.
+
+In a hideout with Jun and an idle Map Device, three supported divisions open six portals. Defeating the division
+and executing its leader spends the intelligence. Intervention drops the member's scarab family. Other members
+currently drop a matching scarab or a veiled rare per rank in place of their individual reward rooms. Transportation
+keeps its intelligence until the Caravan area can generate reliably.
+
+The Allflame scarab multiplies the client table's pack substitution
 counts; Ember-specific reward and behaviour scripts are separate from this count effect.
 
 Pandemonium rolls per non-unique population pack and replaces the entire selected pack with one supported standalone

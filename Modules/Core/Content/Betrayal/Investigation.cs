@@ -1,0 +1,146 @@
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Protocol.Login;
+using GameServer.Modding;
+using static GameServer.Modules.Betrayal.BetrayalBoard;
+using static GameServer.Modules.Betrayal.BetrayalTables;
+
+namespace GameServer.Modules.Betrayal;
+
+internal static class Investigation
+{
+    public const ushort RequestId = 0x024c, ChooseId = 0x0249;
+    const byte Window = 0x1f;
+    internal const string Jun = "Metadata/Monsters/LeagueBetrayal/MasterNinjaCop";
+    const string JunKey = "Betrayal.master";
+    const int SyndicateLeader = 593, Janus = 594, Catarina = 596, Safehouse = 597;
+
+    // The board reader copies one fixed block. No counts or compact integers. Relationship order follows slots.
+    internal static byte[] Packet(BetrayalBoard board)
+    {
+        byte[] data = new byte[0xbb];
+        for (int i = 0; i < 4; i++)
+        {
+            var job = (Job)(i + 1);
+            data[i * 6] = (byte)board.Intelligence.GetValueOrDefault(job);
+            data[i * 6 + 1] = (byte)(board.Leaders.GetValueOrDefault(job) << 3);
+        }
+        var rows = board.Roster.Keys.Order().ToArray();
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var member = board.Roster[rows[i]];
+            int at = 0x18 + 9 * i;
+            data[at] = (byte)rows[i];
+            for (int k = 0; k < member.Equipment.Length; k++) data[at + 1 + k] = (byte)member.Equipment[k];
+            data[at + 6] = (byte)((int)member.Job << 4 | member.Rank);
+            data[at + 7] = (byte)(member.Known ? 1 : 0);
+            for (int j = 0; j < i; j++)
+            {
+                int pair = i * (i - 1) / 2 + j;
+                data[0xa1 + pair / 4] |= (byte)((int)board.Link(rows[i], rows[j]) << (pair % 4 * 2));
+            }
+        }
+        for (int i = 0; i < board.Prison.Count; i++)
+        {
+            var p = board.Prison[i];
+            data[0x96 + i * 2] = (byte)(p.Turns << 5 | p.Row);
+            data[0x97 + i * 2] = (byte)((int)p.Job << 5 | p.Intelligence);
+        }
+        return new LoginWriter().U16(0x024a).Fixed(data, data.Length).ToArray();
+    }
+
+    internal static byte[] ChoicePacket(Offer offer) => new LoginWriter().U16(0x0248)
+        .U8((byte)offer.Row).U8((byte)offer.Other).U8((byte)offer.Action).U8((byte)offer.Job).ToArray();
+
+    internal static Choice? Reply(byte[] bytes, Offer offer) => bytes switch
+    {
+        [_, _, var row, 1, 0] when row == offer.Row && offer.Action == Choice.ExecuteSafehouse => Choice.ExecuteSafehouse,
+        _ when offer.Action == Choice.ExecuteSafehouse => null,
+        [_, _, var row, 1, 0] when row == offer.Row => Choice.Interrogate,
+        [_, _, var row, 0, 1] when row == offer.Row => Choice.Release,
+        [_, _, var row, 0, 0] when row == offer.Row => offer.Action,
+        _ => null,
+    };
+
+    internal static async Task<bool> Show(Player player, BetrayalBoard? board = null)
+    {
+        if (player.Closed || player.LeavingArea || Candidates.Count != Slots) return false;
+        board ??= Load(player);
+        if (board.Roster.Count != Slots) return false;
+        await Send(player, Packet(board), $"0x024a Syndicate Investigation revision {board.Revision}");
+        return true;
+    }
+
+    public static async Task<bool> OnNpcOption(NpcOption talk)
+    {
+        var player = talk.Player;
+        if (!talk.Script.Contains("BetrayalTraitorsWindow", StringComparison.Ordinal)) return false;
+        await WorldOf(player).NpcClose("0x0084 close Jun dialogue for Investigation");
+        if (await Show(player))
+            await Send(player, InstanceWaypoints.OpenUi(Window, talk.Row == 1915 ? 1u : 0u), "0x007b BetrayalTraitorsWindow");
+        return true;
+    }
+
+    internal static async Task<bool> OnRulesetEvent(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk, string name)
+    {
+        if (name != "jun_tutorial_complete" || npc.Npc.Id != Jun || talk.Row is not (1916 or 1918)) return false;
+        if (!player.Character.LeagueQuestFlags.Contains(BetrayalEncounter.JunTutorialCompleteLeagueFlag))
+            await SetLeagueQuestFlags(player, [BetrayalEncounter.JunTutorialCompleteLeagueFlag]);
+        return true;
+    }
+
+    // NPCTalk itself writes the vault revelation (595) and the individual heard flags, including 96-102.
+    internal static async Task Progress(Player player, BetrayalBoard board, bool safehouseCleared = false)
+    {
+        var flags = new List<int>();
+        if (Targets.Any(m => m.Id == "Janus" && board.Roster.GetValueOrDefault(m.Row)?.Known == true)) flags.Add(Janus);
+        if (board.Intelligence.Values.Any(n => n >= 100)) flags.Add(Safehouse);
+        if (safehouseCleared) flags.Add(Catarina);
+        if (player.Layout.Id == "BetrayalMastermindFight") flags.AddRange([Catarina, SyndicateLeader]);
+        flags.RemoveAll(player.Character.LeagueQuestFlags.Contains);
+        if (flags.Count > 0) await SetLeagueQuestFlags(player, flags);
+    }
+
+    internal static bool RegisterJun(Player player)
+    {
+        if (!player.Instance.ContentState.TryGetValue(JunKey, out var text) || !uint.TryParse(text, out uint id)
+            || !player.Area.Monsters.TryGetValue(id, out var body) || body.Variety?.Id != Jun || Npcs.Find(Jun) is not { } npc)
+            return false;
+        var at = body.Walk.Position(AreaTime(player));
+        lock (player.Npcs) player.Npcs[id] = new SpawnedNpc(npc, at.X, at.Y)
+            { MonsterBodySize = Math.Clamp(body.Variety.ObjectSize - 1, 0, 127) };
+        return true;
+    }
+
+    public static async Task BringJun(Player player, BetrayalRun run, IEnumerable<Player> clients)
+    {
+        if (Monsters.Find(Jun) is not { Supported: true } variety || !player.Instance.ContentState.TryAdd(JunKey, "")) return;
+        var cell = run.ChoiceCell ?? run.Plan.MemberCell;
+        var at = player.Layout.Near((cell.X + 8, cell.Y - 4));
+        uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Normal, at.X, at.Y,
+            friendly: true, alone: false, instanceOwned: true,
+            shape: m => m with { HasDialogue = true, InteractionFlags = 1 },
+            owned: (_, m) => { m.NonBlocking = true; m.NoRewards = true; m.DamageImmune = true; });
+        if (id == 0) { player.Instance.ContentState.TryRemove(JunKey, out _); return; }
+        player.Instance.ContentState[JunKey] = id.ToString();
+        foreach (var client in clients) RegisterJun(client);
+    }
+
+    public static async Task OnMapCompleted(Player player)
+    {
+        if (MapRunOf(player) is not { Atlas: true } map || !string.Equals(map.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)
+            || MapModsOf(player)?.Get(Stat.MapBetrayalGainXIntelligenceForRandomSafehouseOnMapCompletion) is not int amount || amount <= 0
+            || !player.Instance.SetState("Betrayal.mapCompleted")) return;
+        if (Change(player, board =>
+        {
+            var jobs = Enum.GetValues<Job>().Where(j => j != Job.Unassigned && board.Intelligence.GetValueOrDefault(j) < 100).ToArray();
+            if (jobs.Length == 0) return false;
+            board.AddIntel(jobs[new Random(unchecked((int)player.Seed)).Next(jobs.Length)], amount);
+            return true;
+        }))
+        {
+            var board = Load(player);
+            await Progress(player, board);
+            await Show(player, board);
+        }
+    }
+}

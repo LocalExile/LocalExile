@@ -28,6 +28,12 @@ bench.
 
 ## 2. The world
 
+### Betrayal
+
+Verify Jun's gossip milestones, leader succession and offer weights against retail encounters. Resolve the
+Caravan overlap failure before enabling Transportation raids. The safehouses still need their reward rooms,
+special crafting interactions, remaining equipment effects and the Mastermind encounter.
+
 ### Maps and the Atlas (3.29)
 
 - **Known:** the 3.29 rules and the 20 generic map bases (`MapKeyTier1` … `MapKeyTier16` and four special ones) are in
