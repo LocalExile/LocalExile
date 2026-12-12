@@ -102,6 +102,8 @@ sealed class HeistTravel(HeistMissionController missions)
         GameEvents.TravelRefusal.Add(id, (player, transfer) =>
         {
             if (!HeistTables.MissionAreaHashes.Contains(transfer.Area) || transfer.New) return null;
+            if (transfer is { TransitionType: InstanceTransfer.TransitionMapPortal, Map: { } map }
+                && transfer.Area == map.Area.Hash16 && HeistTrip.IsAnomaly(map)) return null;
             // Reject a generic party checkpoint or remembered instance, including after a
             // disband while a Harbour guest was walking to a portal.
             return transfer is { AtSpawn: true, AtWaypoint: false, ArriveAt: null, Map: { } run }
@@ -110,6 +112,7 @@ sealed class HeistTravel(HeistMissionController missions)
                 ? null : "That Heist is no longer available to you.";
         });
         GameEvents.ResurrectDestination.Add(id, (p, _) => HeistTrip.Current(p) is not null
+            && !HeistTrip.IsAnomaly(MapRunOf(p))
             && AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is { } hub
                 ? new PendingTransfer(hub, 0, false, AtSpawn: true) : null);
         GameEvents.AreaTick.Add(id, start => HeistTables.IsRogueHarbour(start.Layout.Id) ? Tick : null);

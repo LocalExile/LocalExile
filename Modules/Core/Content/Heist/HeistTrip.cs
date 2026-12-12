@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
 using GameServer.Modding;
@@ -88,6 +89,34 @@ static class HeistTrip
             && (w.BossRecord == 0 || gates.Contains(w.BossPad) && gates.Contains(w.BossPad + 1)));
     }
 
+    internal static bool IsAnomaly(MapDevice.Run? run) =>
+        run?.ContentData?.GetValueOrDefault("atlas.anomalyId") == HeistBlueprintRolls.AnomalyId && Plan(run) is { Blueprint: true };
+
+    // The map device chooses an already plotted wing. Keep the rolled rooms and party on the
+    // device run so everyone entering it, including after a reload, receives the same plugin state.
+    static Dictionary<string, string>? PlanAnomaly(Player p, int worldArea, int level)
+    {
+        if (level is < 1 or > 83 || AreaTerrainPlugins.IdOf(HeistTables.HeistPluginId) is not { } plugin
+            || ClientTables.Table("WorldAreas").Row(worldArea)?.Text("Id") is not { } area) return null;
+        foreach (var biome in ClientTables.Table("HeistAreas"))
+        {
+            if (!biome.Ints("WorldAreasKeys").Contains(worldArea)) continue;
+            if (HeistBlueprintRolls.Roll(biome, level, p.LeagueModule?.HardMode == true, AreaRng(p),
+                    fullyRevealed: true, invited: true) is not { } wing
+                || HeistContractPlan.Create(biome, wing.AreaLevel,
+                    new HeistLayout(wing.Seed, HeistLayout.Blueprint, byte.MaxValue, wing.Wings)) is not { } plan
+                || plan.Area != area) return null;
+            var state = plan.State();
+            if (!LevelGenerator.ProvidesLayout(HeistTables.HeistPluginId, state)) return null;
+            uint seed = ServerLevels.PlayableSeed(area, plan.Seed, level, null, 60, [(plugin, state)]);
+            if (!Ready(ServerLevels.For(area, seed, level), plan)) return null;
+            var ticket = new Dictionary<string, string> { [StateKey] = Convert.ToHexString(state) };
+            HeistCrew.Capture(p, plan, ticket);
+            return ticket;
+        }
+        return null;
+    }
+
     public static async Task<bool> Start(IModuleContext module, Player player, HeistContractPlan plan,
         InventoryItem entry, int cost, IReadOnlyDictionary<uint, int> stats)
     {
@@ -126,6 +155,7 @@ static class HeistTrip
         var travel = new HeistTravel(missions);
         travel.Register(id);
         HeistContraband.Register(id);
+        HeistBlueprintRolls.PlanAnomaly.Add(id, PlanAnomaly);
         InstanceEvents.TerrainPluginStates.Add(id, request => Plan(request.Map) is { } plan
             && request.Area == request.Map!.Area.Hash16 && AreaTerrainPlugins.IdOf(HeistTables.HeistPluginId) is { } plugin
             ? [(plugin, plan.State())] : null);
@@ -135,6 +165,15 @@ static class HeistTrip
             var run = MapRunOf(player);
             if (Plan(run) is not { } plan || run!.ContentData is not { } data
                 || AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is not { } hub) return;
+            // The device owns access, portal charges and the route home. Admit all its entrants
+            // without charging markers or publishing the instance to the Rogue Harbour.
+            if (IsAnomaly(run))
+            {
+                if (Ready(player.Layout.Level, plan) && plan.Wings.All(w => HeistWingEncounter.Supported(player, w)))
+                    player.Instance.SetState(Paid);
+                else await PlayerOf(player).Tell("This Blueprint Wing could not be prepared.");
+                return;
+            }
             bool returning = player.Instance.HasState(Paid);
             if (!Ready(player.Layout.Level, plan)
                 || (returning ? !travel.Admit(player) : !IsOwner(player) || !plan.Wings.All(w => HeistWingEncounter.Supported(player, w)))

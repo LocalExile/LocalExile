@@ -352,7 +352,7 @@ public sealed class HeistCacheEncounter
                     var bpType = blueprints[rng.Next(blueprints.Length)];
                     bool fullyRevealed = !isCampaign
                         && RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapBlueprintDropRevealedChancePct), 100, rng);
-                    if (BuildBlueprint(bpType, level, hardMode, rng, fullyRevealed) is { } bpItem)
+                    if (HeistBlueprintRolls.Drop(bpType, level, hardMode, rng, fullyRevealed) is { } bpItem)
                     {
                         bpItem = RollHeistItemRarity(bpItem, rolls, rng);
                         if (!isCampaign && RandomRolls.Chance(stats.GetValueOrDefault(
@@ -400,73 +400,5 @@ public sealed class HeistCacheEncounter
     {
         var pool = BlueprintRewardImplicits.Select(mods.ById).OfType<ModCatalog.Mod>().ToArray();
         return pool.Length == 0 ? item : item with { Mods = [.. item.Mods, pool[rng.Next(pool.Length)].Roll(ModSection.Implicit, rng)] };
-    }
-
-    static Item? BuildBlueprint(ItemCatalog.BaseType type, int areaLevel, bool hardMode, Random rng, bool fullyRevealed)
-    {
-        if (!ClientTables.Has("HeistAreas") || !ClientTables.Has("HeistChestRewardTypes")) return null;
-        var areas = ClientTables.Table("HeistAreas").Where(r => r.IntOrNull("Blueprint_BaseItemTypesKey") == type.Row).ToArray();
-        if (areas.Length == 0) return null;
-        var jobs = areas[0].Ints("HeistJobsKeys").Where(j => j is >= 0 and < 255).ToArray();
-        if (jobs.Length == 0) return null;
-        var rewards = ClientTables.Table("HeistChestRewardTypes");
-        int escape = -1;
-        var rooms = new List<(int Row, int Min, int Max, int Weight, HashSet<int> Jobs)>();
-        for (int row = 0; row < rewards.Count; row++)
-        {
-            var r = rewards[row];
-            string rid = r.Text("Id") ?? "";
-            if (rid == "EscapeRoom") { escape = row; continue; }
-            if (!hardMode && rid.StartsWith("HardMode", StringComparison.OrdinalIgnoreCase)) continue;
-            int weight = r.IntOrNull("Weight") ?? 0;
-            if (weight <= 0 || row >= 128) continue;
-            rooms.Add((row, r.IntOrNull("MinLevel") ?? 0, r.IntOrNull("MaxLevel") ?? 100, weight, r.Ints("HeistJobsKey").ToHashSet()));
-        }
-        if (escape < 0 || escape >= 128) return null;
-
-        byte bpLevel = (byte)Math.Clamp(areaLevel, 50, 83);
-        var tiers = HeistJobTiers.At(bpLevel);
-        jobs = jobs.Where(tiers.ContainsKey).ToArray();
-        if (jobs.Length == 0) return null;
-        int wingCount = rng.Next(3, 5);
-        var wings = new List<HeistWing>(wingCount);
-        for (int w = 0; w < wingCount; w++)
-        {
-            bool revealed = fullyRevealed || w == 0;
-            int jobCount = Math.Min(jobs.Length, rng.Next(2, 4));
-            var pickedJobs = jobs.OrderBy(_ => rng.Next()).Take(jobCount).ToArray();
-            var requirements = HeistJobTiers.RollWing(pickedJobs, tiers, rng);
-            if (requirements is null) return null;
-            var allowed = rooms.Where(r => r.Min <= bpLevel && r.Max >= bpLevel && r.Jobs.Overlaps(pickedJobs)).ToArray();
-            if (allowed.Length == 0) allowed = rooms.Where(r => r.Min <= bpLevel && r.Max >= bpLevel).ToArray();
-            if (allowed.Length == 0) return null;
-
-            int totalWeight = allowed.Sum(r => r.Weight);
-            int roomCount = rng.Next(3, 7);
-            var wingRooms = new List<HeistRoom>(roomCount + 2);
-            for (int r = 0; r < roomCount; r++)
-            {
-                int draw = rng.Next(totalWeight);
-                var selected = allowed[^1];
-                foreach (var candidate in allowed)
-                    if ((draw -= candidate.Weight) < 0) { selected = candidate; break; }
-                wingRooms.Add(new((byte)selected.Row, fullyRevealed || revealed && r < 2));
-            }
-            wingRooms.Add(new((byte)escape, revealed));
-            wingRooms.Add(new((byte)escape, fullyRevealed));
-
-            wings.Add(new(
-                revealed,
-                requirements,
-                [.. Enumerable.Repeat((byte)0xff, jobCount)],
-                wingRooms));
-        }
-
-        uint seed = (uint)rng.NextInt64(1, (long)uint.MaxValue + 1);
-        return ItemCatalog.Create(type) with
-        {
-            ItemLevel = bpLevel,
-            HeistBlueprint = new HeistBlueprintState(seed, bpLevel, 1, false, wings),
-        };
     }
 }

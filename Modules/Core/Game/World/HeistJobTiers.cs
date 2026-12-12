@@ -14,7 +14,10 @@ public static class HeistJobTiers
     // Roll eligible tiers in random order and backtrack when they would force
     // two jobs onto one rogue (notably Demolition 5 and Trap Disarmament 5).
     public static HeistJob[]? RollWing(int[] jobs, IReadOnlyDictionary<int, int[]> tiers, Random random,
-        bool firstAtMaximum = false)
+        bool firstAtMaximum = false) => RollWing(jobs, tiers, random, null, firstAtMaximum);
+
+    internal static HeistJob[]? RollWing(int[] jobs, IReadOnlyDictionary<int, int[]> tiers, Random random,
+        byte[]? crew, bool firstAtMaximum = false)
     {
         if (jobs.Length is < 1 or > 3) return null;
         var result = new HeistJob[jobs.Length];
@@ -40,8 +43,21 @@ public static class HeistJobTiers
             foreach (int tier in choices)
             {
                 result[i] = new((byte)jobs[i], (byte)tier);
-                for (int left = masks[i][tier] & ~hired; left != 0; left &= left - 1)
-                    if (Assign(i + 1, hired | (left & -left))) return true;
+                int available = masks[i][tier] & ~hired;
+                while (available != 0)
+                {
+                    int mask = available;
+                    if (crew is not null)
+                    {
+                        // An invitation supplies the actual rogues too. Do not bias it towards the first NPC rows.
+                        int skip = random.Next(System.Numerics.BitOperations.PopCount((uint)mask));
+                        while (skip-- > 0) mask &= mask - 1;
+                        crew[i] = (byte)System.Numerics.BitOperations.TrailingZeroCount((uint)mask);
+                    }
+                    int bit = mask & -mask;
+                    if (Assign(i + 1, hired | bit)) return true;
+                    available &= ~bit;
+                }
             }
             return false;
         }
