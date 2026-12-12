@@ -152,7 +152,7 @@ public static class DominusEncounter
     {
         public void Dispose()
         {
-            foreach (var pair in Fights) pair.Value.StopAndClear();
+            foreach (var (instance, fight) in Fights) fight.StopAndClear(instance.World);
             foreach (var pair in BloodExposures) ClearBloodRain(pair.Key);
         }
     }
@@ -237,7 +237,7 @@ public static class DominusEncounter
                 : WalkableNear(player, (player.Layout.SpawnX + 12, player.Layout.SpawnY + 8));
         }
 
-        public void StopAndClear()
+        public void StopAndClear(InstanceWorld world)
         {
             stopped = true;
             // The unload runs off the gate, so a tick may be changing the set.
@@ -245,11 +245,19 @@ public static class DominusEncounter
             lock (beamed) { held = [.. beamed]; beamed.Clear(); beamFailed.Clear(); }
             // Each release on the player's frame, as the tick's: never beside a hold changing its debuff list.
             foreach (var p in held) _ = p.Frames.Run(() => ReleaseOnUnload(p));
-            if (bloodRainActive && p2BossId != 0 && area.Monsters.TryGetValue(p2BossId, out var b))
+            // The instance and its replay records survive a reload. Retire this cast on the area's frame,
+            // where an in-flight spawn has either registered its id or seen stopped at admission.
+            if (area.Driven && !area.Owned) area.Defer(Retire);
+            else Retire(area);
+
+            void Retire(GameArea current)
             {
+                RetireMonsters(current, world, totems);
+                totems.Clear();
+                if (!bloodRainActive || p2BossId == 0 || !current.Monsters.TryGetValue(p2BossId, out var b)) return;
                 bloodRainActive = false;
-                SetEncounterProximityShield(area, b, 0);
-                area.Buffs.Clear(p2BossId, ProximityShieldBuffRow, p2BossId);
+                SetEncounterProximityShield(current, b, 0);
+                current.Buffs.Clear(p2BossId, ProximityShieldBuffRow, p2BossId);
             }
         }
 
@@ -393,7 +401,7 @@ public static class DominusEncounter
                     for (int i = 0; i < bond.Count; i++)
                         await SpawnAdd(runner, ChillingBondTotem, boss.Level,
                             RingSpot(runner, center, start + i * Math.Tau / bond.Count, 14), bossId, totems,
-                            ownedCurrent: () => !stopped && !p1Cleaned);
+                            ownedCurrent: () => !stopped && !p1Cleaned && Alive(boss));
                     beamStats = bond.BeamStats;
                     Console.WriteLine($"[gateway] Dominus 0x{bossId:x}: Chilling Bond raises {totems.Count}/{bond.Count} totems for {bond.Seconds:0.#} s");
                 }
