@@ -57,6 +57,27 @@ static partial class PortalsRules
             return player.HideoutDoodads.GetValueOrDefault(device.Id) is { } d ? global::Game.HideoutNextPortalMs(d) : null;
     }
 
+    // Each visitor has a separate device id. Pulse opening only for a new
+    // activation, never on arrival or when replacing a single used portal.
+    static async Task AnimateDevice(Player player, uint id, HideoutCatalog.Doodad device, int count, Func<bool> current)
+    {
+        if (HideoutCatalog.TypeOf(device.Type!) is not var (components, names)
+            || !names.Contains("opening") || !names.Contains("active")) return;
+        int index = Array.IndexOf(components.ToArray(), "StateMachine");
+        if (index < 0) return;
+        var idle = new StateMachineData(new int[names.Count], HideoutCatalog.SharedTimers(device.Type!), names)
+            .Set("variation", device.Variation).Set("max_open_portals", count);
+        // active can already be set by the player's MapDeviceActive flag.
+        // Its rising edge while opening is set runs the OT's opening clip.
+        foreach (var (opening, active) in new[] { (0, 0), (1, 1), (0, 1) })
+        {
+            if (!current()) return;
+            var states = idle.Set("opening", opening).Set("active", active);
+            await global::Game.SendWorldRecord(player, id,
+                InstanceEntities.StateMachineUpdate(id, (byte)index, states), $"map device opening {opening}, active {active}");
+        }
+    }
+
     // The open map's portals that are left, at their places on a ring around the hideout's map device, one after another
     // (MapPortalGapMs apart). 0x8f only reaches portal objects the client has already created, and a create sent in the same
     // burst is not done yet (live 2026-10-20), so each portal is listed MapPortalListMs after its create; on entering the
@@ -66,7 +87,7 @@ static partial class PortalsRules
     // plays a portal's opening (townportalopen) whenever 0x8f lists it for the first time or changed, so their entries are
     // listed once before the creates, while the objects do not exist yet, and every later list leaves them idle
     // (21-hideouts.md §5).
-    internal static Task SpawnMapPortals(Player player, MapDevice.OpenMap open, int firstAfterMs = 0, bool standing = false)
+    internal static Task SpawnMapPortals(Player player, MapDevice.OpenMap open, int firstAfterMs = 0, bool standing = false, bool opening = false)
     {
         if (MapDeviceHere(player) is not { } device) return Task.CompletedTask;
         uint deviceId = device.Id;
@@ -149,6 +170,8 @@ static partial class PortalsRules
                     if (Current()) await SendMapPortals(player, deviceId, open.Area.Hash16);
                     return;
                 }
+                if (opening && hideoutDevice != null)
+                    await AnimateDevice(player, deviceId, hideoutDevice, open.PortalsLeft, Current);
                 int n = 0, made = 0;
                 int interPortalDelayMs = Math.Max(0, MapPortalGapMs - MapPortalListMs);
                 foreach (int index in open.Left)

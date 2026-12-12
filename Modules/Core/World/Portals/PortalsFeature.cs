@@ -37,7 +37,7 @@ static class PortalsFeature
             {
                 await RemoveMapPortals(visitor);
                 if (visitor.InstanceNumber == player.InstanceNumber && visitor.Layout.Hash == player.Layout.Hash)
-                    await SpawnMapPortals(visitor, open);
+                    await SpawnMapPortals(visitor, open, opening: true);
             }
             catch (Exception e) when (e is IOException or ObjectDisposedException) { }
         }
@@ -408,7 +408,7 @@ static class PortalsFeature
             {
                 await RemoveMapPortals(visitor);
                 if (visitor.InstanceNumber == player.InstanceNumber && visitor.Layout.Hash == player.Layout.Hash)
-                    await SpawnMapPortals(visitor, open);
+                    await SpawnMapPortals(visitor, open, opening: true);
             }
             catch (Exception e) when (e is IOException or ObjectDisposedException) { } // Another visitor disconnected.
         }
