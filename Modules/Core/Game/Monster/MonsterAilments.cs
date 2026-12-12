@@ -74,7 +74,11 @@ public static partial class Game
     {
         bool buildup = get(Stat.HoarfrostOnNonFreezingFreezingHit) != 0;
         return new(MonsterShockRules(get), new(buildup ? 20 : 0, buildup ? 10 : 0,
-            get(Stat.EnemiesChillAsUnfrozen) != 0 ? 30 : 0));
+            get(Stat.EnemiesChillAsUnfrozen) != 0 ? 30 : 0)
+        {
+            DamageTakenPct = (int)Math.Clamp((long)get(Stat.FrozenMonstersTakePctIncreasedDamage)
+                + (get(Stat.FrozenMonstersTakeIncreasedDamage) != 0 ? 20 : 0), 0, int.MaxValue),
+        });
     }
 
     static int MaledictionPct(SpawnedMonster monster, double now) =>

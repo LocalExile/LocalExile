@@ -38,7 +38,10 @@ public sealed class MonsterElementalAilments
         internal double ClampMagnitude(double value) => MagnitudeLimit > 0 ? Math.Min(MagnitudeLimit, value) : value;
     }
 
-    public readonly record struct FreezeRules(int BuildupDurationIncrease, double BuildupSeconds, int ThawChillMagnitude);
+    public readonly record struct FreezeRules(int BuildupDurationIncrease, double BuildupSeconds, int ThawChillMagnitude)
+    {
+        public int DamageTakenPct { get; init; }
+    }
 
     public readonly record struct HitRules(ShockRules Shock, FreezeRules Freeze);
     readonly List<Effect> effects = [];
@@ -807,11 +810,7 @@ public sealed class MonsterElementalAilments
             // The minimum applies to the successful freeze's final duration, after consuming every stack.
             (freezeBuildupStacks, freezeBuildupUntil) = (0, 0);
             seconds = Math.Max(seconds, attacker(Stat.FreezeMinimumDurationXMs) / 1000.0);
-            effect = effect with
-            {
-                FreezeDamageTakenPct = (int)Math.Clamp((long)attacker(Stat.FrozenMonstersTakePctIncreasedDamage)
-                    + (attacker(Stat.FrozenMonstersTakeIncreasedDamage) != 0 ? 20 : 0), 0, int.MaxValue),
-            };
+            effect = effect with { FreezeDamageTakenPct = rules.Freeze.DamageTakenPct };
             if (rules.Freeze.ThawChillMagnitude > 0 && !CannotInflict("chill", attacker) && !Immune(Kind.Chill, target))
             {
                 int chillInc = attacker(Stat.VirtualChillDurationPlusPct), chillSelf = target(Stat.BaseSelfChillDurationMinusPct);
