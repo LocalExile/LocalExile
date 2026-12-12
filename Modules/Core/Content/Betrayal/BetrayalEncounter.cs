@@ -856,7 +856,13 @@ public sealed partial class BetrayalEncounter
         if (await UseSculpture(player, use, requestedAt)) return true;
         if (use.TargetId == 0 || AllOf(player).FirstOrDefault(l => l.Run.Choice == use.TargetId
             || l.Run.Cache == use.TargetId) is not { } live) return false;
-        if (Owner(player) != player) return true;
+        if (Owner(player) != player)
+        {
+            // ClientStrings ItemErrorNotTheMapOwner. Keep the response private and independent of the offer.
+            if (Current(player)) await Send(player, InstanceChat.ChatLine("You must be the map owner to do this."),
+                "0x0017 Betrayal interaction requires owner");
+            return true;
+        }
         bool cache = live.Run.Cache == use.TargetId;
         if (!cache && live.Run.Plan.MastermindStage == 0 && !player.Character.LeagueQuestFlags.Contains(JunTutorialCompleteLeagueFlag) && Investigation.RegisterJun(player))
         {
