@@ -260,13 +260,16 @@ internal sealed class Act6To8SideBossPolish : IEncounter
 
             var aim = target.Walk.Position(now);
             double distance = Distance(pos, aim);
-            if (now >= nextSpecialAt && distance >= 12)
+            bool charged = false;
+            if (now >= nextSpecialAt && distance >= 18)
             {
-                int generation = boss.ActionGeneration;
-                await MoveToward(runner, tituciusId, boss, aim, now, stopRange: 5, log: "[Titucius] Shield Charge run");
+                nextSpecialAt = now + 1;
+                charged = await MoveToward(runner, tituciusId, boss, aim, now, stopRange: 7,
+                    log: "[Titucius] Shield Charge run", requireArrival: true);
+            }
+            if (charged)
+            {
                 double arrival = boss.Walk.ArrivesAt;
-                if (boss.ActionGeneration == generation || arrival <= now || boss.Walk.Destination == pos) return;
-
                 nextSpecialAt = now + 7.5;
                 boss.BusyUntil = arrival + 1.8;
                 tituciusCharge = new(boss.ActionGeneration, boss.Walk.Destination, chargeTier++ % 3 + 1);
