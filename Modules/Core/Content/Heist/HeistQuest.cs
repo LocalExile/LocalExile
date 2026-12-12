@@ -102,6 +102,24 @@ static partial class HeistQuest
     static InventoryItem? Carried(Player p, int baseRow) =>
         ItemsFor(p).Row(baseRow) is { } type ? ItemsOf(p).Items(Bag).FirstOrDefault(i => i.Item.TypeHash == type.Hash) : null;
 
+    // The contract panel (3.29.3c, 0x1404bea40) folds quest adjustments into
+    // the item's stats before adding equipment and rounding each fee separately.
+    internal static void ApplyModifiers(HeistContractPlan plan, Dictionary<uint, int> stats)
+    {
+        if (plan.Quest is not { } q) return;
+        void Add(uint stat, int amount) => stats[stat] = stats.GetValueOrDefault(stat) + amount;
+        if (q.Index == 0)
+        {
+            Add(Stat.HeistContractNpcCostPlusPct, -95);
+            Add(Stat.HeistContractTravelCostPlusPct, -95);
+            Add(Stat.HeistContractGangCostPlusPct, -95);
+        }
+        if (q.Int("__col21") != 0) Add(Stat.HeistContractNpcCostPlusPct, -1000);
+        if (q.Int("__col22") != 0) Add(Stat.HeistContractNoTravelCost, 1);
+        // Only the first byte of the packed field is read for the peaceful Vox meeting.
+        if ((q.Int("__col13") & 255) != 0) Add(Stat.MapMonstrousTreasureNoMonsters, 1);
+    }
+
     public static string? Refusal(Player p, HeistContractPlan plan)
     {
         if (plan.Quest is not { } q) return null;

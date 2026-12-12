@@ -87,6 +87,7 @@ static class HeistSecurity
 
     public static async Task Show(Player p, HeistContractPlan plan)
     {
+        if (MapRunOf(p)?.Mods.Get(Stat.MapMonstrousTreasureNoMonsters) > 0) return;
         var instance = p.Instance;
         var area = Areas.GetOrCreateValue(instance);
         bool Current() => !stopping.IsCancellationRequested && !p.Closed && !p.LeavingArea && ReferenceEquals(instance, p.Instance);

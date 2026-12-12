@@ -321,6 +321,7 @@ public static class HeistPlanning
             return true;
         }
         var stats = ItemModStats.Sum([entry.Item], ItemsFor(player).Mods);
+        HeistQuest.ApplyModifiers(plan, stats);
         int cost = HeistFees.Quote(player, plan, stats).Total;
         uint coin = InstanceEntities.ObjectTypeHash(HeistTables.HeistCoinPath);
         if (!TryComputeMarkerSplit(items, coin, cost, out _, out _))
