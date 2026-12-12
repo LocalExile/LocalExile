@@ -30,9 +30,9 @@ bench.
 
 ### Betrayal
 
-Verify Jun's gossip milestones, leader succession and offer weights against retail encounters. Resolve the
-Caravan overlap failure before enabling Transportation raids. The safehouses still need their reward rooms,
-special crafting interactions, remaining equipment effects and the Mastermind encounter.
+Verify Jun's gossip milestones, leader succession, offer weights and reward rates against retail encounters.
+Resolve member-specific room generation, traps, Cadiro trades, interactive crafts, Ruthless reward tables and
+equipment-triggered skills. Match Catarina's sculpted totems, staff attacks and phase timing.
 
 ### Maps and the Atlas (3.29)
 
@@ -43,7 +43,7 @@ special crafting interactions, remaining equipment effects and the Mastermind en
   Memory Vaults, 3.29 Atlas Anomalies, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
 - **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick, rewards for the
-  content anomalies; Mansion (HeistMansion9) and the Caravan Syndicate Hideout need server-generated areas. The rest of
+  content anomalies. Mansion (HeistMansion9) needs a server-generated area. The rest of
   the Atlas anomalies are done (see Status).
 - **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;
   the map stash tab's layout (18 A5); unique maps' own mechanics (Grandmaster build fidelity,

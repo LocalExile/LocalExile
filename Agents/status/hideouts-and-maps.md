@@ -192,8 +192,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Atlas anomalies: a T16+ map (also Nightmare, Guardian, Vaal Temple) on a normal node in a Voidstone quadrant
   manifests that quadrant's anomalies, 5% each (our policy), open without an item at level 83 with the T16 tier
   block. Entering removes a normal one for the run owner; River's End, Forgotten Shrine and Gambling District stay
-  until their reward is taken (owner online). Mansion and the Caravan Syndicate Hideout are neither manifested nor
-  opened: the client cannot build their areas. Lockpick, Manor Foyer offers, Court of Chaos troves open;
+  until their reward is taken (owner online). Mansion remains unavailable because the client cannot build its area.
+  Caravan uses a verified seed. Lockpick, Manor Foyer offers, Court of Chaos troves open;
   see [maps](../docs/game/maps.md#atlas-anomalies).
 - Vaal Temple Map: 10 extra Vaal Vessels (three normal guard packs each, no side-area boss), corrupted drops. The
   corruption implicits add one Exquisite Vessel with rolled `ChestSupporterVaal` mods and corrupt unique drops.
@@ -348,8 +348,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Incursions have per-instance past rooms and portals, one architect choice per room and Time Dilation.
   A Stone of Passage opens a selected connection and removes its door. The present-day temple is pending.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
-  Jun's Investigation tracks ranks, relationships and intelligence. Three safehouses have leader fights.
-  Caravan and special reward rooms remain pending.
+  Jun's Investigation tracks ranks, equipment, relationships and intelligence. All four safehouses have leader
+  fights and member rewards. The Syndicate Medallion opens Catarina's two-stage encounter.
 
 - Sacred Grove (Harvest): the map rolls it from the composed area stats (Atlas, scarabs, sextants, Idols), on `.dgr`
   and `.tgr` maps; its `link` rooms are a gate each way inside the map instance where the league runs Harvest, and map

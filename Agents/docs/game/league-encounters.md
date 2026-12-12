@@ -371,10 +371,15 @@ comes from her Investigation dialogue. The campaign tracker checks a different f
 Janus's reveal, full intelligence, a safehouse clear and entering the
 Mastermind area stand in for the unverified timings of her Janus, safehouse, Catarina and Syndicate Leader gossip.
 
-In a hideout with Jun and an idle Map Device, a division in the server's generated area list opens six portals. Defeating the division
-and executing its leader spends the intelligence. Intervention drops the member's scarab family. Other members
-currently drop a matching scarab or a veiled rare per rank in place of their individual reward rooms. Transportation
-keeps its intelligence on servers without the Caravan area.
+A full division opens six portals through Jun and the owner's idle hideout Map Device. Executing its leader
+spends the intelligence once. Caravan uses seed 3 instead of 1 (client and server tile hash 2924078193).
+The generated arena is behind a local transition. A member without a placed reward room gets a chest in the
+loot hall. Special crafts use drops of the corresponding currency or finished equipment where supported.
+Cadiro and unsupported rewards use a veiled rare. Promotion equipment, chest quantities and rates are estimates.
+
+A cleared safehouse awards a Syndicate Medallion. MapDeviceRecipes row 65 opens the Mastermind's Lair with one.
+QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution. Only execution rolls
+the boss pool. The four add waves use the Sculpture Garden's target markers and estimated life thresholds.
 
 The Allflame scarab multiplies the client table's pack substitution
 counts; Ember-specific reward and behaviour scripts are separate from this count effect.
