@@ -581,7 +581,16 @@ public static partial class Game
         Step(PlayerStatStep.VaalPrevention, (player, stats, _) => WithVaalPrevention(player, stats));
         Step(PlayerStatStep.VaalAura, (player, stats, _) => WithTemporaryAuraStats(player, stats));
         Step(PlayerStatStep.SpiritLeadership, (player, stats, _) => AddSpiritLeadershipStats(player, stats));
-        Step(PlayerStatStep.TotemAura, (player, stats, _) => AddTotemAuraStats(player, stats));
+        Step(PlayerStatStep.TotemAura, (player, stats, _) =>
+        {
+            AddTotemAuraStats(player, stats);
+            const uint conjoinedSpire = Stat.DamageTakenPlusPctFinalIfYouHaveAnActiveTotemFromAbyssBloodline;
+            if (stats.GetValueOrDefault(conjoinedSpire) == 0) return;
+            double now = AreaTime(player);
+            double until = player.Totems.Living(now).Select(totem => totem.Until).DefaultIfEmpty(now).Max();
+            if (until > now) StatsChangeAt(until, () => AreaTime(player));
+            else stats[conjoinedSpire] = 0;
+        });
         Step(PlayerStatStep.Rage, (player, stats, _) => WithRage(player, stats));
         Step(PlayerStatStep.Blind, (player, stats, _) => WithBlind(player, stats));
         Step(PlayerStatStep.UsingFlask, (player, stats, _) => WithUsingFlask(player, stats));
