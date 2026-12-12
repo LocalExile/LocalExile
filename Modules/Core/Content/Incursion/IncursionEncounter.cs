@@ -924,6 +924,9 @@ public sealed class IncursionEncounter
             if (Monsters.Find(architects[a].Path) is { Supported: true } variety)
                 chosen.Add((variety, MonsterRarity.Unique, spawns[Math.Min(a, spawns.Length - 1)], true, architects[a].Row));
         var mods = MapModsOf(player);
+        int quantity = mods?.Get(Stat.MapIncursionItemQuantityPlusPct) ?? 0;
+        MonsterModSet? rewards = quantity == 0 ? null : new([], [], new MonsterModEffects(
+            new Dictionary<uint, int> { [Stat.BaseItemFoundQuantityPlusPct] = quantity }));
         bool champions = new Random(run.Seed ^ 0x4348414d ^ run.Used * 7919).Next(100)
             < Math.Clamp(mods?.Get(Stat.MapIncursionAllMonsterPacksMagicAndAllowRareChancePct) ?? 0, 0, 100);
         int total = (int)Math.Clamp((long)rng.Next(IncursionTables.MonstersLo, IncursionTables.MonstersHi + 1)
@@ -987,7 +990,8 @@ public sealed class IncursionEncounter
         {
             async Task<uint> Spawn((MonsterCatalog.Variety Variety, MonsterRarity Rarity, (int X, int Y) Cell, bool Architect, int Row) m)
             {
-                uint id = await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y, log: false, alone: false, bulk: true);
+                uint id = await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y,
+                    log: false, alone: false, bulk: true, extraMods: rewards);
                 if (id != 0) lock (live.Spawned) live.Spawned.Add(id);
                 return id;
             }
