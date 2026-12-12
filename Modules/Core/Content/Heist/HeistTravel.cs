@@ -76,7 +76,7 @@ sealed class HeistTravel(HeistMissionController missions)
         Saves.Db.OnRollback(() =>
         {
             instance.ClearState(HeistTrip.Paid);
-            instance.ClearState(Number);
+            instance.ContentState.TryRemove(Number, out _);
             Routes.TryRemove(instance, out _);
         });
         instance.ContentState[Number] = player.InstanceNumber.ToString();
