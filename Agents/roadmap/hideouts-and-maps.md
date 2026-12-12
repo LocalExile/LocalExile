@@ -41,7 +41,8 @@ bench.
   Heist job tier eligibility comes from `HeistJobsExperiencePerLevel.MinLevel`. Relative weights remain estimates.
   Verify dagger Ruin stacks per clone strike and guard family odds in recorded trials. Kurgal packs still lead to one of the two supported Depths arenas.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
-- **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick, rewards for the
+- **Open (anomalies):** Calibrate Cadiro's stock, prices and skip count against recorded Manor Foyer deals.
+  Court of Chaos troves, Gambling District's Lockpick, rewards for the
   content anomalies; Mansion (HeistMansion9) and the Caravan Syndicate Hideout need server-generated areas. The rest of
   the Atlas anomalies are done (see Status).
 - **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;

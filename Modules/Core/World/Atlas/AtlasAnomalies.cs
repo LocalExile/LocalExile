@@ -193,6 +193,7 @@ public static partial class AtlasAnomalies
 
     public static void Register(string owner)
     {
+        RegisterPerandus(owner);
         GameEvents.AreaQuestFlags.Add(owner, TransientAnomalyFlags);
         GameEvents.MapOpening.Add(owner, OnMapOpening);
         InstanceEvents.TerrainPluginStates.Add(owner, PlanLogbookAnomalyTerrain);
@@ -214,7 +215,8 @@ public static partial class AtlasAnomalies
     }
 
     static IReadOnlyList<string> TransientAnomalyFlags(Player player) =>
-        _byAreaId.ContainsKey(player.Layout.Id) ? FlagMapOwner : FlagNone;
+        _byAreaId.ContainsKey(player.Layout.Id) && (player.Layout.Id != PerandusArea || PerandusOwner(player))
+            ? FlagMapOwner : FlagNone;
 
     // ---- Discovery / Unlocking on Map Completion -----------------------------------------------------------------------
 
@@ -489,6 +491,11 @@ public static partial class AtlasAnomalies
                 if (!RewardAreas.Contains(player.Layout.Id)) await ConsumeAnomaly(player, runLqf);
             }
         }
+        if (player.Layout.Id == PerandusArea)
+        {
+            await EnterPerandus(player, state);
+            return;
+        }
         if (state.Spawned) return;
         state.Spawned = true;
         state.AnomalyLqf = ResolveInstanceAnomalyLqf(player);
@@ -497,11 +504,6 @@ public static partial class AtlasAnomalies
         var (ex, ey) = player.Layout.Near((player.Layout.SpawnX + 18, player.Layout.SpawnY));
         switch (player.Layout.Id)
         {
-            case PerandusArea:
-                if (global::Game.Npcs.Find(CadiroPath) is { Supported: true } cadiro)
-                    await global::Game.SpawnNpc(player, cadiro, ex, ey, 0f);
-                break;
-
             case VaalTraderArea:
                 if (global::Game.Npcs.Find(VaalUniqueDealerPath) is { Supported: true } vaalDealer)
                 {
@@ -599,27 +601,6 @@ public static partial class AtlasAnomalies
     {
         var player = option.Player;
         if (player.Instance is not { } instance || !Instances.TryGetValue(instance, out var state)) return false;
-
-        if (string.Equals(option.Category, "RandomContentPerandus", StringComparison.OrdinalIgnoreCase)
-            || option.Row == 3784)
-        {
-            if (player.TalkingTo != 0)
-            {
-                player.TalkingTo = 0;
-                player.InNpcTalk = false;
-                await Send(player, InstanceNpcs.Talk(0), "0x0084 close Cadiro Perandus dialogue");
-            }
-            if (!state.Cleared)
-            {
-                state.Cleared = true;
-                await TransitionAnomalyDealerAsync(player, CadiroPath);
-                var (px, py) = player.Walk.Position(AreaTime(player));
-                await DropAnomalyReward(player, px, py, corrupted: false, mirrored: false, count: 1);
-                await ClearInstanceAnomaly(player, state);
-                await PlayerOf(player).Tell("Cadiro Perandus presents a rare Perandus deal.");
-            }
-            return true;
-        }
 
         if (string.Equals(option.Category, "ChooseOneUnique", StringComparison.OrdinalIgnoreCase)
             || option.Row is 3526 or 3529 or 3530)

@@ -193,8 +193,10 @@ Facts from poewiki (Atlas anomaly, Nameless Seer, Ipaatiki, Ventor's Strongbox);
   Shrine (Ipaatiki: one free twice-corrupted unique of 3) and Gambling District stay until their reward is taken.
 - Gambling District (Ventor's Strongbox): 250 Gold for the first open, x6 to x12 for each next, 5 opens; rewards are
   Ventor's Gamble, a unique, a thread, 20 threads or an exceptional support gem. The Lockpick is not implemented.
-- Rewards need the run owner online with the anomaly open. Manor Foyer, Court of Chaos and Lake Islet keep the old
-  simple reward.
+- Manor Foyer offers the owner one gold purchase through Cadiro's native panel. Closing it keeps the same offer.
+  A purchase or rejecting the last offer consumes the anomaly. Stock size (three), the level 83 unique pool and
+  pricing from `GoldPriceFromItemLevel` (1,228 gold) are local tuning.
+- Rewards need the run owner online with the anomaly open. Court of Chaos and Lake Islet keep the old simple reward.
 
 ## Monster hit modifiers
 
