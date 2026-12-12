@@ -1100,13 +1100,13 @@ public static class LabyrinthTrials
     /// TriggerableBlockage, Transitionable, Stats, Buffs, Life, Actor), as a monster writes these components: the .ot's
     /// team 14, its own model, unblocked, state 1, one life, and no skills (it fires with the Emerge basic action, whose
     /// clip is its <c>spike_fast</c>).</summary>
-    /// <remarks>A pressure spike trap (<see cref="IsPressureSpikeTrap"/>) reads Transitionable before
-    /// TriggerableBlockage. A doorway roller (<see cref="IsRoller"/>) has the cascade trap's components, at its angle and
+    /// <remarks>A pressure spike trap (<see cref="IsPressureSpikeTrap"/>) and the non-cascade
+    /// ElegantHouse trap read Transitionable before TriggerableBlockage. A doorway roller (<see cref="IsRoller"/>) has the cascade trap's components, at its angle and
     /// its tile line's height.</remarks>
     public static byte[] SpikeTrapBlob(int x, int y, string? type = null, float angle = 0, float? height = null)
     {
         var w = new BlobWriter().U8(0).U8(0);
-        bool pressure = type is not null && IsPressureSpikeTrap(type);
+        bool transitionFirst = type is not null && (IsPressureSpikeTrap(type) || type == "Metadata/Terrain/Labyrinth/Traps/LabyrinthSpikeTrap_EH");
         // flags1 0x08 with its u8: blocks no walker (+0x1e6 bit 0x40, which the client's body test 0x141e65ae0 skips; the
         // doors' too, Blob). Without it the trap is a body at its tile's middle: a pressure trap's object_size 11 made it a
         // wall round its tile (live 2026-11-01), and a cascade trap's 2 bent the client's walks round its middle while the
@@ -1114,7 +1114,7 @@ public static class LabyrinthTrials
         // f0 0x04: a fixed height (a doorway roller's tile line), as Blob sends the plates'.
         w.Positioned(x, y, angle, team: 14, fixedHeight: height is float z ? BlobWriter.FixedHeight(z) : null, blocksNoWalker: true);
         w.U8(0);                                                        // Animated: the .ot's
-        if (pressure) w.U8(1).U8(0);                                    // Transitionable, TriggerableBlockage: unblocked
+        if (transitionFirst) w.U8(1).U8(0);                                    // Transitionable, TriggerableBlockage: unblocked
         else w.U8(0).U8(1);                                             // TriggerableBlockage: unblocked, Transitionable
         w.Stats(null).U32(0).U32(0).U8(0);                              // Stats
         w.U16(0);                                                       // Buffs
