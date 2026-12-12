@@ -8,9 +8,15 @@ public sealed partial class BetrayalEncounter
 {
     // Run the upgrade's daemon on its wearer. Only the area's monster runner advances it, on the same
     // clock as the fight. Use the skill's cast delay and cooldown. Search and gaze radii are estimates.
-    internal static GearCast[] GearCasts(Upgrade[] upgrades, SkillCatalog catalog, double now) =>
-        [.. upgrades.Select(u => u.Skill).OfType<int>().Select(effect =>
-            new GearCast(effect, now + catalog.CastTimeMs(effect) / 1000d, []))];
+    internal static GearCast[] GearCasts(Upgrade[] upgrades, SkillCatalog catalog, double now)
+    {
+        // Corpse skills acquire their target first. Their wind-up runs between acquisition
+        // and impact below, so do not add a second cast time before the first search.
+        double First(int effect) => catalog.EffectId(effect) is "BetrayalModUpgradeVinesExplode"
+            or "MonsterDetonateDeadBetrayalUpgrade" or "BetrayalModUpgradeDevour"
+            ? now : now + catalog.CastTimeMs(effect) / 1000d;
+        return [.. upgrades.Select(u => u.Skill).OfType<int>().Select(effect => new GearCast(effect, First(effect), []))];
+    }
 
     // Translate the character-style stats on these attachments to the monster combat readers.
     internal static MonsterModEffects GearEffects(Upgrade[] upgrades, Random rng)
@@ -34,6 +40,7 @@ public sealed partial class BetrayalEncounter
             {
                 if (!player.Area.Monsters.TryGetValue(id, out var child) || child.SummonerId != run.Member
                     || child.Dead || !player.Area.Monsters.Remove(id)) continue;
+                player.Area.MonstersVersion++;
                 child.Dead = true;
                 child.Life = 0;
                 child.ActionGeneration++;
@@ -168,9 +175,17 @@ public sealed partial class BetrayalEncounter
             var target = (cast.X, cast.Y);
             if (skill == "BetrayalModUpgradeVinesExplode")
             {
-                var vines = BuffWithValues("grasping_vines_buff", [-20, 0, 0, 0]);
+                // Grasping Vines break on movement and share the player's ten-stack cap.
+                // The corpse skill supplies neither a stack count nor a radius. Both are estimates.
                 foreach (var c in Clients(player))
-                    if (Near(c, target, 18)) GainTimedBuff(c, vines, 3);
+                    if (!c.Immune && Near(c, target, 18))
+                        using (ProjectileMutation(c)) AddHitGraspingVinesLocked(c, 3, now);
+            }
+            else if (skill == "BetrayalModUpgradeDevour")
+            {
+                using (ProjectileMutation(player))
+                    body.Life = (uint)Math.Min(body.MaxLife, body.Life + (long)Math.Max(0, Value(Stat.CorpseConsumptionLifeToGain)));
+                await SendWorldRecord(player, run.Member, InstanceProtocol.LifeUpdate(run.Member, body.Life), "Betrayal devour");
             }
             else if (skill == "MonsterDetonateDeadBetrayalUpgrade")
             {
@@ -189,8 +204,9 @@ public sealed partial class BetrayalEncounter
             return next with { Ready = now + Math.Max(1, cooldown - delay) };
         }
 
-        bool devour = skill == "BetrayalModUpgradeDevour";
-        if (devour && body.Life >= body.MaxLife) return next;
+        // Waiting for an eligible corpse or missing life is not a successful cast.
+        var retry = cast with { Ready = now + Math.Max(.5, delay) };
+        if (skill == "BetrayalModUpgradeDevour" && body.Life >= body.MaxLife) return retry;
         uint consumed = 0, corpseLife = 0;
         (int X, int Y) spot = default;
         using (ProjectileMutation(player))
@@ -206,14 +222,11 @@ public sealed partial class BetrayalEncounter
                 corpse.CorpseConsumed = true;
                 consumed = id;
                 corpseLife = corpse.MaxLife;
-                if (devour) body.Life = (uint)Math.Min(body.MaxLife, body.Life + (long)Math.Max(0, Value(Stat.CorpseConsumptionLifeToGain)));
                 break;
             }
         }
-        if (consumed == 0) return next;
+        if (consumed == 0) return retry;
         await SendWorldRemoval(player, consumed, $"Betrayal {skill} consumed corpse");
-        if (!devour) return new(effect, now + delay, [], true, spot.X, spot.Y, CorpseLife: corpseLife);
-        await SendWorldRecord(player, run.Member, InstanceProtocol.LifeUpdate(run.Member, body.Life), "Betrayal devour");
-        return next;
+        return new(effect, now + delay, [], true, spot.X, spot.Y, CorpseLife: corpseLife);
     }
 }

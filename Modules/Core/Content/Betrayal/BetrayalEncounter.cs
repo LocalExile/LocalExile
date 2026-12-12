@@ -961,7 +961,16 @@ public sealed partial class BetrayalEncounter
         if (run.Member != 0)
         {
             await CloseTalk(player, run.Member, run.Plan.Member.Id);
-            if (player.Area.Monsters.Remove(run.Member, out var member)) { member.Dead = true; member.Life = 0; member.ActionGeneration++; }
+            using (ProjectileMutation(player))
+            {
+                if (player.Area.Monsters.Remove(run.Member, out var member))
+                {
+                    player.Area.MonstersVersion++;
+                    member.Dead = true;
+                    member.Life = 0;
+                    member.ActionGeneration++;
+                }
+            }
             player.Instance.World.MonsterOrigins.TryRemove(run.Member, out _);
             await SendWorldRemoval(player, run.Member, $"0x02bd member 0x{run.Member:x} leaves");
         }
