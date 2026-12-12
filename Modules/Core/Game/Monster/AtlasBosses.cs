@@ -353,7 +353,7 @@ static class AtlasBosses
 
     // Projectiles.dat rows (verified against data/client.db Projectiles table).
     internal static SkillCatalog.MonsterProjectileInfo BulletHellShot { get; } =
-        new("Metadata/Projectiles/ShaperBulletHellProjectile", 375, false, 3) { Count = 12, SpreadRadians = Math.Tau };
+        new("Metadata/Projectiles/ShaperBulletHellProjectile", 375, false, 3) { Count = 20, SpreadRadians = Math.Tau };
     internal static SkillCatalog.MonsterProjectileInfo DoomShot { get; } =
         new("Metadata/Projectiles/ElderProjectileDoom", 600, false, 2);
     internal static SkillCatalog.MonsterProjectileInfo BlackStarCometShot { get; } =

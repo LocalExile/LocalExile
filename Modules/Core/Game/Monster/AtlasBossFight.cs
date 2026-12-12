@@ -82,6 +82,7 @@ abstract class AtlasBossFight
             try { await ShowBossLifeBar(id, boss, player); }
             finally { Program.ViewOf.Value = previousView; }
         }
+        await OnBound(player);
     }
 
     /// <summary>A viewer left the area: its next entry is a new stay and must get the bar (and its effects) again.</summary>
@@ -122,6 +123,11 @@ abstract class AtlasBossFight
             }
             return;
         }
+        // A boss created asleep (far from every player: the Shaper at the middle of his realm) waits like any far boss
+        // until KeepWakeZone wakes it as a player comes near. Awake already held back its own packets, but the rotation
+        // still ran: its beams and hits reached a player who could not see it.
+        if (!players.Any(p => !p.Closed && !p.LeavingArea && Awake(p))) return;
+        if (await HoldIntro(player, now)) return;
         if (Phases is { } gate)
         {
             if (!gate.Active && gate.Begin(boss.Life, boss.MaxLife)) { await Intermission(player, now); return; }
@@ -134,6 +140,13 @@ abstract class AtlasBossFight
     /// <summary>Whatever a skill already cast still owes the fight: a degen's ticks, a slam landing after its telegraph.
     /// Called on every step, before the rotation.</summary>
     protected virtual Task Ticks(Player player, double now) => Task.CompletedTask;
+
+    /// <summary>A boss that speaks before it fights: true while its opening line holds the rotation (from the first step
+    /// a player is awake for).</summary>
+    protected virtual Task<bool> HoldIntro(Player player, double now) => Task.FromResult(false);
+
+    /// <summary>A viewer's first bind of this stay, i.e. its entry into the area.</summary>
+    protected virtual Task OnBound(Player player) => Task.CompletedTask;
 
     /// <summary>The rotation outside an intermission (the boss is free to act: <see cref="busyUntil"/> has passed).</summary>
     protected abstract Task Act(Player player, double now);
@@ -232,6 +245,7 @@ abstract class AtlasBossFight
         if (on == shielding) return;
         shielding = on;
         if (on) shieldBuff = 1;
+        CampaignBossHelpers.SetInvulnerable(player, id, boss, on);
         if (on)
         {
             player.Area.Buffs.Set(id, new(ImmunityRow, id));
@@ -249,6 +263,15 @@ abstract class AtlasBossFight
                 await RemoveEffect(gone);
             }
         }
+    }
+
+    /// <summary>Redraws the intermission shield .ao at the boss's new spot after a blink (no shield-off art).</summary>
+    protected async Task MoveShield(Player player, (int X, int Y) to)
+    {
+        if (!shielding || shieldEffect == 0) return;
+        var old = shieldEffect;
+        shieldEffect = await Effect(player, to, ShieldArt, 600, 1);
+        await RemoveEffect(old);
     }
 
     protected async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale = 1)

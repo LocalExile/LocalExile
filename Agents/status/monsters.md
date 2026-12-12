@@ -187,8 +187,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   standing in it, not only on the connection that owns the fight, and an intermission returns the boss to the arena's
   own `ArenaMiddle` marker. The Atlas variants of Sirus use a fraction of
   the variety's damage (0.8-2.4, read as a multiplier, not as the flat hit the rounded row would suggest); every `.ao`
-  path is checked against the client's metadata. Not yet: the Shaper's fragment summon (3429 names a GameObject, not a
-  monster variety), his teleport-the-player (6092) and portal warp (6090), the uber phase variants (6112-6114, 7905), the
+  path is checked against the client's metadata.
+  The Shaper's realm runs both banish gauntlets, Volatile Anomalies with vortex pools, the monster portal and Zana's
+  bubble.
+  Not yet: the uber phase variants (6112-6114, 7905), the
   Elder's super siphon (9061), the Uber Elder pairing's shared phases and the Atlas variants' death storms. Code:
   `Modules/Core/Game/Monster/AtlasBosses.cs`, `AtlasBossFight.cs`, `ShaperFight.cs`, `ElderFight.cs`, `SirusFight.cs`.
   The client's side of Sirus (his action classes and the rows that pick his art) is in
