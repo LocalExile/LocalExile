@@ -806,6 +806,8 @@ public static partial class Game
         if (remove is null) return;
         bool activeMonster = ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m);
         double now = AreaTime(player);
+        if (m is { Hostile: true, Dead: false, Life: > 0 }) m.Curses.SettleSoulThresholds(now);
+        GrantHexSoulsLocked(player, m, now);
         foreach (var curse in remove)
         {
             if (!m.Curses.RemoveApplication(curse, now)) continue;
@@ -984,6 +986,7 @@ public static partial class Game
         if (hasCurses || auras.Length > 0 || flaskAuras.Length > 0)
         {
             bool dead = m.Dead || m.Life == 0;
+            if (hasCurses && !dead && m.Hostile) m.Curses.SettleSoulThresholds(now);
             bool canApplyAura = (auras.Length > 0 || flaskAuras.Length > 0) && player.PlayerLife > 0 && !dead && !InTown(player) && playerStats is not null;
             int selectedAuraCount = 0, selectedFlaskCount = 0;
             Span<int> selectedAuraIdx = !canApplyAura ? default
