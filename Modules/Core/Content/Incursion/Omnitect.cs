@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Modules.Incursion;
@@ -11,6 +12,7 @@ static class Omnitect
     const string Phantasm = "Metadata/Monsters/SummonedPhantasm/SummonedPhantasmIncursionExplodeBoss";
     const string Marker = "Metadata/Monsters/LeagueIncursion/VaalSaucerMovementMarker";
     const string Architect = "Metadata/Monsters/VaalArchitect/TempleVaalArchitect";
+    const string Arena = "Metadata/Terrain/EndGame/MapAtziri/Objects/ArenaCenter";
     const string Atziri = "Metadata/Monsters/Atziri/AtziriIncursion";
 
     public static bool IsArchitect(string type) =>
@@ -50,6 +52,17 @@ static class Omnitect
         Fights.GetValue(player.Area, Find);
         foreach (var spot in level.RoomObjects)
         {
+            if (spot.Type == Arena && QuestObjectTypes.Find(Arena) is { } marker && QuestObject.CanSerialize(marker.Components))
+            {
+                const string center = "Incursion.queen.center";
+                if (!player.Instance.ContentState.TryAdd(center, "1")) continue;
+                uint markerId = player.TakeObjectId();
+                var obj = new QuestObject(spot.X, spot.Y, marker.Components, spot.Rotation, float.IsNaN(spot.Z) ? null : spot.Z);
+                if (!await SendWorldCreate(player, markerId, () => InstanceEntities.CreateObject(markerId,
+                    InstanceEntities.ObjectTypeHash(Arena), obj.Blob()), "Queen's arena center", wake: true, awaitBirth: false))
+                    player.Instance.ContentState.TryRemove(center, out _);
+                continue;
+            }
             if (spot.Type != Atziri && !IsArchitect(spot.Type)) continue;
             string key = $"Incursion.resident.{spot.X}.{spot.Y}";
             if (Monsters.Find(spot.Type) is not { Supported: true } variety || !player.Instance.ContentState.TryAdd(key, "1")) continue;

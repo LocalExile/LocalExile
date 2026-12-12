@@ -2473,10 +2473,16 @@ public static partial class Game
             // own GrantedEffects.Animation row (e.g. 23 SpellBuff on SSMExpeditionVolatileZombie) over SummonAnimation (22).
             if (a.Summon is { KeepsAttack: false })
             {
-                byte anim = a.Effect == BossSummons.DwellerSummonEffect ? DwellerSummonAnimation
-                    : a.Effect is int summonEffect && SkillCatalog.EffectAnimationRow(summonEffect) is >= 0 and <= byte.MaxValue and int animRow
-                        ? (byte)animRow
-                        : SummonAnimation;
+                byte anim = a.Effect switch
+                {
+                    BossSummons.DwellerSummonEffect => DwellerSummonAnimation,
+                    // Atziri.act (monster_contacts profile 602) has no SpellAreaOfEffect.
+                    // Her two summon actions have no GrantedEffects.Animation of their own.
+                    3401 or 3402 => 23, // SpellBuff: mirror_image
+                    3386 => 73,         // Cyclone: beckoning_channel
+                    int effect when SkillCatalog.EffectAnimationRow(effect) is >= 0 and <= byte.MaxValue and int row => (byte)row,
+                    _ => SummonAnimation,
+                };
                 return InstanceProtocol.ActorAnimation(id, (float)seconds, anim);
             }
             var aim = a.AreaAtSelf ? from : playerAt;
