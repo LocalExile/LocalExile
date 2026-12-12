@@ -54,6 +54,8 @@ public sealed partial class BetrayalEncounter
             body.SetTemporaryStats(FinalForm, new Dictionary<uint, int> { [Stat.MonsterDelayItemDropsMillis] = 13000 });
         body.ScriptHeld = waiting || channeling;
         body.DamageImmune = waiting;
+        if (waiting) body.BusyUntil = double.PositiveInfinity;
+        else if (body.TemporarilyAllied && double.IsPositiveInfinity(body.BusyUntil)) body.BusyUntil = AreaTime(player);
         body.TemporaryAllyUntil = waiting ? double.PositiveInfinity : 0;
     }
 

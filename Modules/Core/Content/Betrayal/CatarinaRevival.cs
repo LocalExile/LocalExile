@@ -40,11 +40,15 @@ public sealed partial class BetrayalEncounter
             // Own the Transitionable step instead of letting the global proximity watcher wake them.
             uint id = await SpawnMonster(player, variety, live.Run.Level, MonsterRarity.Normal, point.X, point.Y,
                 unrisen: false, rotation: point.Rotation, bulk: true, placement: MonsterPlacement.Established,
+                // The four casters grant Melee but have only spell animations.
+                ownedKit: MemberSkills.Kit(player, variety, live.Run.Level, MonsterModEffects.None),
                 shape: obj => obj with { TransitionState = MonsterEmerge.UnrisenState }, owned: (_, body) =>
                 {
                     body.ScriptHeld = body.DamageImmune = body.NonBlocking = true;
                     body.NoRewards = body.ExcludedFromRemaining = true;
-                    body.TemporaryAllyUntil = double.PositiveInfinity;
+                    // Non-hostile until raised. A temporary ally can still attack enemies,
+                    // so hold its actions as well as protecting it from players.
+                    body.BusyUntil = body.TemporaryAllyUntil = double.PositiveInfinity;
                 });
             if (id != 0) djinn.Add(id);
         }

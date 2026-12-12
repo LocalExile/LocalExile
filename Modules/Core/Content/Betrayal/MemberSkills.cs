@@ -60,6 +60,7 @@ internal static class MemberSkills
         {
             string? animation = SkillCatalog.EffectAnimationName(effect) ?? (SkillCatalog.ActionTypeId(effect) switch
             {
+                "Melee" => "Melee",
                 "GeometryAttack" => "GroundSlam",
                 "GeometrySpell" => "SpellAreaOfEffect",
                 "MonsterMortar" => catalog.MonsterProjectile(effect)?.AnimationKey ?? "SpellProjectile",
