@@ -139,6 +139,13 @@ static class HeistWingDoors
         finally { state.Gate.Release(); }
     }
 
+    // A create whose type hash the client's object-type register lacks throws "Unknown object type serialized by
+    // server" and kills the client. The register is built from the client's dat tables (object_types here); the Heist
+    // door types and EscapeRouteMarker are not in it, so they stay uncreated until their registration is found.
+    static HashSet<string>? _registered;
+    static bool Registered(string type) =>
+        (_registered ??= [.. ObjectTypes.All().Select(t => t.Type)]).Contains(type);
+
     // Each door tile's object, matched to the route doorway it stands in (HeistTrip.Door) for its HeistDoors row.
     static void Create(Player p, HeistContractPlan plan, ServerLevels.Level level, State state)
     {
@@ -148,7 +155,7 @@ static class HeistWingDoors
         var table = ClientTables.Table("HeistDoors");
         foreach (var o in level.TileQuestObjects)
         {
-            if (!Defs.TryGetValue(Short(o.Type), out var def)) continue;
+            if (!Defs.TryGetValue(Short(o.Type), out var def) || !Registered(o.Type)) continue;
             string? model = o.Model is { Length: > 0 } m && m.EndsWith(".ao", StringComparison.OrdinalIgnoreCase) ? m : def.Model;
             var door = new Door(p.Instance.World.TakeObjectId(), o.Type, def, model, o.X, o.Y, o.Rotation,
                 float.IsNaN(o.Z) ? null : o.Z, o.Scale, o.Flip)
@@ -173,7 +180,7 @@ static class HeistWingDoors
             }
             state.Doors[door.Id] = door;
         }
-        if (level.Exits.Any(e => e.Label == EscapeLabel))
+        if (Registered(MarkerType) && level.Exits.Any(e => e.Label == EscapeLabel))
             state.Marker = (p.Instance.World.TakeObjectId(), new StateMachineData([0], 0, ["heist_alert"]));
     }
 
