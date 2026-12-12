@@ -226,9 +226,6 @@ public static partial class Game
             m.SetSourceValue(player.Id, PoisonedChaosResistance,
                 playerStats?.GetValueOrDefault(Stat.EnemiesPoisonedByYouChaosResistancePlusPct)
                     ?? PlayerStat(player, Stat.EnemiesPoisonedByYouChaosResistancePlusPct));
-            m.SetSourceValue(player.Id, PoisonedCannotRegenLife,
-                (playerStats?.GetValueOrDefault(Stat.EnemiesPoisonedByYouCannotRegenLife)
-                    ?? PlayerStat(player, Stat.EnemiesPoisonedByYouCannotRegenLife)) != 0 ? 1 : 0);
         }
         if (!countAsInflicted || !m.Hostile) return;
         bool rules = EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Inflict);
@@ -252,8 +249,6 @@ public static partial class Game
     static readonly string[] InflictNames = ["ignite", "chill", "freeze", "shock", "bleed", "poison"];
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, double[]>> InflictRaised = new();
 
-    const string PoisonedCannotRegenLife = "poisoned_cannot_regen_life";
-
     static int PoisonedChaosResistancePct(SpawnedMonster target, double now)
     {
         if (!target.HasSourceValues || target.Poisons.Stacks(now) == 0) return 0;
@@ -262,15 +257,6 @@ public static partial class Game
             if (target.SourceMarked(source, InflictedKeys[(int)AilmentType.Poison], now))
                 weakestResistance = Math.Min(weakestResistance, value);
         return weakestResistance;
-    }
-
-    internal static bool MonsterCannotRegenLifeFromPoison(SpawnedMonster target, double now)
-    {
-        if (!target.HasSourceValues || target.Poisons.Stacks(now) == 0) return false;
-        foreach (var (source, value) in target.SourceValues(PoisonedCannotRegenLife))
-            if (value != 0 && target.SourceMarked(source, InflictedKeys[(int)AilmentType.Poison], now))
-                return true;
-        return false;
     }
 
     /// <summary><see cref="InflictedLocked(Player, SpawnedMonster, AilmentType, double)"/> for a chill, freeze or

@@ -222,7 +222,8 @@ public sealed class MonsterCurses(Action? changed = null)
         var periods = new List<(double From, double Until, int Percent)>();
         if (endedRegeneration is not null) periods.AddRange(endedRegeneration);
         foreach (var curse in Applications)
-            if (curse.LifeRegenerationPct < 0) periods.Add((curse.Applied, curse.Until, curse.LifeRegenerationPct));
+            if (curse.PreventsLifeRegeneration || curse.LifeRegenerationPct < 0)
+                periods.Add((curse.Applied, curse.Until, curse.PreventsLifeRegeneration ? int.MinValue : curse.LifeRegenerationPct));
         double result = 0;
         while (from < until)
         {
@@ -238,7 +239,7 @@ public sealed class MonsterCurses(Action? changed = null)
                     reduction = Math.Min(reduction, period.Percent);
                 }
             }
-            result += elapsed(from, next) * Factor(reduction);
+            if (reduction != int.MinValue) result += elapsed(from, next) * Factor(reduction);
             from = next;
         }
         return result;
@@ -249,8 +250,8 @@ public sealed class MonsterCurses(Action? changed = null)
     void EndRegeneration(Curse curse, double now)
     {
         double until = Math.Min(curse.Until, now);
-        if (curse.LifeRegenerationPct < 0 && until > curse.Applied)
-            (endedRegeneration ??= []).Add((curse.Applied, until, curse.LifeRegenerationPct));
+        if ((curse.PreventsLifeRegeneration || curse.LifeRegenerationPct < 0) && until > curse.Applied)
+            (endedRegeneration ??= []).Add((curse.Applied, until, curse.PreventsLifeRegeneration ? int.MinValue : curse.LifeRegenerationPct));
     }
 
     void EndMark(Curse curse, double now)
@@ -547,7 +548,7 @@ public sealed class MonsterCurses(Action? changed = null)
         foreach (var curse in Applications)
         {
             nextSoulAt = Math.Min(nextSoulAt, curse.SoulAt);
-            hasRegenerationReduction |= curse.LifeRegenerationPct != 0;
+            hasRegenerationReduction |= curse.PreventsLifeRegeneration || curse.LifeRegenerationPct != 0;
             hasHinder |= curse.HinderPct > 0;
             hasUnnerve |= curse.Unnerves;
             hasCursedDamageTaken |= curse.CursedDamageTaken > 0;
