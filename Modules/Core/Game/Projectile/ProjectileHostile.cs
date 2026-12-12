@@ -518,6 +518,9 @@ public static partial class Game
         }
         if (contact.Target.Id != player.Id)
         {
+            // These actors report contact but do not intercept the flight.
+            var observers = ObservedAllies(player);
+            if (!observers.IsEmpty) ObserveProjectileContact(observers, player, shot, contact);
             var totems = player.Totems.All;
             for (int i = 0; i < totems.Count; i++)
                 if (totems[i].Id == contact.Target.Id)

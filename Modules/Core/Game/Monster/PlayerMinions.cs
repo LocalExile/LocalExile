@@ -103,7 +103,7 @@ public static partial class Game
         await MirageWarriorsTick(player, now);
         if (!Current()) return;
         TickDeepwaterBarnaclesLocked(player, now);
-        if (player.Companion is not null)
+        if (player.Companion is not null || HasPendingAllyHits(player))
             using (ProjectileMutation(player))
                 if (Current() && !player.Closed && !player.LeavingArea)
                     CompanionIncomingContactsLocked(player, now);
