@@ -347,8 +347,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Map and Act 6 Coast encounters are client-verified; Logbook, subarea, boss and vendor flows need live checks.
 - [Alva and Chronicles](../docs/game/league-encounters.md) opened a level 83 temple live.
   Live checks on 3.29.3d covered both corruption altars, a vial upgrade, blasting a passage and walking through,
-  the Omnitect’s shield phase, lightning wall hits and portal re-entry after death.
-  Local probes covered 12 incursions across four areas, reloaded saves, typed caches and all nine spider slots.
+  the Omnitect’s shield and lightning walls, six portals and re-entry after death.
+  Tier III rooms also produced two Legion generals, Tempests, parasite eggs, linked traps and
+  Atziri’s spell circles and spear volleys. Local probes covered 1,000 saved 12-room cycles
+  and 528 empowerment layouts.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
   A completed mission sets LQF 592 (Jun's Invite to Hideout); Jun stands in the Oasis vault, Highgate, Karui Shores.
 

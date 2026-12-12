@@ -358,6 +358,10 @@ Treasure Hunt enables cursed treasures. Each costs eight seconds to open.
 The additional rare rewards for killing architects guarantee one Temple modifier per item.
 The Omnitect rolls the four room bonuses for those rares independently.
 Base types and weights for these modifiers are estimates.
+If the low-level architect pool runs out, a former challenger can return to finish the plan.
+At completion the Shrine of Empowerment and Sanctum of Unity upgrade one or two connected
+neighbours. The Temple Nexus upgrades every eligible neighbour, even across closed passages.
+This happens once, before saving the finished rooms or making a Chronicle.
 
 After 12 incursions Alva offers Enter Temple and Take Temple Chronicle.
 The first option opens six portals at a free map device in the player's hideout or the Karui Shores.
@@ -377,11 +381,23 @@ on cursed treasure. Base item counts and the contents of each themed pool remain
 Room Vial weights at tier III total 9932. The Omnitect makes one estimated roll out of 10,000
 in addition to the world boss pool. Both respect each Vial's minimum drop level.
 The Breach room places one Unstable Breach per tier, with 10% and 20% faster time at tiers II and III.
+Ahuana drops an additional unique at every sacrifice tier.
+
+The Temple seed selects one of seven Tempests from the room weights. Player and monster durations
+use the two millisecond fields in `ExplodingStormBuffs` in that order, an inference.
+Spirits at room markers supplement the roaming count. Sadist's Den uses two possessions per
+architect and Omnitect as an estimate. The green egg clusters use the same caustic effect as
+the two linked clusters. Distant spike waves and darts keep their clocks while offscreen.
 
 The Locus of Corruption and Doryani's Institute each give the map owner one use.
 The button spends a hidden currency in inventory row 38.
 Closing the window or trying an invalid target preserves the charge.
 The charge also expires on a successful double corruption that destroys the item.
+
+The Throne of Atziri needs its `ArenaCenter` marker in the client for empowered casts.
+`Atziri.act` supplies the 18 spear contacts, 10 or 20 Storm Call marks and 6 or 10 Flameblast stages.
+Storm Call chains at 80 ms or 125 ms. The impact radius inferred from the art, the starting action
+index for marker placement and the Flameblast radius per stage are estimates.
 
 At half life the Omnitect stops attacking while Energised Phantasms approach.
 Killing a phantasm prevents its share of the shield refill.

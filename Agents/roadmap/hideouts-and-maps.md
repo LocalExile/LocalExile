@@ -85,7 +85,7 @@ bench.
   music box (`0x255`), Item Display Case (`0x67`/`0x68`) and Horticrafting `0xf9`, plus default non-station doodads;
   maps: retail calibration of Resplendent Tempest placement/decay and Wildwood Wisp selection/scaling;
   retail calibration for Ultimatum density, hazard placement, remaining boss contacts and reward weights;
-  retail calibration of Alva’s direct entry away from a free map device, cache yields, Vial odds and Omnitect attack intervals,
+  retail calibration of Alva’s one-entry fallback, cache and Vial odds, spirit counts and boss attack timing and radii,
   Betrayal board calibration,
   and retail calibration of Essence enhancement scaling (#505);
   Bestiary follow-up: the recipes' two unlock groups (BestiaryRecipes `Achievements`), exact red-beast weights and
