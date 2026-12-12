@@ -8,7 +8,7 @@ using PlayerWalk = GameServer.Core.World.PlayerWalk;
 namespace GameServer.Modules.Incursion;
 
 /// <summary>
-/// Alva's incursions in an area instance: up to three spots, the one she stands at, her dialogue, and the time-limited run
+/// Alva's incursions in an area instance: three spots plus additional map incursions, the one she stands at, her dialogue, and the time-limited run
 /// her portal opens, laid out on the past room's own room file around a floor cell by her.
 /// <list type="bullet">
 /// <item>The incursions belong to the instance (<see cref="IncursionRun"/> and its <see cref="Live"/> part): a new instance
@@ -253,7 +253,7 @@ public sealed class IncursionEncounter
     }
 
     /// <summary><see cref="InstanceEvents.TerrainPluginStates"/>: when a new map rolls Alva's master mission, declares
-    /// up to <see cref="IncursionTables.SpotsPerArea"/> <c>IncursionPastPlugin</c> states so both the client and
+    /// the requested number of <c>IncursionPastPlugin</c> states so both the client and
     /// <see cref="ServerLevels"/> generate each past room sub-area (<c>Incursion_Room*</c> / <c>roomsingle_1.dgr</c>)
     /// beside the map.</summary>
     public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request)
@@ -275,12 +275,13 @@ public sealed class IncursionEncounter
             ?? IncursionTemple.Create(templeOwner, level);
 
         var pickRng = new Random(unchecked((int)request.Seed) ^ 0x50617374);
-        var states = new List<(ushort Plugin, byte[] State)>(IncursionTables.SpotsPerArea);
+        int count = SpotCount(isMap ? request.AreaStats : null);
+        var states = new List<(ushort Plugin, byte[] State)>(count);
         var usedSlots = new HashSet<int>();
         var usedClientSlots = new HashSet<int>();
         var fillers = IncursionTables.FillerRooms.Where(r => r.Hash16 is > 0 and <= ushort.MaxValue && r.PastArm.Length > 0).ToList();
 
-        for (int i = 0; i < IncursionTables.SpotsPerArea; i++)
+        for (int i = 0; i < count; i++)
         {
             if (temple?.Pick(level, pickRng, usedSlots) is { } pick
                 && pick.Room >= 0 && pick.Room < IncursionTables.AllRooms.Count
@@ -311,6 +312,10 @@ public sealed class IncursionEncounter
                 list.Add(IncursionPastGeneration.DecodeState(state));
         return list;
     }
+
+    static int SpotCount(IReadOnlyDictionary<uint, int>? stats) =>
+        IncursionTables.SpotsPerArea + Math.Clamp(stats?.GetValueOrDefault(Stat.MapExtraIncursionPerArea) ?? 0,
+            0, IncursionTemple.RoomNodes - IncursionTables.SpotsPerArea);
 
     static List<DoodadRecord> PastRecordsOf(AreaLayout layout) =>
         layout.Level?.Records.Where(r => r.FeatureRow == IncursionPastGeneration.FeatureRow).ToList() ?? [];
@@ -353,7 +358,7 @@ public sealed class IncursionEncounter
 
     // ---- the area ------------------------------------------------------------------------------------------------
 
-    /// <summary>A new instance's incursion: up to three spots where a league encounter stands
+    /// <summary>A new instance's incursion: three spots plus additional map incursions where a league encounter stands
     /// (<see cref="AreaPopulation.EncounterSpot"/>), <see cref="IncursionTables.SpotSeparation"/> apart, each one reachable
     /// from where the character arrives.</summary>
     public Task Populated(AreaPopulated area)
@@ -368,12 +373,12 @@ public sealed class IncursionEncounter
             var pastRecords = PastRecordsOf(layout);
             if (pastRecords.Count == 0) return Task.CompletedTask;
             rng = new Random(area.Seed ^ 0x496e6375);
-            maxSpots = Math.Min(IncursionTables.SpotsPerArea, pastRecords.Count);
+            maxSpots = pastRecords.Count;
         }
         else
         {
             if (!RolledFor(player, area.Seed, out rng)) return Task.CompletedTask;
-            maxSpots = IncursionTables.SpotsPerArea;
+            maxSpots = SpotCount(MapDevices.IsMapArea(layout.Hash) ? AreaLeagueStats(player) : null);
         }
         var taken = area.Taken.ToList();
         var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
