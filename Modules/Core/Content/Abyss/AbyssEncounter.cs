@@ -68,6 +68,7 @@ public sealed partial class AbyssEncounter
         [JsonIgnore] public GameArea? Area;
         public uint Pit;
         public byte PitState = AbyssTables.PitClosed;
+        public bool? MagicPit;
         /// <summary>The pit's walk cell: what its create, the wave, the plinth, the chest and the drop stand on.</summary>
         public (int X, int Y) PitCell;
         /// <summary>The cells the pit's own ground reaches: the arm monsters and the wave stand on them.</summary>
@@ -316,7 +317,9 @@ public sealed partial class AbyssEncounter
         if (S(Stat.MapDisableAbyssFromChance) > 0) return false;
         long baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? 0 : forced ?? LeagueChances.Current.ChanceOf(areaId, LeagueChances.Abyss, hardMode).Chance;
         long increased = S(Stat.MapLeagueBaseChancePlusPctFinal) + S(Stat.MapAbyssEncounterChancePlusPct);
-        long chance = Math.Clamp(baseChance * Math.Max(0, 100 + increased) / 100 + S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapAbyssChancePct), 0, 100);
+        long packChance = (long)(Math.Max(0, S(Stat.MapPackSizePlusPct)) / 2) * S(Stat.MapAbyssChancePctPerPlus2PctPackSize);
+        long chance = Math.Clamp(baseChance * Math.Max(0, 100 + increased) / 100
+            + S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapAbyssChancePct) + packChance, 0, 100);
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
     }
 
@@ -504,6 +507,8 @@ public sealed partial class AbyssEncounter
             {
                 case Stage.Arms:
                     StartArms(state, here);
+                    if (!state.MagicPit.HasValue && state.Arms.Any(arm => arm.StartedAt is not null))
+                        state.MagicPit = RollMagicPit(player, state);
                     await CloseArms(player, state);
                     if (state.Arms.All(Closed) && state.Slots.All(s => s.Spawned) && !Alive(player, state.ArmMonsters))
                         await PitOpen(player, state);
@@ -1238,15 +1243,26 @@ public sealed partial class AbyssEncounter
     static bool Alive(Player player, IReadOnlyList<uint> ids) =>
         ids.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0 || player.Area.DormantMonsters.ContainsKey(id));
 
+    bool RollMagicPit(Player player, State state)
+    {
+        int perPit = MapModsOf(player)?.Get(Stat.MapAbyssPctChancePathSpawnsAtLeastMagicMonstersPerChasmClosed) ?? 0;
+        if (perPit <= 0) return false;
+        int closed = AllOf(player).Count(pit => pit != state && (pit.PitState == AbyssTables.PitDoneState || pit.DepthEntrance != 0));
+        return RandomRolls.Chance((int)Math.Min(100, (long)perPit * closed), 100, state.Random);
+    }
+
     static async Task<uint> Spawn(Player player, State state, string path, MonsterRarity rarity, (int X, int Y) cell)
     {
         if (Monsters.Find(path) is not { Supported: true } variety || variety.Id != path) return 0;
+        if (rarity == MonsterRarity.Normal && state.MagicPit == true) rarity = MonsterRarity.Magic;
         int crystals = player.Instance.ContentState.TryGetValue(CrystalKey, out var text) ? int.Parse(text) : 0;
         // Crystal scaling is server calibration; the client publishes the mechanic but no numeric curve.
         var stats = new Dictionary<uint, int> { [Stat.MaximumLifePlusPct] = crystals * 50, [Stat.DamagePlusPct] = crystals * 50, [Stat.BaseItemFoundQuantityPlusPct] = crystals * 100 };
         // 3.29.2: slain elite Abyss monsters drop more items and give more experience. The notes give no amount and the
         // client data none either, so both bonuses are ESTIMATED loot constants.
         if (rarity == MonsterRarity.Rare) stats[Stat.BaseItemFoundQuantityPlusPct] += (int)EliteQuantity.Value;
+        int experience = MapModsOf(player)?.Get(Stat.MapAbyssMonsterExperiencePlusPct) ?? 0;
+        if (experience != 0) stats[Stat.MapAbyssMonsterExperiencePlusPct] = experience;
         uint id = await SpawnMonster(player, variety, state.Level, path == AbyssScarabs.Consort || path == AbyssScarabs.Spire ? MonsterRarity.Unique : rarity,
             cell.X, cell.Y, extraMods: new MonsterModSet([], [], new MonsterModEffects(stats)), log: rarity != MonsterRarity.Normal, alone: rarity != MonsterRarity.Normal);
         // Retail (a 3.30 capture) has every Abyss monster climb out with its Emerge basic action (AbyssTwoBase.ot;
