@@ -1176,6 +1176,11 @@ public sealed class ItemRolls
         finally { t_affixFilter = outer; }
     }
 
+    /// <summary>The pool through the enclosing <see cref="WithAffixFilter"/> filter, for callers that pick from a pool
+    /// themselves; unchanged outside one.</summary>
+    public static IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> FilterAffixes(
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool) => t_affixFilter is { } filter ? filter(pool) : pool;
+
     /// <summary>The Foulborn orbs' "higher level modifiers being more likely" (their CurrencyItems text): each eligible
     /// affix weighs <c>weight × (1 + Mods.Level / 20)</c>, the rule Deepwater's vat used, so low tiers can still roll.</summary>
     static IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> FavorHigherTiers(IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool) =>

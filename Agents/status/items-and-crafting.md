@@ -237,9 +237,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   `OriginatorStrandDrops`).
 - **Memory Strands and Orb of Unravelling** (live 2026-12-12): currencies listed in `ZanaInfluenceCostPerCurrency`
   rate random affixes and spend strands through `MemoryStrands.Craft`, including Awakener's Orb previews and commits.
-  `MemoryStrands.Unravel` consumes all strands to attempt explicit mod upgrades.
-  Estimated: the uniform consumption, the Exalted √mods scaling and the community Unravelling model. Bench crafts do
-  not yet consume strands, and Scroll of Wisdom gives no identify bonus.
+  `MemoryStrands.Unravel` consumes all strands to attempt explicit mod upgrades. Of the crafting bench options only
+  the three rerolls (Reroll the Rarity, Reroll 3 / a random modifier) rate tiers and spend 0-50 strands, as Orb of
+  Chance and Chaos Orb do (`MemoryStrands.Bench`; not checked live).
+  Estimated: the uniform consumption, the Exalted √mods scaling, the bench rerolls' tier rating and the community
+  Unravelling model (poewiki Memory strand). Scroll of Wisdom gives no identify bonus.
 - **Influenced Exalted Orbs** (right-click and Allflame crafting; not checked live): a rare item with no influence gets
   the orb's influence and one mod of its pool; Ichors and Embers refuse influenced items, and influenced drops get an
   influenced affix. Docs: [13](../docs/protocol/13-items.md) §2f.

@@ -557,7 +557,7 @@ public static class ItemMoves
         int recipe, Random random, Func<Item, Random, Item?>? chanceUnique) => Saves.Atomically<BenchResult?>(() =>
     {
         var targets = items.Items(PlayerInventories.CraftingBench);
-        if (targets.Count != 1 || bench.Apply(recipe, targets[0].Item, random, chanceUnique) is not { } craft) return null;
+        if (targets.Count != 1 || MemoryStrands.Bench(bench, recipe, targets[0].Item, random, chanceUnique) is not { } craft) return null;
         foreach (var (currency, amount) in craft.Costs)
             if (amount < 0 || (long)items.Count(Main, currency) + stash.CountOf(currency) < amount) return null;
         var payments = new List<Price>();

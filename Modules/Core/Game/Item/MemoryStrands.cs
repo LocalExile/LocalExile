@@ -14,6 +14,26 @@ public static class MemoryStrands
         return result is null ? null : result with { MemoryStrands = SpendMemoryStrands(target, action!, random) };
     }
 
+    /// <summary>A crafting bench recipe on <paramref name="target"/>. Only the three CraftingBenchOptions rerolls spend
+    /// strands (poewiki Memory strand, 3.29: "the following crafting options do remove 0-50 memory strands, similar to
+    /// Orb of Chance or Chaos Orb"); the other bench crafts add fixed mods and spend none. ESTIMATED: they also roll at the
+    /// item's modifier tier rating, and spend as the currency the wiki names: Reroll the Rarity (CraftingBenchCustomAction
+    /// 7) as Orb of Chance's transmute_to_random, the modifier rerolls (8 and 9) as Chaos Orb's reroll.</summary>
+    public static BenchCrafting.Result? Bench(BenchCrafting bench, int row, Item target, Random random,
+        Func<Item, Random, Item?>? chanceUnique = null)
+    {
+        string? action = target.MemoryStrands == 0 ? null : bench.Find(row)?.Action switch
+        {
+            7 => "transmute_to_random",
+            8 or 9 => "reroll",
+            _ => null,
+        };
+        if (!SpendsMemoryStrands(action)) return bench.Apply(row, target, random, chanceUnique);
+        var result = ItemRolls.WithAffixFilter(pool => RateTiers(pool, target.MemoryStrands), () => bench.Apply(row, target, random, chanceUnique));
+        return result is null ? null
+            : result with { Item = result.Item with { MemoryStrands = SpendMemoryStrands(target, action!, random) } };
+    }
+
     /// <summary>ZanaInfluenceCostPerCurrency: the Memory Strand cost of each CurrencyItems action that adds random
     /// explicit mods, and whether it scales with the mods already on the item (its unnamed BOOLEAN, set on every
     /// add-a-mod-to-a-rare action).</summary>
