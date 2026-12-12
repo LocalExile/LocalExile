@@ -36,7 +36,7 @@ bench.
   witnessing/Crucible, Eldritch influence/Altars/28-map trackers, Zana/Eagon Memory Tears, Astrolabes/Shaped Regions,
   Memory Vaults, 3.29 Atlas Anomalies, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
-- **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick, rewards for the
+- **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick odds, rewards for the
   content anomalies; Mansion (HeistMansion9) and the Caravan Syndicate Hideout need server-generated areas. The rest of
   the Atlas anomalies are done (see Status).
 - **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;

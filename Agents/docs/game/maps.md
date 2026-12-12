@@ -176,7 +176,9 @@ Facts from poewiki (Atlas anomaly, Nameless Seer, Ipaatiki, Ventor's Strongbox);
 - Entering a normal anomaly removes it for the run owner. River's End (Nameless Seer: one free unique of 3), Forgotten
   Shrine (Ipaatiki: one free twice-corrupted unique of 3) and Gambling District stay until their reward is taken.
 - Gambling District (Ventor's Strongbox): 250 Gold for the first open, x6 to x12 for each next, 5 opens; rewards are
-  Ventor's Gamble, a unique, a thread, 20 threads or an exceptional support gem. The Lockpick is not implemented.
+  Ventor's Gamble, a unique, a thread, 20 threads or an exceptional support gem. Lockpick consumes all remaining opens without charging Gold,
+  even if it yields nothing. Only the run owner can abandon the box (local policy). The 50% success chance is
+  estimated. A success draws once from the same reward pool as a paid open.
 - Rewards need the run owner online with the anomaly open. Manor Foyer, Court of Chaos and Lake Islet keep the old
   simple reward.
 

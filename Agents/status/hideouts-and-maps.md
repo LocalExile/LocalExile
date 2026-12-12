@@ -193,8 +193,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   manifests that quadrant's anomalies, 5% each (our policy), open without an item at level 83 with the T16 tier
   block. Entering removes a normal one for the run owner; River's End, Forgotten Shrine and Gambling District stay
   until their reward is taken (owner online). Mansion and the Caravan Syndicate Hideout are neither manifested nor
-  opened: the client cannot build their areas. Lockpick, Manor Foyer offers, Court of Chaos troves open;
-  see [maps](../docs/game/maps.md#atlas-anomalies).
+  opened: the client cannot build their areas. Gambling District supports a free, final Lockpick attempt
+  by the owner (odds estimated). Manor Foyer offers and Court of Chaos troves remain open.
+  See [maps](../docs/game/maps.md#atlas-anomalies).
 - Vaal Temple Map: 10 extra Vaal Vessels (three normal guard packs each, no side-area boss), corrupted drops. The
   corruption implicits add one Exquisite Vessel with rolled `ChestSupporterVaal` mods and corrupt unique drops.
   See [21](../docs/protocol/21-hideouts.md).
@@ -296,6 +297,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Menagerie's Blood Altar crafts every 3.29 recipe of the game mode from the stored beasts (4 per recipe; extra
   results drop beside the altar), supports manual beast selection (`0x021f`) and Ctrl+click item take/place (`0x00ef`);
   the challenges panel's Bestiary book lists, names, releases and itemises them.
+  Both cave exits in Craiceann's Cove notify local gate listeners, including cosmetic pets. The second
+  exit still shares the first exit's destination pending the boss phase script.
   Selection weights, party capture chance, full-store replacement and Fumes placement retain local approximations
   ([encounter boundaries](../docs/game/league-encounters.md#bestiary-and-sulphite-scarab-boundaries)).
   Essence supports Vaal corruption, Adaptation transfers, low-life enrage, Decay, Toughness (damage-taken, not life),
