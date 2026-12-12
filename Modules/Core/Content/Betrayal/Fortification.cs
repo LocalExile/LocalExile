@@ -6,6 +6,8 @@ namespace GameServer.Modules.Betrayal;
 public sealed partial class BetrayalEncounter
 {
     const string Wall = "Metadata/Monsters/LeagueBetrayal/FortWall/FortWall";
+    const string HealingTotem = "Metadata/Monsters/Totems/BetrayalHealingTotem";
+    const string Beam = "BetrayalHealingBeam";
     const string Cannon = "Metadata/Monsters/LeagueBetrayal/FortTurret/FortTurret1";
 
     // Fort rooms name actual varieties in their point list, separate from the guard
@@ -16,13 +18,28 @@ public sealed partial class BetrayalEncounter
         if (player.Layout.Level is not { } layout) return;
         string wall = raid ? Wall + "Safehouse" : Wall;
         string cannon = raid ? Cannon + "Safehouse" : Cannon;
-        int walls = 0, turrets = 0;
+        int walls = 0, turrets = 0, totems = 0;
         // Only FortWall.ot sets additional_life_scaling_index = 3.
         int life = raid ? 0 : ClientTables.TableOrEmpty("BetrayalWallLifeScalingPerLevel")
             .Where(row => row.Int("Level") == level).Select(row => row.Int("MoreLife")).FirstOrDefault();
         var wallMods = new MonsterModSet([], [], MonsterModEffects.None.Plus(MonsterModCatalog.EncounterLifeStat, life));
         foreach (var point in layout.RoomObjects)
         {
+            if (!raid && point.Type == HealingTotem && Monsters.Find(point.Type) is { Supported: true } healer)
+            {
+                var skills = SkillsFor(player);
+                int beam = skills.EffectRow(Beam);
+                if (beam < 0 || healer.GrantedEffects?.Contains(beam) != true
+                    || skills.FindByRow(0x4000, beam, level) is not { } action) continue;
+                if (await SpawnMonster(player, healer, level, MonsterRarity.Normal, point.X, point.Y,
+                    rotation: point.Rotation, bulk: true, placement: MonsterPlacement.Established,
+                    scripted: true, ownedSkills: [action], owned: (_, body) =>
+                    {
+                        body.Attack = null;
+                        body.ExcludedFromRemaining = true;
+                    }) != 0) totems++;
+                continue;
+            }
             bool barrier = point.Type == wall;
             if (!barrier && point.Type != cannon || Monsters.Find(point.Type) is not { Supported: true } variety) continue;
             uint id = await SpawnMonster(player, variety, level, MonsterRarity.Normal, point.X, point.Y,
@@ -39,7 +56,68 @@ public sealed partial class BetrayalEncounter
             if (barrier) walls++;
             else turrets++;
         }
-        if (walls + turrets != 0) Console.WriteLine($"[betrayal] Fortification: {walls} walls, {turrets} turrets");
+        if (walls + turrets + totems != 0) Console.WriteLine($"[betrayal] Fortification: {walls} walls, {turrets} turrets, {totems} healing totems");
+    }
+
+    internal sealed class Healing(uint[] totems)
+    {
+        public readonly uint[] Totems = totems;
+        public readonly Dictionary<uint, (uint Source, double Starts)> Channels = [];
+        public double Next;
+    }
+
+    // ArchitectHealingBeam requires an allied target. Let a totem support one nearby
+    // defender and never stack the same regeneration buff. The normal recovery system
+    // then handles suppression, damage and replication once for the entire area.
+    static async Task HealFort(Player player, Live[] all, double now)
+    {
+        var state = all[0].Fort ??= new([.. player.Area.Monsters.Where(p => p.Value.Variety?.Id == HealingTotem).Select(p => p.Key)]);
+        if (state.Totems.Length == 0 || now < state.Next) return;
+        state.Next = now + .25;
+        var skills = SkillsFor(player);
+        int effect = skills.EffectRow(Beam);
+        if (effect < 0) return;
+        HashSet<uint> busy = [];
+        foreach (var live in all)
+        {
+            var run = live.Run;
+            if (run.Current != BetrayalRun.Stage.Fight || run.MemberBody is not SpawnedMonster { Dead: false, Life: > 0 } target) continue;
+            var at = target.Walk.Position(now);
+            var channel = state.Channels.GetValueOrDefault(run.Member);
+            uint source = 0;
+            double nearest = double.PositiveInfinity;
+            foreach (uint id in state.Totems)
+            {
+                if (busy.Contains(id) || player.Area.Monsters.GetValueOrDefault(id) is not
+                    { Dead: false, Life: > 0, Hostile: true, Variety: { Id: HealingTotem } type } totem) continue;
+                double distance = Distance(at, totem.Walk.Position(now));
+                if (distance > type.AggroRange) continue;
+                if (channel.Source == id) { source = id; break; }
+                if (distance < nearest) (source, nearest) = (id, distance);
+            }
+            if (source == 0)
+            {
+                target.RemoveTemporaryStats(Beam);
+                state.Channels.Remove(run.Member);
+                continue;
+            }
+            busy.Add(source);
+            if (channel.Source != source)
+            {
+                if (channel.Source != 0) target.RemoveTemporaryStats(Beam);
+                state.Channels[run.Member] = (source, now + skills.CastTimeMs(effect) / 1000d);
+                var caster = player.Area.Monsters[source];
+                var cell = caster.Walk.Position(now);
+                await SendWorldRecord(player, source, InstanceProtocol.ActionStartedNow(source, cell.X, cell.Y, at.X, at.Y,
+                    0x4000, caster.NextSequence(), 0x0800, run.Member), "Betrayal healing beam");
+            }
+            else if (now >= channel.Starts && !target.TemporaryStats.ContainsKey(Beam))
+            {
+                int level = skills.MaxLevelAt(effect, run.Level);
+                int rate = skills.EffectStats(effect, level).FirstOrDefault(s => s.Item1 == Stat.LifeRegenerationRatePerMinutePct).Item2;
+                if (rate > 0) target.SetTemporaryStats(Beam, new Dictionary<uint, int> { [Stat.LifeRegenerationRatePerMinutePct] = rate });
+            }
+        }
     }
 
     static async Task ClearFort(Player player)
@@ -49,7 +127,7 @@ public sealed partial class BetrayalEncounter
         {
             foreach (var (id, body) in player.Area.Monsters)
             {
-                if (body.Dead || !body.ExcludedFromRemaining || body.Variety?.Id is not (Wall or Wall + "Safehouse" or Cannon or Cannon + "Safehouse")) continue;
+                if (body.Dead || !body.ExcludedFromRemaining || body.Variety?.Id is not (HealingTotem or Wall or Wall + "Safehouse" or Cannon or Cannon + "Safehouse")) continue;
                 body.Dead = true;
                 body.Life = 0;
                 body.ActionGeneration++;

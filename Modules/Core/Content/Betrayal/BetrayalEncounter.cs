@@ -47,6 +47,7 @@ public sealed partial class BetrayalEncounter
         public StateMachineData? Kneel;
         public GardenFight? GardenState;
         public int[]? CartLegs;
+        public Healing? Fort;
         public bool Reinforcement;
         public Saved? Snapshot;
     }
@@ -388,6 +389,9 @@ public sealed partial class BetrayalEncounter
         }
         foreach (var live in all) await AdvanceOne(player, live, seconds);
         var primary = all[0];
+        if (primary.Run.Plan is { Job: Job.Fortification, Raid: null, MastermindStage: 0 }
+            && all.Any(l => l.Run.Current == BetrayalRun.Stage.Fight))
+            await HealFort(player, all, AreaTime(player));
         if (primary.Run.Transport is { StoppedAt: null } && await MoveCarts(player, primary, AreaTime(player)))
             await Retreat(player, all);
         if (primary.Run.Research is { } lab && all.Any(l => l.Run.Current == BetrayalRun.Stage.Fight))
@@ -601,6 +605,7 @@ public sealed partial class BetrayalEncounter
         var plan = run.Plan;
         var instance = player.Instance;
         if (run.Casts.Length > 0) await DismissGear(player, run);
+        body.RemoveTemporaryStats(Beam);
         var cell = body.Walk.Position(AreaTime(player));
         var variety = Monsters.All.ElementAtOrDefault(plan.Member.Variety);
         if (!body.Dead && body.Life > 0 && variety is not null)
