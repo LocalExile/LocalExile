@@ -121,8 +121,15 @@ public static partial class Game
         bool fromPlacement = false, MonsterCurses.EndTrigger? endTrigger = null)
     {
         var gem = captured ?? SupportedSkill(player, skill);
-        return gem.RequirementsMet && ApplyCurseDataLocked(player, monster, skill, SkillsFor(player).EffectId(gem.Effect) ?? "",
-            gem.Stats, now, aura, sources, addedEffect, effectMultiplier, fromPlacement: fromPlacement, endTrigger: endTrigger);
+        string effect = SkillsFor(player).EffectId(gem.Effect) ?? "";
+        if (!gem.RequirementsMet || !ApplyCurseDataLocked(player, monster, skill, effect,
+                gem.Stats, now, aura, sources, addedEffect, effectMultiplier, fromPlacement: fromPlacement, endTrigger: endTrigger))
+            return false;
+        // The item's Decay is separate from the Hex. A non-damaging Hex has base_deal_no_damage.
+        if (!aura && !fromPlacement && !CurseCatalog.All[effect].Mark)
+            ApplySkillDecayLocked(player, monster.ObjectId, monster, sources ?? CharacterPlayerStats(player), null,
+                spell: false, now, new(DecayActor.Player), Stat.DealChaosDamagePerSecondFor8SecondsOnCurse);
+        return true;
     }
 
     static uint HexproofBypass(string effect) => effect switch

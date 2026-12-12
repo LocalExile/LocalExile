@@ -33,9 +33,9 @@ public static partial class Game
 
     static void ApplySkillDecayLocked(Player player, uint id, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int>? skill, bool spell, double now,
-        DecayContact contact)
+        DecayContact contact, uint decayStat = DecayOnHit)
     {
-        long basis = (long)caster.GetValueOrDefault(DecayOnHit) + (skill?.GetValueOrDefault(DecayOnHit) ?? 0);
+        long basis = (long)caster.GetValueOrDefault(decayStat) + (skill?.GetValueOrDefault(decayStat) ?? 0);
         if (basis <= 0 || target is not { Hostile: true, Dead: false, Invulnerable: false, EntranceGrace: false }) return;
 
         int Get(uint key) => ActorScale.Saturate((long)caster.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0));
