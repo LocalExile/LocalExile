@@ -83,6 +83,16 @@ static class HeistSecurity
         return new(effect, attack, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d);
     }
 
+    // Room points are exact variety IDs. Resolve only Engineering mortars and
+    // hidden Perception totems. The Unbreakable map totem has a different kit.
+    const string Mortar = "Metadata/Monsters/LeagueHeist/Hazards/Turret/MortarTotem";
+    static readonly Lazy<Dictionary<string, MonsterCatalog.Variety>> Stations = new(() =>
+        Monsters.All.Where(type => type.Supported && type.GrantedEffects is { Count: > 0 }
+            && type.BaseType is Mortar
+                or "Metadata/Monsters/LeagueHeist/Hazards/Perception_AlarmTotem/AlarmTotem_Base"
+                or "Metadata/Monsters/LeagueHeist/Hazards/Perception_AlarmTotem/AlarmTotem_Thug")
+            .ToDictionary(type => type.Id, StringComparer.Ordinal));
+
     static string Key(int wing) => $"Heist.security.{wing}";
 
     public static async Task Show(Player p, HeistContractPlan plan)
@@ -104,10 +114,8 @@ static class HeistSecurity
                 var placed = rooms[room];
                 foreach (var point in placed.Room.Points)
                 {
-                    if (!point.Name.StartsWith("Metadata/Monsters/LeagueHeist/", StringComparison.Ordinal)
-                        || Monsters.Find(point.Name) is not { Supported: true, Row: >= 8968 and <= 8975 or >= 8977 and <= 8980 } type)
-                        continue;
-                    bool alarm = type.Row >= 8977;
+                    if (!Stations.Value.TryGetValue(point.Name, out var type)) continue;
+                    bool alarm = type.BaseType != Mortar;
                     var (x, y, angle) = AreaObjects.Place(placed, point.X, point.Y, point.Angle);
                     string slot = $"{key}.{room}.{x}.{y}";
                     if (!instance.ContentState.TryGetValue(slot, out var saved) || !uint.TryParse(saved, out uint id))
