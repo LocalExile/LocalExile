@@ -1426,6 +1426,21 @@ public static partial class Game
         ApplyJewelRound5Sources(sources, rawAttributes, sourcesKey.Nodes, tree,
             HasJewelRound5WeaponStanceStat(sources)
                 ? WeaponProfileFrom(items.Items, inactive.Contains, catalog, activeSet: true, () => false) : null);
+        // Hidden Potential counts equipped slots. The qualified list also contains passive jewels,
+        // while the physical equipment snapshot excludes jewels, flasks and the inactive weapon set.
+        if (sources.GetValueOrDefault(Stat.DamagePlusPctPerEquippedMagicItem) is int perMagic && perMagic != 0)
+        {
+            var slots = wornEquipment ?? items.EquipmentSnapshot();
+            int magic = 0;
+            for (int i = 0; i < slots.Count; i++)
+            {
+                var item = slots[i].Item;
+                if (item.Item.Rarity == ItemRarity.Magic && !inactive.Contains(item.Id) && equippedActive.Contains(item.Item))
+                    magic++;
+            }
+            if (magic > 0)
+                sources[Stat.DamagePlusPct] = ActorScale.Saturate(sources.GetValueOrDefault(Stat.DamagePlusPct) + (long)magic * perMagic);
+        }
         // Per-empty-socket modifiers (The Untouched Soul: Red -> Life, Green -> Accuracy, Blue -> Mana,
         // White -> All Elemental Resistances) multiply by empty sockets on genuine active equipped items.
         EmptySocketPools.Apply(equippedActive, sources);
