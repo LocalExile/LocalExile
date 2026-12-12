@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using GameServer.Core;
+using GameServer.Core.World;
 using GameServer.Modding;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
@@ -275,9 +276,28 @@ static partial class HeistWingGuards
     // Some door animations and objective-only effects have nonzero damage.
     // Keep only the rogue attacks, with their own client cooldowns. As for
     // Einhar, minimum range is measured to the player by the kit selector.
-    static MonsterKitSkill[] CombatKit(Player p, MonsterCatalog.Variety type, byte level)
+    static MonsterKitSkill[] CombatKit(Player p, MonsterCatalog.Variety type, byte level, Dictionary<uint, int> gear)
     {
         var skills = SkillsFor(p);
+        var added = DamagePacket.Empty;
+        void Add(DamageType damage, uint min, uint max)
+        {
+            if (gear.GetValueOrDefault(max) > 0) added = added.Add(damage, new(gear.GetValueOrDefault(min), gear[max]));
+        }
+        Add(DamageType.Physical, Stat.GlobalMinimumAddedPhysicalDamage, Stat.GlobalMaximumAddedPhysicalDamage);
+        Add(DamageType.Fire, Stat.GlobalMinimumAddedFireDamage, Stat.GlobalMaximumAddedFireDamage);
+        Add(DamageType.Cold, Stat.GlobalMinimumAddedColdDamage, Stat.GlobalMaximumAddedColdDamage);
+        Add(DamageType.Lightning, Stat.GlobalMinimumAddedLightningDamage, Stat.GlobalMaximumAddedLightningDamage);
+
+        MonsterAttack Attack(MonsterKitSkill k, int index)
+        {
+            var attack = k.Attack with { SkillId = (ushort)(0x4000 + index) };
+            if (added.IsZero) return attack;
+            int rank = skills.MonsterEffectLevel(k.Effect, level);
+            double effectiveness = skills.DamageCoefficients(k.Effect, rank).Added / 10000d;
+            return attack with { Damage = attack.Damage.Add(added.Scale(effectiveness)) };
+        }
+
         return [.. BossKits.KitFromEffects(p, type, level, type.GrantedEffects ?? [])
             .Where(k => !k.Attack.Damage.IsZero && skills.EffectId(k.Effect) is
                 "MPWHeistLockpickerDaggerToss" or "MPWHeistLockpickerDaggerTossFan"
@@ -287,7 +307,7 @@ static partial class HeistWingGuards
                 or "HeistTullinaMelee" or "Melee2HeistTullina"
                 or "MPSHeistGiannaSpellProjectile" or "MPSHeistGiannaSpellProjectile2" or "MMSHeistIslaMortar"
                 or "HeistSpecialCharMelee")
-            .Select((k, i) => k with { MinRange = 0, Attack = k.Attack with { SkillId = (ushort)(0x4000 + i) } })];
+            .Select((k, i) => k with { MinRange = 0, Attack = Attack(k, i) })];
     }
 
     static async Task Companion(Player player, HeistContractPlan plan, byte hired)
@@ -297,14 +317,19 @@ static partial class HeistWingGuards
         if (instance.HasState(slot)) return;
         int row = ClientTables.Table("HeistNPCs")[hired].Int("MonsterVarietiesKey");
         if (Monsters.Find(row.ToString()) is not { Supported: true } type) return;
-        var kit = CombatKit(player, type, plan.AreaLevel);
+        byte level = (byte)Math.Clamp(plan.AreaLevel + HeistCrew.Bonus(player, plan, Stat.HeistContractNpcLevelPlus, hired), 1, 100);
+        var gear = HeistCrew.Combat(player, plan, escaping: false, hired);
+        var kit = CombatKit(player, type, level, gear);
         var at = player.Layout.Near(player.Walk.Position(AreaTime(player)));
-        await SpawnMonster(player, type, plan.AreaLevel, MonsterRarity.Normal, at.X, at.Y, friendly: true, unrisen: false,
+        await SpawnMonster(player, type, level, MonsterRarity.Normal, at.X, at.Y, friendly: true, unrisen: false,
             instanceOwned: true, nonBlocking: true, ownedCurrent: () => ReferenceEquals(instance, player.Instance),
             ownedAdmission: () => instance.SetState(slot),
             owned: (id, m) =>
             {
                 m.AlliedFighter = kit.Length > 0;
+                // Keep the rogue hit path (including base critical chance)
+                // even when no equipment bonuses apply.
+                m.SetTemporaryStats(AllyEquipment, gear);
                 m.Aggro = true;
                 m.DamageImmune = true;
                 m.NoRewards = true;
@@ -528,6 +553,9 @@ static partial class HeistWingGuards
         var duty = Watch(player, plan);
         if (lockdown)
         {
+            foreach (byte hired in duty.Hired)
+                if (player.Area.Monsters.TryGetValue(CompanionId(player, plan, hired), out var ally))
+                    ally.SetTemporaryStats(AllyEquipment, HeistCrew.Combat(player, plan, escaping: true, hired));
             if (duty.Waves is null)
             {
                 var waves = Guards(player, plan, true).GroupBy(g => g.Room).OrderByDescending(g => g.Key)

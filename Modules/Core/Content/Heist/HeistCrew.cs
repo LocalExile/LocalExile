@@ -42,8 +42,7 @@ static class HeistCrew
     {
         if (MapRunOf(p) is not { } run) return 0;
         int total = run.Mods.Get(stat);
-        var stats = Stats.GetValue(run, r => r.ContentData?.GetValueOrDefault(Key) is { } data
-            ? JsonSerializer.Deserialize<Dictionary<byte, Dictionary<uint, int>>>(data, Json) ?? [] : []);
+        var stats = Snapshot(run);
         // Blueprint slots name jobs. The same specialist may fill several
         // slots, but brings only one set of equipment and perks.
         int seen = 0;
@@ -54,6 +53,72 @@ static class HeistCrew
             if (stats.TryGetValue(rogue, out var bonus)) total += bonus.GetValueOrDefault(stat);
         }
         return total;
+    }
+
+    static Dictionary<byte, Dictionary<uint, int>> Snapshot(MapDevice.Run run) =>
+        Stats.GetValue(run, r => r.ContentData?.GetValueOrDefault(Key) is { } data
+            ? JsonSerializer.Deserialize<Dictionary<byte, Dictionary<uint, int>>>(data, Json) ?? [] : []);
+
+    // The two recipient flags are inferred from HeistNPCStats: __col1 covers
+    // flask charges and player/minion regeneration, __col3 covers the rogue's
+    // weapon and level. Both include flat damage and the conditional affixes.
+    static readonly Lazy<Dictionary<uint, (bool Player, bool Rogue)>> Recipients = new(() =>
+        ClientTables.Table("HeistNPCStats").Where(r => r.Int("__col1") != 0 || r.Int("__col3") != 0)
+            .ToDictionary(r => (uint)r.Int("StatsKey") + 1, r => (r.Int("__col1") != 0, r.Int("__col3") != 0)));
+
+    // Project the signed equipment once on entry or lockdown. A player's
+    // bonuses combine distinct hires. A rogue only gets their own equipment.
+    public static Dictionary<uint, int> Combat(Player p, HeistContractPlan plan, bool escaping, byte? hired = null)
+    {
+        var result = new Dictionary<uint, int>();
+        if (MapRunOf(p) is not { } run) return result;
+        var snapshot = Snapshot(run);
+        foreach (byte rogue in plan.Wing.Crew.Distinct())
+        {
+            if (hired.HasValue && rogue != hired || !snapshot.TryGetValue(rogue, out var source)) continue;
+            foreach (var (key, amount) in source)
+            {
+                if (amount == 0 || !Recipients.Value.TryGetValue(key, out var scope)
+                    || !(hired.HasValue ? scope.Rogue : scope.Player)) continue;
+                void Add(uint id) => result[id] = result.GetValueOrDefault(id) + amount;
+                void Both(uint player, uint minion)
+                {
+                    Add(player);
+                    if (!hired.HasValue) Add(minion);
+                }
+                switch (key)
+                {
+                    case Stat.PlayerAndMinionGlobalMinimumAddedPhysicalDamage:
+                        Both(Stat.GlobalMinimumAddedPhysicalDamage, Stat.MinionGlobalMinimumAddedPhysicalDamage); break;
+                    case Stat.PlayerAndMinionGlobalMaximumAddedPhysicalDamage:
+                        Both(Stat.GlobalMaximumAddedPhysicalDamage, Stat.MinionGlobalMaximumAddedPhysicalDamage); break;
+                    case Stat.PlayerAndMinionGlobalMinimumAddedFireDamage:
+                        Both(Stat.GlobalMinimumAddedFireDamage, Stat.MinionGlobalMinimumAddedFireDamage); break;
+                    case Stat.PlayerAndMinionGlobalMaximumAddedFireDamage:
+                        Both(Stat.GlobalMaximumAddedFireDamage, Stat.MinionGlobalMaximumAddedFireDamage); break;
+                    case Stat.PlayerAndMinionGlobalMinimumAddedColdDamage:
+                        Both(Stat.GlobalMinimumAddedColdDamage, Stat.MinionGlobalMinimumAddedColdDamage); break;
+                    case Stat.PlayerAndMinionGlobalMaximumAddedColdDamage:
+                        Both(Stat.GlobalMaximumAddedColdDamage, Stat.MinionGlobalMaximumAddedColdDamage); break;
+                    case Stat.PlayerAndMinionGlobalMinimumAddedLightningDamage:
+                        Both(Stat.GlobalMinimumAddedLightningDamage, Stat.MinionGlobalMinimumAddedLightningDamage); break;
+                    case Stat.PlayerAndMinionGlobalMaximumAddedLightningDamage:
+                        Both(Stat.GlobalMaximumAddedLightningDamage, Stat.MinionGlobalMaximumAddedLightningDamage); break;
+                    case Stat.PlayerAndMinionLifeRegenerationRatePerMinutePct:
+                        Both(Stat.LifeRegenerationRatePerMinutePct, Stat.MinionLifeRegenerationRatePerMinutePct); break;
+                    case Stat.PlayerAndMinionManaRegenerationRatePlusPct: Add(Stat.ManaRegenerationRatePlusPct); break;
+                    case Stat.DamagePlusPctWhileNotEscapingHeist when !escaping: Add(Stat.DamagePlusPct); break;
+                    case Stat.CriticalStrikeChancePlusPctWhileNotEscapingHeist when !escaping: Add(Stat.CriticalStrikeChancePlusPct); break;
+                    case Stat.CriticalStrikeMultiplierPlusWhileNotEscapingHeist when !escaping: Add(Stat.BaseCriticalStrikeMultiplierPlus); break;
+                    case Stat.MovementSpeedPlusPctWhileNotEscapingHeist when !escaping: Add(Stat.BaseMovementVelocityPlusPct); break;
+                    case Stat.DamagePlusPct or Stat.SpellDamagePlusPct or Stat.MeleeDamagePlusPct or Stat.ProjectileAttackDamagePlusPct
+                        or Stat.ChargesGainedPlusPct or Stat.CriticalStrikeChancePlusPct or Stat.DamageVsEnemiesOnFullLifePlusPct:
+                        Add(key);
+                        break;
+                }
+            }
+        }
+        return result;
     }
 
     public static int Slot(HeistContractPlan plan, int job)

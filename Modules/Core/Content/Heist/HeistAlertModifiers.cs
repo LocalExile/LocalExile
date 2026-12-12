@@ -8,9 +8,10 @@ namespace GameServer.Modules.Heist;
 static class HeistAlertModifiers
 {
     sealed record Effects(InstanceState Instance, int Quarters, int Fire, int Cold, int Lightning, int Maximum,
-        int Armour, int Evasion, int Life, int Mana, int Shield, int Charges)
+        int Armour, int Evasion, int Life, int Mana, int Shield, int Charges,
+        int Wing, bool Escaping, Dictionary<uint, int>? Gear)
     {
-        public bool Active => (Fire | Cold | Lightning | Maximum | Armour | Evasion | Life | Mana | Shield | Charges) != 0;
+        public bool Active => Gear is { Count: > 0 } || (Fire | Cold | Lightning | Maximum | Armour | Evasion | Life | Mana | Shield | Charges) != 0;
     }
 
     static readonly ConditionalWeakTable<Player, Effects> Current = new();
@@ -23,11 +24,22 @@ static class HeistAlertModifiers
 
     public static bool Loaded(Player p) => Current.TryGetValue(p, out var e) && e.Instance == p.Instance;
 
-    public static async Task Apply(Player p, float alert)
+    public static async Task Apply(Player p, HeistContractPlan? plan, HeistMissionController.MissionState? state)
     {
-        int quarters = (int)(4 * alert);
+        if (!Update(p, plan, state)) return;
+        RecomputePoolsAndSpeed(p);
+        await WorldOf(p).RefreshStats();
+    }
+
+    static bool Update(Player p, HeistContractPlan? plan, HeistMissionController.MissionState? state)
+    {
+        int quarters = (int)(4 * (state?.AlertLevel ?? 0));
+        int wing = plan?.WingIndex ?? -1;
+        bool escaping = state?.LockdownFinished ?? false;
         Current.TryGetValue(p, out var old);
-        if (old?.Instance == p.Instance && old.Quarters == quarters) return;
+        bool same = old is not null && old.Instance == p.Instance && old.Wing == wing && old.Escaping == escaping;
+        if (same && old!.Quarters == quarters) return false;
+        var gear = plan is null ? null : same ? old!.Gear : HeistCrew.Combat(p, plan, escaping);
         var mods = MapRunOf(p)?.Mods;
         int Get(uint stat) => quarters == 0 ? 0 : quarters * (mods?.Get(stat) ?? 0);
         var next = new Effects(p.Instance, quarters,
@@ -40,11 +52,9 @@ static class HeistAlertModifiers
             Get(Stat.HeistPlayerLifeRecoveryRatePlusPctFinalPer25PctAlertLevel),
             Get(Stat.HeistPlayerManaRecoveryRatePlusPctFinalPer25PctAlertLevel),
             Get(Stat.HeistPlayerEnergyShieldRecoveryRatePlusPctFinalPer25PctAlertLevel),
-            Get(Stat.HeistPlayerFlaskChargesGainedPlusPctPer25PctAlertLevel));
+            Get(Stat.HeistPlayerFlaskChargesGainedPlusPctPer25PctAlertLevel), wing, escaping, gear);
         Current.AddOrUpdate(p, next);
-        if (!next.Active && old?.Active != true) return;
-        RecomputePoolsAndSpeed(p);
-        await WorldOf(p).RefreshStats();
+        return next.Active || old?.Active == true;
     }
 
     static CharacterStats.Bonus Defences(Player p, CharacterStats.Bonus bonus)
@@ -72,6 +82,8 @@ static class HeistAlertModifiers
             if (more != 0)
                 stats[stat] = (int)Math.Round((100L + stats.GetValueOrDefault(stat)) * Math.Max(0, 100 + more) / 100d) - 100;
         }
+        if (e.Gear is { } gear)
+            foreach (var (stat, amount) in gear) stats[stat] = stats.GetValueOrDefault(stat) + amount;
         Scale(Stat.LifeRecoveryRatePlusPct, e.Life);
         Scale(Stat.ManaRecoveryRatePlusPct, e.Mana);
         Scale(Stat.EnergyShieldRecoveryRatePlusPct, e.Shield);

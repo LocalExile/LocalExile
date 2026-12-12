@@ -31,6 +31,26 @@ public static partial class Game
         return (brined ? attacker.Effects : source.Mods).Hit(raw, source.Level, 0, 0, 0, applyConversionScaling: false);
     }
 
+    // Instance companions with their own equipment use the same ally hit path
+    // for melee and projectile contacts. Their kit already includes flat damage.
+    public const string AllyEquipment = "Game.AllyEquipment";
+
+    static DamagePacket EquippedAllyHit(Player player, SpawnedMonster source, MonsterAttack attack,
+        IReadOnlyDictionary<uint, int> gear, DamagePacket hit, SpawnedMonster target, double now, Random random, out bool critical)
+    {
+        int increased = gear.GetValueOrDefault(Stat.DamagePlusPct);
+        if (!attack.Secondary)
+            increased += gear.GetValueOrDefault(attack.Spell ? Stat.SpellDamagePlusPct
+                : attack.Projectile is not null || attack.Ranged ? Stat.ProjectileAttackDamagePlusPct : Stat.MeleeDamagePlusPct);
+        if (target.MaxLife > 0 && target.Life >= target.MaxLife)
+            increased += gear.GetValueOrDefault(Stat.DamageVsEnemiesOnFullLifePlusPct);
+        if (increased != 0) hit = hit.Scale(Math.Max(0, 1 + increased / 100d));
+        return MonsterModHit(source, hit.Roll(random), target.Life, target.MaxLife, random, out critical,
+            () => target.Effects.NoExtraCriticalDamage ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
+            now, cannotCrit: target.Effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack),
+            baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack));
+    }
+
     // A fighting minion reaches a monster's edge: its attack's distance (MaximumAttackDistance, as a monster's reach of the
     // player) plus the target's body.
     static double MinionReach(MonsterAttack a, SpawnedMonster target) => a.Range + Math.Max(0, LivingCollision.Size(target));
@@ -164,7 +184,10 @@ public static partial class Game
             if (t.Effects[Stat.IsBlightChaosMonster] > 0) towerMore *= 0.01;
             if (towerMore != 1) offense = offense.Scale(towerMore);
         }
-        var rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(offense.Roll(random), random);
+        var rolled = m.AlliedFighter && m.TemporaryStats.TryGetValue(AllyEquipment, out var gear)
+            ? EquippedAllyHit(player, m, a, gear, offense, t, now, random, out critical)
+            : offense.Roll(random);
+        rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(rolled, random);
         if (!blocked && !a.Spell && !a.Secondary)
             TryConsumeHallowingFlameLocked(player, t, ref rolled, now, isMinion: true);
         var mitigated = MitigateMonsterHit(t, rolled, now, profile?.Penetration ?? default,

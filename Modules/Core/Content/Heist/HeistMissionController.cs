@@ -103,7 +103,7 @@ public sealed class HeistMissionController
         var plan = HeistTrip.WingAt(p);
         var state = plan is null ? null : For(p, plan);
         float alert = state?.AlertLevel ?? 0;
-        await HeistAlertModifiers.Apply(p, alert);
+        await HeistAlertModifiers.Apply(p, plan, state);
         await PlayerOf(p).Send(InstanceHeist.AlertLevel(alert),
             $"0x0164 Heist alert level {alert:0.00} (wing {plan?.WingIndex.ToString() ?? "entrance"})");
         // A zero-duration Heist timer tells the HUD to show “Escape the Facility”.
@@ -138,7 +138,7 @@ public sealed class HeistMissionController
         {
             await PlayerOf(peer).Send(packet, $"0x0164 Heist wing {plan.WingIndex} alert level {alert:0.00}");
             if (triggered || finished) await Timer(peer, seconds);
-            if ((int)(before * 4) != (int)(alert * 4)) await HeistAlertModifiers.Apply(peer, alert);
+            if (finished || (int)(before * 4) != (int)(alert * 4)) await HeistAlertModifiers.Apply(peer, plan, state);
         }
         if (finished) await Lockdown(player, plan);
         else if (triggered) await HeistWingEncounter.Alert(player, plan, 1);
@@ -166,7 +166,10 @@ public sealed class HeistMissionController
         // particular wing. Only the instance runner advances each clock.
         if (!Current(player) || player.Paused || HeistTrip.Current(player) is not { } run) return;
         if (!HeistAlertModifiers.Loaded(player))
-            await HeistAlertModifiers.Apply(player, HeistTrip.WingAt(player) is { } wing ? For(player, wing).AlertLevel : 0);
+        {
+            var wing = HeistTrip.WingAt(player);
+            await HeistAlertModifiers.Apply(player, wing, wing is null ? null : For(player, wing));
+        }
         if (!IsMonsterRunner(player)) return;
         int passive = MapRunOf(player)?.Mods.Get(Stat.HeistAlertLevelGainedPer10Sec) ?? 0;
         int? soloWing = passive != 0 && player.Frames.MemberCount == 1 ? HeistTrip.WingAt(player)?.WingIndex : null;
@@ -197,7 +200,11 @@ public sealed class HeistMissionController
             finally { state.Gate.Release(); }
             if (nextSec is not int sec) continue;
             if (sec == 0) await Lockdown(player, plan);
-            foreach (var peer in Clients(player, plan)) await Timer(peer, sec);
+            foreach (var peer in Clients(player, plan))
+            {
+                if (sec == 0) await HeistAlertModifiers.Apply(peer, plan, state);
+                await Timer(peer, sec);
+            }
         }
     }
 }
