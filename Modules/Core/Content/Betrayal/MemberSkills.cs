@@ -31,6 +31,7 @@ internal static class MemberSkills
         Bind("EmptyActionAttackGraviciusCombo", ("contact", "BetrayalGraviciusComboSlam"), ("throw", "BetrayalGraviciusWeaponThrow"));
         Bind("EmptyActionAttackGrennCombo1", ("trigger1", "BetrayalGrennCombo1"), ("trigger2", "BetrayalGrennCombo2"), ("trigger3", "BetrayalGrennCombo3"));
         Bind("EmptyActionAttackGrennCombo2", ("bolt", "BetrayalGrennDashBolt"), ("contact", "BetrayalGrennDashEnd"));
+        Bind("EmptyActionBetrayalJanusCascade", ("contact", "BetrayalJanusGoldGeyserGeometry"));
         Bind("EmptyActionSpellKeemaMortar", ("mortar", "BetrayalKeemaMortar"));
         Bind("EmptyActionAttackLeoCombo", ("trigger1", "BetrayalLeoCombo1"), ("trigger2", "BetrayalLeoCombo2"), ("trigger3", "BetrayalLeoCombo3"));
         Bind("EmptyActionAttackRikerMultiShot", ("arrow_shot", "BetrayalRikerMultiShot"));
@@ -101,15 +102,6 @@ internal static class MemberSkills
         {
             if (attack.ComboSteps is { Count: > 0 } steps)
                 return attack with { ComboSteps = steps.Select(s => s with { ChildAttack = Shape(s.ChildEffect, s.ChildAttack) }).ToArray() };
-            if (effect == 500)
-            {
-                // This is an owned kit. Apply MeleeTora's attack speed to her
-                // ordinary shot only, not to the three separate combo clocks.
-                var stats = catalog.EffectStats(effect, catalog.MaxLevelAt(effect, level));
-                int Get(uint stat) => stats.FirstOrDefault(s => s.Item1 == stat).Item2;
-                return attack with { Seconds = modifiers.AttackSeconds(variety.AttackMs / 1000d,
-                    Get(Stat.AttackSpeedPlusPct), Get(Stat.ActiveSkillAttackSpeedPlusPctFinal)) };
-            }
             // DeceleratingProjectile is a carrier with no hit damage. The
             // companion GeometrySpell supplies the blast, including its art.
             if (effect is 8886 or 8889 && attack.Projectile is { } arrow && attack.Damage.IsZero)

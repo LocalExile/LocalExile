@@ -1,5 +1,6 @@
 using GameServer.Core;
 using GameServer.Core.Projectiles;
+using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Modules.Betrayal;
 
@@ -15,6 +16,7 @@ public sealed partial class BetrayalEncounter
             || !body.Hostile || body.SwingGeneration is not int action || action != body.ActionGeneration) return false;
         return body.Variety?.Row switch
         {
+            7382 when attack.Effect == 7988 => Cascade(player, id, body, attack, action),
             7394 when attack.Effect == 8533 => FrostBlast(player, id, body, attack, action),
             7354 or 7355 or 7356 or 7357 when attack.Effect is 10083 or 4456 or 1832 => Volley(player, id, body, attack, action),
             7354 or 7355 or 7356 or 7357 when attack.Effect is 10086 or 10089 or 9317 or 9318 => Slam(player, id, body, attack, action),
@@ -46,6 +48,50 @@ public sealed partial class BetrayalEncounter
             SendAfter(peer, Math.Max(0, due - AreaTime(peer)), () =>
                 ArenaHazards.Hit(peer, id, body, hit, inside, () => recipient.Valid(id, body), minionFactor));
         }
+    }
+
+    // EmptyActionBetrayalJanusCascade names the sixteen releases. The geyser
+    // (SpawnObject 12 -> MiscObjects 242) has a separate 2s goldenblades AMD
+    // with "flames" at 666ms. Tracking the target at each release is inferred.
+    static bool Cascade(Player player, uint id, SpawnedMonster body, MonsterAttack attack, int action)
+    {
+        if (attack.ComboSteps is not { Count: > 0 } steps || steps[0].ChildEffect != 6930) return false;
+        var hit = steps[0].ChildAttack;
+        double start = body.SwingOrderedAt, duration = body.BusyUntil - start - player.LockstepActionTail;
+        if (hit.AreaRadius <= 0 || duration <= 0 || !double.IsFinite(duration)) return false;
+        double radius = hit.AreaRadius * body.Effects.AreaScaleFactor;
+        double minions = DamageToMinions(SkillsFor(player), 6930, body.Level);
+        var recipients = Clients(player).Select(peer => new Recipient(peer, body, action)).ToArray();
+        foreach (var step in steps)
+            SendAfter(player, Math.Max(0, start + duration * step.Fraction - AreaTime(player)), Release);
+        return true;
+
+        async Task Release()
+        {
+            foreach (var target in recipients)
+            {
+                var driver = target.Player;
+                if (!Current(driver) || !target.Valid(id, body)) continue;
+                var at = driver.Walk.Position(AreaTime(driver));
+                const string art = "Metadata/Effects/Spells/monsters_effects/League_Betrayal/Janus/geyser_blades.ao";
+                var obj = new EffectObject(at.X, at.Y, art);
+                var area = driver.Area;
+                int epoch = driver.ProjectileEpoch;
+                uint marker = driver.Instance.World.TakeObjectId();
+                if (!await SendWorldCreate(driver, marker, () => BetrayalWire.Create(marker, EffectObject.TypePath, obj.Blob()),
+                    "0x02bb Janus geyser", () => target.Valid(id, body), wake: true, awaitBirth: false)) return;
+                // The last blasts resolve after the parent action has finished.
+                // An impact belongs to the visible marker, not a new attack order.
+                foreach (var peer in recipients)
+                    if (Present(peer)) SendAfter(peer.Player, .666, () => ArenaHazards.Hit(peer.Player, id, body, hit,
+                        pos => Distance(at, pos) <= radius, () => Present(peer), minions));
+                RemoveSharedEffectAfter(driver, area, target.Area, epoch, marker, 2);
+                return;
+            }
+        }
+
+        bool Present(Recipient peer) => Current(peer.Player) && ReferenceEquals(peer.Player.Instance, peer.Area)
+            && peer.Player.IncomingHitEpoch == peer.Epoch && body.Hostile && !body.ScriptHeld && MonsterPresent(peer.Player, id, body);
     }
 
     static bool FrostBlast(Player player, uint id, SpawnedMonster body, MonsterAttack attack, int action)
