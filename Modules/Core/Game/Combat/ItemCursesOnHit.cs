@@ -18,7 +18,7 @@ public static partial class Game
 
     /// <summary>Whether a curse (a hex, not a mark) is running on the monster: "against Cursed Enemies".</summary>
     public static bool CursedNow(SpawnedMonster m, double now) =>
-        m.HasCurses && m.Curses.All.Count != 0 && m.Curses.All.Values.Any(c => !c.Mark && c.Until > now);
+        m.HasCurses && m.Curses.Applications.Any(c => !c.Mark && c.Until > now);
 
     static readonly string[] RandomCurseHexes = [.. CurseCatalog.All.Where(p => !p.Value.Mark).Select(p => p.Key).Order(StringComparer.Ordinal)];
 
@@ -33,7 +33,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> hitStats, double now, double resend, bool ignoreCurseLimit = false)
     {
         if (level <= 0 || target.Dead || target.Life == 0 || player.Reservations.Secondary) return;
-        if (resend > 0 && target.Curses.All.TryGetValue((player.Id, effect), out var held) && now < held.Until && now - held.Applied < resend) return;
+        if (resend > 0 && target.Curses.FindApplication(player.Id, effect, ignoreCurseLimit) is { } held && now < held.Until && now - held.Applied < resend) return;
         var curse = ItemCurseOnHitGemStats.GetValue(SkillsFor(player), static _ => new()).GetOrAdd((effect, level),
             static IReadOnlyDictionary<uint, int> (key, catalog) => catalog.EffectRow(key.Effect) is int row and >= 0
                 ? catalog.EffectStats(row, key.Level).ToDictionary(p => p.Item1, p => p.Item2) : new Dictionary<uint, int>(),
@@ -127,7 +127,7 @@ public static partial class Game
         {
             int level = stats.GetValueOrDefault(stat);
             if (level <= 0) continue;
-            if (target.HasCurses && target.Curses.All.TryGetValue((casterId ?? player.Id, effect), out var held)
+            if (target.HasCurses && target.Curses.FindApplication(casterId ?? player.Id, effect, false) is { } held
                 && now < held.Until && now - held.Applied < 1) continue;
             var curse = ItemCurseStats(SkillsFor(player), effect, level);
             if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats, casterId: casterId);

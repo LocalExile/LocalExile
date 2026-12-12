@@ -106,7 +106,8 @@ public static partial class EffectRules
             _ => 0,
         }, What.Hit, What.Kill);
         Live("curses", (p, e) => e is HitLanded { Monster: { } m } h
-            ? m.Curses.All.Values.Count(c => !c.Mark && c.Until > (h.At ?? Game.ProjectileWorldTime(p))) : 0, What.Hit);
+            ? m.Curses.Applications.Where(c => !c.Mark && c.Until > (h.At ?? Game.ProjectileWorldTime(p)))
+                .Select(c => c.Effect).Distinct().Count() : 0, What.Hit);
         // The monster's hit that reached the actor.
         Live("physical_taken", (_, e) => e is ChargeEvent taken ? taken.PhysicalTaken : 0, What.WhenHit, What.Block);
         // The actor now.
