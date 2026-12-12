@@ -387,6 +387,7 @@ public static partial class Game
                 bool leapSkill = attack && !IsTotemSkill(player, use.SkillId) && IsLeapSlam(player, gem.Effect);
                 if (attack && !leapSkill && !AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double attackSeconds, use.Slot))
                 {
+                    if (QueueChargeAfterBash(player, use.SkillId, ground: bytes)) continue;
                     ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
                     Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name}: ignored, the previous attack is still running (attack time {attackSeconds:0.00} s) (t={AreaTime(player):0.000})");
                     continue;

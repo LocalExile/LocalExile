@@ -16,6 +16,8 @@ public static partial class Game
     sealed class ShieldChargeRun
     {
         public int Percent, Token, ActionToken;
+        public ushort SkillId;
+        public (byte[]? Ground, InstanceTransfer.UseSkillOnObject? Target)? FollowUp;
         public double AttackSpeedMultiplier = 1, EndAttackSeconds;
         public bool Traveling, Arrived, Interrupted, EndCompleted;
         public (int X, int Y) Start, End, ArrivedAtCell;
@@ -158,6 +160,40 @@ public static partial class Game
         player.ApplyMovementSpeedAt(at, forceRelay: true, movementPctOverride: publishedPct);
     }
 
+    // Predictive can send its next charge after travel but before the server finishes the bash.
+    // Keep just the last aim until that bash ends. Re-enter normal admission (target, cost and
+    // attack timer) only if nothing else has taken over. Never buffer through travel or a pause.
+    static bool QueueChargeAfterBash(Player player, ushort skill, byte[]? ground = null, InstanceTransfer.UseSkillOnObject? target = null)
+    {
+        if (player.Connection.LockstepClient || player.Paused || !ShieldChargeRuns.TryGetValue(player, out var run)
+            || skill != run.SkillId || !run.Arrived || run.Interrupted || !PlayerActionCurrent(player, run.ActionToken))
+            return false;
+        double left = player.NextAttackAt - AreaTime(player);
+        if (left <= 0 || left > run.EndAttackSeconds) return false;
+        bool pending = run.FollowUp is not null;
+        run.FollowUp = (ground, target);
+        if (!pending) _ = ResumeCharge(player, run, left, player.ProjectileEpoch);
+        return true;
+
+        static async Task ResumeCharge(Player player, ShieldChargeRun run, double left, int epoch)
+        {
+            try
+            {
+                await AreaDelay(player, left);
+                var next = run.FollowUp;
+                run.FollowUp = null;
+                if (next is not null && player.ProjectileEpoch == epoch && !player.Paused && !player.Connection.LockstepClient
+                    && PlayerActionCurrent(player, run.ActionToken) && !run.Interrupted
+                    && ShieldChargeRuns.TryGetValue(player, out var current) && current == run)
+                {
+                    if (next.Value.Target is { } use) await OnUseObject(player, use, AreaTime(player));
+                    else if (next.Value.Ground is { } bytes) await OnClientMessages([(InstanceProtocol.UseSkillAtLocationId, bytes)], [], player);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
+        }
+    }
+
     static void EndShieldChargeMovement(Player player, ShieldChargeRun run, double? arrivedAt = null)
     {
         if (!run.Traveling && run.Percent == 0 && !player.Walk.ChargesThrough) return;
@@ -229,7 +265,7 @@ public static partial class Game
             hadBonus |= previous.Traveling || previous.Percent != 0;
             nextToken = previous.Token + 1;
         }
-        var run = new ShieldChargeRun { Token = nextToken };
+        var run = new ShieldChargeRun { Token = nextToken, SkillId = skillId };
         ShieldChargeRuns.AddOrUpdate(player, run);
         var supported = SupportedSkill(player, skillId);
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
