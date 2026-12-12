@@ -3944,6 +3944,8 @@ public static partial class Game
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)),
             physicalDamage: Math.Max(0, physicalDamage));
         BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);
+        if (blocked) ItemCursesOnBlockLocked(player, m, now, stats, spellHit, projectile, attackHit && !projectile && !a.Ranged);
+        RandomHexWhenHitLocked(player, m, now, stats);
         GameEvents.RunMonsterHitPlayer(player, id, m, now);
         if (report.Taken is { } hitTaken)
             GameEvents.RunMonsterHitTaken(new(player, id, m, shifted, hitTaken, report.Damage, blocked, now));

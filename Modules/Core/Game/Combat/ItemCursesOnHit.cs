@@ -58,6 +58,37 @@ public static partial class Game
                 now, hitStats, "AssassinsMarkTriggered");
     }
 
+    static void ItemCursesOnBlockLocked(Player player, SpawnedMonster attacker, double now,
+        IReadOnlyDictionary<uint, int> stats, bool spell, bool projectile, bool melee)
+    {
+        if (player.PlayerLife == 0 || attacker is not { Hostile: true, Dead: false, Life: > 0 }) return;
+        ApplyItemCurseLocked(player, attacker, "Vulnerability", stats.GetValueOrDefault(Stat.CurseOnBlockLevel5Vulnerability),
+            now, stats);
+        (uint stat, string effect) = spell ? (Stat.CurseOnSpellBlockLevel15ElementalWeakness, "ElementalWeakness")
+            : projectile ? (Stat.CurseOnProjectileBlockLevel15TemporalChains, "TemporalChains")
+            : melee ? (Stat.CurseOnMeleeBlockLevel15Punishment, "Punishment") : (0u, "");
+        if (stat != 0 && stats.GetValueOrDefault(stat) > 0)
+            ApplyItemCurseLocked(player, attacker, effect, 15, now, stats, ignoresLimit: true);
+        if (stats.GetValueOrDefault(Stat.CurseOnBlockPctChanceFlammabilityWithPlus20PctEffect) is > 0 and var chance
+            && RandomRolls.Chance(chance, 100, AreaRng(player)))
+            ApplyItemCurseLocked(player, attacker, "Flammability", 1, now, stats, addedEffect: 20);
+    }
+
+    static readonly string[] RandomRetaliationHexes =
+        ["TemporalChains", "ElementalWeakness", "Flammability", "Frostbite", "Conductivity", "Enfeeble",
+            "Vulnerability", "Punishment", "Despair"];
+
+    static void RandomHexWhenHitLocked(Player player, SpawnedMonster attacker, double now,
+        IReadOnlyDictionary<uint, int> stats)
+    {
+        int chance = stats.GetValueOrDefault(Stat.RandomCurseWhenHitPctIgnoringCurseLimit);
+        if (chance <= 0 || player.PlayerLife == 0 || attacker is not { Hostile: true, Dead: false, Life: > 0 }) return;
+        var random = AreaRng(player);
+        if (RandomRolls.Chance(chance, 100, random))
+            ApplyItemCurseLocked(player, attacker, RandomRetaliationHexes[random.Next(RandomRetaliationHexes.Length)],
+                1, now, stats, ignoresLimit: true);
+    }
+
     readonly record struct SocketedHitHex(ushort Skill, SupportedGem Gem, int Chance);
 
     static SocketedHitHex[] CaptureSocketedHitHexes(Player player, ActiveSkillSet? active)
@@ -147,13 +178,13 @@ public static partial class Game
     }
 
     static void ApplyItemCurseLocked(Player player, SpawnedMonster target, string effect, int level, double now,
-        IReadOnlyDictionary<uint, int> stats, bool ignoresLimit = false)
+        IReadOnlyDictionary<uint, int> stats, bool ignoresLimit = false, int addedEffect = 0)
     {
         if (level <= 0) return;
-        if (target.HasCurses && target.Curses.All.TryGetValue((player.Id, effect), out var held)
-            && held.IgnoresLimit == ignoresLimit && now < held.Until && now - held.Applied < 1) return;
+        if (target.HasCurses && target.Curses.FindApplication(player.Id, effect, ignoresLimit) is { } held
+            && addedEffect == 0 && now < held.Until && now - held.Applied < 1) return;
         var curse = ItemCurseStats(SkillsFor(player), effect, level);
-        if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats, ignoresLimit: ignoresLimit);
+        if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats, addedEffect: addedEffect, ignoresLimit: ignoresLimit);
     }
 
     static IReadOnlyDictionary<uint, int> ItemCurseStats(SkillCatalog skills, string effect, int level) =>
