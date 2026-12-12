@@ -82,7 +82,9 @@ public static class BetrayalPlan
         if (forced is int test) chance = test;
         else if (isMap)
         {
-            if (S(Stat.MapBetrayalLeague) > 0) return true;
+            // MapBetrayalLeague and MapBetrayalLeagueCrafted use map_spawn_betrayals.
+            // MemoryLinesMapContainsBetrayal sets that and the CoreLeagues force stat.
+            if (S(Stat.MapBetrayalLeague) > 0 || S(Stat.MapSpawnBetrayals) > 0) return true;
             int baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0
                 ? 0
                 : (hardMode ? LeagueChances.Current.ChanceOf(areaId, LeagueRow, alternate: true).Chance : normalChance);
