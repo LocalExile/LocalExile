@@ -123,18 +123,9 @@ static partial class Sirus
         int group, special, apparitionRotation;
         /// <summary>`Sirus_Trace=1` logs every decision and every gate that holds (the splitter lives here, in the
         /// server, not in the client: the client only plays the action it is sent).</summary>
-        static readonly bool ProcessTrace = Environment.GetEnvironmentVariable("Sirus_Trace") == "1";
-        bool traceEnabled;
-        /// <summary>True from the moment a storm intermission starts until he is back in reach: the body carries a
-        /// temporary cannot-be-damaged stat for that whole window (the wiki's "he becomes invulnerable").</summary>
-        bool Trace => traceEnabled;
+        static readonly bool Trace = Environment.GetEnvironmentVariable("Sirus_Trace") == "1";
         double gateLogged;
         (int X, int Y) mazeCentre;
-        /// <summary>When the maze ends: the meteor's own contact in `meteor_maze_01`, 2006 ms of its 3500 ms clip. The
-        /// walls, the damage and the falling meteor are one moment — the client plays the descent on its own clock and
-        /// the server cannot move it, so waiting longer only left the ring standing after the rock had already landed,
-        /// which read as the meteor dropping too early (live 2026-12-06).</summary>
-        const double MazeRunSeconds = 2.006;
         /// <summary>`meteor_rain.ao`'s own `contact`: a meteor spawns, warns on the ground at 0.000, and lands
         /// 1.9200 s later. The damage has to wait for that or it lands while the rock is still in the air.
         /// `meteor_shower_small_01`'s 240 ms contact is when the cast releases the rain, not a landing.</summary>
@@ -161,9 +152,6 @@ static partial class Sirus
         /// the tangent. 28 cells (`±14` from the gap centre) guarantees a clear 6-8 cell wide doorway on the client's
         /// own walk grid (`TriggerableBlockage`) even on the innermost ring.</summary>
         const double MazeGapCells = 28;
-        /// <summary>The bearing of the way out. Every ring's gap sits on it, so the openings line up into one radial
-        /// corridor from the centre to open ground instead of a zig-zag the ranks themselves block.</summary>
-        const double MazeLane = .7;
         uint ringFx;
         (int X, int Y) ringAt;
         double specialUntil, lastGround, corridorOpenUntil;
@@ -203,19 +191,6 @@ static partial class Sirus
         /// client shows a hit rather than a silent teleport.</summary>
         async Task StormPulses(Player c, double now)
         {
-            // `"noStorms": true` in the debug profile retires every storm and stops new ones, so the apparition's
-            // landing markers can actually be seen: the clouds are large enough to cover the whole screen, and with
-            // one of them standing on the arena nothing else on the ground is visible.
-            if (DebugControls.NoStorms)
-            {
-                if (storms.Count > 0)
-                {
-                    foreach (var s in storms.ToArray()) await Retire(c, s.Id);
-                    storms.Clear();
-                    Console.WriteLine("[Sirus] noStorms: every storm retired");
-                }
-                return;
-            }
             if (now < stormPulseAt) return;
             stormPulseAt = now + .6;
             foreach (var s in storms.Where(s => s.Mobile).ToArray())
@@ -320,15 +295,10 @@ static partial class Sirus
             ringFx = await Fx(c, ringAt, AtlasBosses.SirusArenaArt, now + 3600, clip: 0, temporary: false);
         }
         async Task<double> Cast(Player c, uint actor, int effect, (int X, int Y) aim, double now,
-            int? animationEffect = null, int? castMs = null)
+            int? castMs = null)
         {
             var m = c.Area.Monsters[actor]; var from = m.Walk.Position(now);
             var attack = Attack(c, m.Variety!, m.Level, effect);
-            if (animationEffect is int visualEffect && visualEffect != effect)
-            {
-                var visual = Attack(c, m.Variety!, m.Level, visualEffect);
-                attack = visual with { Damage = attack.Damage, Seconds = attack.Seconds };
-            }
             if (castMs is int durationMs) attack = attack with { Seconds = durationMs / 1000d };
             int generation = ++m.ActionGeneration; m.SwingGeneration = null; m.BusyUntil = now + attack.Seconds;
             // `ActionStarted` and `ActionEnded` in one packet cancel the action before the client has played
@@ -353,7 +323,6 @@ static partial class Sirus
         }
         async Task Combat(Player c, double now)
         {
-            traceEnabled = ProcessTrace || DebugControls.Trace;
             // The corridor ends early only once its volley is over: the players are teleported into the corridor's
             // middle, which is a handful of cells from where he stands at its mouth, so testing the distance alone
             // cancelled the phase the moment someone walked toward him and made it last a second or two instead of
@@ -379,41 +348,14 @@ static partial class Sirus
                 return;
             }
             int[] cycle = Round == 3 ? [0, 1, 4, 0, 5, 1, 2, 0, 3, 1] : [0, 1, 0, 2, 0, 3, 1];
-            var debug = DebugControls;
-            int slot = rotation % cycle.Length;
-            if (!debug.PauseRotation) rotation++;
+            int slot = rotation++ % cycle.Length;
             int kind = cycle[slot];
-            DebugRequest? request = debug.Request;
-            DebugTuning tuning = debug.Tuning;
-            // An explicit localhost-only one-shot request takes precedence over the process-level pin and profile pin.
-            // A profile tuning skill is also a pin, while null leaves the encounter rotation in control.
-            int pin = TestSkill >= 0 ? TestSkill : debug.PinnedSkill ?? tuning.Skill ?? -1;
-            int? animationEffect = null;
-            int? castMs = null;
-            if (request is not null)
-            {
-                kind = request.Skill ?? tuning.Skill ?? 0;
-                animationEffect = request.AnimationEffect;
-                castMs = TestSkill < 0 && tuning.Skill == kind ? tuning.CastMs : null;
-            }
-            else if (pin >= 0) kind = pin;
-            bool tuningApplies = TestSkill < 0 && tuning.Skill == kind;
-            if (tuningApplies)
-            {
-                animationEffect ??= tuning.AnimationEffect;
-                castMs ??= tuning.CastMs;
-            }
-            // A pinned skill is the one to watch: the storm rule below would otherwise reroute a pinned corridor
-            // or maze to DIE for good, because the arena's six stationary storms sit near every cast point.
-            bool stormRerouted = pin < 0 && request is null && (kind is 2 or 3)
+            bool stormRerouted = (kind is 2 or 3)
                 && storms.Any(s => Distance(Position(now), s.Monster.Walk.Position(now)) < 90);
             if (stormRerouted) kind = 1;
             if (Trace)
                 Console.WriteLine($"[Sirus] pick: round {Round + 1} slot {slot}/{cycle.Length} -> kind {kind}"
-                    + $"{(stormRerouted ? " (storm reroute)" : "")}{(TestSkill >= 0 ? $" (pinned {TestSkill})" : "")}"
-                    + $", storms {storms.Count}");
-            if (request is not null)
-                Console.WriteLine($"[Sirus debug] request {request.Id} -> kind {kind} ({new[] { "beam", "DIE", "meteor maze", "corridor", "rotating beams", "clone circle" }[kind]}) round {Round + 1}");
+                    + $"{(stormRerouted ? " (storm reroute)" : "")}, storms {storms.Count}");
             var from = Position(now); var aim = c.Walk.Position(now);
             body!.LifePhases!.DamageTakenPercent = BaselineDamage(c);
             if (kind == 0)
@@ -421,20 +363,9 @@ static partial class Sirus
                 // The client's own level-85 twins: `7013` is `AtlasExileOrionSpammableBeamBlastUber` and
                 // `7014` its final-phase form, +50% final AoE radius and one stack of Corrupted Blood.
                 int effect = Pick(c, Round == 3 ? 7012 : 7008, Round == 3 ? 7014 : 7013);
-                var beamAim = aim;
-                if (tuningApplies && (tuning.AngleDegrees is not null || tuning.DistanceCells is not null))
-                {
-                    double dx = aim.X - from.X, dy = aim.Y - from.Y;
-                    double length = Math.Sqrt(dx * dx + dy * dy);
-                    double angle = Math.Atan2(dy, dx) + (tuning.AngleDegrees ?? 0) * Math.PI / 180;
-                    length = Math.Clamp(length + (tuning.DistanceCells ?? 0), 1, 200);
-                    beamAim = (from.X + (int)Math.Round(Math.Cos(angle) * length),
-                        from.Y + (int)Math.Round(Math.Sin(angle) * length));
-                }
-                double started = await Cast(c, id, effect, beamAim, now, animationEffect, castMs);
-                double castSeconds = castMs is int duration ? duration / 1000d : Attack(c, body.Variety!, body.Level, effect).Seconds;
-                var beamEnd = tuningApplies && (tuning.AngleDegrees is not null || tuning.DistanceCells is not null)
-                    ? beamAim : Extend(from, beamAim, 150);
+                double started = await Cast(c, id, effect, aim, now);
+                double castSeconds = Attack(c, body.Variety!, body.Level, effect).Seconds;
+                var beamEnd = Extend(from, aim, 150);
                 hits.Add(new(started + .672 * castSeconds / 1.5, body.ActionGeneration, ++group,
                     effect, from, beamEnd, 3, Beam: true));
                 ready = Math.Max(now, started) + castSeconds + .3;
@@ -457,19 +388,6 @@ static partial class Sirus
             else if (kind == 3) await Corridor(c, now);
             else if (kind == 4) await QuadBeam(c, now);
             else await Clones(c, now);
-            if (request is not null)
-            {
-                var consumed = request;
-                SendAfter(c, 0, () =>
-                {
-                    ConsumeDebugRequest(consumed);
-                    return Task.CompletedTask;
-                });
-            }
-            // Pinned skills keep a slower cadence so their full cast and scheduled contacts finish before the next test.
-            // Preserve the legacy process setting's four-second hold while allowing the JSON profile to tune its pin.
-            if (pin >= 0) ready = Math.Max(ready, now + (TestSkill >= 0 ? 4 : debug.PinHoldSeconds));
-            Console.WriteLine($"[Sirus] phase {Round + 1}: {new[] { "beam", "teleport / DIE", "meteor maze", "corridor", "rotating beams", "clone circle" }[kind]}");
         }
         static (int X, int Y) Extend((int X, int Y) from, (int X, int Y) to, double length)
         {
@@ -1016,8 +934,8 @@ static partial class Sirus
             // `GrantedEffectStatSets`, so reading the stat block always returned 0 and every sweep was anchored at 70
             // cells. 10967/10970 are the short (23), 10968/10971 the medium (46) and 10969/10972 the long (69) row.
             int variation = Game.SkillsFor(c).ArtVariation(effect);
-            int length = variation switch { 0 => 70, 1 => 23, 2 => 46, 3 => 69, _ => 0 };
-            if (length == 0) length = effect switch { 10967 or 10970 => 23, 10968 or 10971 => 46, 10969 or 10972 => 69, _ => 0 };
+            int length = variation switch { 1 => 23, 2 => 46, 3 => 69, _ => 0 };
+            if (length == 0) length = effect switch { 10967 or 10970 => 23, 10968 or 10971 => 46, 10969 or 10972 => 69, _ => 70 };
             double dx = target.X - caster.X, dy = target.Y - caster.Y;
             double distance = Math.Sqrt(dx * dx + dy * dy);
             if (length == 0 || distance < 1e-6) return target;
@@ -1031,37 +949,11 @@ static partial class Sirus
             // the player's combat ring.
             var seen = c.Walk.Position(now); var from = ThronePosition(c, now);
             await Teleport(c, apparition, from, now);
-            var apparitionDebug = DebugControls.Tuning;
-            // The three casts run in a fixed order — the rain of stars, then the lava fountains, then the ground
-            // fire — and the sweep is not part of that rotation at all: it fires on its own, off the beat, which is
-            // how the live fight reads (player, 2026-12-11). `kind` therefore indexes the rotation only; the sweep
-            // takes the next slot with a probability rather than a turn.
-            // Fixed order: rain of stars -> lava fountains -> ground fire. The sweep is *not* in this rotation; it
-            // fires on its own beat, which is what the live fight does.
-            int kind = apparitionRotation++ % 3;
-            // The JSON profile comes first: it is the live control, while `Sirus_TestApparition` is the older
-            // process-level pin kept for compatibility with the scripts that already set it.
-            if (apparitionDebug.ApparitionSkill is int selected) kind = selected;
-            else if (TestApparition >= 0) kind = TestApparition;
-            // The sweep is its own cast that interrupts the rotation roughly one time in three. It must not share a
-            // turn with the ordered three: rolling it against the same `kind` made a "lava fountains" turn run the
-            // sweep branch with `sweep = 10941`, so the fountains never fired and the sweep fired twice as often
-            // (live 2026-12-11). When the roll wins, the rotation index does not advance, so the interrupted skill
-            // still comes next.
-            // The chance is a debug knob so one skill can be watched without the sweep interrupting it.
-            double sweepChance = apparitionDebug.ApparitionSweepChance ?? .3;
-            bool sweeping = AreaRng(c).NextDouble() < sweepChance;
-            if (sweeping) apparitionRotation--;
+            // A sweep interrupts the rain, geyser, carpet rotation without consuming its next slot.
+            bool sweeping = AreaRng(c).NextDouble() < .3;
+            int kind = sweeping ? 0 : apparitionRotation++ % 3;
             int pickName = sweeping ? 3 : kind;
             if (Trace) Console.WriteLine($"[Sirus] apparition pick: {new[] { "rain of stars", "lava fountains", "ground fire", "sweep" }[pickName]}");
-            // The sweep comes in seven rows and none of the ones this apparition owns explodes. `10941
-            // AtlasOrionBeamSweep` is the full skill, but it is not in `MonsterVarieties` 8379's `GrantedEffectsKeys`,
-            // so the client's actor does not own it and an action naming it plays nothing. What 8379 does grant is
-            // `10967`/`10968`/`10969` (short/medium/long) and their Uber twins `10970`-`10972`, and all six are
-            // `AtlasOrionBeamSweepNoFinalExplosion*` — the name is literal: their `GrantedEffectStatSets` carry
-            // `is_area_damage` alone, while 10941 also carries the final-blast stat. So the detonation has to come from
-            // the server, and it has to land when the class has finished: `CastTime` is 4200 ms for every one of them
-            // and the arms run their second pass inside it (live 2026-12-06).
             // `10145 AtlasExilesOrionMeteorRectangle` is the full-size rain and the only one whose clip carries a
             // landing point: the apparition's `.act` binds `SpellAreaOfEffectLightning` (34) to `meteor_shower_01`,
             // whose `contact` event is `position [0, -401, 0]` — 401 client units in front of the caster. That
@@ -1076,16 +968,13 @@ static partial class Sirus
             // no clip for it, which is why the sweep and the geyser both went silent after the switch to 8378
             // (live 2026-12-11).
             int sweep = sweeping ? 10941 : kind == 0 ? 10145 : kind == 1 ? 10144 : 10140;
-            // `10956`'s `Animation` is 34 (`SpellAreaOfEffectLightning`), which the apparition's own `.act` binds
-            // to `meteor_shower_small_01`, so casting it is what makes him play the "rain of stars" cast. The
-            // individual meteors are effect entities placed below, not one skill each.
             // The client does not aim these arms at the player. Slot 31 (`0x141d1ad80`) reads `skill_art_variation` to
             // pick a length L — short 23, medium 46, long 69 cells — and **re-anchors the far end at caster +
             // direction × L**. The direction is the cast's own, taken once; the player's later position never enters
             // it. So the point the arms converge on, and therefore where the blast belongs, is that anchored cell and
             // not the player's cell: using the player's cell made the explosion follow the player, and it sat behind
             // the real meeting point whenever the player stood further away than L (live 2026-12-06).
-            var aim = Anchor(c, from, seen, sweep);
+            var aim = sweeping ? Anchor(c, from, seen, sweep) : seen;
             double started = await Cast(c, apparition, sweep, seen, now);
             await Voice(sweeping ? (ushort)5665 : kind == 1 ? (ushort)5663 : (ushort)5664);
             if (sweeping)
@@ -1188,13 +1077,7 @@ static partial class Sirus
                 // Moderate 46-cell outer spread for Lava Fountains (between the old 70 and the too-tight 28), with a
                 // minimum spacing check so two geysers never stack on top of each other.
                 double spread = kind == 1 ? 46 : 34;
-                double contactShift = 0;
                 double radius = kind == 1 ? 10 : 12;
-                if (apparitionDebug.ApparitionCount is int tunedCount) count = tunedCount;
-                if (apparitionDebug.ApparitionSpreadCells is double tunedSpread) spread = tunedSpread;
-                if (apparitionDebug.ApparitionIntervalMs is double tunedStep) step = tunedStep / 1000d;
-                if (apparitionDebug.ApparitionClipMs is int tunedClip) contactShift = tunedClip / 1000d - clip / 1000d;
-                if (apparitionDebug.ApparitionRadius is double tunedRadius) radius = tunedRadius;
                 // The art each skill really uses: the geyser object's `doom_geyser.ao`
                 // (`OrionGeyserObject.ot`, states geyser_unstable -> geyser_explode -> geyser_idle) and the
                 // meteor rain's `meteors/meteor_rain.ao`. `maze_meteor_incoming.ao` belongs to the maze's
@@ -1281,7 +1164,7 @@ static partial class Sirus
                 {
                     var at = ordered[i];
                     // Spawn the effect a whole fuse before it is due, so the client has its own warning window.
-                    double spawn = started + clip / 1000d + contactShift + i * step;
+                    double spawn = started + clip / 1000d + i * step;
                     double contact = spawn + fuse;
                     if (kind == 1)
                     {
@@ -1504,9 +1387,6 @@ static partial class Sirus
         }
         async Task Damage(Player p, Hit hit)
         {
-            // `"playerGod": true` in the debug profile: the fight deals the player no damage at all, so a run can be
-            // watched through every phase without a test belt. Minions still take theirs and nothing else changes.
-            if (DebugControls.PlayerGod) return;
             uint actor = hit.ApparitionHit ? apparition : id;
             if (body is null || !p.Area.Monsters.TryGetValue(actor, out var caster)) return;
             MonsterHitOutcome? outcome = null;

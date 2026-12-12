@@ -23,28 +23,19 @@ static partial class Sirus
     /// arena, so this is deliberately tighter than the 48-cell re-engage distance.</summary>
     internal const double ThroneDismountCells = 24;
     internal static LifePhaseGate? Phases(MonsterCatalog.Variety v) => v.Id == Body ? new([75, 50, 25]) : null;
-    /// <summary>Area level 85 is Uber Sirus (five Awakening Fragments, `MapDeviceRecipes` row 56 `UberBossSirus`,
+    /// <summary>Area level 85 is Uber Sirus (Awakening Fragments, `MapDeviceRecipes` row 56 `UberBossSirus`,
     /// which sets level 85 on `MapRunOf(c)?.Area.Level`; the level-84 crest fight is the ordinary one). The client's
     /// own level-85 rows are the Uber twins: `7013`/`7014` for the spam beam, `8101` for the clone beam, `10974` for
     /// the beam bomb, and `10970`-`10972` for the apparition's sweep.</summary>
     internal static bool Uber(Player c) => LevelFor(c) >= 85;
     internal static int LevelFor(Player c) =>
         (MapRunOf(c) is { Area.Level: > 0 } run ? run.Area.Level : ServerLevels.AreaLevel(c.Layout.Id)) >= 85 ? 85 : 84;
-    /// <summary>Uber Sirus takes 70% less damage (the area modifier the five Awakening Fragments set),
+    /// <summary>Uber Sirus takes 70% less damage (the area modifier the Awakening Fragments set),
     /// so his undamaged baseline is 30 rather than 100.</summary>
     internal static int BaselineDamage(Player c) => Uber(c) ? 30 : 100;
     static int Pick(Player c, int normal, int uber) => Uber(c) ? uber : normal;
     internal static StateMachineData? StartStates(MonsterCatalog.Variety v) => !IsActor(v) ? null
         : v.StateMachine?.Set("boss_life_bar", 0).Set("disable_life_bar", 1);
-    /// <summary>Testing aid: `Sirus_TestPhase=<n>` raises the phase gate's threshold so the first hit crosses it,
-    /// which lets a live run reach a storm intermission without grinding a boss down by hand. 0 leaves it alone;
-    /// 1..3 makes that many phases pass on the next hit.</summary>
-    internal static readonly int TestPhase = int.TryParse(Environment.GetEnvironmentVariable("Sirus_TestPhase"), out int testPh) ? testPh : 0;
-    /// <summary>Testing aid: `Sirus_TestSkill=<kind>` makes the controller cast only that one skill.
-    /// 0 beam, 1 teleport / DIE, 2 meteor maze, 3 corridor, 4 rotating beams, 5 clone circle; -1 = full rotation.
-    /// `Sirus_TestApparition=<kind>` does the same for the apparition: 0 sweep, 1 geysers, 2 meteor shower.</summary>
-    internal static readonly int TestSkill = int.TryParse(Environment.GetEnvironmentVariable("Sirus_TestSkill"), out int test) ? test : -1;
-    internal static readonly int TestApparition = int.TryParse(Environment.GetEnvironmentVariable("Sirus_TestApparition"), out int testApp) ? testApp : -1;
     // The client's `GrantedEffectsKeys` order, which is also the order the wire skill id counts in:
     // `Skill` is `0x4000 + index`, so a missing entry shifts every later skill onto the wrong one.
     // `AtlasBosses.SirusEffects` is the same list and is what `SkillsFor` sends; this aliases it so the two
