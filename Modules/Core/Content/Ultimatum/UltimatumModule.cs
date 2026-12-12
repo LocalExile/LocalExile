@@ -866,14 +866,14 @@ public sealed partial class UltimatumModule : IModule
 
     // The three bytes before the boss flag are party size (0x140694860), zero-based round and limit
     // (0x14068d2b0, UltimatumWindowRound). The round label adds one even during the last decision.
-    static byte[] Choices(Live live, uint stage, byte selected = 255)
+    static byte[] Choices(Live live, uint stage)
     {
         byte players = (byte)live.Party.Active.Count();
         bool choosing = live.Run.Current == UltimatumRun.Stage.Choosing;
         float remaining = choosing && players > 1 ? (float)live.Decision.Remaining : Remaining(live);
         return InstanceUltimatum.Choices(stage, remaining, players,
             (byte)Math.Min(live.Run.Completed, live.Run.Limit - 1), (byte)live.Run.Limit,
-            live.Run.BossRound, stage == DecisionStage && live.Run.Offered.Count == 1 ? (byte)0 : selected,
+            live.Run.BossRound, stage == DecisionStage && live.Run.Offered.Count == 1 ? (byte)0 : byte.MaxValue,
             UltimatumTables.WireRows(live.Run.Active),
             stage == DecisionStage ? UltimatumTables.WireRows(live.Run.Offered) : []);
     }
@@ -930,7 +930,9 @@ public sealed partial class UltimatumModule : IModule
             UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting => CombatStage,
             _ => ClosedStage,
         };
-        await channel.Send(Choices(live, active ? stage : ClosedStage, member?.Vote ?? 255));
+        // A non-0xff selection locks all later choices in this client (0x14175fb50, +0x1f0).
+        // Echo voluntary selections only through the vote list.
+        await channel.Send(Choices(live, active ? stage : ClosedStage));
         if (active && stage == DecisionStage)
             await channel.Send(InstanceUltimatum.Votes([.. live.Party.Active.Where(m => m.Vote.HasValue)
                 .Select(m => ((uint)m.Vote!.Value, m.Confirmed ? (byte)1 : (byte)0))]));
