@@ -602,6 +602,27 @@ public sealed partial class UltimatumModule : IModule
     static int WavePopulation(Player p) =>
         ScaledPopulation(24, Stats(p).GetValueOrDefault(Stat.MapUltimatumMonsterQuantityPlusPct));
 
+    static (int X, int Y)? WaveCell(AreaLayout layout, (int X, int Y) centre, int radius, int size,
+        (int X, int Y) proposed, bool boss)
+    {
+        bool Fits((int X, int Y) cell) => Distance(cell, centre) <= radius && layout.WalkableFor(cell.X, cell.Y, size);
+        var near = layout.Near(proposed);
+        if (Fits(near)) return near;
+        if (Fits(proposed)) return proposed;
+        // Near accepts any walkable cell. A large guard may not fit there. Search around the
+        // proposed point without rerolling the guard, and allow the sole boss the whole arena.
+        int reach = boss ? radius + Math.Max(Math.Abs(proposed.X - centre.X), Math.Abs(proposed.Y - centre.Y)) : 6;
+        for (int r = 1; r <= reach; r++)
+            for (int i = -r; i < r; i++)
+            {
+                if (Fits((proposed.X + i, proposed.Y - r))) return (proposed.X + i, proposed.Y - r);
+                if (Fits((proposed.X + r, proposed.Y + i))) return (proposed.X + r, proposed.Y + i);
+                if (Fits((proposed.X - i, proposed.Y + r))) return (proposed.X - i, proposed.Y + r);
+                if (Fits((proposed.X - r, proposed.Y - i))) return (proposed.X - r, proposed.Y - i);
+            }
+        return null;
+    }
+
     async Task BuildWave(Player p, Live live, bool replenish = false)
     {
         var rng = new Random(unchecked(live.Run.Seed ^ (live.Run.Completed + 1) * 7919 ^ live.Batches++ * 2017));
@@ -637,8 +658,8 @@ public sealed partial class UltimatumModule : IModule
                 variety = special.Guard;
             if (variety is not { Supported: true }) break;
             var proposed = (live.X + rng.Next(-30, 31), live.Y + rng.Next(-30, 31));
-            var at = p.Layout.Near(proposed);
-            if (Distance(at, (live.X, live.Y)) > Radius(p, live) || !p.Layout.WalkableFor(at.Item1, at.Item2, Math.Clamp(variety.ObjectSize - 1, 0, 4))) continue;
+            if (WaveCell(p.Layout, (live.X, live.Y), Radius(p, live), Math.Clamp(variety.ObjectSize - 1, 0, 4),
+                proposed, live.Run.BossRound) is not { } at) continue;
             var rarity = live.Run.BossRound ? MonsterRarity.Unique : i % 8 == 0 ? MonsterRarity.Rare : MonsterRarity.Normal;
             var rareMods = rarity == MonsterRarity.Rare
                 && live.Run.Active.Any(h => UltimatumTables.Find(h)?.Id == "MonsterExtraRareModifiers")
