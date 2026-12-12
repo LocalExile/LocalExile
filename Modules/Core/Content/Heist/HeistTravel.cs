@@ -71,6 +71,14 @@ sealed class HeistTravel(HeistMissionController missions)
     {
         var instance = player.Instance;
         if (!HeistTrip.IsOwner(player) || !instance.SetState(HeistTrip.Paid)) return;
+        // The mission item and Markers also return to the player if the save fails.
+        // Retire both the live route and the snapshot used to rebuild it on reload.
+        Saves.Db.OnRollback(() =>
+        {
+            instance.ClearState(HeistTrip.Paid);
+            instance.ClearState(Number);
+            Routes.TryRemove(instance, out _);
+        });
         instance.ContentState[Number] = player.InstanceNumber.ToString();
         if (Read(instance) is { } route) Routes.TryAdd(instance, route);
     }
