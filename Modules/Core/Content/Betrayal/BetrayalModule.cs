@@ -52,6 +52,7 @@ public sealed class BetrayalModule : IModule
         GameEvents.ItemCurrencyEffect.Add(id, VeiledOrbs.Effect);
         GameEvents.NpcOption.Add(id, Unveiling.OnNpcOption);
         GameEvents.NpcOption.Add(id, Investigation.OnNpcOption);
+        Cadiro.Register(id);
         GameEvents.RulesetEvent.Add(id, Investigation.OnRulesetEvent);
         GameEvents.Packet(Investigation.RequestId).Add(id, (player, _) => Investigation.Show(player));
         GameEvents.Packet(Investigation.ChooseId).Add(id, encounter.Reply);

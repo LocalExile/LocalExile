@@ -145,6 +145,7 @@ internal static class Safehouses
             await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank));
             return;
         }
+        if (await Cadiro.Create(player, run, cell)) return;
         if (!LeagueFor(player).HardMode && run.Plan.Member is { Job: Job.Transportation, Id: "Haku" }
             && StrongboxCatalog.RollUnique(run.Level, AreaRng(player)) is { } special)
         {
