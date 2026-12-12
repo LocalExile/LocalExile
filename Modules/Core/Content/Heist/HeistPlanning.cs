@@ -247,7 +247,7 @@ public static class HeistPlanning
 
             var revealedWings = bp.Wings.Where(w => w.Revealed).ToArray();
             var progress = HeistProgress.Load(player);
-            if (revealedWings.Length == 0 || !AreRevealedWingsQualified(player, progress, revealedWings))
+            if (revealedWings.Length == 0 || !CrewQualified(player, progress, revealedWings))
             {
                 failure = "Assign qualified rogues to every job slot in your revealed wings first.";
                 return;
@@ -298,7 +298,7 @@ public static class HeistPlanning
         return true;
     }
 
-    static bool AreRevealedWingsQualified(Player player, HeistProgress.ProgressData progress, HeistWing[] revealedWings)
+    static bool CrewQualified(Player player, HeistProgress.ProgressData progress, HeistWing[] revealedWings)
     {
         foreach (var wing in revealedWings)
         {
@@ -329,24 +329,26 @@ public static class HeistPlanning
             await PlayerOf(player).Tell("Place a Heist Contract into Adiyah's contract slot first.");
             return true;
         }
-        var seen = new HashSet<byte>();
-        if (rogues.Length == 0 || rogues.Any(r => r >= InstanceHeist.RogueCount || !seen.Add(r)))
+        var plan = HeistContractPlan.Build(contractEntry.Item, contractType.Row, rogues);
+        if (plan is null)
         {
-            await PlayerOf(player).Tell("Select valid, distinct rogues for this contract.");
+            await PlayerOf(player).Tell("Select one rogue for every job on an unsigned contract.");
+            return true;
+        }
+        if (!CrewQualified(player, HeistProgress.Load(player), [plan.Wing]))
+        {
+            await PlayerOf(player).Tell("Assign a different rogue with the required job level to each slot.");
             return true;
         }
 
-        // Heist biome .dgr graphs (HeistBunker*, HeistMines*, etc.) have 0 nodes and are built dynamically by HeistPlugin.
-        // Never fake a broken area transition or destroy the player's contract/Markers while HeistPlugin is unported.
-        if (!LevelGenerator.PortsPlugin(HeistTables.HeistPluginId))
-        {
-            await HeistProgress.SendState(player, reason: "contract signed (terrain plugin pending)");
-            await PlayerOf(player).Tell($"{contractType.Name} validated with {RogueNames(rogues)}. Contract area portals require the unported HeistPlugin terrain generator; your contract and Markers were kept.");
-            module.Log($"{PlayerOf(player).Character}: 0x0279 signed {contractType.Name} with [{string.Join(", ", rogues)}] (HeistPlugin unported; kept item)");
-            return true;
-        }
-
-        await HeistProgress.SendState(player, reason: "contract signed");
+        // A resolved destination still needs the HeistPlugin room layout and a mission instance.
+        // No payment, inventory mutation or portal until all three are available.
+        await HeistProgress.SendState(player, reason: "contract crew checked");
+        await PlayerOf(player).Tell($"{contractType.Name} (level {plan.AreaLevel}) can use {RogueNames(rogues)}. "
+            + "Heist areas are unavailable. Your contract and Rogue's Markers were kept.");
+        module.Log($"{PlayerOf(player).Character}: contract {plan.ContractRow}, objective {plan.Objective}, "
+            + $"{plan.Area} level {plan.AreaLevel}, seed {plan.Seed}, crew [{string.Join(",", plan.Wing.Crew)}], "
+            + $"intro {plan.Intro}, entrance {plan.Entrance} flipped={plan.Flipped}, goal {plan.Goal} (kept item)");
         return true;
     }
 

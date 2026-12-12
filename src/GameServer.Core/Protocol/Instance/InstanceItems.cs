@@ -359,7 +359,8 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public static bool CanSerializeContract(IReadOnlyList<string> components) =>
         components.Contains("HeistContract") && components.All(c => c == "HeistContract" || Supported.Contains(c));
 
-    byte[]? ContractBytes()
+    /// <summary>A validated copy of the HeistContract component, including its job and crew rows.</summary>
+    public byte[]? ContractBytes()
     {
         const int header = 8, maxBytes = header + 2 * byte.MaxValue + byte.MaxValue;
         if (ContentData?.GetValueOrDefault(HeistContractContentKey) is not { } hex

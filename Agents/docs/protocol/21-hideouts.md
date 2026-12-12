@@ -685,8 +685,14 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
 - **C→S `0x027d`** (reveal blueprint, 5 B): `u8 wingIndex`, `u8 roomTarget`, `u8 revealerRow`.
 - **C→S `0x027e`** (confirm blueprint plans, 2 B): empty payload.
 - **C→S `0x027f`** (assign wing crew, `4 + n` B): `u8 wingIndex`, `u8 n`, `n × u8` rogue row (`0xff` empty).
-- Heist biome `.dgr` graphs (`HeistBunker*`–`HeistMansion*`) have `Nodes: 0, Edges: 0` and depend on the unported
-  `HeistPlugin` terrain plugin, so `0x0279` / `0x027e` keep contracts and Markers rather than opening broken portals.
+- Heist biome `.dgr` graphs (`HeistBunker*`–`HeistMansion*`) have zero nodes and edges. Signing checks the crew
+  against the contract jobs. Both planning flows keep the items and Markers until terrain generation is available.
+- The `HeistPlugin` state (2373, factory `0x141d92b30`, reader `0x1424c0ff0`) starts with a little-endian seed,
+  then single-byte generation format, contract row, objective row and wing count. Each wing uses the blueprint
+  reader `0x1424c1bb0`. Per-rogue and area stats follow. A plan with zero wings fails in `0x141f44270`.
+  `HeistContractPlan` uses the factory default format 1 and the contract seed to select the introduction,
+  entrance and goal for the first attempt. This prediction still needs a client capture. The plugin may reroll
+  the seed after failed placements (`0x141f45440`).
 - **HeistContract** item component (writer `0x1424ac540`, reader `0x1424ac770`): `u32 LE` seed,
   `u8` area level, `u8` `HeistObjectives` row, `u8` job count, `u8` NPC count, `jobCount × (u8 HeistJobs row, u8 level)`,
   `npcCount × u8 HeistNPCs row`. Smuggler's Caches save the unsigned component with one eligible job and no
