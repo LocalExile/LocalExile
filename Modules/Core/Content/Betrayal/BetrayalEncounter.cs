@@ -50,6 +50,7 @@ public sealed partial class BetrayalEncounter
         public GardenFight? GardenState;
         public Revival? Revive;
         public Reflectors? Beams;
+        public Rage? Rage;
         public int[]? CartLegs;
         public Healing? Fort;
         public Wave[] Waves = [];
@@ -67,6 +68,7 @@ public sealed partial class BetrayalEncounter
         public Wave[]? Waves { get; init; }
         public Revival? Revive { get; init; }
         public Reflectors? Beams { get; init; }
+        public Rage? Rage { get; init; }
     }
     const string SaveKey = "Betrayal.encounter.v1";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
@@ -77,6 +79,7 @@ public sealed partial class BetrayalEncounter
         {
             Revive = live.Revive,
             Beams = live.Beams,
+            Rage = live.Rage,
             Waves = live.Waves.Length == 0 ? null : [.. live.Waves]
         };
         if (!lives.TryGetValue(player.Instance, out var all)) return;
@@ -99,7 +102,8 @@ public sealed partial class BetrayalEncounter
         {
             if (!instance.ContentState.TryGetValue(SaveKey, out var text)) return [];
             all = lives.GetValue(instance, _ => [.. (JsonSerializer.Deserialize<Saved[]>(text, Json) ?? []).Select(s =>
-                new Live(BetrayalRun.Restore(s.Run)) { Reinforcement = s.Reinforcement, Kneel = s.Kneel, Revive = s.Revive, Beams = s.Beams, Waves = s.Waves ?? [], Snapshot = s })]);
+                new Live(BetrayalRun.Restore(s.Run)) { Reinforcement = s.Reinforcement, Kneel = s.Kneel, Revive = s.Revive, Beams = s.Beams,
+                    Rage = s.Rage, Waves = s.Waves ?? [], Snapshot = s })]);
         }
         Live[] snapshot;
         lock (all)
@@ -467,8 +471,12 @@ public sealed partial class BetrayalEncounter
                         && (body.Dead || body.Life == 0 || body.LifePhases is { } phases && phases.Begin(body.Life, body.MaxLife))
                         && run.Advance(BetrayalRun.Stage.Fight))
                         await Defeat(player, live, body);
-                    else if (run.Casts.Length > 0 && run.MemberBody is SpawnedMonster caster)
-                        await AdvanceGear(player, live, caster);
+                    else if (run.MemberBody is SpawnedMonster caster)
+                    {
+                        if (caster.Variety?.Row == 7399) await Smoke(player, run.Member, caster, AreaTime(player));
+                        if (caster.Variety?.Row == 7388) await AdvanceRage(player, live, caster, AreaTime(player));
+                        if (run.Casts.Length > 0) await AdvanceGear(player, live, caster);
+                    }
                     break;
             }
             if (live.Waves.Length > 0) await AdvanceGuards(player, live, AreaTime(player));
@@ -657,6 +665,8 @@ public sealed partial class BetrayalEncounter
             int machine = components.IndexOf("StateMachine"), npc = components.IndexOf("NPC");
             if (machine >= 0 && (body.States ?? variety.StateMachine) is { } states)
             {
+                if (variety.Row == 7399) states = states.Set("hidden", 0);
+                if (variety.Row == 7388) states = states.Set("angry", 0);
                 foreach (var (name, value) in KneelStates) states = states.Set(name, value);
                 if (plan.Job != Job.Transportation)
                 {
