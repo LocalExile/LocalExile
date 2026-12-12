@@ -93,10 +93,12 @@ public static class BetrayalPlan
         }
         else
         {
-            // Leaving after Jun explains the board sets 592 but leaves the quest unfinished.
+            // Leaving after Jun explains the board sets 592 without completing the quest.
+            // A guest can also finish the encounter before hearing the explanation (588 only).
             if (areaId is "2_9_3" or "2_9_5"
                 && Program.ActingPlayer.Value is { } actor
-                && !actor.Character.LeagueQuestFlags.Contains(BetrayalEncounter.CampaignCompleteLeagueFlag))
+                && (!actor.Character.LeagueQuestFlags.Contains(BetrayalEncounter.CampaignCompleteLeagueFlag)
+                    || !actor.Character.LeagueQuestFlags.Contains(BetrayalEncounter.JunTutorialCompleteLeagueFlag)))
                 return true;
             chance = hardMode ? LeagueChances.Current.ChanceOf(areaId, LeagueRow, alternate: true).Chance : normalChance;
         }
@@ -118,10 +120,15 @@ public static class BetrayalPlan
 
     internal static Member? Pick(BetrayalBoard board, Random rng, Job? planned = null)
     {
-        var eligible = board.Available().Where(m => Monsters.Find(m.Variety.ToString()) is { Supported: true }
-            && (planned is { } job ? m.Job == job || m.Job == Job.Unassigned
-                : m.Job is Job.Unassigned or Job.Transportation or Job.Intervention)).ToArray();
-        if (eligible.Length == 0) return null;
+        var available = board.Available().Where(m => Monsters.Find(m.Variety) is { Supported: true }).ToArray();
+        var eligible = available.Where(m => planned is { } job ? m.Job == job || m.Job == Job.Unassigned
+            : m.Job is Job.Unassigned or Job.Transportation or Job.Intervention).ToArray();
+        // With every available member in Research or Fortification, an area without a native
+        // feature must still advance prison terms. Borrow an attacker as for a reinforcement.
+        // Propose uses their actual division. This does not reassign them on the board.
+        if (eligible.Length == 0)
+            return planned == null && available.Length > 0
+                ? available[rng.Next(available.Length)] with { Job = Job.Intervention } : null;
         var member = eligible[rng.Next(eligible.Length)];
         var job = planned ?? (member.Job == Job.Unassigned
             ? rng.Next(2) == 0 ? Job.Transportation : Job.Intervention

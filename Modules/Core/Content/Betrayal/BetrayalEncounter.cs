@@ -224,8 +224,6 @@ public sealed partial class BetrayalEncounter
         if (Members.Count == 0) return;
         var board = BetrayalBoard.ForInstance(player);
         if (board.Roster.Count != BetrayalBoard.Slots) return;
-        instance.ContentState["Betrayal.owner"] = MapRunOf(player)?.Owner ?? CharacterName(player);
-        instance.ContentState["Betrayal.interrogation.pending"] = JsonSerializer.Serialize(board.Prison.Select(p => p.Row).ToArray());
         if ((BetrayalPlan.Pick(board, rng, plannedJob) ?? BetrayalPlan.Pick(board, rng)) is not { } member) return;
         bool Floor(int x, int y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0);
         var taken = area.Taken.ToList();
@@ -246,6 +244,8 @@ public sealed partial class BetrayalEncounter
             plan = BetrayalPlan.Place(member, spot, Floor, rng);
         }
         if (plan is null) return;
+        instance.ContentState["Betrayal.owner"] = MapRunOf(player)?.Owner ?? CharacterName(player);
+        instance.ContentState["Betrayal.interrogation.pending"] = JsonSerializer.Serialize(board.PrisonTerms());
         var run = new BetrayalRun(plan, area.Level);
         var live = new Live(run);
         lives.AddOrUpdate(instance, [live]);
@@ -298,11 +298,8 @@ public sealed partial class BetrayalEncounter
             if (all.Length == 2 && owner) await MastermindTracker(player, all);
             return;
         }
-        if (all.Length == 0)
-        {
-            await Investigation.EnterHub(player);
-            return;
-        }
+        await Investigation.EnterHub(player);
+        if (all.Length == 0) return;
         if (all.Any(l => l.Run.Plan.Member.Id == "Janus" && l.Run.Member != 0
             && l.Run.Current is BetrayalRun.Stage.Fight or BetrayalRun.Stage.Defeated))
             await Investigation.Mark(player, Investigation.SeenJanus);
@@ -745,9 +742,11 @@ public sealed partial class BetrayalEncounter
         if (all.Any(l => l.Run.Plan.Raid != null)) return;
         var state = owner.Instance.ContentState;
         if (!state.TryAdd("Betrayal.interrogation.turn", "1")) return;
-        var pending = state.TryGetValue("Betrayal.interrogation.pending", out var text)
-            ? JsonSerializer.Deserialize<int[]>(text) ?? [] : [];
-        if (!BetrayalBoard.Change(owner, b => b.Advance(pending.ToHashSet(),
+        var text = state.GetValueOrDefault("Betrayal.interrogation.pending", "{}");
+        // Before the term was saved, existing instances held a list of rows, all with Started = 0.
+        var pending = text.StartsWith('[') ? (JsonSerializer.Deserialize<int[]>(text) ?? []).ToDictionary(r => r, _ => 0)
+            : JsonSerializer.Deserialize<Dictionary<int, int>>(text) ?? [];
+        if (!BetrayalBoard.Change(owner, b => b.Advance(pending,
             all.Where(l => l.Run.Member != 0).Select(l => l.Run.Plan.Member.Row))))
             state.TryRemove("Betrayal.interrogation.turn", out _);
     }

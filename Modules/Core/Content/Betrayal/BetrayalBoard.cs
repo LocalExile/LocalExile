@@ -13,7 +13,7 @@ internal sealed partial class BetrayalBoard
     {
         public int[] Equipment { get; init; } = [];
     }
-    public sealed record Prisoner(int Row, Job Job, int Intelligence, int Turns, bool KeepRank);
+    public sealed record Prisoner(int Row, Job Job, int Intelligence, int Turns, bool KeepRank, int Started = 0);
     public enum Relationship { Rivals, Neutral, Trusted }
     // BetrayalChoiceActions, not BetrayalChoices (the latter only names the button).
     public enum Choice
@@ -154,6 +154,17 @@ internal sealed partial class BetrayalBoard
             {
                 successor = Roster.Keys.FirstOrDefault(r => Free(r) && Roster[r].Job == Job.Unassigned);
                 if (successor != 0) Roster[successor] = Roster[successor] with { Rank = 1, Job = job };
+                else if (!Roster.Values.Any(m => m.Job == job))
+                {
+                    // Atlas intelligence can fill a completely empty division. With no recruits left,
+                    // transfer one subordinate from the largest free group, preserving rank and links.
+                    // If this division has a prisoner instead, wait for their release.
+                    var donors = Roster.Where(p => Free(p.Key)).GroupBy(p => p.Value.Job)
+                        .Where(g => g.Count() > 1).OrderByDescending(g => g.Count()).FirstOrDefault();
+                    successor = donors?.Where(p => p.Key != Leaders.GetValueOrDefault(p.Value.Job))
+                        .OrderBy(p => p.Value.Rank).Select(p => p.Key).FirstOrDefault() ?? 0;
+                    if (successor != 0) Roster[successor] = Roster[successor] with { Job = job };
+                }
             }
             Leaders[job] = successor;
         }
@@ -174,13 +185,17 @@ internal sealed partial class BetrayalBoard
             Roster[prisoner.Row] = target with { Rank = target.Rank - 1, Job = target.Rank == 1 ? Job.Unassigned : target.Job };
     }
 
-    public bool Advance(IReadOnlySet<int> eligible, IEnumerable<int> defeated)
+    // More than one map can be open. A prisoner's row can be released and interrogated
+    // again while another instance is waiting. Count a turn only for the original term.
+    public Dictionary<int, int> PrisonTerms() => Prison.ToDictionary(p => p.Row, p => p.Started);
+
+    public bool Advance(IReadOnlyDictionary<int, int> eligible, IEnumerable<int> defeated)
     {
         foreach (int row in defeated)
             if (Roster.TryGetValue(row, out var target)) Roster[row] = target with { Known = true };
         foreach (var prisoner in Prison.ToArray())
         {
-            if (!eligible.Contains(prisoner.Row)) continue;
+            if (!eligible.TryGetValue(prisoner.Row, out int started) || started != prisoner.Started) continue;
             AddIntel(prisoner.Job, prisoner.Intelligence);
             if (prisoner.Turns == 1) Release(prisoner);
             else Prison[Prison.IndexOf(prisoner)] = prisoner with { Turns = prisoner.Turns - 1 };
@@ -212,7 +227,7 @@ internal sealed partial class BetrayalBoard
                 int amount = Scale(BaseIntel(target.Rank) + (leader ? target.Rank : 0));
                 if (Prison.Count == PrisonSize) Release(Prison[0]);
                 Prison.Add(new(row, offer.Job, Math.Min(amount, 31), 3,
-                    Roll(Stat.MapBetrayalInterrogatedTargetsPctChanceToNotLoseRankOnRelease)));
+                    Roll(Stat.MapBetrayalInterrogatedTargetsPctChanceToNotLoseRankOnRelease), Revision + 1));
                 break;
             case Choice.Execute:
                 int ranks = Roll(Stat.MapBetrayalExecutedTargetsGainAnAdditionalRankChancePct) ? 2 : 1;
