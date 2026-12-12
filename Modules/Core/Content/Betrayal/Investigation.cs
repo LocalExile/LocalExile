@@ -79,11 +79,14 @@ internal static class Investigation
     {
         var player = talk.Player;
         if (!talk.Script.Contains("BetrayalTraitorsWindow", StringComparison.Ordinal)) return false;
-        await WorldOf(player).NpcClose("0x0084 close Jun dialogue for Investigation");
+        // The tutorial replies to Jun with 0x0082 option 7 (NPCTalk 1916) as the board closes.
+        // Keep the original conversation for its normal availability and finish-script checks.
+        bool tutorial = talk.Row == 1915;
+        if (!tutorial) await WorldOf(player).NpcClose("0x0084 close Jun dialogue for Investigation");
         var board = Load(player);
         await Progress(player, board);
         if (await Show(player, board))
-            await Send(player, InstanceWaypoints.OpenUi(Window, talk.Row == 1915 ? 1u : 0u), "0x007b BetrayalTraitorsWindow");
+            await Send(player, InstanceWaypoints.OpenUi(Window, tutorial ? 1u : 0u), "0x007b BetrayalTraitorsWindow");
         return true;
     }
 
