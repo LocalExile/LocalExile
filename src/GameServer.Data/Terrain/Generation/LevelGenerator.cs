@@ -583,6 +583,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             var r = records[i];
             notes.Add($"subgraph {i}: {r.Path} at ({r.X}, {r.Y}) {r.W}x{r.H}");
             int vx = r.X + r.Margins.Left, vy = r.Y + r.Margins.Top, vw = r.W - r.Margins.Left - r.Margins.Right, vh = r.H - r.Margins.Top - r.Margins.Bottom;
+            bool vaalRolled = VaalSideArea;
+            bool vaalEntranceKept;
             TileStore store;
             if (r.Path.EndsWith(".tgr", StringComparison.OrdinalIgnoreCase))
             {
@@ -590,18 +592,13 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                 // graph preparation (its walk of 0x1420527f0, then 0x141d8f230), and its area unique rooms place them
                 // (0x14211bc90); the shrines (0x14211c5c0) go in for any record. The special nodes take no rows.
                 // The rolled Vaal side area goes to the first graph with side area nodes (2_9_4's oasis_foothills_4.tgr).
-                bool vaal = VaalSideArea;
-                var gen = new TileGraphGenerator(files, rng, notes, vaal)
+                var gen = new TileGraphGenerator(files, rng, notes, vaalRolled)
                 {
                     Hideout = Hideout, Labyrinth = Labyrinth, Master = r.Parent < 0 ? Master : null, Town = Town, Pool = pool,
                     ParentIsFirst = r.Parent <= 0, ShareWeight = () => FeatureWeight(r.Path, records, false),
                 };
                 var (_, _, tgFills) = gen.Subgraph(r.Path, r.Orientation, grid, vx, vy, primary: i == 0);
-                if (gen.SideAreaKept) VaalSideArea = false;
-                // After the layout: a VaalSideArea row this graph added (no entrance kept, +0xa set) leaves the pool
-                // uncounted (0x141d8e950), and +0xa is cleared once that row is among the pool's placed rooms (+0x60).
-                else if (vaal) pool.Remove(ExtraRoomPool.VaalSideAreaRow, false);
-                if (pool.PlacedRows.Any(p => p.Name == ExtraRoomPool.VaalSideAreaRow)) VaalSideArea = false;
+                vaalEntranceKept = gen.SideAreaKept;
                 var tgStore = store = gen.Store;
                 roomsOf.Add(gen.Rooms);
                 outers.Add(() => OuterTileGraph(r, grid, tgStore, tgFills));
@@ -609,11 +606,17 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             else
             {
                 var t = i == 0 ? this : new DungeonTiler(files, rng, notes, pool) { Hideout = Hideout, Labyrinth = Labyrinth, Delve = Delve, Deepwater = Deepwater, IncursionPast = IncursionPast, Town = Town, _records = records, _areaMaster = _areaMaster, _fixHeights = _fixHeights };
+                t.VaalSideArea = vaalRolled;
                 t.Tilise(r, grid, records, i);
+                vaalEntranceKept = vaalRolled && !t.VaalSideArea;
                 store = t._store;
                 roomsOf.Add(t._placed);
                 outers.Add(() => t.Outer(r));
             }
+            // After each graph, an unused fallback row leaves the pool without reducing its share (0x141d8e950).
+            // The next graph can still place the entrance unless this graph kept a node or placed the fallback room.
+            if (vaalRolled && !vaalEntranceKept) pool.Remove(ExtraRoomPool.VaalSideAreaRow, false);
+            VaalSideArea = vaalRolled && !vaalEntranceKept && !pool.PlacedRows.Any(p => p.Name == ExtraRoomPool.VaalSideAreaRow);
             // 0x14204bb30 after the layout: the TileSet's post-unique tiles over the subgraph's view (0x142045530).
             PostUniqueTiles.Run(rng, grid, vx, vy, vw, vh, store, notes);
         }
