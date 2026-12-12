@@ -37,7 +37,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vaal side areas can roll Alluring, stronger bosses and duplicate vessel rewards. Lucid Dreams removes
   corruption and random mods. The opener can craft an unvisited entrance and its roll survives re-entry.
   Cache contracts, blueprints and Whakano’s stock use the client’s per-job minimum levels.
-  Regular and quest contracts support hiring, generated wings, loose chests, alert, lockdown and extraction. Wing door objects and the escape route ladder are not created yet (the client lacks their object types; pending how retail registers them). Grand Heists remain pending.
+  Regular and quest contracts support hiring, generated wings, loose chests, rogue-opened reward cases (sealed after lockdown until the crew's unlocks run out; which unlock a case takes is Estimated), alert, lockdown and extraction. Wing door objects and the escape route ladder are not created yet (the client lacks their object types; pending how retail registers them). Grand Heists remain pending.
   The player takes the target from its display at once (no rogue job) into the inventory; Faustus buys it for Rogue's Markers.
   Contract drops are Contraband (header flag 0x0002) until the extraction portal; a death or other exit drops them in the heist.
   The Trialmaster base chance is estimated at 3% in level 81+ areas. All four Ruin tiers select guard families
