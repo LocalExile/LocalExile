@@ -287,10 +287,16 @@ internal static class BetrayalRewards
         _ => null,
     };
 
-    public static async Task Drop(Player player, BetrayalRun run, int count, bool fromChest = false,
+    internal sealed record Placed(uint Id, WorldItemObject Ground, string Label);
+
+    public static Task Drop(Player player, BetrayalRun run, int count, BetrayalRun.Due reward = BetrayalRun.Due.Reward) =>
+        Present(player, Place(player, run, count, fromChest: false, reward));
+
+    internal static List<Placed> Place(Player player, BetrayalRun run, int count, bool fromChest,
         BetrayalRun.Due reward = BetrayalRun.Due.Reward)
     {
-        if (!GameEvents.AllowsLoot(player)) return;
+        List<Placed> placed = [];
+        if (!GameEvents.AllowsLoot(player)) return placed;
         var rng = AreaRng(player);
         var cell = (fromChest ? run.Plan.RewardCell : run.ChoiceCell) ?? run.Plan.MemberCell;
         int chance = MapModsOf(player)?.Get(Stat.MapBetrayalPctChanceVeiledItemsToDropWithFracturedVeiledMod) ?? 0;
@@ -315,7 +321,15 @@ internal static class BetrayalRewards
             uint id = player.Instance.Ground.Add(ground, player);
             string label = $"{run.Plan.Member.Id} rewards {items.ByHash(item.TypeHash)?.Name} 0x{id:x} at ({at.X}, {at.Y})";
             Console.WriteLine($"[betrayal] {label}");
-            await SendGroundItem(player, id, ground, $"0x02bb {label}", justDropped: true);
+            placed.Add(new(id, ground, label));
         }
+        return placed;
+    }
+
+    internal static async Task Present(Player viewer, List<Placed> placed)
+    {
+        foreach (var (id, ground, label) in placed)
+            if (!viewer.Area.Objects.Has(id) && ReferenceEquals(viewer.Instance.Ground.Get(id), ground))
+                await SendGroundItem(viewer, id, ground, $"0x02bb {label}", justDropped: true);
     }
 }

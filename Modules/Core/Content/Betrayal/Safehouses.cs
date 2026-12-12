@@ -227,15 +227,21 @@ internal static partial class Safehouses
         }
     }
 
-    internal static async Task OpenChest(Player player, BetrayalRun run)
+    internal static async Task OpenChest(Player player, BetrayalRun run, Action persist)
     {
         uint id = run.Cache;
         if (id == 0 || run.Plan.Raid == null) return;
         if (await BetrayalEncounter.OpenCraft(player, run)) return;
+        // The encounter gate covers consumption and every ground item. A disconnect
+        // or module reload during the opening clip cannot lose or repeat the payout.
+        var placed = BetrayalRewards.Place(player, run, Math.Max(1, run.Plan.Member.Rank), fromChest: true);
+        if (placed.Count == 0) return;
         run.Cache = 0;
+        persist();
         await ChestAnimations.Open(player, id);
+        await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
+            viewer => BetrayalRewards.Present(viewer, placed));
         await Trap(player, run, id);
-        await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank), fromChest: true);
     }
 
     internal static async Task Trap(Player player, BetrayalRun run, uint id)

@@ -873,7 +873,7 @@ public sealed partial class BetrayalEncounter
             if (Owner(player) != player || !all.Contains(live) || player.Instance.ContentState.ContainsKey(FailedKey) || all.Any(l => l.Run.Current < BetrayalRun.Stage.Defeated)) return true;
             if (cache)
             {
-                if (GameEvents.AllowsLoot(player)) await Safehouses.OpenChest(player, run);
+                if (GameEvents.AllowsLoot(player)) await Safehouses.OpenChest(player, run, () => Persist(player, live));
                 return true;
             }
             if (run.Plan.MastermindStage == 2)
