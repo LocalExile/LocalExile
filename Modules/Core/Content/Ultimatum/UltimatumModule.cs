@@ -13,9 +13,9 @@ public sealed partial class UltimatumModule : IModule
 {
     const string StateKey = "Ultimatum/Trial";
     // ClientUltimatum (0x14175fb50, 0x14068db80) clears votes and closes the panel in stage 1.
-    // Stage 2 retains the selection and honours the stop-time flag.
+    // Stage 2 retains the selection and locks the panel until the player decides.
     const uint CombatStage = 1, DecisionStage = 2;
-    const uint PreviewInventory = 0x554c;
+    const uint PreviewInventory = 0x554c, BankInventory = 0x554d;
     static string PreviewKey(Player p) => $"Ultimatum/Preview/{p.Id}";
     readonly ConditionalWeakTable<InstanceState, Live> runs = new();
     readonly ConditionalWeakTable<Player, View> views = new();
@@ -25,7 +25,8 @@ public sealed partial class UltimatumModule : IModule
     {
         public uint Npc, AltarMaximum, AltarLife;
         public int AltarState = -1, NpcState = -1;
-        public bool Preview, ApproachShouted;
+        public bool ApproachShouted;
+        public int RewardRound = -1;
         public int PanelRound = -1;
         public readonly HashSet<uint> Objects = [];
         public readonly Dictionary<uint, uint> Animations = [];
@@ -342,7 +343,7 @@ public sealed partial class UltimatumModule : IModule
         if (Npcs.Find(UltimatumTables.Trialmaster) is not { Supported: true } npc) return;
         var view = views.GetValue(p, _ => new());
         // A new scene has a new inventory manager even if restored NPC ids happen to match the previous scene.
-        view.Preview = false;
+        view.RewardRound = -1;
         view.PanelRound = -1;
         view.ApproachShouted = false;
         p.Instance.ContentState.TryRemove(PreviewKey(p), out _);
@@ -849,6 +850,37 @@ public sealed partial class UltimatumModule : IModule
             stage == DecisionStage ? UltimatumTables.WireRows(live.Run.Offered) : []);
     }
 
+    // 0x140693cf0 and 0x140695140 resolve the two 0x16d fields through inventory manager 1.
+    // Rebind only when rewards change, so a vote refresh never removes a hovered item.
+    static async Task PresentRewards(Player p, View view, Live live, UltimatumParty.Member? member)
+    {
+        int round = member is null ? -2 : live.Run.Completed;
+        if (view.RewardRound == round) return;
+        var channel = PlayerOf(p);
+        bool preview = member is not null && live.Run.Current != UltimatumRun.Stage.Complete;
+        bool bank = member?.Rewards.Length > 0;
+        if (p.Instance.ContentState.TryRemove(PreviewKey(p), out var previous))
+        {
+            await channel.Send(InstanceUltimatum.Progress(uint.MaxValue, uint.MaxValue));
+            if (previous != "bank") await channel.Send(InstanceInventories.RemoveInventory(PreviewInventory, manager: 1));
+            if (previous is "both" or "bank") await channel.Send(InstanceInventories.RemoveInventory(BankInventory, manager: 1));
+        }
+        if (preview)
+            await channel.Send(InstanceInventories.AddInventory(PreviewInventory, new(66, 44, 2, 4), manager: 1,
+                items: [new(1, 0, 0, CharacterSaves.FromSaved(member!.Preview, ItemsFor(p)))]));
+        if (bank)
+        {
+            // Reserve a full two-by-four cell for each earned item, including duplicated rewards.
+            var items = member!.Rewards.Select((reward, index) => new InventoryItem((uint)index + 1,
+                (byte)(index % 6 * 2), (byte)(index / 6 * 4), CharacterSaves.FromSaved(reward, ItemsFor(p)))).ToArray();
+            await channel.Send(InstanceInventories.AddInventory(BankInventory, new(0, 1, 12, (byte)((items.Length + 5) / 6 * 4)),
+                manager: 1, items: items));
+        }
+        if (preview || bank) p.Instance.ContentState[PreviewKey(p)] = bank ? preview ? "both" : "bank" : "next";
+        await channel.Send(InstanceUltimatum.Progress(preview ? PreviewInventory : uint.MaxValue, bank ? BankInventory : uint.MaxValue));
+        view.RewardRound = round;
+    }
+
     async Task Present(Player p, Live live, bool reopen = false)
     {
         await PlayerEffects(p, live);
@@ -856,18 +888,9 @@ public sealed partial class UltimatumModule : IModule
         await ShowObjectives(p, live);
         await channel.Send(InstanceUltimatum.Encounter(live.Run.BossRound ? UltimatumTables.BossEncounter : live.Encounter));
         var view = views.GetValue(p, _ => new());
-        if (view.Preview || p.Instance.ContentState.ContainsKey(PreviewKey(p)))
-            await channel.Send(InstanceInventories.RemoveInventory(PreviewInventory, manager: 1));
         var member = live.Party.Find(CharacterName(p));
         bool active = member?.Status == UltimatumParty.Status.Active;
-        var reward = CharacterSaves.FromSaved(member?.Preview ?? live.Preview, ItemsFor(p));
-        await channel.Send(InstanceInventories.AddInventory(PreviewInventory, new(66, 44, 2, 4), manager: 1,
-            items: !active || live.Run.Current is UltimatumRun.Stage.Claimed or UltimatumRun.Stage.Failed ? [] : [new(1, 0, 0, reward)]));
-        view.Preview = true;
-        p.Instance.ContentState[PreviewKey(p)] = "1";
-        // 0x140693cf0 resolves the first 0x16d field via inventory manager 1.
-        // 0x1406a1e50 also gates modifier selection on it being present.
-        await channel.Send(InstanceUltimatum.Progress(active ? PreviewInventory : uint.MaxValue, uint.MaxValue));
+        await PresentRewards(p, view, live, active ? member : null);
         uint npc;
         lock (p.Npcs) npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
         if (live.Altar != 0) await channel.Send(InstanceRulesets.Event("altar_wake", live.Altar));
