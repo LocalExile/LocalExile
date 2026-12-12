@@ -93,10 +93,10 @@ public static class BetrayalPlan
         }
         else
         {
+            // Leaving after Jun explains the board sets 592 but leaves the quest unfinished.
             if (areaId is "2_9_3" or "2_9_5"
                 && Program.ActingPlayer.Value is { } actor
-                && !actor.Character.HasQuestFlag(BetrayalEncounter.CompleteFlag)
-                && !actor.Character.LeagueQuestFlags.Contains(BetrayalEncounter.JunTutorialCompleteLeagueFlag))
+                && !actor.Character.LeagueQuestFlags.Contains(BetrayalEncounter.CampaignCompleteLeagueFlag))
                 return true;
             chance = hardMode ? LeagueChances.Current.ChanceOf(areaId, LeagueRow, alternate: true).Chance : normalChance;
         }

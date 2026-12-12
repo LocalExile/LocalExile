@@ -33,6 +33,7 @@ public sealed partial class BetrayalEncounter
     /// rows require it. Retail sets it through MasterNinjaCop's Investigation (NPCTalk 1916/1918,
     /// <c>DispatchRulesetEvent( jun_tutorial_complete)</c>), when the player learns how to use the board.</summary>
     public const int JunTutorialCompleteLeagueFlag = 592;
+    public const int CampaignCompleteLeagueFlag = 588;
 
     /// <summary>The member's states at the kneel [capture 4/4]: defeated 1 (the client stops targeting it), post_emerge 3,
     /// walk_emerge_ended 1, stasis −1; a non-Transportation member is also put in shackles 1.</summary>
@@ -325,7 +326,8 @@ public sealed partial class BetrayalEncounter
         }
         if (MapRunOf(player) == null)
         {
-            if (complete && !player.Character.LeagueQuestFlags.Contains(588)) await SetLeagueQuestFlags(player, [588]);
+            if (complete && !player.Character.LeagueQuestFlags.Contains(CampaignCompleteLeagueFlag))
+                await SetLeagueQuestFlags(player, [CampaignCompleteLeagueFlag]);
             return;
         }
         string suffix = plan.Job switch
