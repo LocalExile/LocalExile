@@ -800,10 +800,8 @@ public static partial class Game
         bool rangedAttack = kingActor
             ? effect >= 0 && (catalog.IsRangedAttack(effect) || variety.RangedWeapon && catalog.IsAttack(effect))
             : MonsterAttackIsRanged(catalog, variety, effect);
-        // A mortar skill's projectile (Sand Spitter): the shot flies and lands its hit; other ranged skills keep the
-        // instant contact until their projectile is known (SkillCatalog.MonsterProjectile). Its release time and point
-        // come from the clip the client plays for it (MonsterReleaseFor). MavenProjectile and the Nucleus barrages are
-        // monster_projectile_spell rows (not mortars): MavenNucleus.Shot names their Projectiles.dat art.
+        // Mortars and encounter-specific projectiles have their own art and release clips. Ordinary weapon
+        // attacks resolve after the skill has been shaped, so they cannot replace a special action.
         var projectile = rangedAttack ? MavenNucleus.Shot(catalog, effect) : null;
         if (friendly && owned is not null && rangedAttack) projectile ??= catalog.MonsterProjectile(effect, includeWeaponAttacks: true);
         if (projectile is not null)
@@ -939,6 +937,8 @@ public static partial class Game
             double effectiveness = catalog.DamageCoefficients(effect, attackLevel).Added / 10000d;
             FriendlyAttackDamageInputs.Add(attack, new(baseDamage, mods.Effects, level, effectiveness));
         }
+        if (!friendly && !scripted)
+            attack = WithOrdinaryWeaponShot(player, variety, level, attack, mods.Effects.AdditionalProjectiles);
         var skill = effect >= 0
             ? catalog.FindByRow(attack.SkillId, effect, level,
                 MonsterActionSkillStats(player, effect, level, attack, mods.Effects)) : null;
@@ -2794,6 +2794,21 @@ public static partial class Game
         attack.Ranged && attack.Effect != PietyArcEffect && attack.Projectile is null && attack.AreaRadius <= 0 && attack.Hits <= 1
         && attack.Summon is null && attack.Trap is null && attack.Strike is null && attack.Storm is null
         && !attack.NoContact;
+
+    // Resolve after skill shaping, before writing the actor record. An ordinary kit adds its rare modifiers
+    // later in ApplyMods, while a single attack already has them at spawn.
+    internal static MonsterAttack WithOrdinaryWeaponShot(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterAttack attack, int extraProjectiles = 0)
+    {
+        if (!ShouldUseOrdinaryMonsterProjectileFlight(attack) || attack.Spell || attack.Scripted
+            || attack.Use is not null || attack.ComboSteps is not null || attack.Effect is not int effect) return attack;
+        var catalog = SkillsFor(player);
+        if (OrdinaryRangedAttack.MonsterShot(catalog, variety, effect) is not { } shot) return attack;
+        if (extraProjectiles > 0) shot = shot with { Count = shot.Count + extraProjectiles };
+        // A plain weapon keeps its stance contact. A variation names the clip that supplies the release point.
+        return shot.AnimationKey is null ? attack with { Projectile = shot }
+            : attack with { Projectile = shot, ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot) };
+    }
 
     static SkillCatalog.MonsterProjectileInfo OrdinaryMonsterProjectileInfo(Player player, SpawnedMonster m, MonsterAttack a)
     {

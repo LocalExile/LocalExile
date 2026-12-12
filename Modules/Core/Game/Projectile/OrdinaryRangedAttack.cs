@@ -18,5 +18,19 @@ public static class OrdinaryRangedAttack
     // DefaultArrow has no impact clip; the stopped arrow object stays this long where it hit (a feel value, not measured).
     public const double ArrowStuckSeconds = 1.0;
 
+    internal static SkillCatalog.MonsterProjectileInfo? MonsterShot(SkillCatalog catalog, MonsterCatalog.Variety variety, int effect)
+    {
+        if (catalog.VariationProjectileInfo(effect) is { } variation) return variation;
+        if (!catalog.IsAttack(effect)) return null;
+        string? id = variety.RangedWeaponClass switch
+        {
+            MonsterCatalog.RangedClass.Bow => Arrow,
+            MonsterCatalog.RangedClass.Wand => Wand,
+            _ => null,
+        };
+        return id is not null && catalog.Projectile(id) is { Speed: > 0 } shot
+            ? new(shot.Id, shot.Speed, false, catalog.ProjectileContactCells(id) ?? 1) : null;
+    }
+
     public static string? ProjectileId(WeaponProfile weapon) => weapon.Bow ? Arrow : weapon.Wand ? Wand : null;
 }

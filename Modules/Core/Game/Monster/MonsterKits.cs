@@ -489,7 +489,7 @@ public static class MonsterKits
             var (minRange, cdGroup) = BossKits.KitSkillConstraints(catalog, entry.Effect, level, entry.Attack.Range);
             finalKit[i] = entry with
             {
-                Attack = entry.Attack with { SkillId = sid },
+                Attack = WithOrdinaryWeaponShot(player, variety, level, entry.Attack with { SkillId = sid }),
                 MinRange = Math.Max(entry.MinRange, minRange),
                 CooldownGroup = entry.CooldownGroup != 0 ? entry.CooldownGroup : cdGroup,
             };
