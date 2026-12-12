@@ -136,7 +136,7 @@ public sealed partial class UltimatumModule : IModule
             try
             {
                 if (fight.Boss?.FreezeSeconds > 0) await TickFrozenBoss(p, fight);
-                else if (fight.Trial is { } live) await TickDecision(p, live);
+                else if (fight.Trial is { } live) await TickDecision(p, live, paused: true);
             }
             finally { fight.Gate.Release(); }
         });
@@ -544,7 +544,7 @@ public sealed partial class UltimatumModule : IModule
         return changed;
     }
 
-    async Task TickDecision(Player p, Live live)
+    async Task TickDecision(Player p, Live live, bool paused)
     {
         long at = System.Diagnostics.Stopwatch.GetTimestamp();
         double seconds = System.Diagnostics.Stopwatch.GetElapsedTime(live.ChoiceTick, at).TotalSeconds;
@@ -563,7 +563,18 @@ public sealed partial class UltimatumModule : IModule
         // After a deferred death, departure or reload the last survivor may already have
         // confirmed. A solo decision has no deadline, so it must not require another packet.
         if (ready && (live.Party.Decided || count > 1 && live.Decision.Expired))
+        {
+            // PausedTick runs outside the shared world frame. Release the trial's
+            // hold there, then recheck the votes and add the wave on AreaTick so
+            // every participant receives the creates before the first attack.
+            if (paused)
+            {
+                await ReleasePause(p);
+                return;
+            }
             await StartVotedRound(p, live, expired: count > 1 && live.Decision.Expired);
+        }
+        else if (!paused) await Pause(p, live);
         int remaining = (int)Math.Ceiling(live.Decision.Remaining);
         if (changed || remaining != live.PublishedChoiceSecond || live.Run.Current != UltimatumRun.Stage.Choosing)
         {
@@ -776,8 +787,7 @@ public sealed partial class UltimatumModule : IModule
             // A replacement module restores an existing choice before combat resumes; no new scene entry is needed.
             if (live.Run.Current == UltimatumRun.Stage.Choosing)
             {
-                await Pause(p, live);
-                await TickDecision(p, live);
+                await TickDecision(p, live, paused: false);
                 return;
             }
             if (live.Run.Current != UltimatumRun.Stage.Fighting) return;
@@ -967,7 +977,8 @@ public sealed partial class UltimatumModule : IModule
             if (live.Run.Current == UltimatumRun.Stage.Fighting || live.Run.Completed > 0)
                 await TrialResult(p, name, won: false);
             if (!live.Party.Any) await EndFight(p, live);
-            else await StartVotedRound(p, live);
+            // A surviving challenger resolves the remaining votes on the next
+            // decision tick, outside the departing connection's cleanup.
             await Publish(p, live);
         }
         finally { live.Gate.Release(); }
