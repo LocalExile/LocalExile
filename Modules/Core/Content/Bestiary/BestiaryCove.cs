@@ -1,4 +1,5 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Modding;
 
 namespace GameServer.Modules.Bestiary;
 
@@ -34,8 +35,9 @@ public static class BestiaryCove
         var (tx, ty) = GateArrival(player.Layout, exit.Transition);
         using (ProjectileMutation(player)) player.Walk.Teleport(tx, ty, ProjectileWorldTime(player));
         await SendTransitionFade(player, (tx, ty), $"Craiceann's Cove gate 0x{use.TargetId:x}");
-        await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, tx, ty, worldZ: InstanceProtocol.FollowTerrainZ),
-            $"0x01b7 player out of Craiceann's cave through 0x{use.TargetId:x} to ({tx}, {ty})");
+        if (await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, tx, ty, worldZ: InstanceProtocol.FollowTerrainZ),
+            $"0x01b7 player out of Craiceann's cave through 0x{use.TargetId:x} to ({tx}, {ty})"))
+            await GameEvents.RunLocalGateUsed(player);
         return true;
     }
 }
