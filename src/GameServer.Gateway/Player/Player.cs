@@ -684,6 +684,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // Every AI order owns a generation. A flinch invalidates queued echoes and contact work from that order.
     // SwingGeneration identifies ordinary attack recovery so canceling it does not clear an emerge or boss stage.
     public int ActionGeneration;
+    // A committed release can outlive a recipient. Keep these cancellations distinct from actor interruptions.
+    public int RecipientDeathInvalidations { get; internal set; }
     public int? SwingGeneration;
     public double SwingOrderedAt;
     public int? StunImmuneSwing;
@@ -1215,6 +1217,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         foreach (var monster in Area.Monsters.Values)
         {
             monster.ActionGeneration++;
+            if (PlayerLife == 0 && !LeavingArea && !Closed) monster.RecipientDeathInvalidations++;
             monster.SwingGeneration = null;
         }
         if (clear)

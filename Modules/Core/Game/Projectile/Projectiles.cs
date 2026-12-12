@@ -1189,7 +1189,8 @@ public static partial class Game
                 long previousHitIncrease = (long)shot.DamageIncreasePerPreviousHit * contact.Projectile.SuccessfulHits;
                 conditional = conditional with
                 {
-                    HitIncrease = conditional.HitIncrease + trajectoryIncrease + remainingIncrease + previousHitIncrease,
+                    HitIncrease = conditional.HitIncrease + trajectoryIncrease + remainingIncrease + previousHitIncrease
+                        + (contact.IsArea ? 0 : shot.DistanceDamage.IncreasedHit(contact.Projectile.Distance)),
                     AilmentIncrease = conditional.AilmentIncrease + remainingIncrease,
                     AddedPhysical = addedPhysical,
                     AddedFire = FlameWallAddedFire(contact.Projectile),
@@ -1321,6 +1322,8 @@ public static partial class Game
             if (shot.DamageMoreAfterPierce != 0 && contact.Projectile.EnemiesPierced > 0)
                 shot = shot.ScaleDamage(Math.Max(0, 1 + shot.DamageMoreAfterPierce / 100d));
             double more = contact.Multiplier * returnMore * elementalMore;
+            if (!contact.IsArea && shot.CloseArrowHitMorePct != 0 && TargetAccuracy.InCloseRange(contact.Projectile.Distance))
+                more *= DamageFactor(shot.CloseArrowHitMorePct);
             if (ReferenceEquals(shot.BrandedTarget, target))
                 more *= Math.Max(0, 1 + GolemStat(shot.SkillStats, Stat.TriggerBrandSupportHitDamagePlusPctFinalVsBrandedEnemy) / 100.0);
             if (!shot.Spell && shot.FarShot) more *= WardBreakEffects.FarShot(contact.Projectile.Distance);
@@ -1366,9 +1369,7 @@ public static partial class Game
                 chance = CriticalChanceOn(Player, contact.Target.Id, shot.CriticalChance, shot.VsBlindedCriticalChance,
                     shot.VsGroundCriticalChance, applyTargetStateFactors: false);
             chance = TargetStateCriticalChance(Player, target, chance, player, shot.SkillStats, shot.Spell, includeFullLifeIncrease: true,
-                at: at, targetId: contact.Target.Id, melee: false,
-                extraIncreased: MasteryMechanics.ArrowDistanceCriticalIncrease(
-                    contact.Projectile.Distance, player, shot.SkillStats, shot.Spell, !shot.Spell && shot.WeaponClass == "Bow"));
+                at: at, targetId: contact.Target.Id, melee: false);
             if (player.GetValueOrDefault(Stat.PiercingProjectilesCriticalStrikeChancePlusPct) is int pierceCrit and not 0
                 && !contact.Projectile.Profile.CannotPierce && !contact.Projectile.Profile.StopOnEnemy
                 // Only a target this contact pierces: an earlier pierce does not make the next target a pierced one.
@@ -1512,7 +1513,7 @@ public static partial class Game
             {
                 if (ownHit && !immune && WeaponIdentity.CountsAs(shot.WeaponClass, shot.WeaponLocal, "Claw"))
                     Player.RecentEvents.Record(ClawHitRecently, at);
-                RecordWeaponContactLocked(Player, at, shot.SkeletonWeaponContactSource);
+                RecordWeaponContactLocked(Player, at, shot.SkeletonWeaponContactSource, ownHit && !immune && critical);
                 if (ownHit && !immune && shot.WeaponHitTriggers is { } weaponTriggers)
                     ReleaseWeaponHitTriggers(Player, weaponTriggers, target, at, critical);
                 if (ownHit && !immune && !string.IsNullOrEmpty(shot.WeaponClass))

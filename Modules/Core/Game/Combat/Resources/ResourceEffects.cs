@@ -155,7 +155,13 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         }
         if (PlayerBlind.Buff != 0 && player is not null) retired.Add((player.Id, PlayerBlind.Buff));
         foreach (var (id, value) in Targets)
-            if (value.Blind.Buff != 0) retired.Add((id, value.Blind.Buff));
+        {
+            if (value.Blind.Buff == 0 && value.Blind.Sent.Less <= 0) continue;
+            // A departing connection has no later presentation pass. Aura-only sources have no timed buff.
+            if (player is not null && (player.Closed || player.LeavingArea || player.RageRetired))
+                Game.RetireBlind(player, id);
+            else retired.Add((id, value.Blind.Buff));
+        }
         // Accepted flask records contain only Gateway data. Game retirement hands them to the next writer;
         // explicit/source/death/connection retirement keeps the existing copied-effect cleanup policy.
         if (player is not null && (Rules is not { IsActive: false } || Source is { IsActive: false }

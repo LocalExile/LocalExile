@@ -571,7 +571,7 @@ public static partial class Game
                     if (paymentGem.Stats.GetValueOrDefault(Stat.SupportMomentumMaxStacks) > 0
                         && !IsTotemSkill(player, skillId)) state.PaidMomentum = paymentGem;
                 }
-                state.CriticalRoll = CaptureSkillCriticalRoll(player, skillId);
+                state.CriticalRoll = CaptureSkillCriticalRoll(player, skillId, state.CooldownUse?.RetaliationCritical == true);
                 // Reserve the whole paid use before cost publication can yield to another held input.
                 if (state.PlacedAdmission is null && !IsTotemSkill(player, skillId) && SkillsFor(player).IsAttack(gem.Effect)
                     && !SkillsFor(player).IsChannelled(gem.Effect) && !state.ShieldCharge)

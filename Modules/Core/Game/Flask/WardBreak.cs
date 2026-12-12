@@ -214,6 +214,7 @@ public static partial class Game
         bool Broken, double WardSeconds, (double Remaining, int Regeneration) Cry)
     {
         public double RecentBreakRemaining { get; init; }
+        public double CryElapsed { get; init; }
     }
     public static readonly ConcurrentDictionary<uint, WardBreakTransfer> CarriedWardBreak = new();
 
@@ -225,10 +226,12 @@ public static partial class Game
         AdvanceWardLocked(player, now);
         foreach (var (old, entry) in CarriedWardBreak)
             if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)) CarriedWardBreak.TryRemove(old, out _);
+        var cry = CarryEnduringCry(player, now);
         CarriedWardBreak.TryAdd(ticket, new(CharacterName(player), DateTime.UtcNow,
             player.WardBreak.Carry(now), player.Ward.Broken, Math.Max(0, player.Ward.RestoresAt - now),
-            CarryEnduringCry(player, now))
+            (cry.Remaining, cry.Regeneration))
         {
+            CryElapsed = cry.Elapsed,
             RecentBreakRemaining = WardShatterBreaks.TryGetValue(player, out var history)
                 ? Math.Max(0, RecentWardBreakSeconds - (now - history.LastBreakAt)) : 0,
         });
@@ -244,7 +247,7 @@ public static partial class Game
         player.WardBreak.Restore(carry.Buffs, now);
         if (carry.RecentBreakRemaining > 0)
             WardShatterBreaks.GetOrCreateValue(player).LastBreakAt = now - RecentWardBreakSeconds + carry.RecentBreakRemaining;
-        RestoreEnduringCry(player, now, carry.Cry);
+        RestoreEnduringCry(player, now, (carry.Cry.Remaining, carry.Cry.Regeneration, carry.CryElapsed));
         player.Pools = PoolsFor(player, player.Pools.Level);
         player.Ward.RestoreCarried(carry.Broken, carry.WardSeconds, now);
         player.ApplyMovementSpeed();

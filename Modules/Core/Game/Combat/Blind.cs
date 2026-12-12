@@ -172,31 +172,81 @@ public static partial class Game
     static bool HasAreaBlind(Player player, uint id) =>
         player.FlaskGrounds.Blinded(id) || player.BlindAura.Blinded(id) || PhysicalAegisBlinds(player, id);
 
-    static (int Less, double Until) MonsterBlindValue(Player player, uint id, SpawnedMonster target, double at, int smokeLess,
-        bool? auraBlinded = null)
+    static (int Less, double Until) MonsterBlindValue(Player player, uint id, SpawnedMonster target, double at, int? smokeLess = null,
+        bool? auraBlinded = null, bool retiring = false)
     {
-        var owner = ResourceEffectsOf(player);
-        if (!ResourceEffectsCurrent(player, owner)) return (0, 0);
         bool immune = target.Dead || target.Life == 0 || target.Mods.Effects[Stat.CannotBeBlinded] != 0;
         if (immune)
         {
-            if (owner.Targets.TryGetValue(id, out var existing) && ReferenceEquals(existing.Target, target))
+            if (player.ResourceEffectsState is ResourceEffectsState owner
+                && owner.Targets.TryGetValue(id, out var existing) && ReferenceEquals(existing.Target, target))
                 existing.Blind.Read(at, true);
             return (0, 0);
         }
-        var value = owner.Targets.TryGetValue(id, out var entry) && ReferenceEquals(entry.Target, target)
-            ? entry.Blind.Read(at, false) : (0, 0);
+        var value = retiring ? default : MonsterBlindFrom(player, id, target, at, auraBlinded, smokeLess);
         if (target.RampageBlindUntil > at && value.Less < 20) value = (20, target.RampageBlindUntil);
-        bool external = auraBlinded ?? HasAreaBlind(player, id);
-        int areaLess = Math.Max(external ? smokeLess : 0, SandstormBlindLess(target));
-        return areaLess > value.Less ? (areaLess, 0) : value;
+        int sandstorm = SandstormBlindLess(target);
+        if (sandstorm > value.Less) value = (sandstorm, 0);
+        // Membership is replaced on join/leave. Read durations and aura membership live so a hit,
+        // movement or death earlier in this same frame is visible without rebuilding a party array.
+        if (player.Instance?.PlayersSnapshot is { Length: > 0 } peers)
+        {
+            foreach (var peer in peers)
+            {
+                if (ReferenceEquals(peer, player) || !InstancePresence.IsInGame(peer) || peer.Connection.WorldOutput.Closed
+                    || !ReferenceEquals(peer.Frames, player.Frames)) continue;
+                var other = MonsterBlindFrom(peer, id, target, at);
+                if (other.Less > value.Less || (other.Less == value.Less && value.Until > 0
+                    && (other.Until == 0 || other.Until > value.Until)))
+                    value = other;
+            }
+        }
+        return value;
     }
+
+    static (int Less, double Until) MonsterBlindFrom(Player owner, uint id, SpawnedMonster target, double at,
+        bool? auraBlinded = null, int? smokeLess = null)
+    {
+        if (owner.Closed || owner.LeavingArea || owner.RageRetired || owner.PlayerLife == 0) return (0, 0);
+        var applied = owner.ResourceEffectsState is ResourceEffectsState state && ResourceEffectsCurrent(owner, state)
+            && state.Targets.TryGetValue(id, out var entry) && ReferenceEquals(entry.Target, target)
+            ? entry.Blind.Read(at) : (Less: 0, Until: 0d);
+        if (!(auraBlinded ?? HasAreaBlind(owner, id))) return applied;
+        int areaLess = smokeLess ?? AreaBlindPenalty(owner, at);
+        return areaLess > applied.Less ? (areaLess, 0) : applied;
+    }
+
+    sealed class BlindStrength
+    {
+        public double At = double.NaN;
+        public StatSourcesResult? Sources;
+        public long InventoryChanges;
+        public int Less;
+    }
+    static readonly RuleTable<Player, BlindStrength> BlindStrengths = new();
+
+    static int AreaBlindPenalty(Player owner, double at)
+    {
+        if (CurrentFrameStatSources(owner) is { } sources) return BlindEffectLess(sources);
+        // Between stat steps (or off the frame driver), share one source read across a sweep.
+        var cached = BlindStrengths.GetOrCreateValue(owner);
+        long changes = ItemsOfUnread(owner).Changes;
+        if (cached.At != at || cached.InventoryChanges != changes || !ReferenceEquals(cached.Sources, owner.StatSourcesCache))
+        {
+            cached.Less = BlindEffectLess(StatSourceValues(owner));
+            cached.Sources = owner.StatSourcesCache;
+            cached.InventoryChanges = changes;
+            cached.At = at;
+        }
+        return cached.Less;
+    }
+
     public static int MonsterBlindRating(Player player, uint id, SpawnedMonster target, int rating, double at,
         IReadOnlyDictionary<uint, int>? playerStats = null)
     {
         // The synchronous caller reuses its captured sources. Never build a full player panel for each target.
         bool auraBlinded = HasAreaBlind(player, id);
-        int smoke = !auraBlinded ? 0 : BlindEffectLess(playerStats ?? StatSourceValues(player));
+        int smoke = !auraBlinded ? 0 : playerStats is null ? AreaBlindPenalty(player, at) : BlindEffectLess(playerStats);
         return TimedBlind.Apply(rating, MonsterBlindValue(player, id, target, at, smoke, auraBlinded).Less);
     }
     public static (int Chance, int Effect, double Seconds) BlindInputs(IReadOnlyDictionary<uint, int> player,
@@ -254,6 +304,25 @@ public static partial class Game
             InflictPlayerBlind(player, seconds, effect, ownerStats);
         return true;
     }
+
+    internal static void RetireBlind(Player player, uint actor)
+    {
+        var area = player.Area;
+        if (area.Driven && !area.Owned)
+        {
+            area.Defer(_ => RetireBlind(player, actor));
+            return;
+        }
+        area.Buffs.Clear(actor, 179, player.Id);
+        int less = 0;
+        if (actor != player.Id)
+        {
+            if (!area.Monsters.TryGetValue(actor, out var target)) return;
+            less = MonsterBlindValue(player, actor, target, AreaTime(player), retiring: true).Less;
+        }
+        SetStats(player, actor, [(973u, less > 0 ? 1 : 0), (15023u, -less), (15024u, -less)]);
+    }
+
     public static byte[]? BlindPresentation(Player player, IReadOnlyDictionary<uint, int>? snapshot = null)
     {
         if (!CurrentGameRules || player.Closed || player.LeavingArea || player.RageRetired) return null;
@@ -263,13 +332,9 @@ public static partial class Game
             // Actual death has already retired the state synchronously. Publish primitive cleanup receipts
             // without binding a new live state or acknowledging an obsolete module continuation.
             if (player.PlayerLife != 0 || player.RetiredResourceBuffs.Count == 0) return null;
-            var cleanup = new List<byte>();
-            foreach (var (actor, buff) in player.RetiredResourceBuffs)
-            {
-                player.Area.Buffs.Clear(actor, 179, player.Id);
-                SetStats(player, actor, [(973u, 0), (15023u, 0), (15024u, 0)]);
-            }
-            player.RetiredResourceBuffs.Clear(); return [.. cleanup];
+            foreach (var (actor, _) in player.RetiredResourceBuffs) RetireBlind(player, actor);
+            player.RetiredResourceBuffs.Clear();
+            return [];
         }
         double now = ResourceEffectsTime(player);
         state.CollectRetiredTargets(player);
@@ -306,10 +371,9 @@ public static partial class Game
         var playerStats = snapshot ?? PlayerStatValues(player); // One fresh snapshot for the whole publication pass, at the gate.
         int smoke = BlindEffectLess(playerStats);
         var bytes = new List<byte>();
-        foreach (var (actor, buff) in player.RetiredResourceBuffs)
+        foreach (var (actor, _) in player.RetiredResourceBuffs)
         {
-            player.Area.Buffs.Clear(actor, 179, player.Id);
-            SetStats(player, actor, [(973u, 0), (15023u, 0), (15024u, 0)]);
+            RetireBlind(player, actor);
             if (actor == player.Id) state.PlayerBlind.Sent = (-1, 0);
             else if (player.Area.Monsters.TryGetValue(actor, out var target)) state.TargetBlind(actor, target).Sent = (-1, 0);
         }
@@ -426,11 +490,7 @@ public static partial class Game
 
     public static bool Blinded(Player player, uint monster, double at) =>
         player.Area.Monsters.TryGetValue(monster, out var target)
-        && !target.Dead && target.Life > 0 && target.Mods.Effects[Stat.CannotBeBlinded] == 0
-        && (SandstormBlindLess(target) > 0 || HasAreaBlind(player, monster)
-            || target.RampageBlindUntil > at
-            || player.ResourceEffectsState is ResourceEffectsState owner && owner.Targets.TryGetValue(monster, out var value)
-                && ReferenceEquals(value.Target, target) && value.Blind.Read(at).Less > 0);
+        && MonsterBlindValue(player, monster, target, at).Less > 0;
 
     static AttackAccuracyProfile AccuracyAgainst(Player player, uint target, double now, AttackAccuracyProfile profile) =>
         !profile.CannotBeEvaded && profile.CannotBeEvadedVsBlinded && Blinded(player, target, now)

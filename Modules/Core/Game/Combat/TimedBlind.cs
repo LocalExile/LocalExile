@@ -25,24 +25,37 @@ public sealed class TimedBlind
         return true;
     }
     /// <summary>When the first effect ends; null without one.</summary>
-    public double? NextEnd => effects.Count == 0 ? null : effects.Min(e => e.Until);
+    public double? NextEnd
+    {
+        get
+        {
+            if (effects.Count == 0) return null;
+            double next = effects[0].Until;
+            for (int i = 1; i < effects.Count; i++) next = Math.Min(next, effects[i].Until);
+            return next;
+        }
+    }
     public (int Less, double Until) Read(double now, bool immune = false)
     {
         if (immune) { EndAt(now); return default; }
-        int less = 0;
-        double until = 0;
-        for (int i = effects.Count - 1; i >= 0; i--)
+        (int Less, double Until) best = default;
+        int kept = 0;
+        for (int i = 0; i < effects.Count; i++)
         {
             var effect = effects[i];
             if (effect.Until <= now)
             {
                 history?.Add((effect.From, effect.Until, effect.Less));
-                effects.RemoveAt(i);
+                continue;
             }
-            else if (effect.From <= now && (effect.Less > less || effect.Less == less && effect.Until > until))
-                (less, until) = (effect.Less, effect.Until);
+            if (kept != i) effects[kept] = effect;
+            kept++;
+            if (effect.From > now) continue;
+            if (effect.Less > best.Less || effect.Less == best.Less && effect.Until > best.Until)
+                best = (effect.Less, effect.Until);
         }
-        return (less, until);
+        if (kept != effects.Count) effects.RemoveRange(kept, effects.Count - kept);
+        return best;
     }
     public int Apply(int rating, double now, bool immune = false) => Apply(rating, Read(now, immune).Less);
     public static int Apply(int rating, int less)
