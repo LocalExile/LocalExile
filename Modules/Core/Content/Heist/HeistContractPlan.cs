@@ -72,12 +72,14 @@ sealed record HeistContractPlan(string Area, byte AreaLevel, uint Seed, int Cont
 
     static (byte[] Data, ClientRow Area, int Contract)? ReadUnsigned(Item item, int baseRow)
     {
-        if (item.ContractBytes() is not { } data || data[4] > 83 || data[6] != 1 || data[7] != 0) return null;
+        if (item.ContractBytes() is not { } data || data[4] > 83 || data[6] != 1) return null;
         foreach (var contract in ClientTables.Table("HeistContracts").By("BaseItemTypesKey")[baseRow])
             foreach (var quest in ClientTables.Table("HeistQuestContracts").By("HeistContractsKey")[contract.Index])
                 if (quest.Int("HeistObjectivesKey") == data[5] && quest.Int("HeistJobsKey") == data[8]
-                    && quest.Int("JobLevel") == data[9])
+                    && quest.Int("JobLevel") == data[9]
+                    && (data[7] == 0 || data.AsSpan(10).SequenceEqual(HeistQuest.Candidates(quest))))
                     return (data, ClientTables.Table("HeistAreas")[contract.Int("HeistAreasKey")], contract.Index);
+        if (data[7] != 0) return null;
         var objective = ClientTables.Table("HeistObjectives")[data[5]];
         if (objective.Real("ValueMulti") <= 0 || string.IsNullOrEmpty(objective.TextOrNull("Client"))) return null;
         int job = data[8], tier = data[9];

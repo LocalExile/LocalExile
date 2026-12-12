@@ -44,13 +44,20 @@ static partial class HeistQuest
         _ => throw new InvalidDataException($"Unknown unique Heist contract {q.Index}"),
     }];
 
+    // This list limits the native picker. It does not hire anyone. The player
+    // still selects a portrait and sends the chosen row in 0x0279.
+    internal static byte[] Candidates(ClientRow quest) =>
+        [.. quest.Ints("HeistNPCsKey").Select(row => checked((byte)row))];
+
     static Item Roll(ClientRow q, ItemCatalog.BaseType type, int level, Random random)
     {
         int fixedLevel = Contract(q).Int("AreaLevel");
         byte area = (byte)(fixedLevel > 0 ? fixedLevel : Math.Min(83, level));
         uint seed = (uint)random.NextInt64(1, 1L << 32);
+        var candidates = Candidates(q);
         var bytes = new BlobWriter().U32(seed).U8(area).U8((byte)q.Int("HeistObjectivesKey"))
-            .U8(1).U8(0).U8((byte)q.Int("HeistJobsKey")).U8((byte)q.Int("JobLevel"));
+            .U8(1).U8((byte)candidates.Length).U8((byte)q.Int("HeistJobsKey")).U8((byte)q.Int("JobLevel"))
+            .Bytes(candidates);
         var item = ItemCatalog.Create(type, random: random) with
         {
             ItemLevel = (byte)level,
@@ -135,13 +142,34 @@ static partial class HeistQuest
         return null;
     }
 
+    // Older drops omitted the candidate list. Repair the mission slot when
+    // Adiyah sees one, including contracts brought from a locker or stash.
+    static Item? WithCandidates(Item item, int baseRow)
+    {
+        if (item.ContractBytes() is not { Length: 10 } data || Quest(baseRow) is not { } quest
+            || Candidates(quest) is not { Length: > 0 } candidates || !HeistContractPlan.CanSign(item, baseRow)) return null;
+        data[7] = (byte)candidates.Length;
+        var content = new Dictionary<string, string>(item.ContentData!)
+        {
+            [Item.HeistContractContentKey] = Convert.ToHexString([.. data, .. candidates]),
+        };
+        return item with { ContentData = content };
+    }
+
     // The unique contracts have Mods instead of Quest. Their briefing still depends on
     // HaveQuest, so keep that flag in step with the carried item while in the Harbour.
-    static async Task CheckUniqueContracts(Player p)
+    static async Task SyncContracts(Player p)
     {
         if (!HeistTables.IsRogueHarbour(p.Layout.Id)) return;
         var bag = ItemsOf(p);
-        var carried = bag.Items(Bag).Concat(bag.Items(HeistTables.ContractMissionRow)).Select(i => i.Item.TypeHash).ToHashSet();
+        const byte row = HeistTables.ContractMissionRow;
+        var contract = bag.Items(row).FirstOrDefault();
+        if (contract != null && ItemsFor(p).ByHash(contract.Item.TypeHash) is { } typeInSlot
+            && WithCandidates(contract.Item, typeInSlot.Row) is { } fixedItem
+            && bag.Change(row, contract.Id, current => current == contract.Item ? fixedItem : current) is { } updated)
+            await PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), bag.NextRevision(row),
+                [contract.Id], [updated]), "0x00bf restore story contract candidates");
+        var carried = bag.Items(Bag).Concat(bag.Items(row)).Select(i => i.Item.TypeHash).ToHashSet();
         foreach (var q in ClientTables.Table("HeistQuestContracts"))
         {
             if (q.IntOrNull("WorldAreasKey") == null || ItemsFor(p).Row(Contract(q).Int("BaseItemTypesKey")) is not { } type) continue;
@@ -182,10 +210,10 @@ static partial class HeistQuest
         GameEvents.ChestDrops.Add(id, Cache);
         GameEvents.NpcOptionPicked.Add(id, HandIn);
         GameEvents.InventoryChanged.Add(id, (p, row) => row is Bag or HeistTables.ContractMissionRow
-            ? CheckUniqueContracts(p) : Task.CompletedTask);
+            ? SyncContracts(p) : Task.CompletedTask);
         GameEvents.MessagesHandled.Add(id, (p, ids) => ids.Contains(InstanceHeist.LockerMoveId)
-            || ids.Contains(InstanceItems.MissionSlotMoveId) ? CheckUniqueContracts(p) : Task.CompletedTask);
-        GameEvents.PlayerEntered.Add(id, CheckUniqueContracts);
+            || ids.Contains(InstanceItems.MissionSlotMoveId) ? SyncContracts(p) : Task.CompletedTask);
+        GameEvents.PlayerEntered.Add(id, SyncContracts);
         GameEvents.AreaQuestFlags.Add(id, p => p.Instance is { } instance && Active(instance) is { } tracker
             && HeistTrip.IsOwner(p) ? tracker.Flags : []);
         RegisterTargets(id, missions);

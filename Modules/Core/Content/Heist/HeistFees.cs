@@ -49,6 +49,9 @@ readonly record struct HeistFees(int Travel, int Hiring, int Ring, int Total)
             {
                 byte rogue = wing.Crew[i];
                 var job = wing.Jobs[i];
+                // Kurai has no equipment inventory or hiring fee, but still
+                // travels. Adiyah's own contracts waive travel via the stat below.
+                if (hired.Add(rogue)) travel += Charge(each, equipped(rogue, Stat.HeistContractTravelCostPlusPct));
                 var npc = ClientTables.Table("HeistNPCs")[rogue];
                 if (npc.IntOrNull("Inventory") is not { } inventory) continue;
                 if (!HeistTables.TryFindRogueJobSlot(rogue, job.Row, out _, out byte skill))
@@ -60,7 +63,6 @@ readonly record struct HeistFees(int Travel, int Hiring, int Ring, int Total)
                     + equipped(rogue, Stat.HeistContractNpcLockpickingCostPlusPct + job.Row);
                 hiring += Charge(rate * baseFee * roll, modifier);
                 cut += equipped(rogue, Stat.HeistContractGangCostPlusPct);
-                if (hired.Add(rogue)) travel += Charge(each, equipped(rogue, Stat.HeistContractTravelCostPlusPct));
             }
         }
         float group = hired.Count < 2 ? 1 : (float)balance.Real("__col19");
