@@ -757,7 +757,7 @@ public static partial class Game
             if (maximum > 0 && (charges.Effective(ChargeType.Endurance) >= maximum
                 || ChargeScaling.CountsAsMaximum(ChargeType.Endurance, playerStats.GetValueOrDefault))
                 && RandomRolls.Chance(intimidateChance, 100, random))
-                ApplyIntimidateLocked(m, now, now + 4, playerStats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+                ApplyIntimidateLocked(m, now, now + 4, playerStats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), playerStats.GetValueOrDefault);
         }
         if (owned && !spell && m.Hostile && skill is not null
             && (RandomRolls.Chance(skill.GetValueOrDefault(Stat.MainHandChanceToGainPhasingOnHitPct), 100, random)

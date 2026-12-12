@@ -163,7 +163,7 @@ public static partial class Game
         if (damageSuppressed) return DamagePacket.Empty;
         double factor = critical
             ? MonsterCriticalDamageFactor(e, selfCriticalReduction?.Invoke() ?? 0, extraCriticalMultiplier?.Invoke() ?? 0) : 1;
-        factor *= MonsterFrenzyDamageFactor(m);
+        factor *= MonsterFrenzyDamageFactor(m) * IntimidateOutgoingFactor(m, now);
         if (now < m.DebilitatedUntil) factor *= 1 + DebilitateDamagePct / 100d;
         factor *= 1 - MistyReflectionDamageTaken(m, now) / 100d;
         factor *= Math.Max(0, 1 + e[m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique

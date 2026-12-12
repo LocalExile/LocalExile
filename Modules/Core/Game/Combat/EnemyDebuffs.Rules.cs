@@ -42,7 +42,7 @@ public static partial class Game
             if (Dist(m.Walk.Position(now), at) > radius || !ApplyPlayerTauntLocked(player, m, now, seconds)) continue;
             taunted++;
             if (fromWarcry) MarkWarcryTaunted(m, player.Id, m.TauntedUntil);
-            if (intimidate) ApplyIntimidateLocked(m, now, m.TauntedUntil, stunDurationPct);
+            if (intimidate) ApplyPlayerIntimidateLocked(player, m, now, m.TauntedUntil, stunDurationPct);
         }
         return taunted;
     }
