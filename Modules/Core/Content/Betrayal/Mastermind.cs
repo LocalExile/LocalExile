@@ -82,6 +82,20 @@ public sealed partial class BetrayalEncounter
     static LifePhaseGate MastermindGates(Player player) =>
         MastermindGates(int.TryParse(player.Instance.ContentState.GetValueOrDefault(WaveKey), out int n) ? n : 0);
 
+    // Both forms play teleport_01 (1 s): applyEPK at 146 ms, contact at 377,
+    // removeEPK at 547. Only the entrance form also hides before contact.
+    // Sample the accepted swing, so an interrupt or a new runner restores visibility.
+    static Task TeleportFade(Player player, uint id, SpawnedMonster body, double now)
+    {
+        double length = body.BusyUntil - body.SwingOrderedAt - player.LockstepActionTail;
+        double progress = length > 0 && !body.Dead && !body.ScriptHeld && body.LifePhases?.Active != true
+            && body.SwingGeneration == body.ActionGeneration && body.Attack is { Effect: 6819 or 6808, Use.Shape: MonsterSkillShape.Travel }
+            ? (now - body.SwingOrderedAt) / length : 0;
+        int fade = progress is >= .146 and < .547 ? 1 : 0;
+        int hidden = fade == 1 && progress < .377 ? 1 : 0;
+        return SetMonsterStateAsync(player, id, body, [("teleporting_epk", fade), ("teleporting", hidden)]);
+    }
+
     async Task AdvanceMastermind(Player player, Live live, double seconds)
     {
         var run = live.Run;
@@ -121,8 +135,10 @@ public sealed partial class BetrayalEncounter
                 return;
             }
         }
-        using (ProjectileMutation(player))
-            if (!body.Dead && !phases.Begin(body.Life, body.MaxLife)) return;
+        bool transition;
+        using (ProjectileMutation(player)) transition = body.Dead || phases.Begin(body.Life, body.MaxLife);
+        await TeleportFade(player, run.Member, body, AreaTime(player));
+        if (!transition) return;
         if (last && !body.Dead && phases.NextPercent > KneelLifePercent)
         {
             int wave = phases.Completed;
