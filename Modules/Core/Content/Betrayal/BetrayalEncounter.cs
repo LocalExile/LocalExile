@@ -507,7 +507,7 @@ public sealed partial class BetrayalEncounter
                 Job.Intervention => JunArrivalInterventionAudio,
                 _ => null,
             }) ?? JunGenericIntroAudio;
-            await SayJun(player, arrivalLine, $"arrival ({plan.Job})");
+            if (plan.Raid == null) await SayJun(player, arrivalLine, $"arrival ({plan.Job})");
         }
         var cell = plan.MemberCell;
         if (Monsters.All.ElementAtOrDefault(plan.Member.Variety) is { Supported: true } variety)
@@ -735,7 +735,7 @@ public sealed partial class BetrayalEncounter
                 Job.Intervention => JunChoicesInterventionAudio,
                 _ => null,
             };
-            await SayJun(player, readyLine, $"choices ready ({plan.Job})");
+            if (plan.Raid == null) await SayJun(player, readyLine, $"choices ready ({plan.Job})");
         }
     }
 
