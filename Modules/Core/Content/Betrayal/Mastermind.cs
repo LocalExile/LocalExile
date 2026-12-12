@@ -7,8 +7,16 @@ namespace GameServer.Modules.Betrayal;
 public sealed partial class BetrayalEncounter
 {
     internal const string MastermindArea = "BetrayalMastermindFight";
-    const string VarietyRoot = "Metadata/Monsters/LeagueBetrayal/";
-    const string ArenaMiddle = VarietyRoot + "CatarinaArenaObjects/ArenaMiddle";
+    const string FirstForm = "Metadata/Monsters/LeagueBetrayal/BetrayalCatarina1";
+    const string FinalForm = "Metadata/Monsters/LeagueBetrayal/BetrayalCatarina2";
+    const string Entrance = "Metadata/Monsters/LeagueBetrayal/CatarinaArenaObjects/ArenaMiddle";
+    const string Garden = "Metadata/Monsters/LeagueBetrayal/CatarinaArenaObjects/ArenaMiddle2";
+    static readonly (string Id, int Offset)[] ReinforcementWave =
+    [
+        ("Metadata/Monsters/LeagueBetrayal/BetrayalNecromancerCatarina", -5),
+        ("Metadata/Monsters/LeagueBetrayal/BetrayalOssuaryWitchCatarina", 5),
+        ("Metadata/Monsters/LeagueBetrayal/BetrayalCatarinaHalfSkeleton", 0),
+    ];
     const string WaveKey = "Betrayal.Catarina.wave";
 
     // The entrance, gauntlet and Sculpture Garden are separate walk grids joined by generated transitions.
@@ -19,9 +27,9 @@ public sealed partial class BetrayalEncounter
         var result = new List<Live>();
         for (int stage = 1; stage <= 2; stage++)
         {
-            string marker = stage == 1 ? ArenaMiddle : ArenaMiddle + "2";
+            string marker = stage == 1 ? Entrance : Garden;
             if (layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == marker) is not { } point
-                || Monsters.Find(VarietyRoot + "BetrayalCatarina" + stage) is not { Supported: true } variety) return [];
+                || Monsters.Find(stage == 1 ? FirstForm : FinalForm) is not { Supported: true } variety) return [];
             // The pack planner has already placed mapboss1 and mapboss2 before AreaPopulated.
             // Own these same monsters, including their origins and rewards, for the whole fight.
             var pair = area.Player.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Row == variety.Row && !p.Value.Dead);
@@ -107,9 +115,8 @@ public sealed partial class BetrayalEncounter
                 var point = player.Layout.Level?.RoomObjects.Where(o => o.Type == "Metadata/MiscellaneousObjects/BossTargetMarkerSerialized")
                     .ElementAtOrDefault(wave);
                 var centre = point == null ? run.Plan.MemberCell : (X: point.X, Y: point.Y);
-                foreach (var (kind, offset) in new[] { ("BetrayalNecromancerCatarina", -5), ("BetrayalOssuaryWitchCatarina", 5),
-                             ("BetrayalCatarinaHalfSkeleton", 0) })
-                    if (Monsters.Find(VarietyRoot + kind) is { Supported: true } add)
+                foreach (var (kind, offset) in ReinforcementWave)
+                    if (Monsters.Find(kind) is { Supported: true } add)
                     {
                         var at = player.Layout.Near((centre.X + offset, centre.Y));
                         await SpawnMonster(player, add, run.Level, MonsterRarity.Normal, at.X, at.Y);
