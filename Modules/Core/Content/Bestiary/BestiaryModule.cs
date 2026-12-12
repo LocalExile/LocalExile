@@ -100,6 +100,8 @@ public sealed class BestiaryModule : IModule
         GameEvents.MapOpening.Add(id, BestiaryTables.Opening);
         GameEvents.AreaPopulated.Add(id, encounter.Place);
         GameEvents.PlayerEntered.Add(id, encounter.Entered);
+        // Leaving clears the tracker and Hunters' Cunning before a transfer can be refused.
+        GameEvents.TransferFailed.Add(id, encounter.Entered);
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
         GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.Leaving(player));
         GameEvents.Kill.Add(id, encounter.Killed);
