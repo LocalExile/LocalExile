@@ -153,6 +153,8 @@ public static partial class Game
         if (MonsterPoisons.Prohibited(Get)) return false;
         if (Get(Stat.CannotPoisonPoisonedEnemies) != 0 && target.Poisons.Stacks(now) > 0) return false;
 
+        int stackLimit = Get(Stat.CannotPoisonEnemiesWithXPoisons);
+        if (stackLimit > 0 && target.Poisons.Stacks(now) >= stackLimit) return false;
         long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct) + elementalSkillChance + settings.PlacedChance
             + (spell
                 ? Get(Stat.SpellsChanceToPoisonOnHitPct)
@@ -190,6 +192,7 @@ public static partial class Game
         {
             AppliedByPlayer = playerOwned,
             QuadrupleChance = !spell && !settings.Secondary ? settings.WeaponQuadrupleDamageChance : 0,
+            StackLimit = stackLimit,
         };
         if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, out int appliedCount, doubleChance, random,
             ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill), player,
@@ -237,6 +240,16 @@ public static partial class Game
         // Decide whether Lethal Dose applies before inserting any poisons from this hit.
         int extra = additional > 0 && target.Stacks(now) == 0 ? additional : 0;
         extra = ActorScale.Saturate((long)extra + Math.Max(0, additionalAlways));
+        if (poisonSkill.StackLimit > 0)
+        {
+            int remaining = poisonSkill.StackLimit - target.Stacks(now);
+            if (remaining <= 0)
+            {
+                appliedDps = appliedCount = 0;
+                return false;
+            }
+            extra = Math.Min(extra, remaining - 1);
+        }
         int totalDouble = Math.Clamp(doubleChance + poisonSkill.DoubleChance, 0, 100);
         double totalDps = 0;
         int count = 0;
