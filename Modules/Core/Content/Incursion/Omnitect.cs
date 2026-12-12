@@ -17,6 +17,7 @@ static class Omnitect
     {
         public readonly uint BossId = id;
         public readonly List<uint> Adds = [];
+        public readonly OmnitectTurrets Turrets = new();
         public double Deadline;
         public int Joined;
         public bool Running;
@@ -65,8 +66,11 @@ static class Omnitect
         if (!TempleRun.IsTemple(player) || player.Paused || player.Closed || player.LeavingArea || !IsMonsterRunner(player))
             return Task.CompletedTask;
         var fight = Fights.GetValue(player.Area, Find);
-        if (fight.Finished || fight.Running || !player.Area.Monsters.TryGetValue(fight.BossId, out var boss)
-            || boss.LifePhases is not { } gate || gate.Completed != 0) return Task.CompletedTask;
+        if (!player.Area.Monsters.TryGetValue(fight.BossId, out var boss))
+            return player.Area.DormantMonsters.ContainsKey(fight.BossId) ? Task.CompletedTask : fight.Turrets.Stop(player);
+        var turrets = fight.Turrets.Tick(player, fight.BossId, boss);
+        if (!turrets.IsCompletedSuccessfully) return turrets;
+        if (fight.Finished || fight.Running || boss.LifePhases is not { } gate || gate.Completed != 0) return Task.CompletedTask;
         if (!gate.Active && !gate.Begin(boss.Life, boss.MaxLife)) return Task.CompletedTask;
         return Advance(player, fight, boss, gate);
     }
