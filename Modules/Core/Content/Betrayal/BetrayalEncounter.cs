@@ -709,6 +709,7 @@ public sealed partial class BetrayalEncounter
     /// <summary>Walk up to the MakeChoice. Only the owner's reply, never the walk, commits a choice.</summary>
     public async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
+        if (await UseSculpture(player, use, requestedAt)) return true;
         if (use.TargetId == 0 || AllOf(player).FirstOrDefault(l => l.Run.Choice == use.TargetId
             || l.Run.Cache == use.TargetId) is not { } live) return false;
         if (Owner(player) != player) return true;

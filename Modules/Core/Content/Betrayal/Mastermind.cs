@@ -266,6 +266,7 @@ public sealed partial class BetrayalEncounter
         run.Choice = 0;
         await SendWorldRecord(player, run.Member, InstanceProtocol.LifeUpdate(run.Member, 0), "0x01b1 Catarina dies");
         await MonsterKilled(player, run.Member, body, byHit: false);
+        await RevealSculpture(player);
         await MastermindTracker(player, all);
     }
 
