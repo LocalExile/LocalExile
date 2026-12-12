@@ -18,6 +18,15 @@ public sealed partial class ProjectileRuntime
         // Added to every reach: far more than any rounding in the cell arithmetic, far less than a cell.
         public const double Slack = .01;
 
+        readonly List<ProjectileActor> orderedActors = [];
+        public IReadOnlyList<ProjectileActor> Actors(IProjectileWorld world, long from, long until)
+        {
+            if (world is not IOrderedProjectileWorld ordered) return world.Actors(from, until);
+            orderedActors.Clear();
+            ordered.CollectActors(from, until, orderedActors);
+            return orderedActors;
+        }
+
         public ActorMotion[] Motion = [];
         public int Count { get; private set; }
         /// <summary>Whether <see cref="Near"/> can be asked; otherwise every actor is scanned.</summary>
@@ -65,9 +74,9 @@ public sealed partial class ProjectileRuntime
             if (reuseFlights && !sameActors) SaveActors();
             Count = actors.Count; takenAt = now; takenUntil = horizon;
             if (Motion.Length < Count) Motion = new ActorMotion[Math.Max(Count, Motion.Length * 2)];
-            bool ordered = true;
-            for (int i = 1; i < Count && ordered; i++) ordered = !Before(actors[i].Key, actors[i - 1].Key);
-            if (ordered)
+            if (ReferenceEquals(actors, orderedActors))
+                for (int i = 0; i < Count; i++) TakeActor(i, orderedActors[i]);
+            else if (InOrder(actors))
                 for (int i = 0; i < Count; i++) TakeActor(i, actors[i]);
             else
             {
@@ -90,6 +99,13 @@ public sealed partial class ProjectileRuntime
             Indexed = false;
             if (Count >= fewest) Index();
             return true;
+
+            bool InOrder(IReadOnlyList<ProjectileActor> list)
+            {
+                for (int i = 1; i < Count; i++)
+                    if (Before(list[i].Key, list[i - 1].Key)) return false;
+                return true;
+            }
 
             void TakeActor(int i, ProjectileActor actor)
             {
@@ -186,6 +202,7 @@ public sealed partial class ProjectileRuntime
         {
             Deferred.Clear();
             Pending.Clear();
+            orderedActors.Clear();
             Array.Clear(previous, 0, saved);
             saved = 0;
             TrackFlights = false;

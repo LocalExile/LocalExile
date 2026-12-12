@@ -257,7 +257,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 }
                 long horizon = Math.Min(until, (Now / TickQuanta + 1) * TickQuanta);
                 if (scheduled.TryPeek(out _, out var next)) horizon = Math.Min(horizon, next.At);
-                var actors = world.Actors(Now, horizon);
+                var actors = search.Actors(world, Now, horizon);
                 // Every projectile used to sort the same actors and evaluate their walks repeatedly.
                 // This snapshot lasts only until the next contact/scheduled callback: deaths, new actors
                 // and motion changes from a hit are read again on the very next simulation iteration.
@@ -268,9 +268,13 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 // The upper bound is inclusive: another flight may have a contact at the same instant.
                 if (first is null && Now == until) break;
                 long at = first?.At ?? horizon;
-                double seconds = (at - Now) / (double)QuantaPerSecond;
-                foreach (var p in moving) Move(p, Now, seconds);
-                Now = at;
+                // Contacts sharing a quantum still resolve one at a time, but no flight moves between them.
+                if (at != Now)
+                {
+                    double seconds = (at - Now) / (double)QuantaPerSecond;
+                    foreach (var p in moving) Move(p, Now, seconds);
+                    Now = at;
+                }
                 if (first is { } contact)
                 {
                     Resolve(contact, actors);

@@ -475,6 +475,14 @@ public sealed record ProjectileEvent(ProjectileEventKind Kind, ProjectileEntity 
     public ProjectileActorKey? HitTarget { get; init; }
 }
 
+/// <summary>An optional fast path for hosts that already enumerate actors in contact order.</summary>
+public interface IOrderedProjectileWorld : IProjectileWorld
+{
+    /// <summary>Fill the empty list with the current actors in ascending id, then generation order.
+    /// The runtime reuses the list after resolving this contact. Do not retain it.</summary>
+    void CollectActors(long from, long until, List<ProjectileActor> actors);
+}
+
 /// <summary>All methods run synchronously under the host's combat lock. Hit commits gameplay before returning.
 /// Publish records presentation intents; it must not perform network IO or delay simulation.</summary>
 public interface IProjectileWorld
