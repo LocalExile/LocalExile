@@ -1039,7 +1039,7 @@ public sealed class IncursionEncounter
 
     public void Drops(DropRoll roll)
     {
-        TempleRewards.OmnitectDrops(roll);
+        TempleRewards.Drops(roll);
         if (LiveOf(roll.Player) is not { } live || !live.Run.TakeDrop(roll.Monster.ObjectId)) return;
         roll.Quantity *= Math.Max(0, 1 + (MapModsOf(roll.Player)?.Get(Stat.MapIncursionItemQuantityPlusPct) ?? 0) / 100d);
         if (roll.Monster.Rarity == MonsterRarity.Unique

@@ -41,6 +41,9 @@ public static class MapStatMonsters
     /// and no other content adds (the Valdo modifiers'); each adds its value in packs.</summary>
     static readonly string[] PackStats =
     [
+        "incursion_map_contains_additional_packs_of_fire_monsters",
+        "incursion_map_contains_additional_packs_of_lightning_monsters",
+        "incursion_map_contains_additional_packs_of_minion_monsters",
         "map_contains_additional_reviving_packs", "map_contains_frogs", "map_contains_x_additional_sulphite_golem_packs",
         "map_contains_X_additional_untainted_packs", "map_supporter_all_influence_packs",
     ];

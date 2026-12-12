@@ -332,18 +332,32 @@ static class TempleRewards
         (Stat.MapIncursionBossChanceToDropAmuletVialPct, "BossAmulet"),
     ];
 
-    // WorldAreas assigns the Omnitect to boss_main.arm's mapboss point. Its rooms contribute Vial weights
-    // (the nine tier-three values total about 10,000). [ESTIMATE] One roll, with the balance yielding no Vial.
-    public static void OmnitectDrops(DropRoll roll)
+    public static void Drops(DropRoll roll)
     {
-        if (roll.Monster.VarietyId != Omnitect.Boss || !TempleRun.IsTemple(roll.Player)
-            || MapRunOf(roll.Player) is not { } run) return;
+        if (!TempleRun.IsTemple(roll.Player) || MapRunOf(roll.Player) is not { } run) return;
+        int level = run.Area.Level;
+        if (Omnitect.IsArchitect(roll.Monster.VarietyId))
+        {
+            if (run.Mods.Get(Stat.MapArchitectsDropsAdditionalMapCurrency) > 0
+                && run.Mods.Get(Stat.MapDisableScarabDrops) <= 0
+                && DropsFor(roll.Player).Scarab(AreaRng(roll.Player), level, run.Mods) is { } scarab)
+                roll.Made.Add(scarab.Item);
+            return;
+        }
+        if (roll.Monster.VarietyId != Omnitect.Boss) return;
         IncursionRares.Omnitect(roll, run);
+        // Apply BaseItemTypes.DropLevel to the independent world boss pool as well as the room roll.
+        const string prefix = "Metadata/Items/Currency/CurrencyIncursionVial";
+        roll.AddTransform(drops => drops.RemoveAll(d => d.Type.DropLevel > level && d.Type.Id.StartsWith(prefix, StringComparison.Ordinal)));
+
+        // [ESTIMATE] One weighted room roll (all nine tier-three weights total 9932).
+        // An ineligible Vial leaves its interval empty rather than inflating another room's odds.
         int choice = AreaRng(roll.Player).Next(Math.Max(10000, Vials.Sum(v => run.Mods.Get(v.Stat))));
         foreach (var (stat, suffix) in Vials)
             if ((choice -= run.Mods.Get(stat)) < 0)
             {
-                roll.Items.Add("Metadata/Items/Currency/CurrencyIncursionVial" + suffix);
+                if (ItemsFor(roll.Player).Find(prefix + suffix) is { Supported: true } type && type.DropLevel <= level)
+                    roll.Items.Add(type.Id);
                 return;
             }
     }

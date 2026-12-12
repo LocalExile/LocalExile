@@ -11,7 +11,11 @@ static class Omnitect
     const string Phantasm = "Metadata/Monsters/SummonedPhantasm/SummonedPhantasmIncursionExplodeBoss";
     const string Marker = "Metadata/Monsters/LeagueIncursion/VaalSaucerMovementMarker";
     const string Guard = "Metadata/Monsters/LightningGolem/LightningGolemStormcallerIncursionBoss";
+    const string Architect = "Metadata/Monsters/VaalArchitect/TempleVaalArchitect";
     const string Atziri = "Metadata/Monsters/Atziri/AtziriIncursion";
+
+    public static bool IsArchitect(string type) =>
+        type.StartsWith(Architect, StringComparison.Ordinal) && type.Length > Architect.Length && char.IsAsciiDigit(type[Architect.Length]);
 
     sealed class Fight(uint id)
     {
@@ -50,7 +54,7 @@ static class Omnitect
             || m.SourceRoom?.Room.Path.EndsWith("/drawbackA_present_3.arm", StringComparison.OrdinalIgnoreCase) == true);
         foreach (var spot in level.RoomObjects)
         {
-            if (spot.Type != Atziri && !(guards && spot.Type == Guard)) continue;
+            if (spot.Type != Atziri && !(guards && spot.Type == Guard) && !IsArchitect(spot.Type)) continue;
             string key = $"Incursion.resident.{spot.X}.{spot.Y}";
             if (Monsters.Find(spot.Type) is not { Supported: true } variety || !player.Instance.ContentState.TryAdd(key, "1")) continue;
             if (player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values).Any(m => m.Variety?.Id == spot.Type
