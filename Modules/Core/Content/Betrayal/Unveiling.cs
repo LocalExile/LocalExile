@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
@@ -146,11 +147,13 @@ static class Unveiling
         var rng = new Random(seed);
         var tags = new HashSet<string>(rolls.TagsWith(type, item.Influences));
         if (MemberTag(definition.Id) is { } member) tags.Add(member);
+        var crafts = MemberCrafts(catalog, definition);
         var others = item.Mods.Where((m, i) => i != index && m.Section == ModSection.Explicit)
             .Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
         // Mods.All in row order, so the same seed walks the same pool.
         var pool = catalog.Mods.All
             .Where(m => m.Domain == UnveiledDomain && m.GenerationType == definition.GenerationType
+                && (!crafts.TryGetValue(m.Hash, out var classes) || classes.Contains(type.ClassRow))
                 && !others.Any(o => o.Families.Intersect(m.Families).Any()))
             .Select(m => (Mod: m, Weight: m.WeightFor(tags))).Where(p => p.Weight > 0).ToList();
         var options = new List<ItemMod>();
@@ -233,6 +236,32 @@ static class Unveiling
         if (member == "abyss") member = "abyssal";
         return $"{member}_veiled_{(id.Contains("Prefix", StringComparison.Ordinal) ? "prefix" : "suffix")}";
     }
+
+    // A member tag can be the only positive weight (e.g. Vagan's "Hits can't be Evaded").
+    // Infer the missing base restriction from Jun's corresponding bench craft. Prefer the
+    // exact name to distinguish 1h/2h rolls. Gravicius's BannerEffect shares only ModType.
+    static readonly ConditionalWeakTable<ModCatalog.Mod, Dictionary<ushort, HashSet<int>>> Crafts = new();
+
+    internal static IReadOnlyDictionary<ushort, HashSet<int>> MemberCrafts(ItemCatalog catalog, ModCatalog.Mod veil) =>
+        Crafts.GetValue(veil, mod =>
+        {
+            Dictionary<ushort, HashSet<int>> classes = [];
+            if (MemberTag(mod.Id) is not { } tag || tag.StartsWith("abyssal_", StringComparison.Ordinal)
+                || tag.StartsWith("catarina_", StringComparison.Ordinal) || Program.Bench is not { } bench)
+                return classes;
+            var recipes = bench.All.Where(r => r.Mod?.Id.StartsWith("JunMaster2", StringComparison.Ordinal) == true).ToArray();
+            foreach (var option in catalog.Mods.All)
+            {
+                if (option.Domain != UnveiledDomain || option.GenerationType != mod.GenerationType
+                    || !option.SpawnWeights.Any(w => w.Tag == tag && w.Weight > 0)) continue;
+                string name = CraftName(option.Id);
+                var allowed = recipes.Where(r => CraftName(r.Mod!.Id) == name).SelectMany(r => r.Classes).ToHashSet();
+                if (allowed.Count == 0 && option.ModType.Length > 0)
+                    allowed.UnionWith(recipes.Where(r => r.Mod!.ModType == option.ModType).SelectMany(r => r.Classes));
+                if (allowed.Count > 0) classes[option.Hash] = allowed;
+            }
+            return classes;
+        });
 
     static ModCatalog.Mod Pick(List<(ModCatalog.Mod Mod, int Weight)> pool, Random rng)
     {

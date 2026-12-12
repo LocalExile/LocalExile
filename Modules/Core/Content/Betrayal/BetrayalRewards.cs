@@ -16,8 +16,10 @@ internal static class BetrayalRewards
         var veil = items.Mods.All.FirstOrDefault(m => m.Domain == VeiledOrbs.VeiledDomain
             && m.Id.StartsWith(name + "Veiled", StringComparison.Ordinal));
         if (veil == null) return null;
+        var crafts = Unveiling.MemberCrafts(items, veil);
         var bases = items.All.Where(t => t.CanHaveVeiledMods && t.DropLevel <= level && ItemDrops.Droppable(t)
-            && (!fractured || t.CanBeFractured) && !t.Unmodifiable).ToArray();
+            && (!fractured || t.CanBeFractured) && !t.Unmodifiable
+            && (crafts.Count == 0 || crafts.Values.Any(classes => classes.Contains(t.ClassRow)))).ToArray();
         if (bases.Length == 0) return null;
         for (int i = 0; i < 8; i++)
         {

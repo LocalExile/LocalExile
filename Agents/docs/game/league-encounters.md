@@ -451,6 +451,11 @@ remaining stacks and deadline. Death, departure or expiry ends the offer without
 owner's bench item. Shift-repeat (0x72) carries the source inventory at offset 15, distinguishing
 a delayed repeat from spending an orb in the player's bag.
 
+A Syndicate member's veil can be the only positive spawn tag for a modifier. The item classes
+for these drops and options are inferred from the corresponding JunMaster2 bench recipes.
+Matching the name first separates Tora's one- and two-handed rolls. Gravicius's BannerEffect
+instead matches BannerAuraEffect by ModType.
+
 CraftingSpreeType has no currency lists or link to a target. Matches to BetrayalTraitorRewards,
 durations and stack sizes are inferred. Research Haku's reference to hair and Hinekora1–3 suggest
 an in-place Lock. A tattoo targets the passive tree. Guff's Reflecting Mist requires an empty cursor
