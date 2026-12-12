@@ -24,7 +24,7 @@ static class HeistTrip
     const int LaunchX = 92 + 152, LaunchY = 92 + 289;
     // Positioned rotation turns counter-clockwise on screen (live: +45° turned the portal left), so a right turn is negative.
     const float LaunchRotation = -45 * MathF.PI / 180;
-    sealed record Launch(uint Id, int X, int Y, ushort Area, uint Seed, MapDevice.Run Run, byte Machine, StateMachineData States);
+    sealed record Launch(uint Id, int X, int Y, ushort Area, uint Seed, MapDevice.Run Run, byte Machine, StateMachineData States, GameArea World);
     static readonly ConditionalWeakTable<Player, Launch> Launches = new();
 
     static HeistContractPlan? Plan(MapDevice.Run? run)
@@ -127,7 +127,7 @@ static class HeistTrip
             await SetQuestFlags(player, [LaunchFlag], on: false);
             return false;
         }
-        Launches.AddOrUpdate(player, new Launch(id, x, y, area, seed, run, (byte)machine, open));
+        Launches.AddOrUpdate(player, new Launch(id, x, y, area, seed, run, (byte)machine, open, player.Area));
         return true;
     }
 
@@ -136,11 +136,24 @@ static class HeistTrip
     {
         if (!Launches.TryGetValue(player, out var launch)) return;
         Launches.Remove(player);
-        if (player.Closed || player.LeavingArea) return;
+        if (player.Closed || player.LeavingArea || !ReferenceEquals(launch.World, player.Area))
+        {
+            ForgetLaunch(launch, player);
+            return;
+        }
         await SetQuestFlags(player, [LaunchFlag], on: false);
         await SendWorldRecord(player, launch.Id, InstanceEntities.StateMachineUpdate(launch.Id, launch.Machine, launch.States.Set("open", 0)),
             $"0x02bc Heist mission portal 0x{launch.Id:x} closed");
         RemoveAfterDelay(player, launch.Id, 1.5, $"0x02bd remove Heist mission portal 0x{launch.Id:x}");
+    }
+
+    // The harbour outlives the trip: a portal left in its object records is created again for whoever enters next,
+    // where it stands on top of the next signing's portal and swallows its clicks.
+    static void ForgetLaunch(Launch launch, Player player)
+    {
+        if (launch.World.Objects.Has(launch.Id))
+            launch.World.Objects.RecordDirect(launch.Id, InstanceProtocol.RemoveObject(launch.Id), AreaDelta.Kind.Remove, player,
+                $"0x02bd forget Heist mission portal 0x{launch.Id:x}");
     }
 
     public static void Register(IModuleContext module)
@@ -150,7 +163,15 @@ static class HeistTrip
             && request.Area == request.Map!.Area.Hash16 && AreaTerrainPlugins.IdOf(HeistTables.HeistPluginId) is { } plugin
             ? [(plugin, plan.State())] : null);
         GameEvents.PortalBlocked.Add(id, player => Plan(MapRunOf(player)) is not null);
-        GameEvents.PlayerLeaving.Add(id, (player, _) => { Launches.Remove(player); return Task.CompletedTask; });
+        GameEvents.PlayerLeaving.Add(id, (player, _) =>
+        {
+            if (Launches.TryGetValue(player, out var launch))
+            {
+                Launches.Remove(player);
+                ForgetLaunch(launch, player);
+            }
+            return Task.CompletedTask;
+        });
         GameEvents.ObjectUse.Add(id, async (player, use, at) =>
         {
             if (!Launches.TryGetValue(player, out var launch) || launch.Id != use.TargetId) return false;
@@ -158,6 +179,7 @@ static class HeistTrip
             if (!await WorldOf(player).WalkUpTo(launch.X, launch.Y, 10, at)) return true;
             if (!Launches.TryGetValue(player, out var still) || still != launch || player.PendingTransfer is not null) return true;
             Launches.Remove(player);
+            ForgetLaunch(launch, player);
             await SetQuestFlags(player, [LaunchFlag], on: false);
             await ChangeArea(player, new PendingTransfer(launch.Area, 0, New: true, AtSpawn: true)
             {
