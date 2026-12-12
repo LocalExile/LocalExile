@@ -4383,6 +4383,14 @@ public static partial class Game
         NotifyMonsterHitCore(player, id, m, hit, damage, by, log, melee, sequence, deaths, hitCode, stun,
             critical: critical, impactArt: impactArt, knockback: knockback, skillStats: skillStats);
 
+    /// <summary>Ends a dead magic or rare monster's glow buff (MonsterRarityBuffs). The client kept drawing it on the
+    /// corpse, and the area's buffs sent it again to a player who came in later. Unique monsters have no glow buff.
+    /// Both kill paths (MonsterKilledBy, CommitProjectileKill) call it.</summary>
+    internal static void ClearCorpseRarityLook(Player player, uint id, SpawnedMonster m)
+    {
+        if (MonsterRarityBuffs.Row(m.Rarity) is ushort glow) player.Area.Buffs.ClearRow(id, glow);
+    }
+
     static async Task NotifyMonsterHitCore(Player player, uint id, SpawnedMonster m,
         MonsterHit hit, int damage, string by, bool log = true, bool melee = false, ushort sequence = 0,
         List<(uint Id, SpawnedMonster M)>? deaths = null, byte hitCode = 0, StunHit? stun = null, bool critical = false, string? impactArt = null,
@@ -5013,6 +5021,7 @@ public static partial class Game
         playerKill = CountsAsPlayerKill(player, m, playerKill || creditedByGravebind);
         // Guarantee hide_mini_life_bar and Stat.IsDead = 1 are set for every kill path (AreaStats deduplicates).
         SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
+        ClearCorpseRarityLook(player, id, m);
         if (m.HasCurses || playerKill && m.Impale.Stacks > 0 || playerKill && m.Hostile && (HitMarkedMonsters.TryGetValue(m, out _)
                 || !IndexedHitMarkAreas.TryGetValue(player.Area, out _)))
             using (ProjectileMutation(player, advance: false))
