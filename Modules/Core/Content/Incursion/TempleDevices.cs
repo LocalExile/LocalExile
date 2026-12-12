@@ -41,7 +41,9 @@ static class TempleDevices
                 items.Remove(Row, held.Id);
     }
 
-    internal static bool Owner(Player player) => string.Equals(MapRunOf(player)?.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+    internal static bool ActiveOwner(Player player) =>
+        !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && player.PendingTransfer is null
+        && TempleRun.IsTemple(player) && string.Equals(MapRunOf(player)?.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
 
     public static IEnumerable<(PlacedTileObject At, QuestObjectTypes.Info Info, string Currency)> Plan(ServerLevels.Level level)
     {
@@ -61,7 +63,7 @@ static class TempleDevices
 
     public static async Task Open(Player player, uint id, PlacedTileObject at, int reach, string currency)
     {
-        if (!Owner(player) || player.Instance.ChestOpened(at.X, at.Y) || ItemsFor(player).Find(currency) is not { } type) return;
+        if (!ActiveOwner(player) || player.Instance.ChestOpened(at.X, at.Y) || ItemsFor(player).Find(currency) is not { } type) return;
         var items = ItemsOf(player);
         var held = items.Items(Row);
         if (held.Any(i => ItemsFor(player).ByHash(i.Item.TypeHash)?.Id is not (VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt))) return;
@@ -78,9 +80,10 @@ static class TempleDevices
 
     static Func<Task>? Authorize(Player player, ItemMoves.Spot source, InventoryItem currency)
     {
-        if (source.Tab is not null || source.Row != Row || !Owner(player)
+        if (source.Tab is not null || source.Row != Row || !ActiveOwner(player)
             || !Windows.TryGetValue(player, out var window) || window.Area != player.Instance
-            || source.Id != window.Token || ItemsFor(player).ByHash(currency.Item.TypeHash)?.Id != window.Device.Currency) return null;
+            || source.Id != window.Token || currency.Id != source.Id
+            || ItemsFor(player).ByHash(currency.Item.TypeHash)?.Id != window.Device.Currency) return null;
         var at = window.Device.At;
         if (window.Area.ChestOpened(at.X, at.Y) || !player.Area.Objects.Has(window.Id)
             || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (at.X, at.Y), window.Device.Reach)) return null;

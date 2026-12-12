@@ -55,15 +55,15 @@ static class TempleSacrifice
 
     public static async Task Open(Player player, uint id, PlacedTileObject at, int reach)
     {
-        if (!TempleDevices.Owner(player) || player.Instance.ChestOpened(at.X, at.Y)) return;
+        if (!TempleDevices.ActiveOwner(player) || player.Instance.ChestOpened(at.X, at.Y)) return;
         int tier = at.Type[^1] - '0';
         Windows.AddOrUpdate(player, new(player.Instance, id, at, tier, reach));
         await Send(player, InstanceWaypoints.OpenUi(0x19, (uint)(tier - 1)), $"0x007b Altar of Sacrifice tier {tier}");
     }
 
     static Window? Active(Player player) =>
-        Windows.TryGetValue(player, out var w) && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
-        && player.Instance == w.Area && TempleDevices.Owner(player) && player.Area.Objects.Has(w.Id)
+        Windows.TryGetValue(player, out var w)
+        && player.Instance == w.Area && TempleDevices.ActiveOwner(player) && player.Area.Objects.Has(w.Id)
         && !w.Area.ChestOpened(w.At.X, w.At.Y)
         && PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (w.At.X, w.At.Y), w.Reach) ? w : null;
 
