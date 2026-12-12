@@ -575,7 +575,7 @@ public static class DeepwaterCrafting
     // ---- currency application ----
 
     /// <summary>Applies a single Allflame crafting currency to <paramref name="target"/> (or null for Changeling's Ducat).
-    /// Returns null for invalid targets or deferred niche currencies (Resonators, Veiled, Conflict/Dominance, Heist, Memory)
+    /// Returns null for invalid targets or deferred niche currencies (Resonators, Veiled, Conflict, Heist, Memory)
     /// before any Sulphur or currency is spent.</summary>
     public static Item? ApplyCraftCurrency(Player player, ItemCatalog.BaseType currencyType, Item? target,
         ItemCatalog.BaseType? targetType, Random random)

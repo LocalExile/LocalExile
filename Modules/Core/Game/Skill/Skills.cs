@@ -1502,7 +1502,7 @@ public static partial class Game
             (dex, Stat.Dexterity, snapshot?.Dexterity ?? RequirementAttribute(player, Stat.Dexterity, player.Pools.Dexterity)),
             (intel, Stat.Intelligence, snapshot?.Intelligence ?? RequirementAttribute(player, Stat.Intelligence, player.Pools.Intelligence)) })
             if (need > 0 && has < need)
-                return (targetSocket ?? GemRequirementHost(player, gem, snapshot)) is { } placement
+                return (targetSocket ?? GemRequirementHost(player, gem, snapshot, targetItemId)) is { } placement
                     && SocketedGemAttributeRequirementsIgnored(ItemsFor(player), placement.Host.Item, placement.Colour)
                     ? null : $"{name} at level {level} requires {need} {attr} (character has {has})";
         return null;

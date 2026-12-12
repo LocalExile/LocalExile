@@ -47,13 +47,19 @@ public static partial class Game
     internal static (InventoryItem Host, SocketColour Colour)? GemTargetSocket(InventoryItem? host, uint index) =>
         host is not null && index < host.Item.Sockets.Count ? (host, host.Item.Sockets[(int)index].Colour) : null;
 
-    static (InventoryItem Host, SocketColour Colour)? GemRequirementHost(Player player, Item gem, GemRequirementSnapshot? snapshot)
+    static (InventoryItem Host, SocketColour Colour)? GemRequirementHost(Player player, Item gem,
+        GemRequirementSnapshot? snapshot, uint? targetItemId = null)
     {
         var equipment = snapshot?.Equipment ?? ItemsOf(player).EquipmentSnapshot();
         foreach (var (_, host) in equipment)
+        {
+            if (targetItemId is uint target && target != host.Id) continue;
             foreach (var socket in host.Item.Sockets)
                 if (socket.Colour != SocketColour.Abyss && ReferenceEquals(socket.Gem, gem))
                     return (host, socket.Colour);
+            // The original public overload knows only the host. Only item-wide exemptions can apply.
+            if (targetItemId.HasValue) return (host, SocketColour.White);
+        }
         return null;
     }
 }
