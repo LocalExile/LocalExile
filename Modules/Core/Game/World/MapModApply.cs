@@ -9,6 +9,15 @@ public static partial class Game
     public static string? MapOwnerOf(Player player) =>
         MapRunOf(player)?.Owner is { Length: > 0 } owner ? owner : MapDevice.ForInstance(player)?.Owner;
 
+    // Grasp the Past affects the number of strands only after a piece of equipment qualifies.
+    public static byte RollMemoryStrands(Random rng, int luckyChance)
+    {
+        int strands = rng.Next(1, 4);
+        if (luckyChance > 0 && rng.Next(100) < luckyChance)
+            strands = Math.Max(strands, rng.Next(1, 4));
+        return (byte)strands;
+    }
+
     /// <summary>The map mods this connection's instance plays with: its area stats as the client got them in 0x1d
     /// (MapAreaStats: the explicit mods scaled by the atlas's map mod effect, the atlas's own stats, the fragments), so
     /// what the server applies is what the map shows; the map item's own sum when the instance has no stats.</summary>
