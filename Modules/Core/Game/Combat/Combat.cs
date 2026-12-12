@@ -973,6 +973,7 @@ public static partial class Game
                 ApplyPunishmentOnHitLocked(player, m, contactAt);
                 AlchemistChargeOnHitLocked(player, m, contactAt);
                 NonUniqueFlaskChargeOnHitLocked(player, m, playerStats, contactAt);
+                ReplicaHallowOnHitLocked(player, m, contactAt, playerStats);
                 PenanceMarkOnHitLocked(player, m, contactAt);
                 TryRestoreWardOnHitLocked(player, contactAt, playerStats);
                 if (m.Life == 0)
@@ -4403,6 +4404,7 @@ public static partial class Game
                 if (allyAt is null && m.Hostile) flaskStats ??= StatSourceValues(player);
                 NonUniqueFlaskChargeOnHitLocked(player, m, flaskStats, hitNow);
                 TryRestoreWardOnHitLocked(player, hitNow, hitStats);
+                if (allyAt is null) ReplicaHallowOnHitLocked(player, m, hitNow, hitStats);
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
             }
             PenanceMarkOnHitLocked(player, m, hitNow);

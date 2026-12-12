@@ -1021,6 +1021,21 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? skill, double now, double seconds = 6.0)
     {
         long magnitude = ClusterNotableMechanics.HallowingFlameMagnitudePct(playerStats, skill, player.Pools.BlockChance);
+        SetHallowingFlameLocked(player, m, now, seconds, magnitude, playerStats);
+    }
+
+    static void ReplicaHallowOnHitLocked(Player player, SpawnedMonster m, double now, IReadOnlyDictionary<uint, int>? stats)
+    {
+        if (player.PlayerLife == 0 || m is not { Hostile: true, Dead: false, Invulnerable: false, Life: > 0 }) return;
+        if (!player.FlaskGrounds.Consecrated) return;
+        stats ??= PlayerStatValues(player);
+        if (stats.GetValueOrDefault(Stat.InflictHallowingFlameOnHitWhileOnConsecratedGround) == 0) return;
+        InflictHallowingFlameLocked(player, m, stats, null, now);
+    }
+
+    static void SetHallowingFlameLocked(Player player, SpawnedMonster m, double now, double seconds, long magnitude,
+        IReadOnlyDictionary<uint, int> playerStats)
+    {
         double pct = 25 * Math.Max(0, 1 + magnitude / 100.0);
         if (Quantities.HasOverrides)
             pct = Quantities.OfDouble("hallowing_flame_added_fire_pct", pct, s_hallowingFlameAddedFirePctInputs, [magnitude]);
