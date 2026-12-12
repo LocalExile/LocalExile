@@ -2269,7 +2269,13 @@ public static partial class Game
                         StepWalkers(player, acceptedAt);
                     }
                     else
+                    {
                         acceptedAt = ProjectileWorldTime(player);
+                        // A blink replaces the entire walk. Resolve its last body checks first, or the
+                        // landing can be measured from a cell the walker could never enter.
+                        if (!player.Connection.LockstepClient && IsMonsterRunner(player) && player.Walk.ArrivesAt > player.WalkersSteppedTo)
+                            StepWalkers(player, acceptedAt);
+                    }
                     from = player.Walk.Position(acceptedAt);
                     if (targetObjectId is uint target)
                     {
