@@ -56,6 +56,18 @@ internal static class BetrayalRewards
         _ => null,
     };
 
+    internal const string Key = "Metadata/Items/MapFragments/CurrencyMastermindsLair";
+
+    // MapDeviceRecipes.MastermindsLair consumes a single Syndicate Medallion. The rate is server calibration.
+    public static async Task Medallion(Player player, BetrayalRun run)
+    {
+        if (ItemsFor(player).ById(Key) is not { Supported: true } type) return;
+        var cell = run.ChoiceCell ?? run.Plan.MemberCell;
+        var ground = new WorldItemObject(cell.X, cell.Y, ItemCatalog.Create(type));
+        uint id = player.Instance.Ground.Add(ground, player);
+        await SendGroundItem(player, id, ground, $"0x02bb Syndicate Medallion 0x{id:x}", justDropped: true);
+    }
+
     public static async Task Drop(Player player, BetrayalRun run, int count)
     {
         var rng = AreaRng(player);

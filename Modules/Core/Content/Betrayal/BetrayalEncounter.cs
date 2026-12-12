@@ -15,7 +15,7 @@ namespace GameServer.Modules.Betrayal;
 /// (<see cref="BetrayalRun"/>): every player in it sees and drives the same one, and it ends with the instance, not with a
 /// player leaving.
 /// </summary>
-public sealed class BetrayalEncounter
+public sealed partial class BetrayalEncounter
 {
     /// <summary>The mission starts when a living character is this close to its spot, in cells [ESTIMATE: the official capture
     /// shows the start but not where the character stood when it came].</summary>
@@ -101,7 +101,7 @@ public sealed class BetrayalEncounter
                     if (match.Value is not { } body) continue;
                     used.Add(match.Key);
                     run.Member = match.Key; run.MemberBody = body;
-                    body.LifePhases = new LifePhaseGate([KneelLifePercent]);
+                    body.LifePhases = run.Plan.MastermindStage == 2 ? MastermindGates(player) : new LifePhaseGate([KneelLifePercent]);
                     if (run.Current >= BetrayalRun.Stage.Defeated)
                     {
                         body.ScriptHeld = true; body.Aggro = false; body.BusyUntil = double.PositiveInfinity;
@@ -192,6 +192,14 @@ public sealed class BetrayalEncounter
         var layout = player.Layout;
         if (player.Instance is not { } instance || layout.Walkable is not { } walkable || lives.TryGetValue(instance, out _)) return;
         var rng = new Random(area.Seed ^ 0x4a756e21);
+        if (layout.Id == MastermindArea)
+        {
+            var fight = PlaceMastermind(area);
+            instance.ContentState["Betrayal.owner"] = MapRunOf(player)?.Owner ?? CharacterName(player);
+            lives.AddOrUpdate(instance, fight);
+            foreach (var stage in fight) Persist(player, stage);
+            return;
+        }
         if (Safehouses.Current(player) is { } raid)
         {
             var defenders = Safehouses.Place(area, raid, rng);
@@ -277,7 +285,12 @@ public sealed class BetrayalEncounter
         var all = AllOf(player);
         if (RulesetPayload(all) is { } payload && AssassinationRules is { } row)
             await Send(player, InstanceRulesets.Data(row, [payload]), $"0x02c9 JobAssassinationRules {payload}");
-        if (player.Layout.Id == "BetrayalMastermindFight") await Investigation.Progress(player, BetrayalBoard.Load(player));
+        if (player.Layout.Id == MastermindArea)
+        {
+            await Investigation.Progress(player, BetrayalBoard.Load(player));
+            if (all.Length == 2 && Owner(player) == player) await MastermindTracker(player, all);
+            return;
+        }
         if (all.Length == 0) return;
         Investigation.RegisterJun(player);
         bool complete = MissionComplete(all);
@@ -354,6 +367,11 @@ public sealed class BetrayalEncounter
         {
             var run = live.Run;
             foreach (var due in run.Step(seconds)) await Run(player, live, due);
+            if (run.Plan.MastermindStage > 0)
+            {
+                await AdvanceMastermind(player, live);
+                return;
+            }
             switch (run.Current)
             {
                 case BetrayalRun.Stage.Waiting:
@@ -633,6 +651,9 @@ public sealed class BetrayalEncounter
         var run = live.Run;
         switch (due)
         {
+            case BetrayalRun.Due.Medallion:
+                await BetrayalRewards.Medallion(Owner(player) ?? player, run);
+                break;
             case BetrayalRun.Due.RemovePortal:
                 await SendWorldRemoval(player, run.Portal, $"0x02bd entrance portal 0x{run.Portal:x}");
                 break;
@@ -685,7 +706,7 @@ public sealed class BetrayalEncounter
     {
         if (AllOf(player).FirstOrDefault(l => l.Run.Choice != 0 && l.Run.Choice == use.TargetId) is not { } live) return false;
         if (Owner(player) != player) return true;
-        if (!player.Character.LeagueQuestFlags.Contains(JunTutorialCompleteLeagueFlag) && Investigation.RegisterJun(player))
+        if (live.Run.Plan.MastermindStage == 0 && !player.Character.LeagueQuestFlags.Contains(JunTutorialCompleteLeagueFlag) && Investigation.RegisterJun(player))
         {
             await PlayerOf(player).Tell("Speak to Jun about the Investigation first.");
             return true;
@@ -713,6 +734,11 @@ public sealed class BetrayalEncounter
                 || run.Current != BetrayalRun.Stage.Defeated) return true;
             var all = AllOf(player);
             if (Owner(player) != player || !all.Contains(live) || all.Any(l => l.Run.Current < BetrayalRun.Stage.Defeated)) return true;
+            if (run.Plan.MastermindStage == 2)
+            {
+                await ExecuteMastermind(player, live, all);
+                return true;
+            }
             AdvanceBoard(player, all);
             var board = BetrayalBoard.Load(player);
             var remaining = all.Where(l => l.Run.Current == BetrayalRun.Stage.Defeated).Select(l => l.Run.Plan.Member.Row);
@@ -764,6 +790,7 @@ public sealed class BetrayalEncounter
                 int count = choice == Choice.VeiledItems ? 1 + Math.Clamp(mods?.Get(Stat.MapBetrayalItemRewardsDropXAdditionalTimes) ?? 0, 0, 10)
                     : run.Plan.Raid != null ? Math.Max(1, run.Plan.Member.Rank) : 0;
                 for (int i = 0; i < count; i++) run.After(1, BetrayalRun.Due.Reward);
+                if (run.Plan.Raid != null) run.After(1, BetrayalRun.Due.Medallion);
                 if (run.Plan.Raid != null)
                     foreach (var defender in AllOf(player).Where(l => l.Reinforcement))
                     {
@@ -861,7 +888,7 @@ public sealed class BetrayalEncounter
     public void Killed(KillContext kill)
     {
         if (AllOf(kill.Player).FirstOrDefault(l => ReferenceEquals(l.Run.MemberBody, kill.Monster)) is not { } live
-            || live.Run.MemberBody is not SpawnedMonster body) return;
+            || live.Run.Plan.MastermindStage > 0 || live.Run.MemberBody is not SpawnedMonster body) return;
         kill.Later(async () =>
         {
             await live.Gate.WaitAsync();

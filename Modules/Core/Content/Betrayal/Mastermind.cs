@@ -1,0 +1,165 @@
+using GameServer.Core.Protocol.Instance;
+using static GameServer.Modules.Betrayal.BetrayalTables;
+using Stage = GameServer.Modules.Betrayal.BetrayalRun.Stage;
+
+namespace GameServer.Modules.Betrayal;
+
+public sealed partial class BetrayalEncounter
+{
+    internal const string MastermindArea = "BetrayalMastermindFight";
+    const string VarietyRoot = "Metadata/Monsters/LeagueBetrayal/";
+    const string ArenaMiddle = VarietyRoot + "CatarinaArenaObjects/ArenaMiddle";
+    const string WaveKey = "Betrayal.Catarina.wave";
+
+    // The entrance, gauntlet and Sculpture Garden are separate walk grids joined by generated transitions.
+    // Both arena markers belong to this level. Never place the second fight in the entrance component.
+    internal static List<Live> PlaceMastermind(AreaPopulated area)
+    {
+        var layout = area.Player.Layout;
+        var result = new List<Live>();
+        for (int stage = 1; stage <= 2; stage++)
+        {
+            string marker = stage == 1 ? ArenaMiddle : ArenaMiddle + "2";
+            if (layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == marker) is not { } point
+                || Monsters.Find(VarietyRoot + "BetrayalCatarina" + stage) is not { Supported: true } variety) return [];
+            var cell = layout.Near((point.X, point.Y));
+            var member = new Member(0, "Catarina", Job.Unassigned, (ushort)variety.Row);
+            var plan = new BetrayalPlan.Plan(member, cell, 0, cell, 0, point.Rotation, [], [], []) { MastermindStage = stage };
+            result.Add(new(new(plan, area.Level)));
+            Console.WriteLine($"[betrayal] Catarina {stage} at {cell}");
+        }
+        return result;
+    }
+
+    // QuestStates 449–454. Reconstruct the tracker on re-entry without starting either fight again.
+    internal static string Milestone(BetrayalRun first, BetrayalRun second) => second.Current switch
+    {
+        >= Stage.Chosen => "Completed",
+        Stage.Defeated => "Defeated2",
+        Stage.Fight => "Seen2",
+        _ when first.Current >= Stage.Defeated => "Defeated1",
+        _ when first.Current == Stage.Fight => "Seen1",
+        _ => "Entered",
+    };
+
+    static Task MastermindTracker(Player owner, Live[] all) =>
+        SetQuestFlags(owner, ["BetrayalOwner", "JunMission-Catarina" + Milestone(all[0].Run, all[1].Run)]);
+
+    // Four waves for the four boss target markers. Thresholds and wave composition are server tuning.
+    internal static LifePhaseGate MastermindGates(int waves)
+    {
+        var phases = new LifePhaseGate([80, 60, 40, 20, KneelLifePercent]);
+        for (int i = 0; i < Math.Clamp(waves, 0, 4); i++) { phases.Begin(0, 100); phases.Finish(); }
+        return phases;
+    }
+
+    static LifePhaseGate MastermindGates(Player player) =>
+        MastermindGates(int.TryParse(player.Instance.ContentState.GetValueOrDefault(WaveKey), out int n) ? n : 0);
+
+    async Task AdvanceMastermind(Player player, Live live)
+    {
+        var run = live.Run;
+        if (run.Current >= Stage.Defeated) return;
+        bool last = run.Plan.MastermindStage == 2;
+        var all = AllOf(player);
+        if (run.Current == Stage.Waiting)
+        {
+            var cell = run.Plan.MemberCell;
+            if (last && all[0].Run.Current != Stage.Done || !Clients(player).Any(c => CanStart(c, run.Plan, AreaTime(player)))
+                || Monsters.Find(run.Plan.Member.Variety) is not { Supported: true } variety) return;
+            uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, cell.X, cell.Y,
+                rotation: (float)run.Plan.MemberRotation, owned: (_, m) =>
+                {
+                    m.LifePhases = last ? MastermindGates(0) : new LifePhaseGate([KneelLifePercent]);
+                    m.NoRewards = !last;
+                });
+            if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var spawned)) return;
+            run.Member = id;
+            run.MemberBody = spawned;
+            run.Advance(Stage.Waiting);
+            if (last) await SetMonsterStateAsync(player, id, spawned, "engage", 1);
+            if (Owner(player) is { } owner) await MastermindTracker(owner, all);
+            return;
+        }
+        if (run.MemberBody is not SpawnedMonster body || body.LifePhases is not { } phases) return;
+        using (ProjectileMutation(player))
+            if (!body.Dead && !phases.Begin(body.Life, body.MaxLife)) return;
+        if (last && !body.Dead && phases.NextPercent > KneelLifePercent)
+        {
+            int wave = phases.Completed;
+            try
+            {
+                var point = player.Layout.Level?.RoomObjects.Where(o => o.Type == "Metadata/MiscellaneousObjects/BossTargetMarkerSerialized")
+                    .ElementAtOrDefault(wave);
+                var centre = point == null ? run.Plan.MemberCell : (X: point.X, Y: point.Y);
+                foreach (var (kind, offset) in new[] { ("BetrayalNecromancerCatarina", -5), ("BetrayalOssuaryWitchCatarina", 5),
+                             ("BetrayalCatarinaHalfSkeleton", 0) })
+                    if (Monsters.Find(VarietyRoot + kind) is { Supported: true } add)
+                    {
+                        var at = player.Layout.Near((centre.X + offset, centre.Y));
+                        await SpawnMonster(player, add, run.Level, MonsterRarity.Normal, at.X, at.Y);
+                    }
+            }
+            finally
+            {
+                using (ProjectileMutation(player)) phases.Finish();
+                player.Instance.ContentState[WaveKey] = phases.Completed.ToString();
+            }
+            return;
+        }
+        if (!run.Advance(Stage.Fight)) return;
+        if (!last)
+        {
+            await SetMonsterStateAsync(player, run.Member, body, "finished", 1);
+            run.Advance(Stage.Defeated);
+            await Leave(player, live);
+        }
+        else if (body.Dead)
+        {
+            run.Advance(Stage.Defeated);
+            run.Advance(Stage.Chosen);
+        }
+        else
+        {
+            var cell = body.Walk.Position(AreaTime(player));
+            body.ScriptHeld = true;
+            body.Aggro = false;
+            body.ActionGeneration++;
+            body.Walk.StopAt(AreaTime(player));
+            body.TemporaryAllyUntil = double.PositiveInfinity;
+            run.ChoiceCell = cell;
+            run.Choice = player.Instance.World.TakeObjectId();
+            byte[] choice = BetrayalWire.Create(run.Choice, BetrayalWire.ChoiceType,
+                BetrayalWire.ChoiceBody(cell, run.Plan.MemberRotation, run.Member, run.Plan.Member.Row));
+            await SendWorldCreate(player, run.Choice, () => choice, $"0x02bb Execute Catarina at {cell}", awaitBirth: false);
+        }
+        if (Owner(player) is { } tracker) await MastermindTracker(tracker, all);
+    }
+
+    // Death goes through normal monster kill handling, including the Catarina2 boss pool, only once.
+    static async Task ExecuteMastermind(Player player, Live live, Live[] all)
+    {
+        var run = live.Run;
+        if (run.MemberBody is not SpawnedMonster body) return;
+        using (ProjectileMutation(player))
+        {
+            if (body.Dead || !player.Area.Monsters.TryGetValue(run.Member, out var current) || current != body
+                || !run.Advance(Stage.Defeated)) return;
+            body.TemporaryAllyUntil = 0;
+            body.ScriptHeld = false;
+            body.LifePhases = null;
+            CaptureLethalStateLocked(player, body);
+            body.Life = 0;
+            body.Dead = true;
+            body.ActionGeneration++;
+            CleanupDeadMonsterLocked(player.Area, run.Member, body);
+            CollectVaalSoulAtDeathLocked(player, body);
+            run.Advance(Stage.Chosen);
+        }
+        await SendWorldRemoval(player, run.Choice, "0x02bd Catarina executed");
+        run.Choice = 0;
+        await SendWorldRecord(player, run.Member, InstanceProtocol.LifeUpdate(run.Member, 0), "0x01b1 Catarina dies");
+        await MonsterKilled(player, run.Member, body, byHit: false);
+        await MastermindTracker(player, all);
+    }
+}

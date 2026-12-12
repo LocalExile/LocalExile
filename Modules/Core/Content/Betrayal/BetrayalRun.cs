@@ -13,7 +13,7 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     public enum Stage { Waiting, Fight, Defeated, Chosen, Done }
 
     /// <summary>What a timer does when it is due.</summary>
-    public enum Due { RemovePortal, RemoveSpawners, Shackles, Interrogate, Leave, Reward }
+    public enum Due { RemovePortal, RemoveSpawners, Shackles, Interrogate, Leave, Reward, Medallion }
 
     /// <summary>One frame at 30 a second.</summary>
     public const double FrameSeconds = 1.0 / 30;

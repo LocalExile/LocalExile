@@ -48,6 +48,7 @@ public static class BetrayalPlan
         IReadOnlyList<(int Tier, (int X, int Y) Cell)> Spawners)
     {
         public Job Job => Member.Job;
+        public int MastermindStage { get; init; }
         [JsonInclude] internal Safehouses.Raid? Raid { get; init; }
         public (int X, int Y)? ActivationCell { get; init; }
         /// <summary>Where the member comes out: the first cart, or the spot.</summary>
