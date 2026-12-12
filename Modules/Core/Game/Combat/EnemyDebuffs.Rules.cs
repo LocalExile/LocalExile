@@ -121,6 +121,7 @@ public static partial class Game
     public static void ForgetSourceValues(Player player)
     {
         if (DebuffStepsOf.TryGetValue(player, out var steps)) steps.ClearNearbyChills();
+        MaddeningPresenceOf.Remove(player);
         ForgetAscendancyBuffs(player);
         if (player.FlaskGrounds.Any) WakeAlliesForGrounds(player);
         double now = AreaTime(player);
@@ -626,7 +627,7 @@ public static partial class Game
         uint[] CursedCorpses, bool MarkBlind, IReadOnlyDictionary<ushort, double>? Impurities,
         IReadOnlyDictionary<uint, int>? ChillStats, int ChillRadius, IReadOnlyDictionary<uint, int>? FlaskShockStats,
         (int Fire, int Cold, int Lightning) NearbyExposures,
-        int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, bool TrackPresence,
+        int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, bool TrackPresence, bool Maddening,
         int TyrantResistance, int MineTaken, int MineDealt, uint[] SabotageMines, int Hash);
 
     static EnemyDebuffScope PrepareEnemyDebuffs(Player player, double now, IReadOnlyList<PassiveBuffAuras.Aura> current,
@@ -846,7 +847,7 @@ public static partial class Game
             ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, flaskCurses, curseStats,
             [.. cursedCorpses.Select(c => c.Id)], alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0,
             impurities, nearbyChill ? playerStats : null, chillRadius, nearbyFlaskShock ? playerStats : null, nearbyExposures,
-            totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, tyrantResistance, mineTaken, mineDealt, mines,
+            totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, maddening, tyrantResistance, mineTaken, mineDealt, mines,
             hash.ToHashCode());
     }
 
@@ -1150,7 +1151,8 @@ public static partial class Game
         ushort? prideBuff = living && scope.PrideBuff.HasValue && In(AuraCatalog.PrideBuffRow) ? scope.PrideBuff : null;
         int flesh = living && scope.FleshPhysical > 0 && In(FleshZone) ? scope.FleshPhysical : 0;
         StepPhysicalEnemyAuras(m, player, now, prideBuff, scope.PrideValues, flesh, scope.FleshRadius);
-        double wake = StepMalignantMadnessLocked(player, m, scope.Curses, now, living, living && MaddeningPresenceActive(player, now) && In(MaddeningPresenceZone));
+        double wake = StepMalignantMadnessLocked(player, m, scope.Curses, now, living,
+            living && scope.Maddening && In(MaddeningPresenceZone));
         // Doryani's Prototype: the monsters in its zone keep his lightning resistance until they leave it, he dies or
         // takes the chest off (a hash change re-steps everyone). Offset keeps 0% distinct from SetSourceValue's removal.
         m.SetSourceValue(player.Id, LightningResistEqualsYours,

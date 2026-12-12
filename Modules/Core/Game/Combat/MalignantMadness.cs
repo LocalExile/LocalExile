@@ -9,14 +9,20 @@ public static partial class Game
     {
         if (victim.Rarity is not (GameServer.Core.Protocol.Instance.MonsterRarity.Rare or GameServer.Core.Protocol.Instance.MonsterRarity.Unique) || player.PlayerLife == 0) return;
         int durationMs = PlayerStatValues(player).GetValueOrDefault(Stat.GainDebilitatingPresenceMsOnKillVsRareOrUniqueEnemy);
-        if (durationMs > 0)
-            MaddeningPresenceOf.AddOrUpdate(player, new(player.Area, now + durationMs / 1000d));
+        if (durationMs <= 0) return;
+        MaddeningPresenceOf.AddOrUpdate(player, new(player.Area, now + durationMs / 1000d));
+        PresentNearby(player);
     }
 
     static bool MaddeningPresenceActive(Player player, double now)
     {
         if (!MaddeningPresenceOf.TryGetValue(player, out var presence)) return false;
-        if (player.PlayerLife > 0 && ReferenceEquals(player.Area, presence.Area) && now < presence.Until) return true;
+        if (player.PlayerLife > 0 && ReferenceEquals(player.Area, presence.Area) && now < presence.Until)
+        {
+            // A stationary pack may have no more zone changes. Re-arm after any earlier presentation or refresh.
+            PresentIn(player, presence.Until - now);
+            return true;
+        }
         MaddeningPresenceOf.Remove(player);
         return false;
     }
