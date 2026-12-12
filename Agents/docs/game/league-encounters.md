@@ -374,11 +374,25 @@ the 14 slots. The character's first board imports
 The 3.29.3d choice text at `0x1424b7550` uses the partner's division for Befriend and Steal Intelligence.
 Stealing uses the partner's rank without a leader bonus. Free Prisoners pays the remaining turns to
 each division. Interrogation lasts three subsequent encounters. A fourth prisoner displaces the oldest.
+Only a term that existed when an encounter was created can earn its turn. The revision distinguishes
+a second interrogation of the same member from the first one.
 The initial leaders come from `BetrayalTargets`. Vacancies go to a free member of highest rank, or a
-free unassigned recruit if an empty division has full intelligence. Succession, the 40% reinforcement
+free unassigned recruit if an empty division has full intelligence. When all members are assigned,
+a non-leader can move from a division with several members. Succession, the 40% reinforcement
 base, relationship weights and choice frequencies are server estimates.
 
+The first Act 9 encounter in the Vastiri Desert or Foothills requests a fort (area stat 8609 = -1).
+Fort walls and turrets occupy room points. Siege guards use the room's interior and exterior spawn markers.
+Intervention fails when the owner dies. Research pairs the evidence and scientist markers in each room.
+A surviving scientist destroys its evidence after four damage stages. Transportation follows walkable
+ground from the three cart positions. In cramped areas without a route the carts stay put.
+The eight-second Research pulses, one surviving cache requirement, cart speed and escape distance
+are estimates. A failed encounter leaves no choices.
+
 Members kneel instead of dying. Reward them once at that transition, sharing experience with nearby players.
+Some granted skills are child effects without standalone animations. In 3.29.3d Hillock has LeapSlam
+and no GroundSlam. Aisling's BlastRain spin has 21 mortar contacts and no SpellProjectile clip.
+The event bindings and direction of fixed-distance mortar shots are inferred from those clips.
 League quest flags 537–587 record each member and rank. Flags 588–591 record Fortification, Transportation,
 Research and Intervention respectively. The campaign tracker checks 588 (QuestStates 1129) even for a
 substitute encounter. Jun's tutorial conversation sets 592 and her vault dialogue sets 595.
@@ -410,7 +424,10 @@ distinguishes a delayed repeat from spending an orb in the player's bag.
 CraftingSpreeType has no currency lists or link to a target. Matches to BetrayalTraitorRewards,
 durations and stack sizes are inferred. Research Haku's reference to hair and Hinekora1–3 suggest
 an in-place Lock. A tattoo targets the passive tree. Guff's Reflecting Mist requires an empty cursor
-for the second copy. Cameria's jewel types lack a matching currency list, so his room awards jewels.
+for the second copy. Cameria's three series apply to basic, Abyss and Cluster Jewels. In Ruthless
+ten Research gambles use the HardMode craft rows' item classes and rarity masks. Those stations start
+with normal equipment or a magic jewel. Their Alteration, Augmentation and Regal supplies and equipment
+Transmutations are local balance choices.
 Cadiro's Research offers use the three NPCShopSets tiers. NPCTalk 3754/3764/3774 use
 BuyItemsFromInstanceLocalVendor, distinct from the Atlas dealer's RandomContentPerandus (3784).
 The raid preserves stock and price until

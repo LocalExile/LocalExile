@@ -348,11 +348,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Incursions have per-instance past rooms and portals, one architect choice per room and Time Dilation.
   A Stone of Passage opens a selected connection and removes its door. The present-day temple is pending.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
-  Jun's Investigation handles all 25 choice actions, including reserve replacements, prison releases
-  and changes to division ranks and rivalries. All four safehouses have leader
-  fights, member rewards and Ruthless variants. Jun opens raids from a hideout or a completed map mission.
+  The first Act 9 mission requests a guarded fort. Players can lose a mission to a cart escape,
+  destroyed evidence or assassination. Jun's Investigation handles all 25 choice actions, including
+  reserve replacements, prison releases and changes to division ranks and rivalries.
+  All four safehouses have leader fights, member rewards and Ruthless variants.
+  Jun opens raids from a hideout or a completed map mission.
   Research supports Cadiro deals. Rank-specific benches offer socket, card and talisman crafts.
-  Fourteen rewards use timed crafting supplies. Riker's Fortification stash lets the owner take one item.
+  Fifteen Standard and ten Ruthless rewards use timed crafting supplies.
+  Riker's Fortification stash lets the owner take one item.
   Timers and Catarina rune progress survive module reloads. Death or departure ends a started timer.
   Trapped caches cast eight kinds of spells or summon guards. Members use all 49 equipment upgrades.
   Party members share takedown experience and record ranked victories. The owner keeps Atlas upgrades and makes board choices.
