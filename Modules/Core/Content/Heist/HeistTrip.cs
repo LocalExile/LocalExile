@@ -125,6 +125,7 @@ static class HeistTrip
         var id = module.Manifest.Id;
         var travel = new HeistTravel(missions);
         travel.Register(id);
+        HeistContraband.Register(id);
         InstanceEvents.TerrainPluginStates.Add(id, request => Plan(request.Map) is { } plan
             && request.Area == request.Map!.Area.Hash16 && AreaTerrainPlugins.IdOf(HeistTables.HeistPluginId) is { } plugin
             ? [(plugin, plan.State())] : null);
