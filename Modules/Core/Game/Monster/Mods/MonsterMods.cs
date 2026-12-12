@@ -882,6 +882,7 @@ public static partial class Game
             if (MonsterLifeLeeches.TryGetValue(m, out _)) MonsterLifeLeeches.Remove(m);
             if (m.HasCurses) m.Curses.ForgetRegenerationThrough(now);
             m.Regen = 0;
+            m.Poisons.ForgetLifeRegenerationBlocks(now);
             hinder?.ForgetEnded(now);
             return;
         }
@@ -947,7 +948,9 @@ public static partial class Game
                 double AfterOwnedHits(double first, double last) => EnemyRegenWindowTime(windows, first, last, AfterRecentHit);
                 double AfterHinder(double first, double last) => hinder?.ReducedTime(first, last, AfterOwnedHits)
                     ?? AfterOwnedHits(first, last);
-                double RecoveryBetween(double first, double last)
+                double RecoveryBetween(double first, double last) =>
+                    m.Poisons.LifeRegenerationTime(first, last, RecoveryWithoutPoison);
+                double RecoveryWithoutPoison(double first, double last)
                 {
                     if (last <= first) return 0;
                     double baseElapsed = AfterHinder(first, last);
@@ -968,6 +971,7 @@ public static partial class Game
             }
         }
         hinder?.ForgetEnded(now);
+        m.Poisons.ForgetLifeRegenerationBlocks(now);
         if (windows is not null)
         {
             windows.RemoveAll(window => window.Until <= now);
