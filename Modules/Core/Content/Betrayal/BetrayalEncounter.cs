@@ -779,7 +779,8 @@ public sealed partial class BetrayalEncounter
         // The MakeChoice's own cell, stored when it was created: the member's walk was stopped at the kneel, but
         // its last position still drifts between ticks, and the choice is where it was put, not where the member is.
         var at = (cache ? run.Plan.RewardCell : run.ChoiceCell) ?? run.Plan.MemberCell;
-        if (!cache && run.Current != BetrayalRun.Stage.Defeated || !TryBeginObjectWalk(player, requestedAt, at.X, at.Y, ChoiceReach, out var walk))
+        int reach = cache ? RewardReach(run.Plan.Member, LeagueFor(player).HardMode) : ChoiceReach;
+        if (!cache && run.Current != BetrayalRun.Stage.Defeated || !TryBeginObjectWalk(player, requestedAt, at.X, at.Y, reach, out var walk))
             return true;
         var (action, now, here, _, arrive) = walk;
         if (!use.Started)
@@ -793,13 +794,13 @@ public sealed partial class BetrayalEncounter
             // Re-read under the gate: the choice may have been used or removed since the check above.
             if (use.TargetId != (cache ? run.Cache : run.Choice)) return true;
             if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0
-                || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), at, ChoiceReach)
+                || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), at, reach)
                 || !cache && run.Current != BetrayalRun.Stage.Defeated) return true;
             var all = AllOf(player);
             if (Owner(player) != player || !all.Contains(live) || all.Any(l => l.Run.Current < BetrayalRun.Stage.Defeated)) return true;
             if (cache)
             {
-                await Safehouses.OpenChest(player, run);
+                if (GameEvents.AllowsLoot(player)) await Safehouses.OpenChest(player, run);
                 return true;
             }
             if (run.Plan.MastermindStage == 2)

@@ -15,27 +15,47 @@ public sealed partial class BetrayalEncounter
     // supplies the input prompt. Its currency arrays are empty, so duration and stacks are local tuning.
     internal sealed record TimedReward(int Rank, int? Spree, string[] Currency)
     {
+        public int EssenceTier { get; init; }
         public uint Duration => (uint)(5000 + Rank * 5000);
         public byte[] Window(uint id) => Spree is int row
             ? InstanceWaypoints.OpenUi(0x24, id, (uint)row + 1, PlayerInventories.InventoryId(CraftSlot), Duration)
             : InstanceWaypoints.OpenUi(0x25, id, Duration);
     }
 
-    internal static TimedReward? TimedFor(Member member, bool ruthless)
+    internal static TimedReward? TimedFor(Member member, bool ruthless, bool supportGem = false)
     {
         if (ruthless || member.Rank is < 1 or > 3) return null;
         int rank = member.Rank;
-        TimedReward? Craft(string id, params string[] currencies) =>
-            ClientTables.TableOrEmpty("CraftingSpreeType").First("Id", id + rank) is { } row
+        TimedReward? Craft(string id, params string[] currencies)
+        {
+            string key = id switch
+            {
+                "Essences" when rank == 1 => id,
+                "GemReroll" => id + rank + (supportGem ? "Support" : "Skill"),
+                _ => id + rank,
+            };
+            return ClientTables.TableOrEmpty("CraftingSpreeType").First("Id", key) is { } row
                 ? new(rank, row.Index, currencies) : null;
+        }
         return (member.Job, member.Id) switch
         {
             (Job.Research, "Vorici") => Craft("ChanceScour", CurrencyEffects.OrbOfChance, CurrencyEffects.OrbOfScouring),
+            (Job.Research, "Korell") => Craft("Essences") is { } spree ? spree with { EssenceTier = rank + 4 } : null,
+            (Job.Research, "Elreon") => Craft("TaintedCurrency", CurrencyEffects.TaintedChaosOrb,
+                CurrencyEffects.TaintedExaltedOrb, CurrencyEffects.TaintedDivineTeardrop),
+            (Job.Research, "ItThatFled") => Craft("TaintedLinks", CurrencyEffects.TaintedChromaticOrb,
+                CurrencyEffects.TaintedJewellersOrb, CurrencyEffects.TaintedOrbOfFusing),
+            (Job.Research, "Tora") => Craft("GemReroll", "Metadata/Items/Currency/CurrencyRerollGem"),
+            // The Ancestral Artifacts reward mentions hair. Only the Lock targets an item here.
+            (Job.Research, "Haku") => Craft("Hinekora", CurrencyEffects.HinekorasLock),
+            (Job.Research, "Leo") => Craft("SuperVaal", VaalCorruption.DjinnOrb),
+            (Job.Research, "Guff") => Craft("ReflectingMist", CurrencyEffects.ReflectingMist),
             (Job.Research, "Riker") => Craft("Ancient", CurrencyEffects.AncientOrb),
             (Job.Research, "Hillock") => Craft("EldritchImplicits", "Metadata/Items/Currency/CurrencyEldritchEmber" + rank,
                 "Metadata/Items/Currency/CurrencyEldritchIchor" + rank),
             (Job.Research, "Vagan") => Craft("Fracture", CurrencyEffects.FracturingOrb),
             (Job.Research, "Aisling") => Craft("VeiledChaos", "Metadata/Items/Currency/CurrencyRerollRareVeiledChaos"),
+            (Job.Fortification, "Hillock") => Craft("InfluenceExalts", [.. InfluencedItems.ExaltedOrbs.Keys]),
             (Job.Fortification, "Aisling") => Craft("VeiledExalt", "Metadata/Items/Currency/CurrencyRerollRareVeiled"),
             // Riker's "Protecting Unique Items from Theft (Trapped Chests!)" and the Trapped Stash
             // object use the take-one interaction (ClientStrings 4438 and 4461).
@@ -43,6 +63,24 @@ public sealed partial class BetrayalEncounter
             _ => null,
         };
     }
+
+    // Only the Chance station has non-empty prompt text in CraftingSpreeType. Let the owner
+    // know which item the supplied currencies can actually modify before starting the timer.
+    internal static string? CraftInput(Member member) => (member.Job, member.Id) switch
+    {
+        (Job.Research, "Elreon") => "a corrupted rare item",
+        (Job.Research, "ItThatFled") => "a corrupted item with sockets",
+        (Job.Research, "Haku") => "a modifiable item for Hinekora's Lock",
+        (Job.Research, "Guff") => "a rare ring or amulet for Reflecting Mist",
+        (Job.Research, "Tora") => "a regular skill or support gem",
+        (Job.Research, "Riker" or "Leo") => "an eligible unique item",
+        (Job.Research, "Vagan") => "a rare item with at least four modifiers",
+        (Job.Research, "Hillock") => "a helmet, body armour, gloves or boots for Eldritch implicits",
+        (Job.Research, "Korell") => "normal or rare equipment for essence crafting",
+        (Job.Fortification, "Hillock") => "an uninfluenced rare item with room for a modifier",
+        (_, "Aisling") => "eligible rare equipment for veiled modifiers",
+        _ => null,
+    };
 
     // A temporary manager-0 view. Never insert these stacks in PlayerInventories, where
     // they could be taken, saved or spent on something other than the submitted item.
@@ -59,7 +97,7 @@ public sealed partial class BetrayalEncounter
         public uint Revision;
         public bool Active(Player player) => player.Instance == instance && Current(player) && player.PlayerLife > 0
             && player.ModuleWindow == Panel && AreaTime(player) < end && (Input != 0 || Stock.Count != 0)
-            && PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), at, ChoiceReach);
+            && PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), at, Input == 0 ? ChoiceReach : BenchReach);
 
         // A module reload discards the typed store. Keep the same offer ids, quantities, revision
         // and absolute deadline for the still-open window. A new connection has no such panel.
@@ -154,7 +192,8 @@ public sealed partial class BetrayalEncounter
         finally { active.Gate.Release(); }
     }
 
-    internal static InventoryItem[] Stock(TimedReward reward, ItemCatalog catalog, Func<uint> nextId, Func<Item?> unique)
+    internal static InventoryItem[] Stock(TimedReward reward, ItemCatalog catalog, Func<uint> nextId, Func<Item?> unique,
+        EssenceCrafting essences, Random rng)
     {
         var stock = new List<InventoryItem>();
         if (reward.Spree == null)
@@ -166,11 +205,17 @@ public sealed partial class BetrayalEncounter
         }
         else
         {
-            foreach (string id in reward.Currency)
+            // Each essence must be usable on equipment. Eight slots fill the 2×4 supply grid.
+            var currency = reward.EssenceTier == 0 ? reward.Currency
+                : essences.All.Where(e => e.Tier == reward.EssenceTier).OrderBy(_ => rng.Next()).Take(8).Select(e => e.Id).ToArray();
+            foreach (string id in currency)
             {
                 if (catalog.ById(id) is not { Supported: true } type) return [];
                 int count = id is CurrencyEffects.OrbOfChance or CurrencyEffects.OrbOfScouring ? 5 * reward.Rank : reward.Rank;
-                stock.Add(new(nextId(), (byte)stock.Count, 0, ItemCatalog.Create(type) with { StackSize = (ushort)Math.Min(type.MaxStack, count) }));
+                if (id is CurrencyEffects.ReflectingMist or CurrencyEffects.HinekorasLock || InfluencedItems.ExaltedOrbs.ContainsKey(id))
+                    count = 1;
+                stock.Add(new(nextId(), (byte)(stock.Count % 2), (byte)(stock.Count / 2),
+                    ItemCatalog.Create(type) with { StackSize = (ushort)Math.Min(type.MaxStack, count) }));
             }
         }
         return [.. stock];
@@ -185,12 +230,16 @@ public sealed partial class BetrayalEncounter
         if (run.Plan.RewardCell is not { } at) return;
         var items = ItemsOf(player);
         bool craft = reward.Spree != null;
-        var stock = Stock(reward, ItemsFor(player), items.NewItemId, () => DropsFor(player).UniqueDrop(run.Level, AreaRng(player))?.Item);
+        var rng = AreaRng(player);
+        var stock = Stock(reward, ItemsFor(player), items.NewItemId, () => DropsFor(player).UniqueDrop(run.Level, rng)?.Item,
+            EssencesFor(player), rng);
         if (stock.Length == 0) return;
         uint input = 0;
         if (craft)
         {
-            if (items.Items(CraftSlot) is not [var slot] || Roll(player, slot.Item, stock[0].Item, new Random(0)) == null)
+            if (items.Items(CraftSlot) is not [var slot]
+                || run.Plan.Member.Id == "Vorici" && slot.Item.Rarity != ItemRarity.Normal
+                || !stock.Any(orb => Roll(player, slot.Item, orb.Item, new Random(0), out _) != null))
             {
                 await PlayerOf(player).Tell("Place an eligible item without socketed gems in the bench first.");
                 return;
@@ -218,12 +267,23 @@ public sealed partial class BetrayalEncounter
         if (!craft) await Safehouses.Trap(player, run, id);
     }
 
-    static Item? Roll(Player player, Item item, Item orb, Random rng)
+    static Item? Roll(Player player, Item item, Item orb, Random rng, out Item? reflected)
     {
+        reflected = null;
         if (item.MercenaryLocked || item.Foreseeing || item.SkinTransferSource != null || item.StackSize != 1
             || !item.Identified || item.Sockets.Any(s => s.Gem != null)
             || RefusedByState(player, orb, item) != null || GameEvents.FirstCurrencyRefusal(player, item, orb.TypeHash) != null)
             return null;
+        string? currency = ItemsFor(player).ByHash(orb.TypeHash)?.Id;
+        if (currency == CurrencyEffects.HinekorasLock) return RollsFor(player).ApplyLock(item, rng);
+        if (currency == CurrencyEffects.ReflectingMist)
+        {
+            var rolls = RollsFor(player);
+            if (rolls.ReflectRefusal(item) != null || ItemsOf(player).Items(PlayerInventories.Cursor).Count != 0) return null;
+            var pair = rolls.Reflect(item, rng);
+            reflected = pair.Copy;
+            return pair.Kept;
+        }
         var result = CurrencyResult(player, item, orb.TypeHash, rng);
         return result == null || ReferenceEquals(result, VaalCorruption.Destroyed) || !Item.CanSerialize(result.Components) ? null : result;
     }
@@ -241,8 +301,18 @@ public sealed partial class BetrayalEncounter
             int index = active.Stock.FindIndex(i => repeat != null ? i.Item.TypeHash == repeat : i.Id == use.ItemId);
             if (index < 0 || items.Items(CraftSlot) is not [var slot] || slot.Id != active.Input) return true;
             var orb = active.Stock[index];
-            if (Roll(player, slot.Item, orb.Item, AreaRng(player)) is not { } result
-                || items.Change(CraftSlot, slot.Id, _ => result) is not { } changed) return true;
+            if (Roll(player, slot.Item, orb.Item, AreaRng(player), out var reflected) is not { } result) return true;
+            const byte cursor = PlayerInventories.Cursor;
+            InventoryItem? copy = null;
+            var changed = Saves.Atomically(() =>
+            {
+                if (reflected != null && items.Items(cursor).Count != 0
+                    || items.Items(CraftSlot) is not [var currentSlot] || currentSlot != slot
+                    || items.Change(CraftSlot, slot.Id, _ => result) is not { } placed) return null;
+                if (reflected != null) copy = items.Add(cursor, 0, 0, reflected);
+                return placed;
+            });
+            if (changed == null) return true;
             InventoryItem[] update = [];
             if (orb.Item.StackSize == 1) active.Stock.RemoveAt(index);
             else
@@ -255,6 +325,9 @@ public sealed partial class BetrayalEncounter
             await Send(player, InstanceItems.InventoryChange(RewardInventory, active.Revision, [orb.Id], update),
                 "0x00bf safehouse currency spent");
             await ShowResult(player, changed);
+            if (copy != null)
+                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(cursor), items.NextRevision(cursor), [], [copy]),
+                    "0x00bf safehouse reflected copy");
             await Send(player, InstanceItems.CurrencyUseEffect(0, 0, 2, 4, orb.Item.TypeHash, use.TargetInventoryId),
                 "0x0225 safehouse currency effect");
         }

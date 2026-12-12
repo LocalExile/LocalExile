@@ -10,6 +10,11 @@ public sealed partial class BetrayalEncounter
     internal const ushort CraftId = 0x0259;
     const byte CraftSlot = PlayerInventories.CraftingBench;
     const string CraftWindow = "Betrayal.craft.";
+    // The Spree and BYOI objects use Positioned.object_size 5. Steal uses 3 like MakeChoice.
+    const int BenchReach = 5;
+
+    static int RewardReach(BetrayalTables.Member member, bool ruthless) =>
+        TimedFor(member, ruthless)?.Spree != null || CraftFor(member, ruthless) != null ? BenchReach : ChoiceReach;
 
     internal sealed record Recipe(int Row, string Action, int Rolls, string? Kind);
 
@@ -47,7 +52,9 @@ public sealed partial class BetrayalEncounter
         }
         bool ruthless = LeagueFor(player).HardMode;
         var craft = CraftFor(run.Plan.Member, ruthless);
-        var timed = TimedFor(run.Plan.Member, ruthless);
+        bool supportGem = run.Plan.Member.Id == "Tora" && ItemsOf(player).Items(CraftSlot) is [var slot]
+            && ItemsFor(player).ByHash(slot.Item.TypeHash) is { } type && ItemsFor(player).Gem(type)?.IsSupport == true;
+        var timed = TimedFor(run.Plan.Member, ruthless, supportGem);
         if (craft == null && timed == null) return false;
         player.BenchOpen = false;
         player.ModuleWindow = CraftWindow + run.Cache;
@@ -56,6 +63,8 @@ public sealed partial class BetrayalEncounter
         await RefreshBenchBalance(player, clear: true);
         if (timed != null)
         {
+            if (timed.Spree != null && CraftInput(run.Plan.Member) is { } input)
+                await PlayerOf(player).Tell($"Place {input} in the crafting window.");
             await Send(player, timed.Window(run.Cache), $"0x007b timed {run.Plan.Member.Id} reward 0x{run.Cache:x}");
             return true;
         }
@@ -66,7 +75,8 @@ public sealed partial class BetrayalEncounter
 
     internal static Item? Craft(ItemCatalog items, ItemDrops drops, Item item, Recipe craft, int level, Random rng)
     {
-        if (item.Mirrored || item.Corrupted || item.Vestigial || item.StackSize != 1 || item.SkinTransferSource != null
+        if (item.Mirrored || item.Corrupted || item.Vestigial || item.Foreseeing || item.MercenaryLocked
+            || item.StackSize != 1 || item.SkinTransferSource != null
             || items.ByHash(item.TypeHash) is not { Unmodifiable: false } type) return null;
         if (craft.Action == "card")
             return type.Class == "DivinationCard" ? drops.Card(rng, level)?.Item : null;
@@ -122,7 +132,8 @@ public sealed partial class BetrayalEncounter
             var run = live.Run;
             if (run.Cache != id || run.Plan.Raid == null || !AllOf(player).Contains(live) || Owner(player) != player
                 || player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.ModuleWindow != CraftWindow + id
-                || run.Plan.RewardCell is not { } at || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), at, ChoiceReach)
+                || run.Plan.RewardCell is not { } at || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), at,
+                    RewardReach(run.Plan.Member, LeagueFor(player).HardMode))
                 || !GameEvents.AllowsLoot(player)) return true;
             bool ruthless = LeagueFor(player).HardMode;
             if (TimedFor(run.Plan.Member, ruthless) is { } reward)
