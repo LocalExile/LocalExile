@@ -189,6 +189,10 @@ public sealed class CosmeticEffects(string folder = "data")
     {
         public uint Hash32 { get; init; }
 
+        /// <summary>When the finisher is done with the corpse and it goes (seconds after the kill), 0 when the effect
+        /// leaves it lying: see <see cref="CorpseSecondsOf"/>.</summary>
+        public double CorpseSeconds { get; init; }
+
         /// <summary>Whether a kill of this rarity plays it; <paramref name="roll"/> is 0 to 99.</summary>
         public bool Fires(MonsterRarity rarity, int roll)
         {
@@ -322,11 +326,67 @@ public sealed class CosmeticEffects(string folder = "data")
         return (effects, slots);
     }
 
+    /// <summary>How long a finisher's corpse lies when its effect names no time of its own.</summary>
+    public const double DefaultCorpseSeconds = 2.5;
+
+    /// <summary>When a finisher is done with the corpse. A corpse script that drags, chomps or burns the body down
+    /// (<c>Delay( t, { AddEffectPack( "….epk", d ); } )</c>) ends it at t + d (d 1.5 s when unnamed); a corpse sink
+    /// variation (<c>CorpseSinkVariations.__col6</c>, ms) at its own time; any other after
+    /// <see cref="DefaultCorpseSeconds"/>. The official client plays those packs on the corpse itself; this server
+    /// only takes the corpse away when they would have finished.</summary>
+    public static double CorpseSecondsOf(ClientRow objectEffect, IReadOnlyList<ClientRow> sinks, IReadOnlyList<ClientRow>? packs = null) =>
+        Math.Max(ScriptOrSinkSeconds(objectEffect, sinks), PackEventSeconds(objectEffect, packs));
+
+    // An effect pack's own timeline: the client files hold no .epk, but a pack's sounds sit beside it in
+    // <pack>_audio.ao (Abyssal Soulshatter's finisher.epk → finisher_audio.ao, whose Explosion is at 3.08 s). The corpse
+    // stays until its last event plus a pack's usual 1.5 s, so the body the pack is drawn on is still there for it.
+    static double PackEventSeconds(ClientRow objectEffect, IReadOnlyList<ClientRow>? packs)
+    {
+        if (packs is null || !File.Exists(GameServer.Data.Ggpk.GamePack.DefaultFile)) return 0;
+        double best = 0;
+        foreach (int p in objectEffect.Ints("EffectPack"))
+        {
+            if (p < 0 || p >= packs.Count || packs[p].TextOrNull("EPKFile") is not { } epk
+                || !epk.EndsWith(".epk", StringComparison.OrdinalIgnoreCase)) continue;
+            string audio = (epk[..^4] + "_audio.ao").ToLowerInvariant();
+            byte[]? bytes;
+            try { bytes = GameServer.Data.Ggpk.GamePack.Default.TryRead(audio); }
+            catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException) { continue; }
+            if (bytes is null) continue;
+            string text = bytes is [0xff, 0xfe, ..] ? System.Text.Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2)
+                : System.Text.Encoding.UTF8.GetString(bytes);
+            foreach (System.Text.RegularExpressions.Match t in System.Text.RegularExpressions.Regex.Matches(text, "\"time\"\\s*:\\s*([0-9.]+)"))
+                if (double.TryParse(t.Groups[1].Value, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out double at) && at > 0)
+                    best = Math.Max(best, at + 1.5);
+        }
+        return best;
+    }
+
+    static double ScriptOrSinkSeconds(ClientRow objectEffect, IReadOnlyList<ClientRow> sinks)
+    {
+        string script = (objectEffect.TextOrNull("Script1") ?? "") + "\n" + (objectEffect.TextOrNull("Script2") ?? "");
+        double best = 0;
+        foreach (System.Text.RegularExpressions.Match delay in System.Text.RegularExpressions.Regex.Matches(script,
+            @"Delay\(\s*([0-9.]+)\s*,\s*\{\s*(?:this\.)?AddEffectPack\(\s*""[^""]*""\s*(?:,\s*([0-9.]+))?"))
+        {
+            double at = double.Parse(delay.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            double pack = delay.Groups[2].Success
+                ? double.Parse(delay.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) : 1.5;
+            best = Math.Max(best, at + pack);
+        }
+        if (best > 0) return best;
+        if (Int(objectEffect, "CorpseSinkVariation") is int sink && sink >= 0 && sink < sinks.Count
+            && Int(sinks[sink], "__col6") is int ms and > 0) return ms / 1000.0;
+        return DefaultCorpseSeconds;
+    }
+
     /// <summary>Reads <see cref="OnKill"/> rows, caching the lookups they share.</summary>
     sealed class OnKillReader
     {
         readonly IReadOnlyList<ClientRow> _effects = Rows("MicrotransactionOnKillEffects"), _conditions = Rows("MicrotransactionOnKillConditions"),
-            _objectEffects = Rows("MicrotransactionObjectEffects"), _animated = Rows("MiscAnimated"), _objects = Rows("MiscObjects");
+            _objectEffects = Rows("MicrotransactionObjectEffects"), _animated = Rows("MiscAnimated"), _objects = Rows("MiscObjects"),
+            _sinks = Rows("CorpseSinkVariations"), _packs = Rows("MiscEffectPacks");
         Dictionary<string, string>? _typeArt;
         readonly Dictionary<int, OnKill?> _read = [];
 
@@ -366,8 +426,10 @@ public sealed class CosmeticEffects(string folder = "data")
             var rarities = condition.Ints("Rarity").Where(r => r is >= 0 and <= 3).Select(r => (MonsterRarity)r).ToList();
             if (rarities.Count == 0) return null;
             var arts = new List<string>();
+            double corpseSeconds = 0;
             if (Int(effect, "ObjectEffect2") is int o && o >= 0 && o < _objectEffects.Count)
             {
+                corpseSeconds = CorpseSecondsOf(_objectEffects[o], _sinks, _packs);
                 foreach (int a in _objectEffects[o].Ints("MiscAnimated"))
                     if (a >= 0 && a < _animated.Count && _animated[a].TextOrNull("AOFile") is { Length: > 0 } ao) arts.Add(ao);
                 foreach (int m in _objectEffects[o].Ints("MiscObject"))
@@ -375,7 +437,7 @@ public sealed class CosmeticEffects(string folder = "data")
                         && TypeArt().GetValueOrDefault(type) is { } ao) arts.Add(ao);
             }
             uint stat = Int(effect, "Stat") is int s and >= 0 ? (uint)s + 1 : 0;
-            return new OnKill(rarities, condition.Ints("__col6"), stat, arts) { Hash32 = hash32 };
+            return new OnKill(rarities, condition.Ints("__col6"), stat, arts) { Hash32 = hash32, CorpseSeconds = corpseSeconds };
         }
 
         Dictionary<string, string> TypeArt() => _typeArt ??= ObjectTypes.All()
