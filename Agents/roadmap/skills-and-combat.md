@@ -128,7 +128,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     damage on the player's hits first (then Simulacrum's "Monsters inflict Sapped" can roll). Scorch and Brittle do not
     reach the hits that read a monster's resistances or roll crits without a time: Rampage weapons, boss hazards
     (Doedre, Sirus, Kitava, arenas, Vaal Oversoul) and shrine novas.
-  - Remaining weapon-scoped fire per Strength, lightning per Intelligence and spell per-Intelligence added damage.
+  - Restrict weapon fire per Strength and lightning per Intelligence to attacks with the granting hand.
   - Monster skills beyond the first granted effect: ordinary multi-skill kits (up to 16 skills with `MinRange` and
     `CooldownGroup`), `monster-contacts` v9 clip events, `EmptyAction*` combos (`MonsterCombos`), and `.ot`
     `StateMachine` visibility/state plumbing (`MonsterStateMachine`, `object_type_state_meta`) are implemented with
