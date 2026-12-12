@@ -158,6 +158,11 @@ public sealed partial class HeistModule : IModule
     {
         LoadData();
         string id = module.Manifest.Id;
+        // The planning table's crew picker looks up the Harbour ruleset before
+        // sending 0x027f. Without its NPC list the client crashes on selection.
+        byte hubRules = checked((byte)ClientTables.Table("Rulesets").Single(r => r.Text("Id") == "HeistHubRules").Index);
+        GameEvents.EnterMessages.Add(id, p => HeistTables.IsRogueHarbour(p.Layout.Id)
+            ? [("0x001f HeistHubRules", InstanceProtocol.AddRuleset(hubRules))] : []);
         GameEvents.ItemCurrencyEffect.Add(id, HeistEnchantments.Effect);
         VendorStock.Provide(id, WhakanoStock.NpcId, WhakanoStock.Open);
         module.Lifetime.Own(new Cleanup(() =>
