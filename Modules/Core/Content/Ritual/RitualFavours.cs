@@ -717,50 +717,10 @@ public static class RitualFavours
 
             var items = ItemsOf(player);
             bool expandedAllowed = ExpandedInventoryGranted(player);
-            bool explicitExpanded = buy.DestInventoryRow == PlayerInventories.ExpandedInventory;
-            byte destRow = explicitExpanded && expandedAllowed
-                ? PlayerInventories.ExpandedInventory : PlayerInventories.MainInventory;
-            List<uint> invRemoved = [];
-            List<InventoryItem> invAdded = [];
-            byte placedRow = destRow;
-
-            bool placed = false;
-            if ((!explicitExpanded || expandedAllowed)
-                && buy.DestX >= 0 && buy.DestY >= 0 && buy.DestX <= byte.MaxValue && buy.DestY <= byte.MaxValue
-                && destRow < InstanceInventories.PlayerDefaults.Length)
-            {
-                // Explicit cell placement from dragging/clicking into inventory.
-                var slotDef = InstanceInventories.PlayerDefaults[destRow];
-                var shape = ShapeOf(offer.RealItem);
-                int w = shape?.Width ?? 1, h = shape?.Height ?? 1;
-                int tx = buy.DestX, ty = buy.DestY;
-                if (tx + w <= slotDef.Width && ty + h <= slotDef.Height && !OverlapsExisting(items.Items(destRow), tx, ty, w, h))
-                {
-                    var added = items.Add(destRow, (byte)tx, (byte)ty, offer.RealItem);
-                    invAdded.Add(added);
-                    placed = true;
-                }
-            }
-            if (!placed)
-            {
-                // Ctrl+click (-1, -1) or fallback auto-place (with stacking); ExpandedInventory is only eligible when granted.
-                byte[] tryRows = expandedAllowed
-                    ? (destRow == PlayerInventories.ExpandedInventory
-                        ? [PlayerInventories.ExpandedInventory, PlayerInventories.MainInventory]
-                        : [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory])
-                    : [PlayerInventories.MainInventory];
-                foreach (byte row in tryRows)
-                {
-                    if (!items.Fits(row, offer.RealItem, ShapeOf)) continue;
-                    var stacked = items.AddStacked(row, offer.RealItem, ShapeOf);
-                    invRemoved.AddRange(stacked.RemovedIds);
-                    invAdded.AddRange(stacked.AddedItems);
-                    placedRow = row;
-                    placed = true;
-                    break;
-                }
-            }
-            if (!placed)
+            var purchase = BuyOffer(player, items, offer, buy, expandedAllowed);
+            if (purchase is null) return true; // The deferred reward has already left the account.
+            var (placedRow, change) = purchase.Value;
+            if (change is null)
             {
                 await Send(player, InstanceItems.InventoryFull(), "0x0117 Ritual buy inventory full");
                 return true;
@@ -768,15 +728,7 @@ public static class RitualFavours
 
             state.Tribute -= offer.BuyCost;
             offer.Purchased = true;
-            if (offer.DeferredKey is Guid dkey)
-            {
-                var deferred = LoadDeferred(player);
-                if (deferred.RemoveAll(d => d.Key == dkey) > 0)
-                {
-                    SaveDeferred(player, deferred);
-                    await SyncSavedRewardsInventory(player);
-                }
-            }
+            if (offer.DeferredKey.HasValue) await SyncSavedRewardsInventory(player);
 
             // Retail purchase sequence: PlaySoundEffect(0, 249 = RitualPurchase in 3.29 client.db), 0x0167 Tribute
             // (case 0x6e updates RitualRewardWindow tribute in-place without resending full 0x0166), 0x00bf player inv add, 0x00bf shop remove.
@@ -789,7 +741,7 @@ public static class RitualFavours
             PruneShopSentTo(state, peers);
             await Send(player, tributeMsg.ToArray(), $"0x0167 Ritual tribute {state.Tribute}");
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(placedRow),
-                items.NextRevision(placedRow), invRemoved, invAdded),
+                items.NextRevision(placedRow), change.RemovedIds, change.AddedItems),
                 $"0x00bf Ritual bought item 0x{offer.ItemId:x} for {offer.BuyCost} tribute -> row {placedRow}");
             foreach (var peer in peers)
             {
@@ -802,6 +754,46 @@ public static class RitualFavours
         finally { state.Gate.Release(); }
         return true;
     }
+
+    // The character receives the item and the account loses the deferred entry in one save. Tribute,
+    // the in-memory offer and the client's inventory are updated only after that transaction commits.
+    static (byte Row, PlayerInventories.Stacking? Change)? BuyOffer(Player player, PlayerInventories items,
+        Offer offer, RitualWire.BuyFavour buy, bool expandedAllowed) =>
+        Saves.Atomically<(byte, PlayerInventories.Stacking?)?>(() =>
+        {
+            List<DeferredEntry>? deferred = null;
+            if (offer.DeferredKey is Guid key)
+            {
+                deferred = LoadDeferred(player);
+                if (deferred.RemoveAll(d => d.Key == key) == 0) return null;
+            }
+
+            bool expanded = buy.DestInventoryRow == PlayerInventories.ExpandedInventory;
+            byte row = expanded && expandedAllowed ? PlayerInventories.ExpandedInventory : PlayerInventories.MainInventory;
+            PlayerInventories.Stacking? change = null;
+            if ((!expanded || expandedAllowed) && buy.DestX is >= 0 and <= byte.MaxValue && buy.DestY is >= 0 and <= byte.MaxValue
+                && ShapeOf(offer.RealItem) is { } shape)
+            {
+                var grid = InstanceInventories.PlayerDefaults[row];
+                int x = buy.DestX, y = buy.DestY;
+                if (x + shape.Width <= grid.Width && y + shape.Height <= grid.Height
+                    && !OverlapsExisting(items.Items(row), x, y, shape.Width, shape.Height))
+                    change = new([], [items.Add(row, (byte)x, (byte)y, offer.RealItem)], 0);
+            }
+            if (change is null)
+            {
+                if (!items.Fits(row, offer.RealItem, ShapeOf))
+                {
+                    if (!expandedAllowed) return (row, null);
+                    row = expanded ? PlayerInventories.MainInventory : PlayerInventories.ExpandedInventory;
+                    if (!items.Fits(row, offer.RealItem, ShapeOf)) return (row, null);
+                }
+                change = items.AddStacked(row, offer.RealItem, ShapeOf);
+                if (change.Left != 0) throw new InvalidOperationException("Ritual favour no longer fits");
+            }
+            if (deferred is not null) SaveDeferred(player, deferred);
+            return (row, change);
+        });
 
     /// <summary>C→S 0x0284: player deferred a revealed Ritual favour item (15% fee, 10% future discount, persisted in AccountData).</summary>
     public static async Task<bool> HandleDefer(Player player, byte[] message, RitualEncounter encounter)
