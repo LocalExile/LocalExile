@@ -35,7 +35,7 @@ $manifest = @(
        Args = @('scripts/re/ot_components.py', '--items', '--json', 'data/item-types.json'); Version = 2; Needs = @('tables')
        UsedBy = 'items: starting items, /item, drops, affix rolls (tags), quest items'' Quest flags' }
     @{ Name = 'delve-paths'; Outputs = @('data\delve-paths.json'); Runner = 'dotnet'
-       Args = @('run', '--project', 'scripts/re/atlas', '--', 'Client', 'delve-paths'); Version = 1; Needs = @('tables')
+       Args = @('run', '--project', 'scripts/re/atlas', '--', 'Client', 'delve-paths'); Version = 2; Needs = @('tables')
        UsedBy = 'authored Delve rail nodes, endpoints and room links' }
     @{ Name = 'room-points'; Outputs = @('data\room-points.json'); Runner = 'dotnet'
        Args = @('run', '--project', 'scripts/re/atlas', '--', 'Client', 'room-points'); Version = 10; Needs = @('tables')
@@ -86,7 +86,7 @@ $manifest = @(
        Args = @('run', '--project', 'scripts/re/game-pack', '--', 'constants'); Version = 2; Needs = @()
        UsedBy = 'the Patch server''s root hash of the local GGPK (live.ps1 refreshes it before each client start; the HNC mask is in client.db)' }
     @{ Name = 'game-pack'; Outputs = @('data\game-files.zip'); Runner = 'dotnet'; Servers = $true
-       Args = @('run', '--project', 'scripts/re/game-pack', '--', 'pack'); Version = 8; Needs = @()
+       Args = @('run', '--project', 'scripts/re/game-pack', '--', 'pack'); Version = 9; Needs = @()
        UsedBy = 'the files of server-side level generation (ServerLevels), the Phrecia classes'' graph check (GamePack), and Hall of Grandmasters snapshots (.gm)' }
     @{ Name = 'stat-descriptions'; Outputs = @('data\stat-descriptions.txt'); Runner = 'dotnet'
        Args = @('run', '--project', 'scripts/re/game-pack', '--', 'stat-descriptions'); Version = 2; Needs = @()

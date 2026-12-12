@@ -94,7 +94,7 @@ public static class GameDataFiles
     /// entry, the version that added it): with an older one the feature runs without it, silently.</summary>
     public static readonly (string Entry, int Version, string Feature)[] Needed =
     [
-        ("game-pack", 8, "native Delve encounter rooms (4), the terrain plugins and the Deepwater rooms (5): without them, the Allflame encounter areas are not generated; MercenaryClasses (6): without it, no Mercenary camp room; BetrayalJobs and BetrayalForts (7): without them, no area with a Betrayal job (the Act 9 fort) is generated; Hall of Grandmasters .gm snapshots (8): without them, Hall of Grandmasters has no Grandmasters"),
+        ("game-pack", 9, "native Delve encounter rooms (4), the terrain plugins and the Deepwater rooms (5): without them, the Allflame encounter areas are not generated; MercenaryClasses (6): without it, no Mercenary camp room; BetrayalJobs and BetrayalForts (7): without them, no area with a Betrayal job (the Act 9 fort) is generated; Hall of Grandmasters .gm snapshots (8): without them, Hall of Grandmasters has no Grandmasters; DelveBiomes, DelveFeatures, DelveLevelScaling and SpecialRooms (9): without them, non-Mines Delve biomes, boss/chamber sub-areas and outer end-caps cannot be generated"),
         ("tables", 4, "Kirac progression, gold refresh prices and native trap identities"),
         ("vendor-stock", 2, "vendor-specific quest/class gem membership and captured layout groups"),
         ("item-types", 2, "quest items' .it Quest flags (held, picked up, handed in, used): without them quest items set no flags"),

@@ -501,6 +501,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerEntered.Add(id, global::MaoKun.Enter);
         GameEvents.ObjectUse.Add(id, global::MaoKun.Use);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::MaoKun.Area, global::MaoKun.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::TwilightTemple.Area, global::TwilightTemple.Tick));
         // Act 6-10 dedicated campaign boss encounter controllers.
         global::Act6To8Encounters.Register(module);
         global::Act9To10Encounters.Register(module);

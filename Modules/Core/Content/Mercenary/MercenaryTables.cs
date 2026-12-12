@@ -220,6 +220,9 @@ public static class MercenaryTables
         return (kind, builds[rng.Next(builds.Count)]);
     }
 
+    /// <summary>A mercenary follows only a player at most 20 levels below it.</summary>
+    public static bool UsableBy(int mercenaryLevel, int playerLevel) => mercenaryLevel <= playerLevel + 20;
+
     /// <summary>A class's weight relative to 1: the product of (100 + X)% over its spawn-chance stats in the map.</summary>
     public static double SpawnWeight(Class kind, IReadOnlyDictionary<uint, int> stats) =>
         kind.SpawnChanceStats.Aggregate(1.0, (w, key) => stats.GetValueOrDefault(key) is int x and not 0 ? w * Math.Max(0, 100 + x) / 100.0 : w);

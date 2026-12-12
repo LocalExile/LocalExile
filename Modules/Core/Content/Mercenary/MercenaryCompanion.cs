@@ -43,6 +43,8 @@ public sealed partial class MercenaryModule
         public readonly Dictionary<uint, double> BlockedTargetsUntil = [];
         /// <summary>How many attack pool skills it has used, for the every-third secondary turn.</summary>
         public int AttackPoolActions;
+        /// <summary>When its last combat voice Function was called (<see cref="CompanionSkillVoiceLocked"/>).</summary>
+        public double LastCombatVoice = double.NegativeInfinity;
         public readonly List<CompanionDelayedStrike> ActiveStrikes = [];
         public readonly List<CompanionTrap> ActiveTraps = [];
         public readonly List<CompanionGround> ActiveGrounds = [];
@@ -55,7 +57,6 @@ public sealed partial class MercenaryModule
         public double LastBlasphemySync = double.NegativeInfinity;
         public double RegenCarry;
         public bool NextOffHand;
-        public bool LastActionWasSpecial;
         public PendingCompanionAttack? PendingAttack;
         /// <summary>The element its last Wild Strike rolled: that use's conversion and follow-up.</summary>
         public DamageType? StrikeElement;
@@ -236,7 +237,8 @@ public sealed partial class MercenaryModule
         return SpawnActiveCompanionIfEligible(player, LoadRoster(player));
     }
 
-    async Task SpawnActiveCompanionIfEligible(Player player, RosterState roster, (int X, int Y)? spawnAt = null)
+    async Task SpawnActiveCompanionIfEligible(Player player, RosterState roster, (int X, int Y)? spawnAt = null,
+        KeptCompanion? resume = null)
     {
         if (IsTownOrHideout(player)) return;
         if (EffectiveInvitedKey(player, roster) is not byte key) return;
@@ -245,7 +247,8 @@ public sealed partial class MercenaryModule
         if (Monsters.Find(kind.AlliedPath) is not { Supported: true } allied) return;
         if (States(allied, MercenaryWire.HiredStates) is not { } hired) return;
 
-        await DespawnCompanion(player);
+        if (resume is null) await DespawnCompanion(player);
+        else if (resume.Key != key || resume.Seed != merc.Seed) return;
 
         var invRow = PlayerInventories.MercenaryRowForKey(key);
         var items = invRow is byte r ? ItemsOf(player).Items(r) : [];
@@ -253,26 +256,37 @@ public sealed partial class MercenaryModule
         var computed = MercenaryEquipment.ComputeStats(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent, merc.Skills);
         var builtKit = BuildCompanionKit(player, allied, merc, computed);
         var actorSkills = BuildCompanionActorSkills(player, allied, merc.Level, builtKit.ScaledKit);
-        var at = spawnAt ?? NextToPlayer(player, Math.Clamp(allied.ObjectSize - 1, 0, 127));
+        uint id;
+        SpawnedMonster monster;
+        if (resume is not null)
+        {
+            id = resume.Id;
+            if (!player.Area.Monsters.TryGetValue(id, out monster!) || !monster.IsAlliedCompanion
+                || monster.Dead || monster.Life == 0) return;
+        }
+        else
+        {
+            var at = spawnAt ?? NextToPlayer(player, Math.Clamp(allied.ObjectSize - 1, 0, 127));
 
-        string displayName = MercenaryTables.FormatName(merc.FirstNameHash32, merc.SecondNameHash32) ?? build.Name;
-        uint id = await SpawnMonster(player, allied, merc.Level, MonsterRarity.Unique, at.X, at.Y,
-            friendly: true, instanceOwned: false, scripted: true, ownedLooks: looks,
-            mods: computed.Mods, extraStats: computed.ClientStats,
-            owned: (_, _) => { },
-            ownedSkills: actorSkills,
-            ownedBaseData: self => [(MonsterObject.OwnerKey, 0, player.Id), (MonsterObject.SelfKey, 1, self)],
-            ownedMaximumLife: computed.MaxLife, ownedMaximumEnergyShield: computed.MaxEnergyShield,
-            ownedEnergyShield: computed.MaxEnergyShield,
-            shape: m => m with
-            {
-                Name = displayName,
-                Team = MercenaryWire.AlliedTeam,
-                StateMachine = hired,
-                MercenaryBuild = build.Hash16,
-                NpcFlags = 0,
-            });
-        if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var monster)) return;
+            string displayName = MercenaryTables.FormatName(merc.FirstNameHash32, merc.SecondNameHash32) ?? build.Name;
+            id = await SpawnMonster(player, allied, merc.Level, MonsterRarity.Unique, at.X, at.Y,
+                friendly: true, instanceOwned: false, scripted: true, ownedLooks: looks,
+                mods: computed.Mods, extraStats: computed.ClientStats,
+                owned: (_, _) => { },
+                ownedSkills: actorSkills,
+                ownedBaseData: self => [(MonsterObject.OwnerKey, 0, player.Id), (MonsterObject.SelfKey, 1, self)],
+                ownedMaximumLife: computed.MaxLife, ownedMaximumEnergyShield: computed.MaxEnergyShield,
+                ownedEnergyShield: computed.MaxEnergyShield,
+                shape: m => m with
+                {
+                    Name = displayName,
+                    Team = MercenaryWire.AlliedTeam,
+                    StateMachine = hired,
+                    MercenaryBuild = build.Hash16,
+                    NpcFlags = 0,
+                });
+            if (id == 0 || !player.Area.Monsters.TryGetValue(id, out monster!)) return;
+        }
 
         monster.States = hired;
         monster.Mods = computed.Mods;
@@ -302,6 +316,15 @@ public sealed partial class MercenaryModule
         foreach (var (eff, supp) in builtKit.SupportStatsByEffect) runtime.SupportStatsByEffect[eff] = supp;
         runtime.ShieldPool.SetMaximum(computed.MaxEnergyShield, refill: true);
 
+        if (resume is not null)
+        {
+            runtime.LastCombatVoice = resume.LastCombatVoice ?? double.NegativeInfinity;
+            runtime.ShieldPool.Restore(resume.Shield, runtime.LastTick);
+            runtime.LastSentEs = runtime.ShieldPool.Current;
+            foreach (var (effect, ready) in resume.Cooldowns) runtime.Cooldowns[effect] = ready;
+            foreach (var (effect, used) in resume.LastUsedAt) runtime.LastUsedAt[effect] = used;
+        }
+
         var activeHandle = new ActiveCompanion(id, monster, merc.IsPermanent)
         {
             EquippedUniqueCount = computed.EquippedUniqueCount,
@@ -320,6 +343,11 @@ public sealed partial class MercenaryModule
 
         // Ensure client gets initial Defence & Luminary stats on entity
         SetStats(player, id, computed.ClientStats);
+        if (resume is not null)
+        {
+            context.Log($"{player.Layout.Id}: resumed mercenary {build.Name} (key {key}) on 0x{id:x}");
+            return;
+        }
         await SendCompanionMinion(player, id, listed: true);
         context.Log($"{player.Layout.Id}: spawned {(merc.IsPermanent ? "permanent" : "temporary")} mercenary {build.Name} (key {key}, lvl {merc.Level}, {actorSkills.Count} skills) as 0x{id:x}");
     }
@@ -1241,6 +1269,8 @@ public sealed partial class MercenaryModule
             if (chosen is null)
             {
                 double desiredRange = DesiredCompanionRange(comp);
+                // In reach but behind a wall: walk round it to a cell near the target rather than wait where it stands.
+                if (!CompanionSeesLocked(player, here, tgt.At)) desiredRange = Math.Min(desiredRange, BlockedApproachRange);
                 int targetSize = Math.Max(0, LivingCollision.Size(tgt.Monster));
                 bool moved = ApproachCompanionTargetLocked(player, comp, here, tgt.At, desiredRange, targetSize, now);
                 if (moved)
@@ -1733,6 +1763,13 @@ public sealed partial class MercenaryModule
 
     const double BlockedTargetBackoffSeconds = 4.0;
 
+    /// <summary>[ESTIMATE] How near (cells) a Mercenary walks to a target it cannot see, to get a clear line to it.</summary>
+    const double BlockedApproachRange = 10.0;
+
+    /// <summary>Whether nothing that blocks sight (a wall, not a low obstacle) stands between the two cells.</summary>
+    static bool CompanionSeesLocked(Player player, (int X, int Y) from, (int X, int Y) to) =>
+        player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(from, to, sight, 1);
+
     /// <summary>Retail: an allied Mercenary is an aggressive ally. Its MonsterVarieties row gives MinAgroRange 105 and
     /// MaxAgroRange 200 (a Raised Zombie: 45 and 45), so it notices an enemy within 105 cells of itself and keeps chasing
     /// the one it fights until that enemy is 200 cells away (<see cref="Game.MonsterNoticeRange"/>,
@@ -1751,7 +1788,7 @@ public sealed partial class MercenaryModule
             var at = current.Walk.Position(now);
             // An enemy behind a wall is not kept, so one beside it takes over.
             if (Dist(here, at) <= leash && Dist(ownerAt, at) <= CompanionTeleportDistance
-                && (player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(here, at, sight, 1)))
+                && CompanionSeesLocked(player, here, at))
                 return (held, current, at);
         }
         var best = NearestCompanionTargetLocked(player, here, ownerAt, now, notice, CompanionTeleportDistance, comp.BlockedTargetsUntil);
@@ -1775,7 +1812,6 @@ public sealed partial class MercenaryModule
         Player player, (int X, int Y) here, (int X, int Y) ownerAt, double now, double reach, double ownerReach,
         Dictionary<uint, double>? blockedUntil = null)
     {
-        var sight = player.Layout.Sight;
         (uint Id, SpawnedMonster Monster, (int X, int Y) At)? bestClear = null;
         double bestClearDist = double.MaxValue;
         (uint Id, SpawnedMonster Monster, (int X, int Y) At)? bestOccluded = null;
@@ -1787,7 +1823,7 @@ public sealed partial class MercenaryModule
             var at = enemy.Walk.Position(now);
             double d = Dist(here, at);
             if (d > reach || Dist(ownerAt, at) > ownerReach) continue;
-            bool clear = sight is null || !ClientPathfinder.LineBelow(here, at, sight, 1);
+            bool clear = CompanionSeesLocked(player, here, at);
             if (clear)
             {
                 if (d < bestClearDist) { bestClearDist = d; bestClear = (id, enemy, at); }
@@ -1858,7 +1894,7 @@ public sealed partial class MercenaryModule
             int x = targetAt.X + (int)Math.Round(dx / d * back);
             int y = targetAt.Y + (int)Math.Round(dy / d * back);
             if (!player.Layout.WalkableFor(x, y, size) || player.Barrier.Contains((x, y))) continue;
-            if (player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(from, (x, y), sight, 1)) continue;
+            if (!CompanionSeesLocked(player, from, (x, y))) continue;
             bool blocked = false;
             foreach (var cell in ClientPathfinder.Line(from, (x, y)))
                 if (player.Barrier.Contains(cell)) { blocked = true; break; }
@@ -1874,6 +1910,10 @@ public sealed partial class MercenaryModule
         var catalog = SkillsFor(player);
         int targetSize = Math.Max(0, LivingCollision.Size(target));
         bool IsReady(MonsterKitSkill s) => !comp.Cooldowns.TryGetValue(s.Effect, out double readyAt) || now >= readyAt;
+        // A skill aimed at the target needs a clear line to it: in reach behind a wall, a projectile hit the wall and a
+        // strike swung at it. Without one it closes in instead (the tick's approach), or the blocked-target backoff moves
+        // it on to an enemy it can see.
+        bool sightClear = CompanionSeesLocked(player, here, targetAt);
 
         // 1. Self-buffs / Ally target buffs (Prismplate, Impenetrable Bastion, etc.) / Warcries / Guards when in combat
         var ownerAt = player.Walk.Position(now);
@@ -1902,7 +1942,7 @@ public sealed partial class MercenaryModule
         foreach (var skill in comp.Kit)
         {
             if (skill.TriggerThreshold > 0 || skill.Attack.Use is not { Shape: MonsterSkillShape.Curse }) continue;
-            if (!IsReady(skill) || distance > skill.Attack.Range + targetSize) continue;
+            if (!IsReady(skill) || !sightClear || distance > skill.Attack.Range + targetSize) continue;
             string? canonical = MercenaryTables.CanonicalCurseName(catalog.EffectId(skill.Effect));
             if (canonical is not null && TargetAlreadyCursedBy(comp, target, canonical, now)) continue;
             return (skill, null);
@@ -1912,7 +1952,8 @@ public sealed partial class MercenaryModule
         foreach (var skill in comp.Kit)
         {
             if (skill.TriggerThreshold > 0 || skill.Attack.Summon is not { } sum) continue;
-            if (!IsReady(skill) || distance > Math.Max(45, skill.Attack.Range) + targetSize) continue;
+            // Summons can also hit the selected enemy directly (Absolution, Holy Strike).
+            if (!sightClear || !IsReady(skill) || distance > Math.Max(45, skill.Attack.Range) + targetSize) continue;
             comp.SupportStatsByEffect.TryGetValue(skill.Effect, out var supp);
             int limit = Math.Max(1, sum.Limit) + Math.Max(0,
                 comp.Computed.StatValues.GetValueOrDefault(Stat.BaseNumberOfTotemsAllowed)
@@ -1941,6 +1982,7 @@ public sealed partial class MercenaryModule
         {
             if (skill.TriggerThreshold > 0 || skill.Attack.Use is not null || skill.Attack.Summon is not null) continue;
             if (!IsReady(skill)) continue;
+            if (!sightClear && !skill.Attack.AreaAtSelf) continue;
             if (distance > skill.Attack.Range + targetSize + lockstepGrace) continue;
             if (skill.MinRange > 0 && distance < skill.MinRange) continue;
 
@@ -1966,13 +2008,12 @@ public sealed partial class MercenaryModule
                 attackPool.Add(skill);
         }
 
-        // The main attack (most damage per second) leads the pool; every third pool action goes to the secondary attack
-        // used least recently, so the others still come up.
+        // The attack pool takes turns: the skill in reach used least recently goes next, so a build with two damage skills
+        // uses both alike rather than its strongest two swings in three (it read as a basic attack on repeat). The main
+        // attack (most damage per second) still decides whether it closes in.
         if (attackPool.Count > 0)
         {
             var primary = PrimaryCompanionAttack(comp);
-            var others = attackPool.Where(s => s.Effect != primary?.Effect)
-                .OrderBy(s => comp.LastUsedAt.GetValueOrDefault(s.Effect, double.NegativeInfinity)).ToList();
             bool primaryInReach = primary is not null && attackPool.Any(s => s.Effect == primary.Effect);
             // Out of reach of its main attack it closes in (or uses a special or travel skill), except on a secondary turn and
             // once its walk has ended without reaching or is backing off from a blocked chase.
@@ -1981,9 +2022,8 @@ public sealed partial class MercenaryModule
                 && !(comp.Monster.LastTarget is not null && now >= comp.Monster.Walk.ArrivesAt)
                 && now >= comp.Monster.NextChaseRetryAt;
             if (closeIn) fallbackMelee = null;
-            bestPlain = closeIn ? null : primaryInReach && (comp.AttackPoolActions % 3 != 2 || others.Count == 0)
-                ? attackPool.First(s => s.Effect == primary!.Effect)
-                : others.FirstOrDefault() ?? attackPool[0];
+            bestPlain = closeIn ? null
+                : attackPool.MinBy(s => comp.LastUsedAt.GetValueOrDefault(s.Effect, double.NegativeInfinity));
         }
 
         // 5. Travel / Gap-closer (Leap Slam, Shield Charge, Flicker Strike, Flame Dash, Frostblink) when target is at mid/far range
@@ -2000,16 +2040,15 @@ public sealed partial class MercenaryModule
             }
         }
 
-        // Alternate specials and plain skills so cooldown specials fire promptly without starving 0-cd rotation
-        if (bestSpecial is not null && (bestPlain is null || !comp.LastActionWasSpecial))
+        // A cooldown skill in reach goes as soon as it is ready: its cooldown already spaces it out, and holding it back a
+        // turn after another one kept the Mercenary on its plain attacks.
+        if (bestSpecial is not null)
             return (bestSpecial, null);
         if (bestPlain is not null)
         {
             comp.AttackPoolActions++;
             return (bestPlain, null);
         }
-        if (bestSpecial is not null)
-            return (bestSpecial, null);
         if (fallbackMelee is not null)
             return (fallbackMelee, null);
 
@@ -2023,6 +2062,7 @@ public sealed partial class MercenaryModule
         (int X, int Y)? travelLanding, double now, double actionRate)
     {
         var m = comp.Monster;
+        CompanionSkillVoiceLocked(player, comp, now);
         bool useOffHand = comp.Computed.Weapons.IsDualWielding && !skill.Attack.Spell && comp.NextOffHand;
         if (comp.Computed.Weapons.IsDualWielding && !skill.Attack.Spell)
             comp.NextOffHand = !comp.NextOffHand;
@@ -2041,7 +2081,6 @@ public sealed partial class MercenaryModule
         m.BusyUntil = now + duration;
         m.LastTarget = null;
         comp.LastUsedAt[skill.Effect] = now;
-        comp.LastActionWasSpecial = skill.CooldownSeconds > 0 && skill.Attack.Use is null;
 
         if (skill.CooldownSeconds > 0)
             comp.Cooldowns[skill.Effect] = now + skill.CooldownSeconds;
@@ -3165,6 +3204,8 @@ public sealed partial class MercenaryModule
                 foreach (uint objId in cleanupIds)
                     await SendWorldRemoval(player, objId, $"0x02bd remove dead mercenary object 0x{objId:x}");
             }
+            // Its Retreat line (merc_fleeing_dialogue): it leaves at once, so the line comes from no object.
+            await SayVoice(player, comp.Kind, comp.Build, "Retreat", "it fell");
             await Send(player, InstanceMercenaries.AreaSetDead(comp.Mercenary.Key),
                 $"0x02c9 ruleset 0xa2 sub 5 mercenary key {comp.Mercenary.Key} died");
             await SendCompanionMinion(player, comp.EntityId, listed: false);
@@ -3209,6 +3250,8 @@ public sealed partial class MercenaryModule
             foreach (uint objId in cleanupIds)
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(objId),
                     $"0x02bd remove dead mercenary object 0x{objId:x}", objId, m, RemovesObject: true));
+            if (VoicePacket(comp.Kind, comp.Build, "Retreat") is { } retreat)
+                player.Minions.OutputQueue.Add(new(retreat, "0x01c7 mercenary Retreat line (it fell)"));
             player.Minions.OutputQueue.Add(new(InstanceMercenaries.AreaSetDead(key),
                 $"0x02c9 ruleset 0xa2 sub 5 mercenary key {key} died"));
             player.Minions.OutputQueue.Add(new(

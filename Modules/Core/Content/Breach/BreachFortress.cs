@@ -1167,13 +1167,8 @@ public sealed class BreachFortress
 
     /// <summary>A wave monster: risen (no emerge), and hunting across the Fortress.</summary>
     internal static MonsterCatalog.Variety Hunter(MonsterCatalog.Variety variety) =>
-        Hunters.GetValue(variety, v => BreachEncounter.Risen(v) with
-        {
-            AggroRange = HunterAggroRange, MinAgroRange = 0,
-            // Its red minimap dot from birth (BrequelMonster.ot: on_or_create_state_minimap_icon_1 = ShowMinimapIcon), so
-            // no separate update can miss it: some wave monsters showed none (live 2026-11-30).
-            StateMachine = v.StateMachine is { } sm && sm.IndexOf("minimap_icon") >= 0 ? sm.Set("minimap_icon", 1) : v.StateMachine,
-        });
+        // Its red minimap dot from birth (BreachEncounter.Marked): some wave monsters showed none (live 2026-11-30).
+        Hunters.GetValue(variety, v => BreachEncounter.Marked(v) with { AggroRange = HunterAggroRange, MinAgroRange = 0 });
 
     async Task ActivateFortressSkill(Player player, FortressState state, FortressSkill pad)
     {
