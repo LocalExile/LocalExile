@@ -2445,7 +2445,7 @@ public static partial class Game
             summonAim = playerAt;
             // The client-drawn straight mortar and ordinary ranged attacks retain the action order's aim throughout
             // windup (141ba7c30 -> 141b6c630). Reacquiring here at release would turn a dodged shot toward the player.
-            if (a.Projectile is { Variation: > 0, Lobbed: false } || ShouldUseOrdinaryMonsterProjectileFlight(a))
+            if (RetainsMonsterProjectileAim(SkillsFor(player), a))
                 projectileAim = playerAt;
             // A storm is aimed where the player stood when the cast began; its falls scatter around that cell.
             if (a.Storm is not null) stormAim = a.AreaAtSelf ? from : playerAt;
@@ -2731,6 +2731,8 @@ public static partial class Game
             }
             return false;
         }
+        // Unresolved actions still carry native counts on the actor. Simulate their hit without inventing
+        // a second visible arrow. Resolved weapon shots took the server projectile path above.
         if (ShouldUseOrdinaryMonsterProjectileFlight(a))
         {
             var ordinary = OrdinaryMonsterProjectileInfo(player, m, a);
@@ -2789,6 +2791,10 @@ public static partial class Game
             }
         return false;
     }
+
+    internal static bool RetainsMonsterProjectileAim(SkillCatalog catalog, MonsterAttack attack) =>
+        ShouldUseOrdinaryMonsterProjectileFlight(attack) || attack.Projectile is { Lobbed: false } shot
+        && (shot.Variation > 0 || OrdinaryRangedAttack.IsWeaponShot(catalog, attack, shot));
 
     static bool ShouldUseOrdinaryMonsterProjectileFlight(MonsterAttack attack) =>
         attack.Ranged && attack.Effect != PietyArcEffect && attack.Projectile is null && attack.AreaRadius <= 0 && attack.Hits <= 1

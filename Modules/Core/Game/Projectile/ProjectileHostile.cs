@@ -25,8 +25,8 @@ public static partial class Game
     // Match the native override's absolute percentage of the shared deceleration.
     internal static double ToruulDeceleration(int value) => value > 0 ? value / 100d : 1;
 
-    /// <summary>The use for a monster's ranged attack released now: native straight mortars retain their ordered aim;
-    /// other shots target the player's current cell. A
+    /// <summary>The use for a monster's ranged attack released now: straight mortars and weapon shots keep their
+    /// ordered aim independently of which side draws them. A
     /// mortar lands there and damages the area; a straight shot flies on past it. Team 2, so only the player (and friendly
     /// actors) are in its way, never the other monsters. A monster's action releases a projectile of the client's own only
     /// with a count on its skill record (the mortar attack's release, 0x141ba7c30): a <c>monster_mortar_attack</c>
@@ -302,7 +302,7 @@ public static partial class Game
                 HitRule = new(ProjectileHitScope.Projectile),
             };
         }
-        if (nativeTargets is not null)
+        if (nativeTargets is not null || OrdinaryRangedAttack.IsWeaponShot(SkillsFor(player), a, projectile))
             profile = profile with { ContactCells = SkillsFor(player).ProjectileContactCells(projectile.Metadata) };
         bool defiledSaw = DefiledExtractorSawblade.Handles(m.Variety, a.Effect);
         if (defiledSaw) profile = DefiledExtractorSawblade.Flight(profile);
