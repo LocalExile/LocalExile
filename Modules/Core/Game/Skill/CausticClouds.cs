@@ -275,11 +275,12 @@ public static partial class Game
 
         internal void PlaceDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
             double dps, long start, int artVariation = 0, IReadOnlyDictionary<uint, int>? chillStats = null,
-            double linger = 0, KillLootSupport? loot = null, bool proxy = false, TotemState.Totem? totem = null)
+            double linger = 0, KillLootSupport? loot = null, bool proxy = false, TotemState.Totem? totem = null,
+            bool desecrated = false)
         {
             if (radius <= 0 || seconds <= 0 || dps <= 0 && chillStats is null) return;
             Visual? visual = null;
-            var kind = GroundKindOf(type switch
+            var kind = GroundKindOf(desecrated ? "Desecration" : type switch
             {
                 DamageType.Fire => "Fire",
                 DamageType.Cold => "Maelstorm",
@@ -302,7 +303,7 @@ public static partial class Game
                 }, wake: true);
             }
             AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats,
-                linger: ProjectileRuntime.Time(linger), loot: loot, proxy: proxy, totem: totem);
+                desecrated: desecrated, linger: ProjectileRuntime.Time(linger), loot: loot, proxy: proxy, totem: totem);
         }
 
         internal void AddBurningGroundSegment(ProjectileVector from, ProjectileVector to, double radius,
