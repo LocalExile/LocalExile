@@ -1,4 +1,5 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Bestiary;
@@ -28,15 +29,21 @@ public static class BestiaryCove
                 && Distance((g.Transition.GridX, g.Transition.GridY), d) > 300)
             .OrderBy(g => Distance((g.Transition.GridX, g.Transition.GridY), (self.GridX, self.GridY))).FirstOrDefault();
         if (exit.Transition is null) return false;
-        var world = WorldOf(PlayerOf(player));
         var near = player.Layout.Near((self.GridX, self.GridY));
-        if (!await world.WalkUpTo(near.X, near.Y, 13, at)) return true;
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+        if (!TryBeginObjectWalk(player, at, near.X, near.Y, 13, out var walk)) return true;
+        if (walk.Arrive > walk.Now) await AreaDelay(player, walk.Arrive - walk.Now);
+        if (!PlayerWalk.InWalkUpRange(walk.Stop, near, 13)) return true;
         var (tx, ty) = GateArrival(player.Layout, exit.Transition);
-        using (ProjectileMutation(player)) player.Walk.Teleport(tx, ty, ProjectileWorldTime(player));
+        using (ProjectileMutation(player))
+        {
+            if (!PlayerActionCurrent(player, walk.Action)) return true;
+            player.Walk.Teleport(tx, ty, ProjectileWorldTime(player));
+        }
         await SendTransitionFade(player, (tx, ty), $"Craiceann's Cove gate 0x{use.TargetId:x}");
+        if (player.Connection.WorldOutput.Closed) return true;
         if (await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, tx, ty, worldZ: InstanceProtocol.FollowTerrainZ),
-            $"0x01b7 player out of Craiceann's cave through 0x{use.TargetId:x} to ({tx}, {ty})"))
+            $"0x01b7 player out of Craiceann's cave through 0x{use.TargetId:x} to ({tx}, {ty})",
+            still: () => PlayerActionCurrent(player, walk.Action)))
             await GameEvents.RunLocalGateUsed(player);
         return true;
     }
