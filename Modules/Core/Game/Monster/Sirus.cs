@@ -50,6 +50,7 @@ static partial class Sirus
         internal int Stage => stage;
         internal int Round => body?.LifePhases?.Completed ?? 0;
         IEnumerable<Player> Present => players.Where(p => !p.Closed && !p.LeavingArea);
+        static bool Eligible(Player p) => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p);
         bool Awake(Player p, uint actor) => MonsterShown(p, actor) && !MonsterAsleep(p, actor);
         (int X, int Y) Position(double now) => body?.Walk.Position(now) ?? scene.Centre;
         (int X, int Y) ThronePosition(Player c, double now) =>
@@ -351,40 +352,19 @@ static partial class Sirus
             {
                 double when = now + 1.2 + wave;
                 float grow = 2.5f + wave * 2.2f;
-                FxAt(c, at, Art + "deathzoneshock.ao", when, 1.6, clip: 0, scale: grow);
+                FxAt(at, Art + "deathzoneshock.ao", when, 1.6, clip: 0, scale: grow);
             }
-            SendAfter(c, 1.1, async () =>
+            Schedule(now + 1.1, async live =>
             {
-                await Gate.WaitAsync();
-                try
-                {
-                    if (stopped || body is null || stage is not (5 or 6)) return;
-                    if (Present.FirstOrDefault() is not { } live) return;
-                    double stormNow = AreaTime(live);
-                    uint storm = await Actor(live, Storm, at);
-                    if (live.Area.Monsters.TryGetValue(storm, out var formed))
-                    {
-                        RegisterStorm(storm, formed, stormNow, forming: true);
-                        foreach (var p in Present.ToArray())
-                        {
-                            var pa = p.Walk.Position(stormNow);
-                            double d = Distance(pa, at);
-                            if (d > 40) continue;
-                            double a = d < .001 ? AreaRng(live).NextDouble() * Math.Tau : Math.Atan2(pa.Y - at.Y, pa.X - at.X);
-                            var to = p.Layout.Near((at.X + (int)(Math.Cos(a) * 18), at.Y + (int)(Math.Sin(a) * 18)));
-                            p.Walk.Teleport(to.X, to.Y, stormNow);
-                            await SendWorldRecord(p, p.Id, InstanceProtocol.Teleport(p.Id, to.X, to.Y), "[Sirus] storm formation shove");
-                            await Damage(p, new Hit(stormNow, formed.ActionGeneration, ++group, 6833, at, pa, 40));
-                        }
-                    }
-                    Console.WriteLine($"[Sirus] storm intermission after phase {Round + 1}, storm at {at}, throne gliding to {throneGoal}");
-                }
-                finally { Gate.Release(); }
+                if (stage is not (5 or 6)) return;
+                uint storm = await Actor(live, Storm, at);
+                if (live.Area.Monsters.TryGetValue(storm, out var formed))
+                    RegisterStorm(storm, formed, AreaTime(live), forming: true);
             });
         }
         public void Stop()
         {
-            stopped = true; CancelCombat(); ClearAllExposure();
+            stopped = true; CancelCombat(); actionEnds.Clear(); ClearAllExposure();
             foreach (var p in players)
                 foreach (var fx in visuals)
                 {

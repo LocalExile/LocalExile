@@ -20,12 +20,13 @@ static partial class Sirus
         return packet.Scale(penalty);
     }
 
+    /// <summary>`BuffDefinitions` 1449 `atlas_orion_meteor_ground` — "Desolation of the Awakener". The client
+    /// draws `GroundEffects` 159 (`meteor_ground.ao`, `loop`) from this buff, and its granted stats are the
+    /// reduced maximum fire/chaos/lightning resistance plus "cannot Recover Life".</summary>
+    const ushort MeteorGroundBuff = 1449;
+
     internal sealed partial class Fight
     {
-        /// <summary>`BuffDefinitions` 1449 `atlas_orion_meteor_ground` — "Desolation of the Awakener". The client
-        /// draws `GroundEffects` 159 (`meteor_ground.ao`, `loop`) from this buff, and its granted stats are the
-        /// reduced maximum fire/chaos/lightning resistance plus "cannot Recover Life".</summary>
-        const ushort MeteorGroundBuff = 1449;
         DamagePacket Ground(Player c, (int X, int Y) at, bool minion, double now)
         {
             var packet = DamagePacket.Empty;
@@ -37,7 +38,7 @@ static partial class Sirus
                 KitavaActTen.LineDistance(at, q.Pivot, (q.Pivot.X + (int)(Math.Cos(q.Angle + (now - q.From) * QuadSpin + i * Math.Tau / q.Arms) * 80),
                     q.Pivot.Y + (int)(Math.Sin(q.Angle + (now - q.From) * QuadSpin + i * Math.Tau / q.Arms) * 80))) < 3)))
                 packet = packet.Add(Dot(c, Uber(c) ? 10974 : 10973, minion));
-            var burn = patches.FirstOrDefault(g => Distance(at, g.At) <= g.Radius);
+            var burn = patches.FirstOrDefault(g => g.Covers(at, now));
             if (burn is not null) packet = packet.Add(Dot(c, burn.Effect, minion));
             return packet;
         }
@@ -54,9 +55,9 @@ static partial class Sirus
                 var raw = p.PlayerLife == 0 || p.Immune || Get(global::Stat.BaseCannotBeDamaged) > 0 || InGracePeriod(p)
                     ? DamagePacket.Empty
                     : PlayerDamageTaken.ShiftOverTime(Ground(p, p.Walk.Position(now), false, now), Get);
-                if (patches.Any(g => Distance(p.Walk.Position(now), g.At) <= g.Radius))
+                if (p.PlayerLife > 0 && !InGracePeriod(p) && patches.Any(g => g.Covers(p.Walk.Position(now), now)))
                     p.Area.Buffs.Set(p.Id, new(MeteorGroundBuff, p.Id, U68: Buff.Seconds(1)));
-                else p.Area.Buffs.Clear(p.Id, MeteorGroundBuff);
+                else p.Area.Buffs.Clear(p.Id, MeteorGroundBuff, p.Id);
                 var immune = PlayerImmunities(p);
                 double shieldBefore = p.EnergyShield.Current;
                 uint lifeBefore = p.PlayerLife;

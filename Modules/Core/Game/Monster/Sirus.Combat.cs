@@ -23,6 +23,8 @@ static partial class Sirus
         e.Dps = 0; e.BeamStacks = 0; e.BeamUntil = 0;
         // The beam's buff ends.
         c.Area.Buffs.ClearRow(c.Id, 1525);
+        c.Area.Buffs.Clear(c.Id, MeteorGroundBuff, c.Id);
+        e.NextBeam = 0;
         bool had = e.BeamBuff != 0; e.BeamBuff = 0;
         Array.Clear(e.DotCarry); return had ? [1] : [];
     }
@@ -52,8 +54,8 @@ static partial class Sirus
     /// It carries no action generation: the parent action has already been sent, so its blasts still play
     /// when the controller starts the next action.</summary>
     sealed record TimedAnimation(double At, int Generation, byte Animation, float Seconds);
-    sealed record Hit(double At, int Generation, int Group, int Effect, (int X, int Y) From, (int X, int Y) To,
-        double Radius, bool Beam = false, Player? Track = null, bool ApparitionHit = false, bool ServerVisual = false,
+    sealed record Hit(double At, int Generation, int Effect, (int X, int Y) From, (int X, int Y) To,
+        double Radius, bool Beam = false, bool ApparitionHit = false, bool ServerVisual = false,
         double Scale = 1, double AngleOffset = 0);
     sealed class Visual(uint id, (int X, int Y) at, string model, uint? clip, double until, float rotation,
         bool blocking, bool temporary, float scale = 1)
@@ -61,7 +63,7 @@ static partial class Sirus
         public readonly uint Id = id;
         public readonly (int X, int Y) At = at;
         public readonly string Model = model;
-        public readonly uint? Clip = clip;
+        public uint? Clip = clip;
         public readonly double Until = until;
         public readonly float Rotation = rotation;
         public readonly bool Blocking = blocking;
@@ -76,7 +78,6 @@ static partial class Sirus
         public HashSet<(int X, int Y)>? Barrier;
         /// <summary>A blob wall is created at `Transitionable` state 1, which plays nothing: this asks `CreateFx` to name
         /// the `loop` clip at creation so a late joiner sees the rock instead of an invisible wall.</summary>
-        public bool WallLoop;
     }
     sealed class StormState(uint id, SpawnedMonster monster, double born, double angle)
     {
@@ -92,7 +93,10 @@ static partial class Sirus
         public bool Forming;
         public bool Mobile => Monster.Variety?.Id == Storm;
     }
-    sealed record Patch((int X, int Y) At, double Until, double Radius, int Effect);
+    sealed record Patch((int X, int Y) At, double From, double Until, double Radius, int Effect)
+    {
+        public bool Covers((int X, int Y) cell, double now) => From <= now && now < Until && Distance(cell, At) <= Radius;
+    }
     sealed class Quad((int X, int Y) pivot, double from, double until, double angle, int arms = 4)
     {
         public readonly (int X, int Y) Pivot = pivot;
@@ -118,9 +122,33 @@ static partial class Sirus
         readonly List<CloneActor> cloneActors = [];
         double cloneTrackUntil;
         (int X, int Y) cloneLockedAim;
-        readonly HashSet<(int, Player, uint)> struck = [];
+        // Only Step drains these on the area clock, under Gate. A viewer leaving cannot orphan a cast.
+        readonly PriorityQueue<Func<Player, Task>, double> pending = new();
+        readonly List<(double At, uint Actor, int Generation)> actionEnds = [];
+        void Schedule(double at, Func<Player, Task> run) => pending.Enqueue(run, at);
+        async Task RunDue(Player runner, double now)
+        {
+            foreach (var end in actionEnds.Where(e => e.At <= now).ToArray())
+            {
+                actionEnds.Remove(end);
+                if (runner.Area.Monsters.TryGetValue(end.Actor, out var actor) && !actor.Dead
+                    && actor.ActionGeneration == end.Generation)
+                    await All(end.Actor, InstanceProtocol.ActionEnded(end.Actor), true);
+            }
+            while (!stopped && body is { Dead: false, Life: > 0 } && pending.TryPeek(out _, out var at) && at <= now)
+                await pending.Dequeue()(runner);
+        }
+        bool CanPull(Player p, int generation) => !stopped && CurrentGameWork && stage == 4
+            && body is { Dead: false, Life: > 0 } && body.ActionGeneration == generation
+            && !p.Closed && !p.LeavingArea && Eligible(p) && Distance(p.Walk.Position(AreaTime(p)), scene.Centre) < 220;
+        void Pull(Player p, (int X, int Y) at, int generation, string reason)
+        {
+            if (!CanPull(p, generation)) return;
+            // The transition fade waits on area frames. Never await that wait while holding Gate.
+            _ = AreaFrames.Start(() => FadeTeleportPlayer(p, at, reason, () => CanPull(p, generation), freeze: false));
+        }
         readonly Dictionary<(Player, uint), (ArenaHazards.GroundCarry Shielded, double BypassingChaos)> carry = [];
-        int group, special, apparitionRotation;
+        int special, apparitionRotation;
         /// <summary>`Sirus_Trace=1` logs every decision and every gate that holds (the splitter lives here, in the
         /// server, not in the client: the client only plays the action it is sent).</summary>
         static readonly bool Trace = Environment.GetEnvironmentVariable("Sirus_Trace") == "1";
@@ -155,7 +183,7 @@ static partial class Sirus
         uint ringFx;
         (int X, int Y) ringAt;
         double specialUntil, lastGround, corridorOpenUntil;
-        void CancelCombat() { hits.Clear(); deferred.Clear(); animations.Clear(); struck.Clear(); special = 0; corridorOpenUntil = 0; cloneActors.Clear(); cloneTrackUntil = 0; if (body is not null) { body.ActionGeneration++; body.SwingGeneration = null; } }
+        void CancelCombat() { hits.Clear(); deferred.Clear(); animations.Clear(); pending.Clear(); special = 0; corridorOpenUntil = 0; cloneActors.Clear(); cloneTrackUntil = 0; if (body is not null) { body.ActionGeneration++; body.SwingGeneration = null; } }
         void RegisterStorm(uint key, SpawnedMonster m, double now, bool forming = false)
         {
             // Already tracked. `Initialize` re-scans every storm on every call, so `Born` must not be refreshed
@@ -227,7 +255,7 @@ static partial class Sirus
                     await SendWorldRecord(p, p.Id, InstanceProtocol.Teleport(p.Id, to.X, to.Y), "[Sirus] storm formation knockback");
                     // The small hit that goes with the shove. `6833` is the storm's own degeneration row, so the
                     // pulse reads as part of the same hazard rather than as a separate spell.
-                    var push = new Hit(now, s.Monster.ActionGeneration, ++group, 6833, at, pa, radius);
+                    var push = new Hit(now, s.Monster.ActionGeneration, 6833, at, pa, radius);
                     await Damage(p, push);
                 }
             }
@@ -255,7 +283,7 @@ static partial class Sirus
         }
         async Task ClearTemporary(Player c)
         {
-            hits.Clear(); patches.Clear(); quads.Clear(); cloneActors.Clear(); cloneTrackUntil = 0;
+            hits.Clear(); patches.RemoveAll(p => double.IsFinite(p.Until)); quads.Clear(); cloneActors.Clear(); cloneTrackUntil = 0;
             foreach (var v in visuals.Where(v => v.Temporary).ToArray())
             { visuals.Remove(v); await DropVisualAll(v); }
         }
@@ -314,11 +342,7 @@ static partial class Sirus
             // from the client's start, or every blast lands a little early and the beam leaves the hand before
             // the cast pose reaches it.
             double started = Math.Max(now, AreaTime(c));
-            SendAfter(c, attack.Seconds, async () =>
-            {
-                if (stopped || !c.Area.Monsters.TryGetValue(actor, out var live) || live.ActionGeneration != generation) return;
-                await All(actor, [InstanceProtocol.ActionEnded(actor)], true);
-            });
+            actionEnds.Add((started + attack.Seconds, actor, generation));
             return started;
         }
         async Task Combat(Player c, double now)
@@ -366,7 +390,7 @@ static partial class Sirus
                 double started = await Cast(c, id, effect, aim, now);
                 double castSeconds = Attack(c, body.Variety!, body.Level, effect).Seconds;
                 var beamEnd = Extend(from, aim, 150);
-                hits.Add(new(started + .672 * castSeconds / 1.5, body.ActionGeneration, ++group,
+                hits.Add(new(started + .672 * castSeconds / 1.5, body.ActionGeneration,
                     effect, from, beamEnd, 3, Beam: true));
                 ready = Math.Max(now, started) + castSeconds + .3;
             }
@@ -445,17 +469,9 @@ static partial class Sirus
                     blockage: true, blocked: true, states: StatesFor(kind)),
                 BlobType = InstanceEntities.ObjectTypeHash(kind),
                 Barrier = ServerLevels.ModelWalkCells(art, at.X, at.Y, rotation),
-                WallLoop = true,
             };
             visuals.Add(fx);
             foreach (var p in Present.ToArray()) await CreateFx(p, fx);
-            // The wall's own `.ot` (`OrionBlockingWall1/2.ot`) is what draws it: `on_transition_to_2` plays `start` and
-            // queues `loop`, and the rig (`blocking_slams/rig.amd`: detonate(0), end(1), loop(2), start(3), wait(4))
-            // holds the rock and lava in `loop`. But `start` is the collapse — the wall comes up through a burst of
-            // debris, which the original does not show (the original's walls simply stand and later vanish, live
-            // 2026-12-05). So the object is created at 1 (which plays nothing) and its animation is set to `loop`
-            // directly, skipping the `start` step.
-            Animate(c, fx.Id, WallLoop, AreaTime(c));
             return fx.Id;
         }
         /// <summary>The maze's rings, by their count: `MiscAnimated` 3779/3780/3781 `meteor_100/150/200.ao`. The ring
@@ -502,11 +518,10 @@ static partial class Sirus
             foreach (var p in Present.Where(p => p.PlayerLife > 0 && Distance(p.Walk.Position(now), mazeCentre) < 180).ToArray())
             {
                 var at = p.Layout.Near((mazeCentre.X + 3, mazeCentre.Y + 3));
-                var pulled = p;
-                SendAfter(c, Math.Max(0, now + .15 - AreaTime(c)), async () =>
+                Schedule(started + .15, _ =>
                 {
-                    if (stopped || pulled.Closed || pulled.LeavingArea) return;
-                    await FadeTeleportPlayer(pulled, at, "Sirus meteor maze", freeze: false);
+                    Pull(p, at, generation, "Sirus meteor maze");
+                    return Task.CompletedTask;
                 });
             }
             // Each ring picks its own random exit bearing (`laneAngles[ring]`): in the original fight the 1/2/3 rings
@@ -551,15 +566,23 @@ static partial class Sirus
             // 3) `maze_meteor_impact.ao` (clip 0 `impact`, 2000 ms) detonates at `started + runSeconds` across the maze.
             await Fx(c, mazeCentre, Art + "maze_meteor_incoming.ao", started + runSeconds, clip: 4, scale: rings * .65f);
             string ringMeteorArt = Art + MazeRingArt[Math.Clamp(rings - 1, 0, MazeRingArt.Length - 1)];
-            FxAt(c, mazeCentre, ringMeteorArt, started + runSeconds - 1.0, 1.15, clip: 0);
-            FxAt(c, mazeCentre, Art + "maze_meteor.ao", started + runSeconds - 1.0, 1.15, clip: 3);
-            FxAt(c, mazeCentre, Art + "maze_meteor_impact.ao", started + runSeconds, 2.0, clip: 0, scale: .85f + rings * .25f);
-            hits.Add(new(started + runSeconds, generation, ++group, effect,
+            FxAt(mazeCentre, ringMeteorArt, started + runSeconds - 1.0, 1.15, clip: 0);
+            FxAt(mazeCentre, Art + "maze_meteor.ao", started + runSeconds - 1.0, 1.15, clip: 3);
+            FxAt(mazeCentre, Art + "maze_meteor_impact.ao", started + runSeconds, 2.0, clip: 0, scale: .85f + rings * .25f);
+            hits.Add(new(started + runSeconds, generation, effect,
                 mazeCentre, mazeCentre, MazeRingRadius[Math.Clamp(rings - 1, 0, MazeRingRadius.Length - 1)]));
             // Uber's Desolation of the Awakener (`10945`, the same ground the apparition's meteors leave)
             // is not cleared by the maze: it keeps burning under the arena for the rest of the phase
             // (a phase cannot outlast this, and Ascend's ClearTemporary is what ends it).
-            if (Uber(c)) patches.Add(new(mazeCentre, started + runSeconds + 600, 8, 10945));
+            if (Uber(c)) Desolation(mazeCentre, started + runSeconds);
+        }
+        void Desolation((int X, int Y) at, double contact)
+        {
+            Schedule(contact, async live =>
+            {
+                patches.Add(new(at, contact, double.PositiveInfinity, 8, 10945));
+                await Fx(live, at, Art + "destruction_assets/meteors/meteor_ground.ao", double.PositiveInfinity, clip: 1, temporary: false);
+            });
         }
         /// <summary>Opens each ring's exit gap by removing barrier cells that protrude into that ring's radial exit
         /// window (`[rMin, rMax]` along `laneAngles[ring]`), so neighboring rings' walls never seal an inner or outer
@@ -585,19 +608,18 @@ static partial class Sirus
             // The cleared cells have to come out of each wall's own `Barrier` as well as out of the viewers' sets:
             // `CreateFx` rebuilds a viewer's `DoorBarriers` entry from `Barrier` when someone joins or re-enters, so
             // clearing only the present players left a late joiner with a sealed maze.
-            foreach (var fx in visuals.Where(v => v.Barrier is { Count: > 0 }).ToArray())
+            foreach (var fx in visuals.Where(v => v.BlobType == InstanceEntities.ObjectTypeHash(MazeWallType)).ToArray())
                 if (fx.Barrier is { } barrier && barrier.Any(lane.Contains))
                     fx.Barrier = new HashSet<(int X, int Y)>(barrier.Where(cell => !lane.Contains(cell)));
             foreach (var p in Present.ToArray())
             {
                 bool changed = false;
-                foreach (var id in p.DoorBarriers.Keys.ToArray())
-                {
-                    var cells = p.DoorBarriers[id];
-                    if (!cells.Any(lane.Contains)) continue;
-                    p.DoorBarriers[id] = new HashSet<(int X, int Y)>(cells.Where(cell => !lane.Contains(cell)));
-                    changed = true;
-                }
+                foreach (var fx in visuals)
+                    if (fx.Barrier is { } cells && p.DoorBarriers.TryGetValue(fx.Id, out var old) && old != cells)
+                    {
+                        p.DoorBarriers[fx.Id] = cells;
+                        changed = true;
+                    }
                 if (changed) p.UpdateBarrier();
             }
         }
@@ -705,17 +727,12 @@ static partial class Sirus
             // contact) and then builds the walls and throws the orbs. It is scheduled on the area clock instead of being
             // awaited here: `Step` runs under `Fight.Gate`, so a wall-clock `Task.Delay` would hold the gate and stall
             // maintenance, ground damage, phase transitions and newcomer `Bind` for the whole wait.
-            SendAfter(c, Math.Max(0, started + .62 - AreaTime(c)), async () =>
+            Schedule(started + .62, async live =>
             {
-                await Gate.WaitAsync();
-                try
-                {
-                    if (stopped || stage != 4 || body is not { Dead: false } || body.ActionGeneration != generation) return;
-                    if (Present.FirstOrDefault() is not { } live) return;
-                    await CorridorWalls(live, mouth, end, angle, sideX, sideY);
-                    await CorridorOrbs(live, mouth, end, angle, sideX, sideY, generation, started);
-                }
-                finally { Gate.Release(); }
+                if (stage != 4 || body.ActionGeneration != generation || !Present.Any(Eligible)) return;
+                await CorridorWalls(live, mouth, end, angle, sideX, sideY);
+                if (body.Dead || body.Life == 0 || body.ActionGeneration != generation || stopped) return;
+                await CorridorOrbs(live, mouth, end, angle, sideX, sideY, generation, started);
             });
         }
         /// <summary>The corridor's two wall ranks. `OrionBlockingWall1/2` are `server_only` and the action class creates
@@ -748,16 +765,11 @@ static partial class Sirus
             // He faces the players down the corridor: the client turns him with its own `create_corridor` handling,
             // but the server's teleport arrives after it, so the server sets the facing again (`atan2(dx, -dy)` is the
             // angle the protocol uses).
-            foreach (var p in Present.Where(p => p.PlayerLife > 0).ToArray())
-            {
-                float facing = (float)Math.Atan2(p.Walk.Position(AreaTime(c)).X - mouth.X,
-                    mouth.Y - p.Walk.Position(AreaTime(c)).Y);
-                await All(id, [InstanceProtocol.Orientation(id, facing)], true);
-            }
+            await All(id, InstanceProtocol.Orientation(id, (float)(angle + Math.PI / 2)), true);
             var middle = c.Layout.Near((mouth.X + (int)Math.Round(Math.Cos(angle) * Distance(mouth, end) / 2),
                 mouth.Y + (int)Math.Round(Math.Sin(angle) * Distance(mouth, end) / 2)));
             foreach (var p in Present.Where(p => p.PlayerLife > 0).ToArray())
-                _ = AreaFrames.Start(() => FadeTeleportPlayer(p, middle, "Sirus corridor", freeze: false));
+                Pull(p, middle, generation, "Sirus corridor");
             // `beam_barrage_01`'s eight contacts, one orb thrown from the mouth on each. This is the Shaper's
             // celestial-orb shape of problem and takes the same answer (`AtlasBosses.AcceleratingShot`): a
             // `Projectiles.dat` row handed to the projectile runtime, which owns the flight, the object the client
@@ -793,7 +805,7 @@ static partial class Sirus
                     var session = ProjectilesFor(p);
                     session.Advance();
                     session.Schedule(ProjectileRuntime.Time(launched),
-                        () => !stopped && stage == 4 && body is { } live && live.ActionGeneration == generation,
+                        () => !stopped && CurrentGameWork && stage == 4 && body is { Dead: false, Life: > 0 } live && live.ActionGeneration == generation,
                         () =>
                         {
                             double flight = Math.Max(SystemSettings.Default.ProjectileMaximumRangeCells,
@@ -833,18 +845,18 @@ static partial class Sirus
                     mouth.Y + (int)(Math.Sin(angle) * along + sideY * across)));
                 double erupt = started + .9 + AreaRng(c).NextDouble() * 4.5;
                 await Fx(c, spot, Art + "death_carpeting_wave.ao", specialUntil, clip: 0);
-                hits.Add(new(erupt, generation, ++group, 10948, spot, spot, 7, Scale: .35));
+                hits.Add(new(erupt, generation, 10948, spot, spot, 7, Scale: .35));
             }
         }
         async Task QuadBeam(Player c, double now)
         {
             // `10974` is `AtlasExileOrionBeamBombUber`: same cast and duration, six arms instead of four.
             bool uber = Uber(c); int effect = uber ? 10974 : 10973;
-            await Voice(5667); var at = Position(now); await Cast(c, id, effect, at, now);
+            await Voice(5667); var at = Position(now); double started = await Cast(c, id, effect, at, now);
             // `clone_beam_start_01` has 5 contacts (500, 567, 639, 728, 1450 ms): 4 clone spawns + 5th transitions
             // to state 2 (charge); at 3.0 s (`CastTime` 3000) the core (`beam_core.ao`) and rotating beams
             // (`orb_beam.ao`) spawn at `at` and rotate at `QuadSpin` (0.17453292 rad/s = 10 deg/s) for 13 s.
-            double start = now + Attack(c, body!.Variety!, body.Level, effect).Seconds;
+            double start = started + Attack(c, body!.Variety!, body.Level, effect).Seconds;
             double until = start + Stat(c, effect, body.Level, global::Stat.BaseSkillEffectDuration) / 1000d;
             var facing = Present.Where(p => p.PlayerLife > 0)
                 .Select(p => p.Walk.Position(now))
@@ -853,30 +865,26 @@ static partial class Sirus
             int arms = uber ? 6 : 4;
             var quad = new Quad(at, start, until, bearing, arms);
             quads.Add(quad);
-            SendAfter(c, Math.Max(0, start - AreaTime(c)), async () =>
+            int generation = body.ActionGeneration;
+            Schedule(start, async c =>
             {
-                if (body is null || stopped || c.Closed || c.LeavingArea || !quads.Contains(quad)) return;
+                if (!quads.Contains(quad) || body.ActionGeneration != generation) { quads.Remove(quad); return; }
                 await Fx(c, at, Art + "maze_meteor_impact.ao", AreaTime(c) + 1.5, clip: 0);
                 // `beam_energy/rig.amd`: end(0), idle(1, loop), start(2, once 1250 ms).
                 quad.CoreId = await Fx(c, at, Art + "beam_core.ao", until, clip: 2,
                     rotation: (float)(bearing + Math.PI / 2));
-                Animate(c, quad.CoreId, 1, AreaTime(c) + 1.25);
+                Animate(quad.CoreId, 1, AreaTime(c) + 1.25);
                 // `fusion_beam_02/rig.amd`: end(0), loop(1, loop), start(2, once 333 ms).
                 for (int i = 0; i < arms; i++)
                 {
                     double a = bearing + i * Math.Tau / arms;
                     quad.BeamIds[i] = await Fx(c, at, Art + "orb_beam.ao", until, clip: 2,
                         rotation: (float)(a + Math.PI / 2));
-                    Animate(c, quad.BeamIds[i], 1, AreaTime(c) + .34);
+                    Animate(quad.BeamIds[i], 1, AreaTime(c) + .34);
                 }
                 // Wiki: "When the core expires, it leaves behind a permanent small area of degeneration (Desolation of
                 // the Awakener)".
-                SendAfter(c, Math.Max(0, until - AreaTime(c)), async () =>
-                {
-                    if (body is null || stopped || c.Closed || c.LeavingArea) return;
-                    patches.Add(new(at, AreaTime(c) + 600, 8, 10945));
-                    await Fx(c, at, Art + "destruction_assets/meteors/meteor_ground.ao", AreaTime(c) + 600, clip: 1);
-                });
+                Desolation(at, until);
             });
             ready = start + .8;
         }
@@ -918,7 +926,7 @@ static partial class Sirus
                 double offset = spreadAngles[i];
                 var end = Extend(at, (at.X + (int)Math.Round(Math.Cos(Math.Atan2(aim.Y - at.Y, aim.X - at.X) + offset) * 180),
                     at.Y + (int)Math.Round(Math.Sin(Math.Atan2(aim.Y - at.Y, aim.X - at.X) + offset) * 180)), 180);
-                hits.Add(new(started + 4.141, body!.ActionGeneration, ++group, 7031, at, end, 6,
+                hits.Add(new(started + 4.141, body!.ActionGeneration, 7031, at, end, 6,
                     Beam: true, ServerVisual: true, AngleOffset: offset));
             }
         }
@@ -990,11 +998,11 @@ static partial class Sirus
                 // instead of waiting until the 4.2 s cast tail after the beams had already vanished.
                 double arrive = 1.0, step = .35;
                 for (int i = 0; i < 5; i++)
-                    hits.Add(new(started + arrive + i * step, c.Area.Monsters[apparition].ActionGeneration, ++group,
+                    hits.Add(new(started + arrive + i * step, c.Area.Monsters[apparition].ActionGeneration,
                         sweep, from, aim, 9, Beam: true, ApparitionHit: true));
                 double boom = started + 3.43;
-                FxAt(c, aim, Art + "nuke_beam_blast.ao", boom, 1.2);
-                hits.Add(new(boom, c.Area.Monsters[apparition].ActionGeneration, ++group, sweep, aim, aim,
+                FxAt(aim, Art + "nuke_beam_blast.ao", boom, 1.2);
+                hits.Add(new(boom, c.Area.Monsters[apparition].ActionGeneration, sweep, aim, aim,
                     35, ApparitionHit: true));
             }
             else if (kind == 2)
@@ -1031,21 +1039,16 @@ static partial class Sirus
                     double land = launched + flight;
                     float yaw = (float)(angle + Math.PI / 2);
                     uint projClip = (uint)(1 + i % 3);
-                    SendAfter(c, Math.Max(0, launched - AreaTime(c)), async () =>
+                    Schedule(launched, async c =>
                     {
-                        if (body is null || stopped || c.Closed || c.LeavingArea
-                            || !c.Area.Monsters.TryGetValue(apparition, out var live) || live.ActionGeneration != appGen) return;
+                        if (!c.Area.Monsters.TryGetValue(apparition, out var live) || live.ActionGeneration != appGen) return;
                         uint tid = await Fx(c, from, threadArt, AreaTime(c) + flight + .35, clip: projClip, rotation: yaw, scale: 1.35f);
                         await All(tid, [InstanceProtocol.MoveTo(tid, at.X, at.Y, (float)flight, InstanceProtocol.FollowTerrain)]);
                     });
-                    FxAt(c, at, impactArt, land, 2.5, rotation: yaw, scale: 1.3f);
-                    hits.Add(new(land, appGen, ++group, 7004, at, at, 10, ApparitionHit: true));
-                    patches.Add(new(at, land + CarpetGroundSeconds, 10, 10945));
-                    SendAfter(c, Math.Max(0, land - AreaTime(c)), async () =>
-                    {
-                        if (body is null || stopped || c.Closed || c.LeavingArea) return;
-                        await Fx(c, at, threadArt, AreaTime(c) + CarpetGroundSeconds, clip: 5);
-                    });
+                    FxAt(at, impactArt, land, 2.5, rotation: yaw, scale: 1.3f);
+                    hits.Add(new(land, appGen, 7004, at, at, 10, ApparitionHit: true));
+                    patches.Add(new(at, land, land + CarpetGroundSeconds, 10, 10945));
+                    FxAt(at, threadArt, land, CarpetGroundSeconds, clip: 5);
                 }
             }
             else
@@ -1185,10 +1188,10 @@ static partial class Sirus
                         // geyser_idle(3, loop), geyser_start(4), geyser_unstable(5, loop). Start on the wave, then
                         // the crack, the column, the idle, and the close.
                         uint geyser = await Fx(c, at, art, contact + 6, clip: 0);
-                        Animate(c, geyser, 5, contact - .35);
-                        Animate(c, geyser, 2, contact);
-                        Animate(c, geyser, 3, contact + .5);
-                        Animate(c, geyser, 1, contact + 4.5);
+                        Animate(geyser, 5, contact - .35);
+                        Animate(geyser, 2, contact);
+                        Animate(geyser, 3, contact + .5);
+                        Animate(geyser, 1, contact + 4.5);
                     }
                     // `meteor_rain/rig.amd` lists impact_large(0), impact_med(1), impact_small(2),
                     // meteor_01(3); the AO's default animation is `meteor_01` but PermanentServerEffect does
@@ -1196,34 +1199,20 @@ static partial class Sirus
                     // the contact, so it has to outlive that moment or the falling rock is cut off mid-air.
                     // `FxAt`, not `Fx`: each meteor must appear at its own spawn or all eight drop as one volley
                     // instead of a rain, and the AO needs the whole fuse to play the fall.
-                    else FxAt(c, at, art, spawn, fuse + .4, clip: 3);
+                    else FxAt(at, art, spawn, fuse + .4, clip: 3);
                     // The damage row is `10942 AtlasOrionMeteor`, the only meteor effect that carries a damage
                     // curve (`GrantedEffectStatSets` 10903); `10145` and `10956` are pure triggers with empty stat
                     // sets. Its `Animation` is 0, so it is never cast — only read for the hit.
-                    hits.Add(new(contact, c.Area.Monsters[apparition].ActionGeneration, ++group,
+                    hits.Add(new(contact, c.Area.Monsters[apparition].ActionGeneration,
                         kind == 1 ? 7032 : 10942, at, at, radius, ApparitionHit: true));
                     // `10945` is the permanent ground fire (`infinite_skill_effect_duration`); `10946` is the same
                     // fire with `base_skill_effect_duration` 6000. Leaving 10945 on every landing cell put a
                     // permanent firestorm under the arena, which is why the ground has to be the timed row.
                     // 8378 grants `10945` (the permanent ground fire) but not `10946`, so the timed behaviour has to
                     // come from the patch's own `Until` rather than from the row's `base_skill_effect_duration`.
-                    patches.Add(new(at, contact + MeteorGroundSeconds, Math.Max(8, radius), 10945));
-                    // The patch is what the burn is read from, but it is only a record: without an object the
-                    // client has nothing to draw and the player takes damage from an invisible floor. `fadein`
-                    // (0) then `loop` (1) is the AO's own progression, and the lifetime is the timed row's 6 s.
+                    patches.Add(new(at, contact, contact + MeteorGroundSeconds, Math.Max(8, radius), 10946));
                     if (kind != 1)
-                    {
-                        // `GroundEffects` 159 (type 17 `OrionMeteor`) names its own default clip: `["loop"]`, ending
-                        // `fadeout`, and a `__col4` scale of 105. `loop` is index 1 in the AO, and starting it at
-                        // `fadein` (0) only draws the ground marks with no fire column. Created through `SendAfter`
-                        // rather than `FxAt` because the clip has to be named at creation, which `FxAt` cannot do.
-                        string groundArt = Art + "destruction_assets/meteors/meteor_ground.ao";
-                        SendAfter(c, Math.Max(0, contact - AreaTime(c)), async () =>
-                        {
-                            if (body is null || stopped || c.Closed || c.LeavingArea) return;
-                            await Fx(c, at, groundArt, AreaTime(c) + MeteorGroundSeconds, clip: 1);
-                        });
-                    }
+                        FxAt(at, Art + "destruction_assets/meteors/meteor_ground.ao", contact, MeteorGroundSeconds, clip: 1);
                 }
             }
         }
@@ -1233,6 +1222,7 @@ static partial class Sirus
             { visuals.Remove(fx); await DropVisualAll(fx); }
             patches.RemoveAll(p => p.Until <= now); quads.RemoveAll(q => q.Until <= now);
             if (stage is 7 or 8) return;
+            await RunDue(c, now);
             await KeepRing(c, now);
             foreach (var animation in animations.Where(a => a.At <= now).ToArray())
             {
@@ -1303,7 +1293,7 @@ static partial class Sirus
                     // rig clip (index 4 = `tripleBeam_03`) or the `beam_length` particle group stays in its
                     // static pose and only a broken segment is visible.
                     int child = 7024 + (i % 3) * 3;
-                    hits.Add(new(started + contacts[i], beamGeneration, ++group, child,
+                    hits.Add(new(started + contacts[i], beamGeneration, child,
                         cast.From, beamEnd, 4, Beam: true, ServerVisual: true));
                 }
             }
@@ -1334,11 +1324,7 @@ static partial class Sirus
                     ? Extend(hit.From, (
                         hit.From.X + (int)Math.Round(Math.Cos(Math.Atan2(cloneLockedAim.Y - hit.From.Y, cloneLockedAim.X - hit.From.X) + hit.AngleOffset) * 180),
                         hit.From.Y + (int)Math.Round(Math.Sin(Math.Atan2(cloneLockedAim.Y - hit.From.Y, cloneLockedAim.X - hit.From.X) + hit.AngleOffset) * 180)), 180)
-                    : hit.Track is { Closed: false, LeavingArea: false } tracked
-                        ? Extend(hit.From, (
-                            hit.From.X + (int)Math.Round(Math.Cos(Math.Atan2(tracked.Walk.Position(now).Y - hit.From.Y, tracked.Walk.Position(now).X - hit.From.X) + hit.AngleOffset) * 180),
-                            hit.From.Y + (int)Math.Round(Math.Sin(Math.Atan2(tracked.Walk.Position(now).Y - hit.From.Y, tracked.Walk.Position(now).X - hit.From.X) + hit.AngleOffset) * 180)), 180)
-                        : hit.To;
+                    : hit.To;
                 if (hit.ServerVisual) await Beam(c, hit, beamTo, now);
                 // No generic burst here: the maze's slam brings `maze_meteor_impact.ao` itself (`FxAt` below the
                 // maze), the apparition's geyser and meteors bring their own impact, and reusing that same big slam
@@ -1402,9 +1388,9 @@ static partial class Sirus
                 var ma = attack with { Damage = attack.Damage.Scale(Math.Max(0, 1 + Stat(p, hit.Effect, body.Level,
                     global::Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d)) };
                 foreach (var g in p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray())
-                    if (!g.Monster.Dead && Inside(g.Monster.Walk.Position(now)) && struck.Add((hit.Group, p, g.Id)))
+                    if (!g.Monster.Dead && Inside(g.Monster.Walk.Position(now)))
                         GolemTakeHitLocked(p, g, actor, caster, ma, now, area: true);
-                if (p.PlayerLife == 0 || !Inside(p.Walk.Position(now)) || !struck.Add((hit.Group, p, p.Id))) return null;
+                if (p.PlayerLife == 0 || !Inside(p.Walk.Position(now))) return null;
                 outcome = CommitMonsterHitLocked(p, actor, caster, attack, now, p.Walk.Position(now), hit.To, false, p.NextActionSequence());
                 return outcome?.HitPacket;
             });
@@ -1438,52 +1424,16 @@ static partial class Sirus
         /// <summary>Play one of a server effect object's clips at a later moment. `OrionGeyserObject.ot` is a
         /// 5-state Transitionable whose states swap the object's animation (`geyser_start` -> `geyser_explode`
         /// -> `geyser_idle` -> `geyser_end`); a single `Fx` only starts the AO's default clip, so each state is
-        /// sent as its own `0x1b2` at its own time. Scheduled with `SendAfter` rather than awaited: sleeping
-        /// here blocks the controller's own loop, which stalls every other hit and beam for that long.</summary>
-        void Animate(Player c, uint id, uint clip, double at)
+        /// sent as its own `0x1b2` at its own time.</summary>
+        void Animate(uint id, uint clip, double at) => Schedule(at, async _ =>
         {
-            double delay = Math.Max(0, at - AreaTime(c));
-            SendAfter(c, delay, async () =>
-            {
-                await Gate.WaitAsync();
-                try
-                {
-                    // The initiating player leaving must not stop the animation for the rest of the party, so the check
-                    // is on the fight and on the object, not on `c`.
-                    if (body is null || stopped) return;
-                    if (visuals.All(v => v.Id != id)) return;
-                    if (Present.FirstOrDefault() is not { } viewer) return;
-                    await SendWorldRecord(viewer, id, () => InstanceProtocol.AnimationUpdate(id, 0, clip, 1));
-                }
-                finally { Gate.Release(); }
-            });
-        }
-        /// <summary>Create an effect object at `at` and keep it for `seconds`. `Fx` builds its object as soon as
-        /// it is called, so an effect that must appear later needs this: the delay is the spawn, and the
-        /// lifetime is measured from it.</summary>
-        void FxAt(Player c, (int X, int Y) at, string model, double when, double seconds,
-            uint? clip = null, float rotation = 0, float scale = 1)
-        {
-            double delay = Math.Max(0, when - AreaTime(c));
-            SendAfter(c, delay, async () =>
-            {
-                await Gate.WaitAsync();
-                try
-                {
-                    // `c` is only the clock's owner; it may have left while the party stayed, so the effect is built
-                    // for whichever member is still present.
-                    if (body is null || stopped)
-                    {
-                        if (Trace) Console.WriteLine($"[Sirus] FxAt skipped {model}: body={body is null} stopped={stopped}");
-                        return;
-                    }
-                    if (Present.FirstOrDefault() is not { } live) return;
-                    if (Trace) Console.WriteLine($"[Sirus] FxAt firing {model} scale {scale}");
-                    await Fx(live, at, model, AreaTime(live) + seconds, clip, rotation, scale: scale);
-                }
-                finally { Gate.Release(); }
-            });
-        }
+            if (visuals.FirstOrDefault(v => v.Id == id) is not { } fx) return;
+            fx.Clip = clip;
+            await All(id, InstanceProtocol.AnimationUpdate(id, 0, clip, 1));
+        });
+        void FxAt((int X, int Y) at, string model, double when, double seconds,
+            uint? clip = null, float rotation = 0, float scale = 1) =>
+            Schedule(when, live => Fx(live, at, model, when + seconds, clip, rotation, scale: scale));
         async Task<uint> Fx(Player c, (int X, int Y) at, string model, double until, uint? clip = null, float rotation = 0, bool blocking = false, bool temporary = true, float scale = 1)
         {
             var fx = new Visual(c.Instance.World.NewMonsterId(), at, model, clip, until, rotation, blocking, temporary, scale); visuals.Add(fx);
@@ -1492,14 +1442,22 @@ static partial class Sirus
         }
         static async Task CreateFx(Player p, Visual fx)
         {
+            var previous = Program.ViewOf.Value;
+            Program.ViewOf.Value = p;
+            try { await CreateForViewer(p, fx); }
+            finally { Program.ViewOf.Value = previous; }
+        }
+        static async Task CreateForViewer(Player p, Visual fx)
+        {
             if (fx.Blob is { } blob)
             {
                 // A real object type: the client reads its own components (the wall's `TriggerableBlockage` closes the
                 // cells under the model it was given) and stamps nothing static.
                 await SendWorldCreate(p, fx.Id,
                     () => InstanceEntities.CreateObject(fx.Id, fx.BlobType, blob()),
-                    $"0x02bb {fx.Model} wall 0x{fx.Id:x} at ({fx.At.X}, {fx.At.Y})", wake: true, awaitBirth: false);
-                if (fx.Barrier is { Count: > 0 } cells)
+                    $"0x02bb {fx.Model} wall 0x{fx.Id:x} at ({fx.At.X}, {fx.At.Y})", wake: true, awaitBirth: false,
+                    afterCreation: () => [InstanceProtocol.AnimationUpdate(fx.Id, 0, WallLoop, 1)]);
+                if (fx.Barrier is { } cells)
                 {
                     p.RemoveBlocker(fx.Id);
                     p.DoorBarriers[fx.Id] = cells;
@@ -1514,14 +1472,14 @@ static partial class Sirus
                 // The object is created at `Transitionable` state 1, which runs no handler and draws nothing, so the
                 // `loop` clip has to be named explicitly — otherwise a player who joins or re-enters later (`Bind`
                 // replays every visual) sees an invisible wall.
-                if (fx.WallLoop) await SendWorldRecord(p, fx.Id, () => InstanceProtocol.AnimationUpdate(fx.Id, 0, WallLoop, 1));
                 return;
             }
             if (fx.Blocking) p.SetBlocker(fx.Id, fx.At.X, fx.At.Y, 2);
             var obj = new EffectObject(fx.At.X, fx.At.Y, fx.Model) { Rotation = fx.Rotation, Scale = fx.Scale };
-            await SendWorldCreate(p, fx.Id, () => InstanceEntities.CreateObject(fx.Id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob()));
-            await SendWorldRecord(p, fx.Id, () => InstanceProtocol.EnterWakeZone(fx.Id));
-            if (fx.Clip is uint clip) await SendWorldRecord(p, fx.Id, () => InstanceProtocol.AnimationUpdate(fx.Id, 0, clip, 1));
+            await SendWorldCreate(p, fx.Id,
+                () => InstanceEntities.CreateObject(fx.Id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob()),
+                wake: true, awaitBirth: false, afterCreation: () => fx.Clip is uint clip
+                    ? [InstanceProtocol.AnimationUpdate(fx.Id, 0, clip, 1)] : null);
         }
         /// <summary>Takes one effect or wall off one player's view: its blocker and both barrier sets go, so a wall
         /// removed here cannot leave an entry behind that keeps `Player.UpdateBarrier` off its empty fast path. The
