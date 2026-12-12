@@ -461,7 +461,12 @@ public static partial class Game
     /// monster's hit as any of its shots does.</summary>
     public static void LaunchDetachedMonsterProjectile(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile, (int X, int Y) origin,
-        Func<bool> still, ushort sequence, double delay = 0)
+        Func<bool> still, ushort sequence) =>
+        LaunchDetachedMonsterProjectile(player, id, m, a, projectile, origin, still, sequence, 0);
+
+    internal static void LaunchDetachedMonsterProjectile(Player player,
+        uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile, (int X, int Y) origin,
+        Func<bool> still, ushort sequence, double delay)
     {
         var session = ProjectilesFor(player);
         session.Advance();

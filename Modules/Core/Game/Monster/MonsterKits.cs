@@ -38,8 +38,7 @@ public static class MonsterKits
         MonsterGroundSpec? Ground,
         MonsterSkillUse? CurseUse,
         bool IsNovaProjectile,
-        int ChancePct = 100,
-        double DelaySeconds = 0);
+        int ChancePct = 100);
 
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int VarietyRow, byte Level, int FilterVersion, int ComboVersion), CachedKit>> Cache = new();
 
@@ -637,8 +636,7 @@ public static class MonsterKits
                     attack = attack with { Damage = DamagePacket.Of(DamageType.Physical, min, max).Scale(Math.Max(0.25, 1 + more / 100.0)) };
                 }
                 attack = attack with { Ranged = true, Projectile = proj, Range = Math.Max(attack.Range, 45) };
-                double delay = maliceDeath ? MonsterCandidateCues.MaliceDeathContactSeconds : 0;
-                (list ??= []).Add(new DeathSkillSpec(effect, attack, proj, 0, null, null, isNova, chancePct, delay));
+                (list ??= []).Add(new DeathSkillSpec(effect, attack, proj, 0, null, null, isNova, chancePct));
                 continue;
             }
 
@@ -736,9 +734,10 @@ public static class MonsterKits
                 }
                 continue;
             }
+            bool maliceDeath = MonsterCandidateCues.IsMaliceDeathPayload(variety, spec.Effect);
             if (!attack.Damage.IsZero)
                 attack = attack with { Damage = m.Mods.Effects.Hit(attack.Damage, m.Level,
-                    MonsterCandidateCues.IsMaliceDeathPayload(variety, spec.Effect) ? attack.SkillPhysicalToCold : 0) };
+                    maliceDeath ? attack.SkillPhysicalToCold : 0) };
             ushort seq = m.NextSequence();
 
             if (spec.CurseUse is { } curse)
@@ -759,7 +758,8 @@ public static class MonsterKits
             {
                 if (m.Mods.Effects.AdditionalProjectiles > 0)
                     proj = proj with { Count = Math.Min(16, proj.Count + m.Mods.Effects.AdditionalProjectiles) };
-                LaunchDetachedMonsterProjectile(player, id, m, attack with { Projectile = proj }, proj, at, Still, seq, spec.DelaySeconds);
+                LaunchDetachedMonsterProjectile(player, id, m, attack with { Projectile = proj }, proj, at, Still, seq,
+                    maliceDeath ? MonsterCandidateCues.MaliceDeathContactSeconds : 0);
                 continue;
             }
 
