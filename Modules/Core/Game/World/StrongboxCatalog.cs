@@ -18,7 +18,7 @@ public static class StrongboxCatalog
         "GrandmasterLargeStrongbox",
     ];
     static readonly HashSet<string> FixedUniqueIds =
-        new([AtziriVessel, .. ObaChests, .. GrandmasterCaches], StringComparer.Ordinal);
+        new([AtziriVessel, "VentorsStrongbox", .. ObaChests, .. GrandmasterCaches], StringComparer.Ordinal);
 
     public static bool IsFixedUniqueMapChest(string? uniqueChestId) =>
         uniqueChestId is not null && FixedUniqueIds.Contains(uniqueChestId);

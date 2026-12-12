@@ -332,6 +332,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   `Game.MapModsOf`.
   Not yet: specialised Beyond boss spell kits and Ghorr's Debilitate on hit.
 
+- Ventor's Strongbox in the Gambling District now shows its native unique model, price and remaining reopens.
+  Live 3.29.3d checks covered re-entry after payment, a rejected payment, the fifth reward and a repeat click.
+  The Lockpick quick action is visible. Its free attempt still needs a verified input path.
 - Harbingers in maps (#1157): CoreLeagues spawning, invulnerable avatars with repeat-wave summoning
   (`skill_repeat_count`) and permyriad life loss on wave kills, Harbinger/King-helper/Empowered-Obelisk skills and
   auras (mortars, ball lightning, cold beam, warp flame, minion buffs, curse auras, obelisk damage-reduction and haste
