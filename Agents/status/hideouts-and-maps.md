@@ -30,9 +30,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Automated tests cover raw rows/costs, every supported operation family, payment, insufficient funds and save
   rollback; station, window and the request were confirmed live.
   See [21](../docs/protocol/21-hideouts.md), Horticrafting Station.
-- Atlas passives (3.29.3d) now affect Abyss pack size rolls, Ulaman, Depths, pit density, magic monsters, experience
-  and Trove jewels, Bestiary replacements and Einhar, extra Heist caches and Ultimatum offers, waves and rewards.
-  The Trialmaster base chance is estimated at 3% in level 81+ areas. Ruinous Wager uses three supported guard variants.
+- Atlas passives (3.29.3d) affect Abyss families, pit rewards, density, experience and Depths, Bestiary family rolls,
+  modifiers and altar consumption, extra Heist caches, contract jobs and targets, and Ultimatum waves and rewards.
+  The Trialmaster base chance is estimated at 3% in level 81+ areas. Five guard variants have verified Ruin skills.
 - Generic 3.29 maps, first slice (2026-10-27): `MapKeyTierN` items serialize their MapKey component and `/item Map
   (Tier N)` creates one; the map device accepts them and uses `MapKeys.dat` for the tier. The native hideout Atlas
   window (S→C 0x7b kind 0x2b) shows the four starting layouts; a node click (C→S 0x00e7) selects one and Activate opens

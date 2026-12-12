@@ -211,6 +211,11 @@ rows. Family lures use BestiaryCapturableMonsters, BestiaryGroups and BestiaryFa
 AtlasMorriganBeast rather than a similarly named ordinary bird. Herd, Duplicating, Crow, Greed and Fumes modify an
 existing master encounter; they do not independently guarantee one. The base scarabs and legacy lures carry that stat.
 
+Two-Hearted Hunt gives a red beast an extra modifier from its family's spawn tag. The 100% roll grants
+a separate BeastChanceToNotBeConsumed modifier. Its 10–40% value applies at successful Blood Altar settlement.
+Tier odds are estimated. Natural Selection weights red kinds inversely by the number in their Bestiary group,
+an estimate because BestiaryEncounters supplies no rarity weights.
+
 The account/league capture store retains the capturable row, variety, level, rarity, modifiers and separate copy IDs.
 Its source identity prevents repeated kills or reload from crediting the same capture twice. The mission snapshot
 keeps each red beast's separate wave and random progression. The Menagerie sends it to the client (S→C 0x21b, ids
