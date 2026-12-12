@@ -52,6 +52,8 @@ public static class AttackBaseCriticalStrike
         long increased = 0;
         foreach (var (stat, applies) in Increases)
             if (applies is null || applies(weapons)) increased += raw(stat);
+        if (weapons.Unarmed && !weapons.Claw && raw(Stat.ModifiersToClawCriticalStrikeChanceAlsoAffectUnarmedMeleeCriticalStrikeChance) != 0)
+            increased += raw(Stat.ClawCriticalStrikeChancePlusPct);
         return increased;
     }
 
@@ -91,6 +93,7 @@ public static class AttackBaseCriticalStrike
     }
 
     public static bool IsInput(uint name) => name is WeaponOverrideStat or UnarmedBaseStat
+        or Stat.ModifiersToClawCriticalStrikeChanceAlsoAffectUnarmedMeleeCriticalStrikeChance
         or Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating
         or AddedBaseCriticalStrike.Generic or AddedBaseCriticalStrike.Attack or AddedBaseCriticalStrike.Spell
         or Stat.GlobalCannotCrit or Stat.VirtualGlobalCannotCrit or Stat.CannotCriticalStrikeWithAttacks
