@@ -100,9 +100,14 @@ and an earlier objective's shots cannot damage a later altar. The kill quota and
 Forfeiture is committed before disconnect cleanup sends; scene views and preview inventories rebuild independently
 of the retained objective, preventing duplicate objects and stale inventory removals after reload or reentry.
 
-The first interaction enrolls up to six living nearby players. Each owns a preview, bank, vote and exit; late arrivals
-cannot enter a started trial. Confirmed votes resolve by majority, with a seeded tie break and a retained real-time
-party decision deadline. Death and seven Ruin stacks forfeit that participant; the remaining challengers can continue.
+The map owner's first confirmation enrolls up to six living nearby players, even if a guest entered the map first.
+Each challenger has a private preview, reward bank and payout.
+Late arrivals and players returning after withdrawal or disconnect spectate without a decision panel or countdown.
+The choice with the most confirmed votes wins, with a seeded tie break and a 30-second party deadline.
+The last remaining challenger has no deadline.
+On timeout or disconnect, the paused tick releases the clock and the next shared area frame resolves the vote.
+Spawning during the paused tick can leave clients receiving attacks before the attacker exists.
+Players who die or reach seven Ruin stacks lose their rewards while the remaining challengers continue.
 Native votes use `0x0170`. A choice holds the instance clock and sends the client pause and Ultimatum stop-time flags;
 Escape-menu unpause cannot release the module hold. Reload restores participants and their individual entitlements.
 Several players can capture separate circles; standing together never multiplies one circle's progress.
