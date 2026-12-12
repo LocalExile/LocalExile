@@ -284,6 +284,21 @@ public static partial class Game
             if (MasteryWindowPoolsStale(player, rechargeEvasion, retaliationArmour))
                 MarkLaterStep(player, PlayerStatStep.ClassAttributes);
             if (player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
+            if (GetIn(stats, Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou) is int regenerationPerAilment and not 0)
+            {
+                var elemental = player.ElementalAilments.Snapshot(now);
+                int kinds = (elemental.Ignite ? 1 : 0) + (elemental.Chill > 0 ? 1 : 0)
+                    + (elemental.Freeze ? 1 : 0) + (elemental.Shock > 0 ? 1 : 0)
+                    + (player.IncomingAilments.Bleeding(now) ? 1 : 0) + (player.IncomingAilments.PoisonStacks(now) > 0 ? 1 : 0);
+                foreach (var alternate in AlternateAilments)
+                {
+                    int kind = (int)alternate.Kind;
+                    if (player.RuleAilments.Magnitude(kind, now) <= 0) continue;
+                    kinds++;
+                    if (player.RuleAilments.NextExpiry(kind, now) is double end) StatsChangeIn(end - now);
+                }
+                AddTo(stats, Stat.LifeRegenerationRatePerMinutePct, (long)kinds * regenerationPerAilment);
+            }
             if (player.ElementalAilments.NextChangeAt(now) is double ailment) StatsChangeIn(ailment - now);
             if (player.IncomingAilments.NextChangeAt(now) is double incoming) StatsChangeIn(incoming - now);
             if (player.UtilityFlaskEffects.NextExpiry(now) is double utilityFlask) StatsChangeIn(utilityFlask - now);
