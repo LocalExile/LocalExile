@@ -62,7 +62,9 @@ internal static class MemberSkills
             {
                 "Melee" => "Melee",
                 "GeometryAttack" => "GroundSlam",
-                "GeometrySpell" => "SpellAreaOfEffect",
+                // The untimed Riker and Aisling bomb novas have no Animation override.
+                // A standalone cast asks their rigs for SpellProjectile (absent).
+                "GeometrySpell" => "SpellProjectile",
                 "MonsterMortar" => catalog.MonsterProjectile(effect)?.AnimationKey ?? "SpellProjectile",
                 _ => null,
             });
