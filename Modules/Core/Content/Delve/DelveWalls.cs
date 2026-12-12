@@ -44,23 +44,61 @@ public sealed partial class DelveModule
             bool intact() => !player.Instance.ContentState.ContainsKey(wall.Broken);
             if (!intact()) continue;
             var cells = ServerLevels.ModelWalkCells(WallPath + ".ao", wall.X, wall.Y, wall.Rotation, 1);
-            if (cells.Count > 0)
-            {
-                player.DoorBarriers[wall.Id] = cells;
-                player.SightDoorBarriers[wall.Id] = ServerLevels.ModelSightCells(WallPath + ".ao", wall.X, wall.Y, wall.Rotation, 1);
-                player.UpdateBarrier();
-            }
-            else player.SetBlocker(wall.Id, wall.X, wall.Y, 4);
             if (!await global::Game.SendWorldCreate(player, wall.Id, InstanceEntities.CreateObject(wall.Id,
                     InstanceEntities.ObjectTypeHash(WallPath), wall.Blob()), $"Delve fractured wall {wall.Id:x} at ({wall.X},{wall.Y}), hull {cells.Count}", intact))
-                ClearWall(player, wall.Id);
+                continue;
+
+            // Presence starts before the wall's create. Register only viewers who received it.
+            // If detonation won during the send, this viewer still needs the transition once.
+            lock (player.DoorBarriers)
+            {
+                if (intact())
+                {
+                    player.DoorBarriers[wall.Id] = cells;
+                    if (cells.Count == 0) player.SetBlocker(wall.Id, wall.X, wall.Y, 4);
+                    else
+                    {
+                        player.SightDoorBarriers[wall.Id] = ServerLevels.ModelSightCells(WallPath + ".ao", wall.X, wall.Y, wall.Rotation, 1);
+                        player.UpdateBarrier();
+                    }
+                    continue;
+                }
+            }
+            await SendBrokenWall(player, wall.Id);
         }
     }
 
-    static void ClearWall(Player player, uint id)
+    static bool ClearWall(Player player, uint id)
     {
-        player.RemoveBlocker(id);
-        if (player.DoorBarriers.Remove(id) | player.SightDoorBarriers.Remove(id)) player.UpdateBarrier();
+        lock (player.DoorBarriers)
+        {
+            if (!player.DoorBarriers.Remove(id, out var cells)) return false;
+            if (cells.Count == 0) player.RemoveBlocker(id);
+            else
+            {
+                player.SightDoorBarriers.Remove(id);
+                player.UpdateBarrier();
+            }
+            return true;
+        }
+    }
+
+    static async Task SendBrokenWall(Player member, uint id)
+    {
+        var previous = Program.ViewOf.Value;
+        try
+        {
+            Program.ViewOf.Value = member;
+            await global::Game.SendWorldRecords(member, id, () =>
+            [
+                InstanceEntities.BlockageUpdate(id, false),
+                InstanceEntities.TransitionableUpdate(id, 7, 2),
+                InstanceEntities.StateMachineUpdate(id, 8, new StateMachineData([3], 0, ["damage"])),
+            ], $"Delve fractured wall {id:x} destroyed", () => !member.Closed && !member.LeavingArea);
+        }
+        // A departing observer must not cancel other views or the dynamite's monster hits.
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
+        finally { Program.ViewOf.Value = previous; }
     }
 
     static async Task BreakWalls(Player player, (int X, int Y) spot, int radius)
@@ -70,27 +108,10 @@ public sealed partial class DelveModule
         {
             int dx = spot.X - wall.X, dy = spot.Y - wall.Y;
             if (dx * dx + dy * dy > radius * radius || !instance.ContentState.TryAdd(wall.Broken, "1")) continue;
-            var members = instance.PlayersExcept(player.Id).Prepend(player)
-                .Where(p => !p.Closed && !p.LeavingArea && p.Instance == instance).ToArray();
-            foreach (var member in members) ClearWall(member, wall.Id);
-            // Walls are published on entry for each viewer. Keep the three changes in one view and
-            // one output batch so nobody receives the transition before the blockage is released.
-            var previous = Program.ViewOf.Value;
-            try
-            {
-                foreach (var member in members)
-                {
-                    Program.ViewOf.Value = member;
-                    await global::Game.SendWorldRecords(member, wall.Id, () =>
-                    [
-                        InstanceEntities.BlockageUpdate(wall.Id, false),
-                        InstanceEntities.TransitionableUpdate(wall.Id, 7, 2),
-                        InstanceEntities.StateMachineUpdate(wall.Id, 8, new StateMachineData([3], 0, ["damage"])),
-                    ], $"Delve fractured wall {wall.Id:x} destroyed",
-                        () => !member.Closed && !member.LeavingArea && member.Instance == instance);
-                }
-            }
-            finally { Program.ViewOf.Value = previous; }
+            // Release every barrier before awaiting any viewer's output.
+            var observers = instance.PlayersExcept(player.Id).Prepend(player)
+                .Where(p => !p.Closed && !p.LeavingArea && p.Instance == instance && ClearWall(p, wall.Id)).ToArray();
+            foreach (var observer in observers) await SendBrokenWall(observer, wall.Id);
         }
     }
 }
