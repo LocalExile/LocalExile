@@ -64,6 +64,7 @@ public sealed class BetrayalModule : IModule
         Cadiro.Register(id);
         BetrayalEncounter.RegisterTimedRewards(id);
         module.Lifetime.Own(MemberSkills.Register());
+        module.Lifetime.Own(MonsterKitHooks.AddEffectFilter(BetrayalEncounter.ScientistSkill));
         module.Lifetime.Own(MonsterKitHooks.AddStateTransitions(SyndicateBanner.Initial));
         module.Lifetime.Own(MonsterKitHooks.AddStateTransitions(BetrayalEncounter.MapBossStaff));
         module.Lifetime.Own(MonsterKitHooks.AddActionLifecycleObserver(BetrayalEncounter.EngageMapBoss));

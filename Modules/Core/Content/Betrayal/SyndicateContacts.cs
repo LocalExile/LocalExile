@@ -12,8 +12,10 @@ public sealed partial class BetrayalEncounter
     {
         // The Ziggurat and standalone variants use the same ACT and spells but
         // do not have the Lair's kneel gate. They never receive a campaign choice.
-        if (body.LifePhases == null && body.Variety?.Row is not (7356 or 7357)
-            || !body.Hostile || body.SwingGeneration is not int action || action != body.ActionGeneration) return false;
+        if (!body.Hostile || body.SwingGeneration is not int action || action != body.ActionGeneration) return false;
+        if (body.Variety?.Row is 7463 or 7464 or 7466 or 7467 or 7469)
+            return ScientistContact(player, id, body, attack, action);
+        if (body.LifePhases == null && body.Variety?.Row is not (7356 or 7357)) return false;
         return body.Variety?.Row switch
         {
             7382 when attack.Effect == 7988 => Cascade(player, id, body, attack, action),
@@ -33,6 +35,8 @@ public sealed partial class BetrayalEncounter
             : this(player, player.Instance, player.IncomingHitEpoch, unchecked(action - body.RecipientDeathInvalidations)) { }
 
         public int Action(SpawnedMonster body) => unchecked(Release + body.RecipientDeathInvalidations);
+        public bool Present(uint id, SpawnedMonster body) => Current(Player) && ReferenceEquals(Player.Instance, Area)
+            && Player.IncomingHitEpoch == Epoch && body.Hostile && !body.ScriptHeld && MonsterPresent(Player, id, body);
         public bool Valid(uint id, SpawnedMonster body) => ReferenceEquals(Player.Instance, Area)
             && Player.IncomingHitEpoch == Epoch && body.Hostile && !body.ScriptHeld
             && MonsterActionCurrent(Player, id, body, Action(body));
@@ -83,15 +87,12 @@ public sealed partial class BetrayalEncounter
                 // The last blasts resolve after the parent action has finished.
                 // An impact belongs to the visible marker, not a new attack order.
                 foreach (var peer in recipients)
-                    if (Present(peer)) SendAfter(peer.Player, .666, () => ArenaHazards.Hit(peer.Player, id, body, hit,
-                        pos => Distance(at, pos) <= radius, () => Present(peer), minions));
+                    if (peer.Present(id, body)) SendAfter(peer.Player, .666, () => ArenaHazards.Hit(peer.Player, id, body, hit,
+                        pos => Distance(at, pos) <= radius, () => peer.Present(id, body), minions));
                 RemoveSharedEffectAfter(driver, area, target.Area, epoch, marker, 2);
                 return;
             }
         }
-
-        bool Present(Recipient peer) => Current(peer.Player) && ReferenceEquals(peer.Player.Instance, peer.Area)
-            && peer.Player.IncomingHitEpoch == peer.Epoch && body.Hostile && !body.ScriptHeld && MonsterPresent(peer.Player, id, body);
     }
 
     static bool FrostBlast(Player player, uint id, SpawnedMonster body, MonsterAttack attack, int action)
@@ -180,16 +181,22 @@ public sealed partial class BetrayalEncounter
                 ? origin + (target - origin).Unit.Rotate(Math.Tau * i / (clip.Contacts.Count * shot.Count)) * Math.Max(1, attack.Range)
                 : MonsterMortarTarget(origin, origin, target, min, spread, sequence, id, i);
             var cell = ((int)Math.Round(point.X), (int)Math.Round(point.Y));
-            // Claim the visual at release, as the first connection can leave after scheduling.
-            int shown = 0;
-            foreach (var session in sessions)
-            {
-                var recipient = new Recipient(session.Player, body, action);
-                session.Schedule(at, () => recipient.Valid(id, body),
-                    () => MonsterProjectileUse(session, id, body, hit, shot, recipient.Action(body),
-                        orderedAim: cell, sequence: sequence, releasedFrom: from, hideVisual: Interlocked.Exchange(ref shown, 1) != 0));
-            }
+            ScheduleShot(sessions, id, body, hit, action, at, cell, sequence, from);
         }
         return true;
+    }
+
+    static void ScheduleShot(ProjectileSession[] sessions, uint id, SpawnedMonster body, MonsterAttack hit, int action,
+        long at, (int X, int Y) cell, ushort sequence, (int X, int Y) from)
+    {
+        // Claim the visual at release, as the first connection can leave after scheduling.
+        int shown = 0;
+        foreach (var session in sessions)
+        {
+            var recipient = new Recipient(session.Player, body, action);
+            session.Schedule(at, () => recipient.Valid(id, body),
+                () => MonsterProjectileUse(session, id, body, hit, hit.Projectile!, recipient.Action(body),
+                    orderedAim: cell, sequence: sequence, releasedFrom: from, hideVisual: Interlocked.Exchange(ref shown, 1) != 0));
+        }
     }
 }

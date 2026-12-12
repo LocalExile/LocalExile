@@ -393,6 +393,10 @@ eight-second evidence pulses and one surviving cache requirement. Carts follow w
 their three positions, staying put without a route. Cart speed and escape distance are estimates.
 A failed encounter leaves no choices.
 
+The Conduit's Arc has zero chains and contacts at 366 ms. Stormcell's pulse uses the cast contact
+plus GeometryAttack 101's 750 ms delay. The Fabricator's grenade carries the separate explosion
+(GeometryAttack 102). Its throw animation has no contact event, so release at 600 ms is inferred.
+
 The first entrant receives JobAssassinationRules after population and before the first payload.
 The number of portals changes with MonsterSpawnerGroupsPerLevel. TableMonsterSpawners supplies
 level brackets, varieties and weights. Its scripts specify the initial 90% damage reduction over
