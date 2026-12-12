@@ -373,10 +373,12 @@ public sealed class VillageRewardsService(IOperationsHost host)
 
         var items = ItemsOf(player);
         var rewardItem = entry.InvItem.Item;
+        var host = items.Items(targetRow).FirstOrDefault(i => i.Id == cmd.TargetItemId);
         // The client checks a gem's requirements only for a worn host (0x141d6a850); a backpack or weapon-set-II target
         // takes any gem.
         if (Worn(new ItemMoves.Spot(null, targetRow, cmd.TargetItemId))
-            && GemRequirementsUnmetAt(player, rewardItem, null, targetItemId: cmd.TargetItemId) is not null)
+            && GemRequirementsUnmetAt(player, rewardItem, null, targetItemId: cmd.TargetItemId,
+                targetSocket: GemTargetSocket(host, cmd.SocketIndex)) is not null)
         {
             RestoreEntry(session, entry);
             return true;

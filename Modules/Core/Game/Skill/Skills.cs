@@ -1465,7 +1465,11 @@ public static partial class Game
         return GemRequirementsUnmetAt(player, gem, null);
     }
 
-    public static string? GemRequirementsUnmetAt(Player player, Item? gem, GemRequirementSnapshot? snapshot, uint? targetItemId = null)
+    public static string? GemRequirementsUnmetAt(Player player, Item? gem, GemRequirementSnapshot? snapshot, uint? targetItemId = null) =>
+        GemRequirementsUnmetAt(player, gem, snapshot, targetItemId, targetSocket: null);
+
+    public static string? GemRequirementsUnmetAt(Player player, Item? gem, GemRequirementSnapshot? snapshot,
+        uint? targetItemId, (InventoryItem Host, SocketColour Colour)? targetSocket)
     {
         if (gem is null || ItemsFor(player).ByHash(gem.TypeHash) is not { } baseType || ItemsFor(player).Gem(baseType) is not { } type) return null;
         if (!LeagueFor(player).Rules.AllowsGemBase(baseType.Id))
@@ -1475,7 +1479,7 @@ public static partial class Game
         // inherit that exemption so pool rebuilds do not silently drop socketed supports on low-attribute characters.
         if (GameEvents.RequirementExemptions.Any && GameEvents.ExemptItems(player) is { Count: > 0 } exemptions)
         {
-            if (targetItemId is uint hostId && exemptions.Contains(hostId)) return null;
+            if ((targetSocket?.Host.Id ?? targetItemId) is uint hostId && exemptions.Contains(hostId)) return null;
             var places = snapshot?.Places ?? GemRequirementSnapshot.PlacesIn(ItemsOf(player).EquipmentSnapshot());
             if (places.Any(p => ReferenceEquals(p.Gem, gem) && exemptions.Contains(p.ItemId)))
                 return null;
@@ -1496,8 +1500,8 @@ public static partial class Game
             (dex, Stat.Dexterity, snapshot?.Dexterity ?? RequirementAttribute(player, Stat.Dexterity, player.Pools.Dexterity)),
             (intel, Stat.Intelligence, snapshot?.Intelligence ?? RequirementAttribute(player, Stat.Intelligence, player.Pools.Intelligence)) })
             if (need > 0 && has < need)
-                return GemRequirementHost(player, gem, snapshot, targetItemId) is { Item: { } host }
-                    && SocketedGemAttributeRequirementsIgnored(ItemsFor(player), host)
+                return (targetSocket ?? GemRequirementHost(player, gem, snapshot)) is { } placement
+                    && SocketedGemAttributeRequirementsIgnored(ItemsFor(player), placement.Host.Item, placement.Colour)
                     ? null : $"{name} at level {level} requires {need} {attr} (character has {has})";
         return null;
     }
