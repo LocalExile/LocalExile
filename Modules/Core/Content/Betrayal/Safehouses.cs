@@ -232,12 +232,17 @@ internal static partial class Safehouses
         if (await BetrayalEncounter.OpenCraft(player, run)) return;
         run.Cache = 0;
         await ChestAnimations.Open(player, id);
+        await Trap(player, run, id);
+        await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank), fromChest: true);
+    }
+
+    internal static async Task Trap(Player player, BetrayalRun run, uint id)
+    {
         if (run.Plan.RewardCell is { } cell && Trapped(run.Plan.Member, LeagueFor(player).HardMode))
         {
             int roll = AreaRng(player).Next(Traps.Length + 1);
             if (roll == Traps.Length || !await MapStrongboxes.TriggerChestTrap(player, id, cell, Traps[roll]))
                 await Ambush(player, run, cell);
         }
-        await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank), fromChest: true);
     }
 }

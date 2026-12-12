@@ -90,6 +90,10 @@ internal static class BetrayalRewards
 
     internal static QuestObjectTypes.Info? Chest(Member member, bool hardMode = false)
     {
+        string? station = BetrayalEncounter.CraftFor(member, hardMode) != null ? "BYOI"
+            : BetrayalEncounter.TimedFor(member, hardMode) is { } timed ? timed.Spree == null ? "Steal" : "Spree" : null;
+        if (station != null)
+            return QuestObjectTypes.Find($"Metadata/MiscellaneousObjects/Betrayal/Betrayal{station}Object");
         string theme = hardMode ? RuthlessRewards.Theme(member) : Scarab(member) switch
         {
             "Mercenaries" => "MercenaryScarabs", "LegionNew" => "LegionScarabs",

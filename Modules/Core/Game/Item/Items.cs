@@ -2477,7 +2477,7 @@ public static partial class Game
     /// AreaRng(player) normally and <see cref="ItemRolls.ForeseeRandom"/> for a Hinekora preview/commit. On an item with
     /// Memory Strands, a currency that adds random explicit mods rolls them at the item's modifier tier rating and then
     /// spends strands.</summary>
-    internal static Item? CurrencyResult(Player player, Item target, uint currencyTypeHash, Random random)
+    public static Item? CurrencyResult(Player player, Item target, uint currencyTypeHash, Random random)
     {
         string? action = target.MemoryStrands > 0 && ItemsFor(player).ByHash(currencyTypeHash) is { } type
             ? ItemsFor(player).CurrencyAction(type) : null;

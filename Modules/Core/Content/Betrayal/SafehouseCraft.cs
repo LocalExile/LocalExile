@@ -40,13 +40,26 @@ public sealed partial class BetrayalEncounter
     // 0x140391eb0 binds the supplied inventory to a 2x4 grid. Use the general bench slot so non-veiled items can be inserted.
     internal static async Task<bool> OpenCraft(Player player, BetrayalRun run)
     {
-        if (CraftFor(run.Plan.Member, LeagueFor(player).HardMode) is not { } craft) return false;
+        if (Windows.TryGetValue(player, out _))
+        {
+            await PlayerOf(player).Tell("Complete the current crafting or stash timer first.");
+            return true;
+        }
+        bool ruthless = LeagueFor(player).HardMode;
+        var craft = CraftFor(run.Plan.Member, ruthless);
+        var timed = TimedFor(run.Plan.Member, ruthless);
+        if (craft == null && timed == null) return false;
         player.BenchOpen = false;
         player.ModuleWindow = CraftWindow + run.Cache;
         var here = player.Walk.Position(AreaTime(player));
         player.ModuleWindowAnchor = (player.ModuleWindow, here.X, here.Y);
         await RefreshBenchBalance(player, clear: true);
-        await Send(player, InstanceWaypoints.OpenUi(0x23, run.Cache, PlayerInventories.InventoryId(CraftSlot), (uint)craft.Row),
+        if (timed != null)
+        {
+            await Send(player, timed.Window(run.Cache), $"0x007b timed {run.Plan.Member.Id} reward 0x{run.Cache:x}");
+            return true;
+        }
+        await Send(player, InstanceWaypoints.OpenUi(0x23, run.Cache, PlayerInventories.InventoryId(CraftSlot), (uint)craft!.Row),
             $"0x007b BetrayalSafehouseBYOCraftingWindow {craft.Row} object 0x{run.Cache:x}");
         return true;
     }
@@ -110,7 +123,14 @@ public sealed partial class BetrayalEncounter
             if (run.Cache != id || run.Plan.Raid == null || !AllOf(player).Contains(live) || Owner(player) != player
                 || player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.ModuleWindow != CraftWindow + id
                 || run.Plan.RewardCell is not { } at || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), at, ChoiceReach)
-                || CraftFor(run.Plan.Member, LeagueFor(player).HardMode) is not { } craft) return true;
+                || !GameEvents.AllowsLoot(player)) return true;
+            bool ruthless = LeagueFor(player).HardMode;
+            if (TimedFor(run.Plan.Member, ruthless) is { } reward)
+            {
+                await StartTimer(player, live, reward);
+                return true;
+            }
+            if (CraftFor(run.Plan.Member, ruthless) is not { } craft) return true;
             var items = ItemsOf(player);
             if (items.Items(CraftSlot) is not [var slot]
                 || Craft(ItemsFor(player), DropsFor(player), slot.Item, craft, run.Level, AreaRng(player)) is not { } result)
@@ -121,15 +141,25 @@ public sealed partial class BetrayalEncounter
             if (items.Change(CraftSlot, slot.Id, _ => result) is not { } changed) return true;
             run.Cache = 0;
             Persist(player, live);
-            uint inventory = PlayerInventories.InventoryId(CraftSlot);
-            await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(CraftSlot), [changed.Id], []),
-                "0x00bf safehouse craft input");
-            await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(CraftSlot), [], [changed]),
-                "0x00bf safehouse craft result");
-            await ChestAnimations.Open(player, id);
+            await ShowResult(player, changed);
+            await UseStation(player, id);
             await PlayerOf(player).Tell("Craft complete. Take your item.");
             return true;
         }
         finally { live.Gate.Release(); }
     }
+
+    static async Task ShowResult(Player player, InventoryItem changed)
+    {
+        var items = ItemsOf(player);
+        uint inventory = PlayerInventories.InventoryId(CraftSlot);
+        await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(CraftSlot), [changed.Id], []),
+            "0x00bf safehouse craft input");
+        await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(CraftSlot), [], [changed]),
+            "0x00bf safehouse craft result");
+    }
+
+    // The BYOI, Spree and Steal objects all have Transitionable at index 4. State 2 disables their targets.
+    static Task UseStation(Player player, uint id) =>
+        SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, 4, 2), "0x02bc safehouse station used");
 }
