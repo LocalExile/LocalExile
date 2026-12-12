@@ -55,6 +55,10 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RetirePactConditions();
         Rules.ClearReaveCounters();
         Rules.RemoveMonsterMarkersOnUnload();
+        Rules.RemoveCloneTrapsOnUnload();
+        Rules.RemoveTowerWarningsOnUnload();
+        global::TowerPair.CleanupOnUnload();
+        global::DistantMemory.CleanupOnUnload();
         Rules.RemoveMemoryGroundsOnUnload();
         global::SyntheteMark.CleanupOnUnload();
         global::SyntheteVolatiles.CleanupOnUnload();
@@ -430,6 +434,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::DepravedTrinity.Leaving(player));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::KitavaActFive.Area, global::KitavaActFive.Tick));
         module.Lifetime.Own(global::KitavaActFive.CleanupOnUnload());
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(TowerPair.Area, TowerPair.Tick));
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::KitavaActFive.Leaving(player));
         // Act 1-5 signature campaign boss encounter controllers.
         foreach (string malachaiArea in global::MalachaiEncounter.Areas)
@@ -442,8 +447,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::VinktarSquare.Area, global::VinktarSquare.Tick));
         GameEvents.ObjectUse.Add(id, global::VinktarSquare.Use);
         GameEvents.MonsterKilled.Add(id, global::VinktarSquare.Kill);
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DistantMemory.Area, global::DistantMemory.Tick));
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::SyntheteMark.Area, global::DistantMemory.Tick));
+        foreach (var memory in new[] { global::DistantMemory.Area, global::SyntheteMark.Area, "Synthesis_MapGuardian3", "Synthesis_MapGuardian4" })
+            GameEvents.AreaTick.Add(id, GameEvents.InArea(memory, global::DistantMemory.Tick));
         GameEvents.PlayerLeaving.Add(id, (player, _) => { global::SyntheteMark.Leaving(player); return Task.CompletedTask; });
         GameEvents.AreaGenerated.Add(id, global::MapVaultMechanism.OnAreaGenerated);
         GameEvents.PlayerEntered.Add(id, global::MapVaultMechanism.OnPlayerEntered);
@@ -546,6 +551,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::Game.TickWildSavagery(player)));
         GameEvents.TransientClosing.Add(id, global::Game.EndTimedSkillBuffs);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::OlmecsSanctum.Area, global::OlmecsSanctum.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::ShaperNexus.Area, global::ShaperNexus.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::ShaperNexus.AtlasArea, global::ShaperNexus.Tick));
         GameEvents.MonsterKilled.Add(id, global::OlmecsSanctum.OnMonsterKilled);
         GameEvents.PlayerLeaving.Add(id, (player, _) => { global::Game.EndTimedSkillBuffs(player); return Task.CompletedTask; });
         module.Lifetime.Own(new global::Game.TimedSkillBuffCleanup());

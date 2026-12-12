@@ -256,8 +256,8 @@ public sealed class PlayerElementalAilments
     public double TotalActionFactor(double now, double statReduction, int groundChill)
     {
         double freeze = unaffectedByFreeze ? 0 : Magnitude(Kind.Freeze, now) * freezeEffect,
-            chill = unaffectedByChill || immune[(int)Kind.Chill] || IsProtected(Kind.Chill, now)
-                ? 0 : Math.Max(Math.Clamp(groundChill, 0, 30), Magnitude(Kind.Chill, now));
+            chill = unaffectedByChill || immune[(int)Kind.Chill]
+                ? 0 : Math.Max(IsProtected(Kind.Chill, now) ? 0 : Math.Clamp(groundChill, 0, 30), Magnitude(Kind.Chill, now));
         double change = (chillReversed && freeze <= 0 ? chill : -Math.Max(freeze, chillReversed ? 0 : chill)) - statReduction;
         double code = Math.Min(actionCeiling, Math.Max(actionFloor, 1 + change / 100));
         return !Quantities.HasOverrides ? code
@@ -272,8 +272,8 @@ public sealed class PlayerElementalAilments
 
     public double DamageTakenFactor(double now, int increasedPct, bool suppressShock)
     {
-        bool suppressed = unaffectedByShock || immune[(int)Kind.Shock] || suppressShock || IsProtected(Kind.Shock, now);
-        double shock = suppressed ? 0 : Math.Max(GroundShockPct, Magnitude(Kind.Shock, now));
+        bool suppressed = unaffectedByShock || immune[(int)Kind.Shock] || suppressShock;
+        double shock = suppressed ? 0 : Math.Max(IsProtected(Kind.Shock, now) ? 0 : GroundShockPct, Magnitude(Kind.Shock, now));
         double code = Math.Max(0, 1 + (shock + increasedPct) / 100);
         return !Quantities.HasOverrides ? code
             : Quantities.OfDouble("player_ailment_damage_taken_factor", code, s_playerAilmentDamageTakenFactorInputs,
@@ -452,6 +452,16 @@ public sealed class PlayerElementalAilments
             || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return;
         effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source));
         addedCounts[(int)kind]++;
+        // Prevention blocks new applications. The hit that starts the window still chills or shocks.
+        uint prevention = kind switch
+        {
+            Kind.Chill => Stat.ChillPreventionMsWhenChilled,
+            Kind.Freeze => Stat.FreezePreventionMsWhenFrozen,
+            Kind.Ignite => Stat.IgnitePreventionMsWhenIgnited,
+            _ => Stat.ShockPreventionMsWhenShocked,
+        };
+        if (get(prevention) is > 0 and var milliseconds)
+            protectedUntil[(int)kind] = now + milliseconds / 1000d;
         if (kind == Kind.Ignite) latestIgniteStart = now;
         else if (kind == Kind.Shock) latestShockStart = now;
         Changed?.Invoke();

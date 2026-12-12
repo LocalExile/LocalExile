@@ -186,6 +186,7 @@ public static partial class Game
             OpenRetaliationWindows(player, blocked: true, now);
             player.RecentEvents.Record(spell ? StatConditions.BlockedSpell : StatConditions.BlockedAttack, now);
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Block);
+            DesecrateOnBlockLocked(player, now, stats);
             if (enemy) TryQueueManaStaffWave(player, now);
             if (ItemEffectRules.Enabled) CastSocketedSpellOnBlock(player, now, attacker);
         }
@@ -215,6 +216,8 @@ public static partial class Game
     static void RecoverOnSuppressLocked(Player player, IReadOnlyDictionary<uint, int> stats)
     {
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
+        if (stats.GetValueOrDefault(Stat.LifeFlasksGainXChargesOnSuppressingSpell) is > 0 and var charges)
+            _ = AreaFrames.Start(() => GainLifeFlaskCharges(player, charges, "spell suppression"));
         if (stats.GetValueOrDefault(Stat.RecoverXLifeOnSuppressingSpell) is not (> 0 and var life)) return;
         if (LifeRecovery.NonLeechBlocked(key => stats.GetValueOrDefault(key))) return;
         var leech = LeechOf(player);
