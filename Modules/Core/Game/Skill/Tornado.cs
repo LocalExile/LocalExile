@@ -136,7 +136,7 @@ public static partial class Game
                 variety.MovementSpeed * Math.Max(.01, 1 + Own(Stat.TornadoMovementSpeedPlusPct) / 100d),
                 Own(Stat.TornadoMaximumNumberOfHits), Own(Stat.TornadoDamageAbsorbedPct), element, current, hit);
             tornado.Actor = new(new(tornado.Id, epoch), 2, tornado.Position, 0)
-                { Size = Math.Max(0, variety.ObjectSize - 1), CanBeChainTarget = false };
+                { Size = Math.Max(0, variety.ObjectSize - 1), CanBeChainTarget = false, InsideEndpoints = static (_, _) => true };
             tornadoes.Add(tornado.Id, tornado);
             AreaTornadoes.GetOrCreateValue(Player.Area).Add(tornado.Id, tornado);
             Player.TrackProjectileObject(tornado.Id);

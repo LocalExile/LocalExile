@@ -862,7 +862,7 @@ public static partial class Game
             if (Player.PlayerLife > 0)
                 InOrder(result, playerActor ??= new(new(Player.Id, epoch), 1,
                     t => Vector(Player.Walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), 0)
-                    { Size = LivingCollision.PlayerSize });
+                    { Size = LivingCollision.PlayerSize, InsideEndpoints = (from, until) => InsideEndpoints(Player.Walk, from, until) });
         }
 
         public ProjectileActor? Actor(ProjectileActorKey key, long at)
@@ -938,13 +938,17 @@ public static partial class Game
         // Its own method: a lambda in the loop above made the loop keep its walk in a new closure at every monster of
         // every call (24 bytes each), also when the kept record was used.
         static ProjectileActor MonsterActor(ProjectileActorKey key, PlayerWalk walk, bool hostile, int size) =>
-            new(key, hostile ? 2 : 1, t => Vector(walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), 0) { Size = size };
+            new(key, hostile ? 2 : 1, t => Vector(walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), 0)
+                { Size = size, InsideEndpoints = (from, until) => InsideEndpoints(walk, from, until) };
+
+        static bool InsideEndpoints(PlayerWalk walk, long from, long until) =>
+            walk.InsideEndpoints(from / (double)ProjectileRuntime.QuantaPerSecond, until / (double)ProjectileRuntime.QuantaPerSecond);
 
         readonly System.Runtime.CompilerServices.ConditionalWeakTable<TotemState.Totem, ProjectileActor> totemActors = [];
         ProjectileActor TotemActor(TotemState.Totem totem)
         {
             if (totemActors.TryGetValue(totem, out var kept)) return kept;
-            totemActors.Add(totem, kept = new(new(totem.Id, epoch), 1, _ => Vector(totem.At), 0));
+            totemActors.Add(totem, kept = new(new(totem.Id, epoch), 1, _ => Vector(totem.At), 0) { InsideEndpoints = static (_, _) => true });
             return kept;
         }
 

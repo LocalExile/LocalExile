@@ -21,6 +21,10 @@ public sealed record ProjectileActor(ProjectileActorKey Key, int Team, Func<long
     /// −1 is no footprint, which the client never contacts.</summary>
     public int Size { get; init; }
     public bool CanBeChainTarget { get; init; } = true;
+
+    /// <summary>Optional guarantee that all positions in this interval stay in the rectangle of its endpoints.
+    /// The runtime checks this actor unconditionally on a flight ending mid-step unless its current guarantee holds.</summary>
+    public Func<long, long, bool>? InsideEndpoints { get; init; }
 }
 public readonly record struct TerrainContact(double Fraction, ProjectileVector Normal)
 {
@@ -441,7 +445,8 @@ public sealed class ProjectileEntity
     // The first actor this flight meets (its place in the step's actors, -1 for none, and when), as last worked out
     // (ProjectileRuntime.NextContact), with the runtime's contactEpoch and the flight's path then: kept while both stand.
     internal long ContactEpoch = -1, ContactAt, ContactEnd;
-    internal long SweepFrom; // Earliest possible contact given the last sweep's actor boxes.
+    internal int MoveIndex;
+    internal long SweepFrom = -1; // Earliest possible contact given the last sweep's actor boxes.
     internal int ContactIndex = -1;
     internal ProjectileVector ContactFrom, ContactTo;
     // Clear straight terrain segment already traced in this terrainEpoch (no wall between TerrainOrigin and

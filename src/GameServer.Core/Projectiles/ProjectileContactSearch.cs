@@ -16,7 +16,7 @@ public sealed partial class ProjectileRuntime
     sealed class ContactSearch
     {
         // Added to every reach: far more than any rounding in the cell arithmetic, far less than a cell.
-        const double Slack = .01;
+        public const double Slack = .01;
 
         public ActorMotion[] Motion = [];
         public int Count { get; private set; }
@@ -31,13 +31,15 @@ public sealed partial class ProjectileRuntime
         // A flight can stay clear only while its horizon and the terrain snapshot stand. Each actor's old
         // swept box is valid even when its interpolated position changes, as long as its new box fits inside.
         public bool TrackFlights { get; private set; }
+        bool checkedBounds;
         bool reuseFlights;
-        public readonly PriorityQueue<ProjectileEntity, long> Deferred = new();
+        public readonly PriorityQueue<ProjectileEntity, (long At, long Id)> Deferred = new();
         public readonly List<ProjectileEntity> Pending = [];
-        long trackedEpoch, roster;
+        long trackedEpoch;
         ActorMotion[] previous = [];
         int saved;
         readonly List<int> changed = [];
+        readonly List<int> unbounded = [];
 
         double left, top, cell;
         int columns, rows, query;
@@ -58,36 +60,25 @@ public sealed partial class ProjectileRuntime
             TrackFlights = track;
             trackedEpoch = epoch;
             changed.Clear();
-            if (reuseFlights)
-            {
-                if (previous.Length < before) previous = new ActorMotion[Math.Max(before, previous.Length * 2)];
-                Array.Copy(Motion, previous, before);
-                saved = Math.Max(saved, before);
-            }
             bool sameTime = takenAt == now && takenUntil == horizon;
             bool sameActors = before == actors.Count;
+            if (reuseFlights && !sameActors) SaveActors();
             Count = actors.Count; takenAt = now; takenUntil = horizon;
             if (Motion.Length < Count) Motion = new ActorMotion[Math.Max(Count, Motion.Length * 2)];
             bool ordered = true;
             for (int i = 1; i < Count && ordered; i++) ordered = !Before(actors[i].Key, actors[i - 1].Key);
             if (ordered)
-                for (int i = 0; i < Count; i++)
-                {
-                    var actor = actors[i];
-                    var taken = new ActorMotion(actor, actor.Position(now), actor.Position(horizon));
-                    sameActors = sameActors && Same(in Motion[i], in taken);
-                    Motion[i] = taken;
-                }
+                for (int i = 0; i < Count; i++) TakeActor(i, actors[i]);
             else
             {
                 int i = 0;
-                foreach (var actor in actors.OrderBy(a => a.Key.Id).ThenBy(a => a.Key.Generation))
-                {
-                    var taken = new ActorMotion(actor, actor.Position(now), actor.Position(horizon));
-                    sameActors = sameActors && Same(in Motion[i], in taken);
-                    Motion[i++] = taken;
-                }
+                foreach (var actor in actors.OrderBy(a => a.Key.Id).ThenBy(a => a.Key.Generation)) TakeActor(i++, actor);
             }
+            // The exact midpoint can change even with identical endpoints. Previously deferred short
+            // flights need a new sweep if any actor can now leave its box during the step.
+            bool recheck = reuseFlights && checkedBounds && unbounded.Count == 0;
+            checkedBounds = false;
+            if (recheck && !CanBoundShortFlights()) reuseFlights = false;
             if (before > Count) Array.Clear(Motion, Count, before - Count);
             if (reuseFlights && !sameActors)
             {
@@ -99,6 +90,41 @@ public sealed partial class ProjectileRuntime
             Indexed = false;
             if (Count >= fewest) Index();
             return true;
+
+            void TakeActor(int i, ProjectileActor actor)
+            {
+                var taken = new ActorMotion(actor, actor.Position(now), actor.Position(horizon));
+                if (sameActors && !Same(in Motion[i], in taken))
+                {
+                    if (reuseFlights) SaveActors();
+                    sameActors = false;
+                }
+                Motion[i] = taken;
+            }
+
+            // Save on the first change. All already replaced entries compare equal, and a static
+            // crowd pays no array copy for the thousands of contacts within the same tick.
+            void SaveActors()
+            {
+                if (previous.Length < before) previous = new ActorMotion[Math.Max(before, previous.Length * 2)];
+                Array.Copy(Motion, previous, before);
+                saved = Math.Max(saved, before);
+            }
+        }
+
+        // Most steps have no short flights. Ask about intermediate positions only when needed,
+        // keeping the exceptions in contact order so a turn need not disable the whole grid.
+        public bool CanBoundShortFlights()
+        {
+            if (!TrackFlights) return false;
+            if (!checkedBounds)
+            {
+                unbounded.Clear();
+                for (int i = 0; i < Count && unbounded.Count <= Count / 2; i++)
+                    if (Motion[i].Actor.InsideEndpoints?.Invoke(takenAt, takenUntil) != true) unbounded.Add(i);
+                checkedBounds = true;
+            }
+            return unbounded.Count == 0;
         }
 
         // Both snapshots are sorted by key. Losing an actor can only postpone a collision.
@@ -124,17 +150,16 @@ public sealed partial class ProjectileRuntime
             static bool Between(double x, double a, double b) => x >= Math.Min(a, b) && x <= Math.Max(a, b);
         }
 
-        // Every spawn takes a new sequence number. With no additions, the count detects any other flights
-        // a callback consumed. Changed actors only invalidate bounds along paths their new boxes touch.
-        public void Prepare(SortedDictionary<long, ProjectileEntity> projectiles, long sequence, long now)
+        // Spawn adds every new flight to Pending, including children created during a contact.
+        // A count mismatch now means a callback consumed some other flight from the queue.
+        public void Prepare(SortedDictionary<long, ProjectileEntity> projectiles, long now)
         {
-            if (reuseFlights && changed.Count == 0 && roster == sequence && Deferred.Count + Pending.Count == projectiles.Count)
+            if (reuseFlights && changed.Count == 0 && Deferred.Count + Pending.Count == projectiles.Count)
                 return;
             Deferred.Clear();
             Pending.Clear();
-            roster = sequence;
             foreach (var p in projectiles.Values)
-                if (reuseFlights && p.SweepFrom > now && !NeedsSweep(p)) Deferred.Enqueue(p, p.SweepFrom);
+                if (reuseFlights && p.SweepFrom >= now && !NeedsSweep(p)) Deferred.Enqueue(p, (p.SweepFrom, p.Id));
                 else Pending.Add(p);
         }
 
@@ -227,9 +252,10 @@ public sealed partial class ProjectileRuntime
         /// <summary>The indices in <see cref="Motion"/>, ascending, of every actor that can come within
         /// <paramref name="reach"/> (per axis) of the straight path <paramref name="from"/> to <paramref name="to"/> during
         /// this step, and possibly more. False when the path is not one the grid can place: scan every actor.</summary>
-        public bool Near(ProjectileVector from, ProjectileVector to, double reach, out ReadOnlySpan<int> near)
+        public bool Near(ProjectileVector from, ProjectileVector to, double reach, bool shortened, out ReadOnlySpan<int> near)
         {
             near = default;
+            if (shortened && (!checkedBounds || unbounded.Count > Count / 2)) return false;
             reach += Slack;
             double x0 = Math.Min(from.X, to.X) - reach, x1 = Math.Max(from.X, to.X) + reach;
             double y0 = Math.Min(from.Y, to.Y) - reach, y1 = Math.Max(from.Y, to.Y) + reach;
@@ -251,6 +277,10 @@ public sealed partial class ProjectileRuntime
                         found[n++] = i;
                     }
                 }
+            // A single walker turning a corner need not put every other actor back in the scan.
+            if (shortened)
+                foreach (int i in unbounded)
+                    if (seen[i] != query) found[n++] = i;
             Array.Sort(found, 0, n);
             near = found.AsSpan(0, n);
             return true;
@@ -305,7 +335,7 @@ public sealed partial class ProjectileRuntime
 
     // Kept between advances so a step allocates nothing for its actors. An advance that starts inside another (a hit's
     // callback that advances the runtime) takes a search of its own.
-    ContactSearch? spareSearch;
+    ContactSearch? spareSearch, activeSearch;
 
     // Changes whenever something a flight's first actor contact was worked out from may have changed: the step's actors
     // or its two instants (ContactSearch.Take), a hit's admission (Damage: the ledger), a scheduled command (it can do
