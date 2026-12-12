@@ -382,7 +382,21 @@ static class Gate
     {
         try
         {
-            LevelGenerator.Generate(Shared.Files(), AreaInfo.Load(Shared.Read, areaId, level), seed);
+            byte[]? terrain = null;
+            if (areaId == "Delve_Main")
+            {
+                string path = Path.Combine(Shared.Root(), "data", "walkability", $"{areaId}_seed{seed}.failtrace.json");
+                if (File.Exists(path))
+                {
+                    using var trace = JsonDocument.Parse(File.ReadAllText(path));
+                    var t = trace.RootElement;
+                    if (t.TryGetProperty("level", out var l) && l.GetInt32() == level
+                        && t.TryGetProperty("delveTerrain", out var d) && d.GetString() is { Length: > 0 } hex)
+                        terrain = Convert.FromHexString(hex);
+                }
+                if (terrain is null) return new Result("stop: missing Delve terrain for the failed load");
+            }
+            LevelGenerator.Generate(Shared.Files(), AreaInfo.Load(Shared.Read, areaId, level), seed, delveTerrain: terrain);
             return new Result($"generated (the client: {message})");
         }
         catch (NotSupportedException e) { return new Result("stop: " + Reason(e)); }

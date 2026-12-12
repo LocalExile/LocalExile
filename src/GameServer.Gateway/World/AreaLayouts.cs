@@ -277,7 +277,10 @@ public static class AreaLayouts
 
     /// <summary>Tells scripts/walkmaps which area the next generated grid belongs to (data/walkability/current.json),
     /// when it runs (<see cref="Recording"/>).</summary>
-    public static void Announce(AreaLayout layout, uint seed)
+    public static void Announce(AreaLayout layout, uint seed) =>
+        Announce(layout, seed, Recording && layout.Id == "Delve_Main" ? ServerLevels.DelveTerrain(seed) : null);
+
+    internal static void Announce(AreaLayout layout, uint seed, byte[]? terrain)
     {
         if (!Recording) return;
         // A read-only data folder (a container image) has no recorder to tell; stop instead of waiting on every entry.
@@ -290,7 +293,7 @@ public static class AreaLayouts
                 nonce = Guid.NewGuid().ToString("N"),
                 // The terrain plugin states (and Delve terrain block) of the load, for the trace: levelgen generates with them.
                 pluginStates = ServerLevels.PluginStatesOf(layout.Id, seed)?.ToDictionary(p => p.Key.ToString(), p => Convert.ToHexString(p.Value)),
-                delveTerrain = layout.Id == "Delve_Main" && ServerLevels.DelveTerrain(seed) is { } dt ? Convert.ToHexString(dt) : null,
+                delveTerrain = layout.Id == "Delve_Main" && terrain is not null ? Convert.ToHexString(terrain) : null,
             });
             SaveFiles.Write($"{Folder}/current.json", json);
         }
