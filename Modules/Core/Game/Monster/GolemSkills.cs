@@ -249,6 +249,10 @@ public static partial class Game
             }
         }
         AddNecromanticShieldStats(player, playerStats, values);
+        var guardianDefences = SharedGuardianDefences(player, golem, playerStats);
+        AddStat(Stat.BasePhysicalDamageReductionRating, guardianDefences.Armour);
+        AddStat(Stat.BaseEvasionRating, guardianDefences.Evasion);
+        AddStat(Stat.BaseMaximumEnergyShield, guardianDefences.EnergyShield);
         if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")
         {
             const uint conversion = Stat.PhysicalDamagePctToConvertToChaos;
@@ -259,10 +263,11 @@ public static partial class Game
         }
         AddMapMinionActionStats(MapModsOf(player), values);
         if (LivingZombieCorpse(golem, playerStats)) values[Stat.IsUsableAsCorpseWhenAlive] = 1;
-        if (SpectreSurges.TryGetValue(golem, out var surge) && now < surge.Until)
+        var surge = AllyArcaneSurgeAt(player, golem.Monster, golem.Id, now);
+        if (now < surge.Until)
         {
-            values[Stat.CastSpeedPlusPct] = values.GetValueOrDefault(Stat.CastSpeedPlusPct) + ArcaneSurgeCastSpeedPct;
-            values[Stat.ManaRegenerationRatePlusPct] = values.GetValueOrDefault(Stat.ManaRegenerationRatePlusPct) + ArcaneSurgeManaRegenPct;
+            values[Stat.CastSpeedPlusPct] = values.GetValueOrDefault(Stat.CastSpeedPlusPct) + surge.CastSpeed;
+            values[Stat.ManaRegenerationRatePlusPct] = values.GetValueOrDefault(Stat.ManaRegenerationRatePlusPct) + surge.ManaRegen;
             values[Stat.HasArcaneSurge] = 1;
         }
         var flaskSources = MinionUtilityFlaskSources(player, golem, now);
@@ -979,12 +984,15 @@ public static partial class Game
         EndMinionUtilityFlasksLocked(player, golem, now);
         ReconcileLinkedMinionModifiersLocked(player, golem, now);
         foreach (var flaskSource in MinionUtilityFlaskSources(player, golem, now)) hash.Add(flaskSource);
-        hash.Add(SpectreArcaneSurgeActiveLocked(player, golem, now));
+        var surge = AllyArcaneSurgeAt(player, golem.Monster, golem.Id, now);
+        hash.Add(surge.CastSpeed);
+        hash.Add(surge.ManaRegen);
         hash.Add(MinionLinkOffenceAt(player, golem, playerStats, now));
         hash.Add(MapModsOf(player));
         hash.Add(SkeletonShieldChaos(player, golem, playerStats));
         hash.Add(golem.SkeletonWeapon is { } weapon ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(weapon) : 0);
         hash.Add(NecromanticShield(player, playerStats));
+        hash.Add(SharedGuardianDefences(player, golem, playerStats));
         hash.Add(MinionOwnerAttackCritical(player, playerStats));
         hash.Add(SharedMinionStrength(playerStats));
         hash.Add(GuardianAnimatedWeaponDamage(player, golem, playerStats));
@@ -1001,6 +1009,8 @@ public static partial class Game
             hash.Add(GolemStat(playerStats, Stat.SpectresNumberOfAdditionalProjectiles));
         }
         hash.Add(LivingZombieCorpse(golem, playerStats));
+        if (golem.Definition.Kind == "Zombie")
+            hash.Add(GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct));
         if (golem.Definition.Kind == "RagingSpirit") hash.Add(GolemStat(playerStats, Stat.SummonRagingSpiritMeleeSplashFireDamageOnly));
         if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")
         {

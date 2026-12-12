@@ -35,11 +35,16 @@ public static partial class Game
             && state.CheckedInventoryMutations == invMutations && !state.CheckedHasGrant)
             return state;
 
-        var equipment = items.EquipmentSnapshot();
-        var grant = AllWornGrantedSkillsOf(player, equipment)
-            .FirstOrDefault(g => g.EffectId == PhysicalAegisEffect && !g.Support && !g.ManuallyCast
-                && !IsInactive(player, g.Host)
-                && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId));
+        var grants = AllWornGrantedSkillsOf(player, items.EquipmentSnapshot());
+        WornGrantedSkills.Grant grant = default;
+        for (int i = 0; i < grants.Count; i++)
+        {
+            var candidate = grants[i];
+            if (candidate.EffectId != PhysicalAegisEffect || candidate.Support || candidate.ManuallyCast
+                || IsInactive(player, candidate.Host) || !LeagueFor(player).Rules.AllowsGemEffect(candidate.EffectId)) continue;
+            grant = candidate;
+            break;
+        }
         state.CheckedOwner = owner;
         state.CheckedStatSources = statSources;
         state.CheckedInventoryMutations = invMutations;

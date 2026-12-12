@@ -58,6 +58,46 @@ public static partial class Game
     internal sealed record AnimatedSource(uint Id, WorldItemObject? Ground, Dictionary<byte, Item> Equipment,
         AnimatedGuardianGear? GuardianGear = null, BladefallTrarthusState? BladeSource = null, (int X, int Y)? BladeAt = null);
 
+    sealed record GuardianItemDefences(ItemCatalog Catalog, IReadOnlyDictionary<uint, int> Sources,
+        int Armour, int Evasion, int EnergyShield);
+    static readonly RuleTable<Item, GuardianItemDefences> GuardianDefenceValues = new();
+
+    static GuardianItemDefences GuardianDefences(Item item, ItemCatalog catalog)
+    {
+        // LocalReadOnly replaces the snapshot on a mod revision, extra provider change or league switch.
+        var sources = ItemModStats.LocalReadOnly(item, catalog.Mods);
+        if (GuardianDefenceValues.TryGetValue(item, out var values) && ReferenceEquals(values.Catalog, catalog)
+            && ReferenceEquals(values.Sources, sources)) return values;
+        var local = catalog.ByHash(item.TypeHash) is { } type && catalog.Defences(type) is { } basis
+            ? ItemDefences.Calculate(item, basis, catalog.Mods) : default;
+        values = new(catalog, sources, local.Armour, local.Evasion, local.EnergyShield);
+        GuardianDefenceValues.AddOrUpdate(item, values);
+        return values;
+    }
+
+    static (int Armour, int Evasion, int EnergyShield) SharedGuardianDefences(Player player, GolemState.Golem weapon,
+        IReadOnlyDictionary<uint, int> playerStats)
+    {
+        if (weapon.Definition.Kind is not ("AnimatedWeapon" or "VaalAnimatedWeapon")
+            || playerStats.GetValueOrDefault(Stat.DefencesFromAnimatedGuardiansItemsApplyToAnimatedWeapon) == 0)
+            return default;
+
+        var guardian = player.Summons.Fighters.Values.FirstOrDefault(fighter => fighter.Definition.Kind == "AnimatedGuardian"
+            && fighter.Monster is { Dead: false, Life: > 0 } && GolemCurrent(player, fighter));
+        if (guardian is null) return default;
+
+        var catalog = ItemsFor(player);
+        long armour = 0, evasion = 0, shield = 0;
+        foreach (var item in guardian.Equipment.Values)
+        {
+            var values = GuardianDefences(item, catalog);
+            armour += values.Armour;
+            evasion += values.Evasion;
+            shield += values.EnergyShield;
+        }
+        return (ActorScale.Saturate(armour), ActorScale.Saturate(evasion), ActorScale.Saturate(shield));
+    }
+
     static string AnimatedGuardianDeathKey(Player player) =>
         "Game.AnimatedGuardianDeath:" + CharacterName(player).ToUpperInvariant();
 
