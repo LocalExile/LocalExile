@@ -4,7 +4,7 @@ using GameServer.Modding;
 namespace GameServer.Modules.Heist;
 
 /// <summary>ClientStrings 313, 5318: generated loot is contraband until its carrier takes an extraction point.
-/// The objective is reserved separately by HeistExtraction. There is no duplicate item in the bag to cash in.</summary>
+/// HeistExtraction releases the reserved target with the owner's mission progress.</summary>
 static class HeistContraband
 {
     static readonly byte[] Bags = [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory, PlayerInventories.Cursor];
@@ -44,11 +44,11 @@ static class HeistContraband
         {
             var carrying = from row in Bags
                            from it in items.Items(row)
-                           where it.Item.Stolen
+                           where it.Item.Stolen && (!escape || it.Item.Reservation is null)
                            select (row, it.Id);
             if (!escape)
             {
-                changed = items.RemoveMany([.. carrying]);
+                changed = items.RemoveMany([.. carrying], includeReserved: true);
                 return;
             }
             List<(byte, InventoryItem)> secured = [];
@@ -66,6 +66,11 @@ static class HeistContraband
             var (x, y) = p.Walk.Position(AreaTime(p));
             foreach (var (_, it) in changed)
             {
+                if (it.Item.Reservation is { } claim)
+                {
+                    HeistExtraction.RestoreSecuredChoice(p, claim);
+                    continue;
+                }
                 var ground = new WorldItemObject(x, y, it.Item) { PlayerDropped = true };
                 uint id = p.Instance.Ground.Redrop(ground, p, shared: true, allocation: null);
                 var create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),

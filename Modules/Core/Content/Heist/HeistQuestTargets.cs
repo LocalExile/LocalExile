@@ -202,7 +202,7 @@ static partial class HeistQuest
 
     static async Task Take(Player p, HeistContractPlan plan, HeistMissionController missions)
     {
-        if (!HeistExtraction.Take(p, plan, -1)) return;
+        if (!await HeistExtraction.Take(p, plan, -1)) return;
         if (ObjectId(p.Instance, TargetKey) is uint target and > 0)
             await SendWorldRecord(p, target, InstanceEntities.TransitionableUpdate(target, 3, 2), "Heist quest objective completed");
         await Acquired(p, plan);

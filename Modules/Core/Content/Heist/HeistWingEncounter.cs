@@ -100,7 +100,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         GameEvents.PlayerLeaving.Add(id, (p, reason) =>
             reason == "disconnected" ? Forfeit(p) : Task.CompletedTask);
         GameEvents.TransferResolved.Add(id, (p, _, response) =>
-            response.Ok ? Forfeit(p) : Task.CompletedTask);
+            response.Ok || p.Closed || p.PendingCharacterSelectExit ? Forfeit(p) : Task.CompletedTask);
 
         static Task Forfeit(Player p)
         {
@@ -375,7 +375,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                     new RewardDisplayData(target, OpenAttempts: 1)), $"Heist display {box.Id} cracked");
                 return;
             }
-            if (!HeistExtraction.Take(p, plan, box.Index)) return;
+            if (!await HeistExtraction.Take(p, plan, box.Index)) return;
             if (plan.Quest is not null) await HeistQuest.Acquired(p, plan);
         }
         if (!instance.SetState(box.Key)) return;

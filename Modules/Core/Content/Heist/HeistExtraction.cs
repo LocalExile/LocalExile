@@ -22,13 +22,45 @@ static class HeistExtraction
         root.Wings.Any(w => instance.HasState(Secured(w))
             && !instance.HasState(Paid(w)) && !instance.HasState(Lost(w)));
 
-    public static bool Take(Player p, HeistContractPlan plan, int index)
+    public static async Task<bool> Take(Player p, HeistContractPlan plan, int index)
     {
-        if (!HeistTrip.IsOwner(p) || !p.Instance.ContentState.TryAdd(Choice(plan), index.ToString())) return false;
+        if (!HeistTrip.IsOwner(p) || p.Closed || p.LeavingArea || p.PlayerLife == 0 || Taken(p, plan)) return false;
+        var instance = p.Instance;
+        var items = ItemsOf(p);
+        Item? target = null;
+        (byte X, byte Y)? cell = null;
+        if (HeistQuest.GrantsItem(plan))
+        {
+            target = Reward(p, plan, index);
+            if (target is null || ShapeOf(target) is not { } shape) return false;
+            cell = items.FreeCell(Bag, shape.Width, shape.Height, ShapeOf);
+            if (cell is null)
+            {
+                // Some quest objectives are proximity triggers checked every frame.
+                if (index >= 0 || instance.SetState($"Heist.full.{plan.WingIndex}"))
+                    await PlayerOf(p).Tell("Make room in your inventory before taking the Heist target.");
+                return false;
+            }
+        }
+        // Only a numeric choice (older instances) may materialise an item on exit.
+        // New selections carry the same unique claim in the instance and in the bag.
+        string key = Choice(plan), claim = target is null ? index.ToString() : $"{index}:{Guid.NewGuid():N}";
+        InventoryItem? carried = null;
+        if (!Saves.Atomically(() =>
+        {
+            if (!instance.ContentState.TryAdd(key, claim)) return false;
+            Saves.Db.OnRollback(() => instance.ContentState.TryRemove(new KeyValuePair<string, string>(key, claim)));
+            if (target is not null && cell is { } at)
+                carried = items.Add(Bag, at.X, at.Y, target.WithStolen(true, claim));
+            return true;
+        })) return false;
         foreach (var peer in p.Frames.Players())
-            if (peer.PlayerLife > 0 && HeistTrip.WingAt(peer)?.WingIndex == plan.WingIndex)
-                p.Instance.SetState(Member(plan, peer));
-        p.Instance.SetState(Member(plan, p));
+            if (peer.PlayerLife > 0 && !peer.LeavingArea && !peer.Closed && HeistTrip.WingAt(peer)?.WingIndex == plan.WingIndex)
+                instance.SetState(Member(plan, peer));
+        instance.SetState(Member(plan, p));
+        if (carried is not null)
+            await PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(Bag), items.NextRevision(Bag),
+                [], [carried]), $"Heist wing {plan.WingIndex} target carried");
         return true;
     }
 
@@ -40,12 +72,18 @@ static class HeistExtraction
             p.Instance.SetState(Lost(plan));
     }
 
-    static Item? Owed(Player p, HeistContractPlan plan)
+    static Item? Reward(Player p, HeistContractPlan plan, int index) =>
+        index < 0 ? HeistRewards.ContractTarget(p, plan) : HeistWingEncounter.Target(p, plan, index);
+
+    // A save can fail between reaching safety and releasing the reservation. If the leader
+    // disconnects then, leave the already secured choice claimable after removing the bag copy.
+    public static void RestoreSecuredChoice(Player p, string reservation)
     {
-        if (!HeistTrip.IsOwner(p) || p.Instance.HasState(Paid(plan)) || p.Instance.HasState(Lost(plan))
-            || !p.Instance.ContentState.TryGetValue(Choice(plan), out var text) || !int.TryParse(text, out int index))
-            return null;
-        return plan.Quest is not null ? HeistRewards.ContractTarget(p, plan) : HeistWingEncounter.Target(p, plan, index);
+        int separator = reservation.IndexOf(':');
+        if (separator < 1 || !HeistTrip.IsOwner(p) || HeistTrip.Current(p) is not { } run) return;
+        foreach (var plan in run.Wings)
+            if (p.Instance.HasState(Secured(plan)) && !p.Instance.HasState(Paid(plan)) && !p.Instance.HasState(Lost(plan)))
+                p.Instance.ContentState.TryUpdate(Choice(plan), reservation[..separator], reservation);
     }
 
     // The 3.29 contract UI compares the area with the character's reveal threshold (0x1404bea40).
@@ -91,22 +129,40 @@ static class HeistExtraction
             if (instance.HasState(claim)) continue;
             var items = ItemsOf(p);
             bool needsItem = owner && HeistQuest.GrantsItem(plan);
-            var reward = needsItem ? Owed(p, plan) : null;
+            var choice = instance.ContentState[Choice(plan)];
+            Item? reward = null;
             PlayerInventories.Stacking? change = null;
             HeistProgress.ProgressData? progress = null;
             Saves.Atomically(() =>
             {
                 if (p.Instance != instance || p.PlayerLife == 0 || p.Closed || p.LeavingArea || instance.HasState(claim)) return;
-                if (needsItem && (reward is null || !items.Fits(Bag, reward, ShapeOf)))
+                InventoryItem? carried = null;
+                if (needsItem)
                 {
-                    complete = false;
-                    return;
+                    if (int.TryParse(choice, out int index))
+                    {
+                        reward = Reward(p, plan, index);
+                        if (reward is null || !items.Fits(Bag, reward, ShapeOf)) { complete = false; return; }
+                    }
+                    else
+                    {
+                        carried = items.Items(Bag).SingleOrDefault(it => it.Item.Stolen && it.Item.Reservation == choice);
+                        if (carried is null) { complete = false; return; }
+                        reward = carried.Item.WithStolen(false);
+                    }
                 }
                 if (!instance.SetState(claim)) return;
                 // Inventories and account progress evict their copies on rollback. Undo the
                 // transient receipt too so a secured reward can be claimed again after a failed save.
                 Saves.Db.OnRollback(() => instance.ClearState(claim));
-                if (reward is not null) change = items.AddStacked(Bag, reward, ShapeOf);
+                if (carried is not null)
+                {
+                    var secured = items.Change(Bag, carried.Id, item => item.Reservation == choice
+                        ? reward! : throw new InvalidOperationException("Heist reservation changed during extraction"));
+                    if (secured is null) throw new InvalidOperationException("Heist reservation disappeared during extraction");
+                    change = new([secured], [], 0);
+                }
+                else if (reward is not null) change = items.AddStacked(Bag, reward, ShapeOf);
                 progress = HeistProgress.Update(p, data => Grant(p, plan, data));
             });
             if (progress is null) continue;
