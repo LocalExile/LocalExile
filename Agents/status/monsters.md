@@ -176,22 +176,21 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) §6–7.
 - The Shaper (`MapWorldsShapersRealm`, TheShaperBoss; `TheShaperBossUberElder` in the Uber Elder arena), the Elder
   (`MapWorldsElderArena`, TheElder, TheElderUber) and the Gauntlet and standalone Sirus variants use scripted kits.
-  The shared Atlas controller uses 0x4000-0x4005 for Shaper, 0x4010-0x4015 for Elder and 0x4200-0x4223 for Sirus.
+  The shared Atlas controller uses 0x4000-0x400B for Shaper, 0x4010-0x4015 for Elder and 0x4200-0x4223 for Sirus.
   The Shaper uses melee (481), Celestial Beam (6093, a three-second degen whose fire/cold/lightning come from its
-  per-minute stats), accelerating projectiles (6106), flicker slam (6091), retreat (6089) and the bullet-hell ring (6111,
-  twelve in a circle) behind `immune_shield.ao` at 75/50/25%; the Elder's melee (406), siphon (9058, a physical degen
-  that heals him a quarter of what it takes), slamming tentacles (9062, five portals around the player), expanding nova
-  (9066), doom projectile (9351) and three-shot spellcast (9330) behind `eldershield` at the same thresholds.
+  per-minute stats), accelerating projectiles (6106), flicker slam (6091) and bullet hell (6111, Uber 6112-6114).
+  The realm has gauntlets at 50% and 25%, Volatile Anomalies, vortex pools, a monster portal and Zana's bubble.
+  The Elder uses melee (406), siphon (9058, a physical degen that heals him a quarter of what it takes), slamming
+  tentacles (9062, five portals around the player), expanding nova (9066), doom projectile (9351) and three-shot
+  spellcast (9330) behind `eldershield` at 75/50/25%.
   The Atlas variants of Sirus blink, cast beams, form a maze and leave burning ground.
   Damage comes from each effect’s stat set at the area level. A timed hit lands on every player
   standing in it, not only on the connection that owns the fight, and an intermission returns the boss to the arena's
   own `ArenaMiddle` marker. The Atlas variants of Sirus use a fraction of
   the variety's damage (0.8-2.4, read as a multiplier, not as the flat hit the rounded row would suggest); every `.ao`
   path is checked against the client's metadata.
-  The Shaper's realm runs both banish gauntlets, Volatile Anomalies with vortex pools, the monster portal and Zana's
-  bubble.
-  Not yet: the uber phase variants (6112-6114, 7905), the
-  Elder's super siphon (9061), the Uber Elder pairing's shared phases and the Atlas variants' death storms. Code:
+  Missing mechanics include the Elder's super siphon (9061), the Uber Elder pairing's shared phases and the Atlas
+  variants' death storms.
   `Modules/Core/Game/Monster/AtlasBosses.cs`, `AtlasBossFight.cs`, `ShaperFight.cs`, `ElderFight.cs`, `SirusFight.cs`.
   The client's side of Sirus (his action classes and the rows that pick his art) is in
   [game/sirus-client](../docs/game/sirus-client.md).

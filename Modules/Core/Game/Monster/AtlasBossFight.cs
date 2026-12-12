@@ -19,12 +19,13 @@ abstract class AtlasBossFight
     // The area host is the only caller of Step, so one step at a time is the pass guard's job, not a per-fight gate.
     protected readonly uint id;
     protected readonly SpawnedMonster boss;
-    readonly GameArea area;
+    protected readonly GameArea area;
     protected readonly List<Player> players = [];
     readonly HashSet<Player> bound = [];
     protected readonly List<(uint Id, double Ends)> effects = [];
     protected double busyUntil;
     bool stopped, cleaned, shielding;
+    protected bool Running => !stopped && !cleaned && CurrentGameWork;
     ushort shieldBuff;
     uint shieldEffect;
 
@@ -65,7 +66,7 @@ abstract class AtlasBossFight
     {
         lock (players)
         {
-            if (!bound.Add(player)) return;
+            if (stopped || cleaned || !bound.Add(player)) return;
             // The constructor added the creator, so the first Bind must not append it again: every subclass loops
             // players/Watchers to land damage and send effects.
             if (!players.Contains(player)) players.Add(player);
@@ -92,6 +93,7 @@ abstract class AtlasBossFight
         {
             bound.Remove(player);
             players.Remove(player);
+            OnUnbound(player);
         }
     }
 
@@ -114,7 +116,7 @@ abstract class AtlasBossFight
         {
             // Nobody is left to fight: the arena idles. An intermission that was running ends and resets subclass phase
             // state so a player who returns finds a clean boss instead of stale deadlines or leaked phase effects.
-            if (shielding || Phases is { Active: true })
+            if (!PauseOnWipe && (shielding || Phases is { Active: true }))
             {
                 var actor = Present().FirstOrDefault() ?? player;
                 if (shielding) await Shield(actor, false);
@@ -126,7 +128,8 @@ abstract class AtlasBossFight
         // A boss created asleep (far from every player: the Shaper at the middle of his realm) waits like any far boss
         // until KeepWakeZone wakes it as a player comes near. Awake already held back its own packets, but the rotation
         // still ran: its beams and hits reached a player who could not see it.
-        if (!players.Any(p => !p.Closed && !p.LeavingArea && Awake(p))) return;
+        lock (players)
+            if (!players.Any(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && Awake(p))) return;
         if (await HoldIntro(player, now)) return;
         if (Phases is { } gate)
         {
@@ -147,6 +150,8 @@ abstract class AtlasBossFight
 
     /// <summary>A viewer's first bind of this stay, i.e. its entry into the area.</summary>
     protected virtual Task OnBound(Player player) => Task.CompletedTask;
+    protected virtual void OnUnbound(Player player) { }
+    protected virtual bool PauseOnWipe => false;
 
     /// <summary>The rotation outside an intermission (the boss is free to act: <see cref="busyUntil"/> has passed).</summary>
     protected abstract Task Act(Player player, double now);
@@ -235,8 +240,12 @@ abstract class AtlasBossFight
     protected async Task Teleport(Player player, (int X, int Y) to, double now)
     {
         boss.Walk.Teleport(to.X, to.Y, now);
-        await All(InstanceProtocol.Teleport(id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ));
+        await Blink(id, to);
     }
+
+    protected Task Blink(uint actor, (int X, int Y) to) =>
+        SendToAreaMembers(Present(), peer => SendWorldRecord(peer, actor,
+            InstanceProtocol.Teleport(actor, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), null));
 
     /// <summary>The intermission shield: an invisible cannot-be-damaged buff (the boss's own row, so the client shows the
     /// right icon) plus the shield .ao around it. Damage never lands while it is up, the phase gate stops it anyway.</summary>
@@ -278,18 +287,17 @@ abstract class AtlasBossFight
     {
         uint effect = player.TakeObjectId();
         var obj = new EffectObject(at.X, at.Y, ao) { Scale = scale };
-        await All(InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob()));
-        await All(InstanceProtocol.EnterWakeZone(effect));
+        var create = InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob());
         effects.Add((effect, AreaTime(player) + life));
+        await SendToAreaMembers(Present(), peer => SendWorldCreate(peer, effect, () => create,
+            still: () => !stopped, wake: true, awaitBirth: false));
         return effect;
     }
 
     protected async Task RemoveEffect(uint effect)
     {
-        if (effect == 0) return;
-        effects.RemoveAll(e => e.Id == effect);
-        foreach (var player in Present()) lock (player.QuestObjects) player.QuestObjects.Remove(effect);
-        await All(InstanceProtocol.RemoveObject(effect));
+        if (effect == 0 || effects.RemoveAll(e => e.Id == effect) == 0) return;
+        await SendToAreaMembers(Present(), peer => SendWorldRemoval(peer, effect));
     }
 
     protected async Task Expire(double now)
@@ -396,8 +404,16 @@ abstract class AtlasBossFight
 
     internal void Stop()
     {
+        if (stopped) return;
         stopped = true;
-        if (Phases is { } gate) gate.DamageTakenPercent = 100;
+        boss.ActionGeneration++;
+        if (shielding || Phases is { DamageTakenPercent: 0 })
+            CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss, shielding ? ImmunityRow : null);
+        if (Phases is { } gate)
+        {
+            gate.DamageTakenPercent = 100;
+            if (shielding) gate.Cancel();
+        }
         OnStop();
         if (effects.Count > 0)
         {
