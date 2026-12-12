@@ -126,6 +126,7 @@ public sealed partial class DelveModule
                     && MapSulphite.Enraged(player.Instance, id) && encounter.Enraged.TryAdd(id, 0))
                     player.Area.Buffs.Set(id, new(2420));
         }));
+        GameEvents.Kill.Add(module.Manifest.Id, GuardKilled);
         GameEvents.ObjectUse.Add(module.Manifest.Id, (player, use, at) => MineSulphite(module, player, use.TargetId, at));
         module.Lifetime.Own(GameEvents.StateBuilding.Add(module.Manifest.Id, (player, json) =>
         {
@@ -191,10 +192,19 @@ public sealed partial class DelveModule
                 foreach (var deposit in encounter.Deposits)
                 {
                     await ShowDeposit(module, modPlayer, encounter, deposit, replace: true);
-                    if (player.Instance.HasState(MinedKey(deposit.Index))) encounter.Depleted.TryAdd(deposit.Id, 0);
-                    if (MapSulphite.Fumes(encounter.Mods) && !player.Instance.HasState(MinedKey(deposit.Index))
+                    if (player.Instance.HasState(MinedKey(deposit.Index)))
+                    {
+                        encounter.Depleted.TryAdd(deposit.Id, 0);
+                        continue;
+                    }
+                    if (MapSulphite.Fumes(encounter.Mods)
                         && player.Instance.SetState($"delve.sulphite.guards.{deposit.Index}"))
                         await SulphiteGuards(player, encounter, deposit);
+                    if (player.Instance.SetState($"delve.sulphite.hoards.{deposit.Index}"))
+                    {
+                        int packs = GuardianPacks(mods, AreaRng(player));
+                        if (packs > 0) await SpawnHoard(player, encounter, deposit, packs);
+                    }
                 }
                 if (encounter.Deposits.Length > 0) await MoveNiko(module, modPlayer, encounter, encounter.Deposits[0]);
                 state.Checked = true;
@@ -340,15 +350,17 @@ public sealed partial class DelveModule
             || state.Encounter is not { } encounter
             || encounter.Deposits.FirstOrDefault(d => d.Id == objectId) is not { } deposit) return false;
         if (player.PlayerLife == 0 || player.LeavingArea || player.Closed || !module.Lifetime.IsActive) return true;
+        var instance = player.Instance;
         var world = WorldOf(PlayerOf(player));
-        if (!await world.WalkUpTo(deposit.X, deposit.Y, 4, requestedAt)) return true;
+        if (!await world.WalkUpTo(deposit.X, deposit.Y, 4, requestedAt) || player.Instance != instance) return true;
         List<(Player Player, ushort Before, ushort After)> awards = [];
         List<Player> oreIntercepted = [];
         // Serialize the claim even when uses arrive outside the normal instance message loop.
         await state.Gate.WaitAsync();
         try
         {
-            if (!module.Lifetime.IsActive || player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Instance.HasState(MinedKey(deposit.Index))) return true;
+            if (!module.Lifetime.IsActive || player.Closed || player.LeavingArea || player.PlayerLife == 0
+                || player.Instance != instance || instance.HasState(MinedKey(deposit.Index))) return true;
             var recipients = InGame.Keys.Where(p => ReferenceEquals(p.Instance, player.Instance) && p.Connection.PlayerSent && !p.LeavingArea && !p.Closed && p.PlayerLife > 0
                 && LeagueFor(p).Modules.Contains(module.Manifest.Id) && MapSulphite.Distance(p.Walk.Position(AreaTime(p)), (deposit.X, deposit.Y)) <= 150).ToList();
             if (!recipients.Contains(player)) recipients.Add(player);
@@ -474,6 +486,9 @@ public sealed partial class DelveModule
         await global::Game.SendWorldRecord(PlayerOf(player), deposit.Id, InstanceEntities.StateMachineUpdate(deposit.Id, 5, MapSulphite.States(true, MapSulphite.Fumes(encounter.Mods))), "Mine sulphite deposit");
         await MoveNiko(module, PlayerOf(player), encounter, deposit);
         await global::Game.SendWorldRecord(PlayerOf(player), WildNikoId, InstanceProtocol.AnimationUpdate(WildNikoId, 0, deposit.Type == MapSulphite.Chest ? 7u : 2u, 1), "Niko mines the sulphite");
+        // Only the winning claim reaches here, including when village ore replaced the sulphite.
+        if (player.Instance == instance && !player.Closed && !player.LeavingArea)
+            await ReleaseSpirits(player, encounter, deposit);
         return true;
     }
 
