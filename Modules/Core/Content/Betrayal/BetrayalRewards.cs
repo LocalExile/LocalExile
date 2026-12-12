@@ -25,9 +25,17 @@ internal static class BetrayalRewards
             var item = ItemCatalog.Create(type, sockets, links, rng) with { ItemLevel = (byte)level };
             if (rolls.Pool(type, item).Count == 0) continue;
             item = rolls.Roll(item, ItemRarity.Rare, rng, guaranteed: veil) with { Identified = true };
-            var explicitMods = item.Mods.Where(m => m.Section == ModSection.Explicit).ToList();
-            if (explicitMods.FirstOrDefault()?.Hash != veil.Hash) continue;
-            return fractured ? item with { FracturedCount = 1 } : item;
+            // ItemRolls sorts prefixes before suffixes. A guaranteed suffix can follow several prefixes.
+            var mods = item.Mods.ToList();
+            int at = mods.FindIndex(m => m.Section == ModSection.Explicit && m.Hash == veil.Hash);
+            if (at < 0) continue;
+            if (!fractured) return item;
+            // FracturedCount counts from the first explicit, so only fractured drops need the veil moved forward.
+            int first = mods.FindIndex(m => m.Section == ModSection.Explicit);
+            var veiled = mods[at];
+            mods.RemoveAt(at);
+            mods.Insert(first, veiled);
+            return item with { Mods = mods, FracturedCount = 1 };
         }
         return null;
     }
