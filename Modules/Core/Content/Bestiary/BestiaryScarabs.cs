@@ -60,6 +60,19 @@ public static partial class BestiaryTables
             extra = (int)Math.Min(256, (long)extra + 1);
         Add(extra, redPool);
         foreach (var lure in Lures) Add(Math.Max(0, stats.GetValueOrDefault(lure.Stat)), LurePool(lure.Family));
+        var yellow = ordinary.YellowPool.Count == 0 ? 0
+            : Math.Clamp((long)ordinary.Yellow + stats.GetValueOrDefault(Stat.MapEinharMissionAdditionalYellows), 0, 256);
+        int replace = stats.GetValueOrDefault(Stat.MapYellowBeastsReplacedByRedBeastsChancePct);
+        if (replace > 0 && yellow > 0)
+        {
+            var eligible = redPool.Where(k => k.MinLevel <= level && !k.Unique).ToArray();
+            for (long i = yellow; i > 0 && eligible.Length > 0 && reds.Count < 256; i--)
+                if (RandomRolls.Chance(replace, 100, random))
+                {
+                    reds.Add(DrawRed(eligible, random, stats));
+                    yellow--;
+                }
+        }
         int pairChance = stats.GetValueOrDefault(Stat.MapRedBeastsSpawnedInPairsChancePct);
         if (pairChance > 0)
         {
@@ -70,8 +83,6 @@ public static partial class BestiaryTables
         }
         if (stats.GetValueOrDefault(Stat.MapBestiaryAreaContainsBlackMorrigan) > 0 && BlackMorrigan is { } morrigan)
             reds.Add(morrigan);
-        var yellow = ordinary.YellowPool.Count == 0 ? 0
-            : Math.Clamp((long)ordinary.Yellow + stats.GetValueOrDefault(Stat.MapEinharMissionAdditionalYellows), 0, 256);
         return ordinary with { Reds = reds, Yellow = (int)yellow };
 
         void Add(int count, IReadOnlyList<RedKind> pool)

@@ -12,12 +12,14 @@ public sealed partial class AbyssEncounter
     static bool OpensDepths(Player player, State state)
     {
         if (!state.Final) return false;
-        if (AreaLeagueStats(player).GetValueOrDefault(Stat.MapContainsAbyssDepths) > 0) return true;
+        var stats = AreaLeagueStats(player);
+        if (stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) > 0) return true;
         if (state.NaturalDepths == 0)
         {
             state.NaturalDepths = 1;
             var rng = new Random(state.Seed ^ 0x44657074);
-            if (state.Level >= NaturalDepthsMinLevel && rng.Next(100) < NaturalDepthsChance.Value
+            double chance = NaturalDepthsChance.Value * (1 + stats.GetValueOrDefault(Stat.MapAbyssDepthsChancePlusPct) / 100.0);
+            if (state.Level >= NaturalDepthsMinLevel && rng.Next(10000) < chance * 100
                 && ServerLevels.IsSupported(state.DepthArea) && AreaTransitionCatalog.HashOf(state.DepthArea) is not null)
                 state.NaturalDepths = 2;
         }

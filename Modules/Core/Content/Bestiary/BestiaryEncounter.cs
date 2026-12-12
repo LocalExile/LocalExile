@@ -82,6 +82,7 @@ public sealed partial class BestiaryEncounter
         /// area's frame).</summary>
         public double NextFollow;
         public double? CompletedAt;
+        public bool StayAfterMission;
         public readonly List<(uint Id, double RemoveAt)> Effects = [];
         /// <summary>Netted beasts by id: when the net started (<see cref="Clock"/>), who brought it to 1 life, whether the
         /// capture was committed. Not saved: after a module reload a beast held at 1 life is netted again (ArmNet), and a
@@ -236,7 +237,7 @@ public sealed partial class BestiaryEncounter
             return null;
         }
         var run = new BestiaryRun { MissionId = plan.Mission.Id, Level = area.Level };
-        var live = new Live(run, rng);
+        var live = new Live(run, rng) { StayAfterMission = stats.GetValueOrDefault(Stat.MapEinharIgnoresMissionCompletion) > 0 };
         // A real map's saved area stats already include the opener's Atlas bonuses.
         var rageSources = MapRunOf(player) is not null && instance.KeptAreaStats is { Count: > 0 } mapStats
             ? mapStats : stats;
@@ -446,7 +447,7 @@ public sealed partial class BestiaryEncounter
         }
         double? completedAt;
         lock (live.Gate) completedAt = live.CompletedAt;
-        if (completedAt is { } completed && live.Clock - completed >= LeaveFrames * FrameSeconds)
+        if (completedAt is { } completed && (!live.StayAfterMission || run.Failed) && live.Clock - completed >= LeaveFrames * FrameSeconds)
         {
             await Leave(player, live);
             return;
@@ -520,7 +521,12 @@ public sealed partial class BestiaryEncounter
             mortar with { MinRange = 0, Attack = mortar.Attack with { Damage = burst.Attack.Damage, Projectile = bomb with { MinimumRange = 0 } } },
             volley with { Attack = volley.Attack with { Ranged = true, Range = curve.Attack.Range, Projectile = bolt with { Count = Math.Max(1, curves) } } },
         ];
-        return [.. kit.Select((k, i) => k with { Attack = k.Attack with { SkillId = (ushort)(0x4000 + i) } })];
+        int recovery = AreaLeagueStats(player).GetValueOrDefault(Stat.MapEinharCooldownRecoveryRatePlusPct);
+        return [.. kit.Select((k, i) => k with
+        {
+            CooldownSeconds = k.CooldownSeconds / Math.Max(0.01, 1 + recovery / 100.0),
+            Attack = k.Attack with { SkillId = (ushort)(0x4000 + i) },
+        })];
     }
 
     /// <summary>Keeps Einhar's aura zone on him while he stands in the area; <see cref="Leave"/> clears it.</summary>

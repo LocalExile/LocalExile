@@ -109,6 +109,8 @@ public sealed class HeistCacheEncounter
                 count = Math.Max(count, 1);
             if (count > 0 && RandomRolls.Chance(S(Stat.MapHeistSpawn6AdditionalSmugglersCachesChancePct), 100, rng))
                 count += 6;
+            if (count > 0 && RandomRolls.Chance(S(Stat.MapHeistSpawnAdditionalSmugglersCacheChancePct), 100, rng))
+                count++;
             state.Why = $"league roll Heist {count}";
             if (count <= 0) return;
             await PlaceBoxes(player, area.Level, area.Taken, count, rng, state);
