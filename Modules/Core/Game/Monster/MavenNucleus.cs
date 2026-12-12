@@ -61,8 +61,7 @@ public static partial class Game
                 // the monster: MonsterSkills.Auras).
                 if (skills.IsMovement(effect) || skills.CastsOnDeath(effect) || MonsterSkills.IsCorpseSkill(effect)
                     || BossKits.IsDamageTakenTrigger(skills, effect) || skills.IsAura(effect)
-                    || MonsterCandidateCues.IsRikerJumpPayload(variety, effect)
-                    || MonsterCandidateCues.IsInternalPayload(variety, effect)
+                    || MonsterCandidateCues.IsPayloadOnly(variety, effect)
                     || MonsterCandidateCues.IsDisgustVomit(variety, effect)
                     // A mercenary's way out is no attack: a variety with nothing else has no combat effect here (-1), so the
                     // duel opponent's kit has to supply the swing (MercenaryEncounter.KitOf); nothing here falls back to a plain hit.
@@ -95,7 +94,7 @@ public static partial class Game
                     if (skills.EffectId(effect)?.StartsWith("MeleeAtAnimationSpeed", StringComparison.Ordinal) == true)
                         return effect;
             return fallback ?? effects.FirstOrDefault(e => !skills.CastsOnDeath(e) && !BossKits.IsLeavePortal(skills, e)
-                && !MonsterCandidateCues.IsInternalPayload(variety, e) && !MonsterCandidateCues.IsDisgustVomit(variety, e), -1);
+                && !MonsterCandidateCues.IsPayloadOnly(variety, e) && !MonsterCandidateCues.IsDisgustVomit(variety, e), -1);
         }
 
         public static bool AttackIsRanged(SkillCatalog skills, int effect) =>

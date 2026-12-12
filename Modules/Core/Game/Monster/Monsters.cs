@@ -2365,9 +2365,7 @@ public static partial class Game
         double? begunAt = null, MonsterAiCadence? cadence = null)
     {
         if ((use ?? m.Attack) is not { } a) return false;
-        if (MonsterCandidateCues.IsInternalPayload(m.Variety, a.Effect)
-            || MonsterNativeCombatCues.IsHillockLeapPayload(m.Variety, a.Effect)
-            || (a.Effect is int payloadEffect && MonsterCandidateCues.IsRikerExplosionPayload(m, payloadEffect))) return false;
+        if (MonsterCandidateCues.IsPayloadOnly(m.Variety, a.Effect)) return false;
         if (a is { Effect: MonsterNativeCombatCues.HillockSlam or MonsterNativeCombatCues.BoulderThrow
                     or MonsterNativeCombatCues.BoulderSlam, Release: null } && m.Variety is { } nativeVariety)
             a = MonsterNativeCombatCues.ConfigureAttack(nativeVariety, a.Effect!.Value, a);

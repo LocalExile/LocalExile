@@ -82,15 +82,18 @@ public static class MonsterCandidateCues
     internal static bool IsInternalPayload(MonsterCatalog.Variety? variety, int? effect) =>
         IsDisgustMortar(variety, effect) || IsMaliceDeathPayload(variety, effect)
         || (effect == 11093 && IsMalice(variety)) // GeometryTrigger 166 dispatches the same death spike.
+        || (effect == RikerCarrier && IsRiker(variety))
+        || (effect == VividMortar && variety?.Id == VividSapsucker)
         || BetrayalCombatCues.IsStandaloneForbidden(variety, effect);
+
+    // The jump payloads stay in the kit for their scaled damage and registered skill ids.
+    // Neither they nor clip-only children can take a turn in either AI selector.
+    internal static bool IsPayloadOnly(MonsterCatalog.Variety? variety, int? effect) =>
+        IsInternalPayload(variety, effect) || MonsterNativeCombatCues.IsHillockLeapPayload(variety, effect)
+        || (effect == RikerExplosion && IsRiker(variety));
 
     // Both second-stance death clips fire geometryspikes at two seconds, after the buildup.
     internal const double MaliceDeathContactSeconds = 2.0;
-
-    internal static bool IsRikerExplosionPayload(SpawnedMonster monster, int effect) =>
-        effect == RikerExplosion && IsRiker(monster.Variety)
-        && monster.Kit.Any(k => k.Effect == RikerJump
-            && k.Attack.ComboSteps?.Any(s => s.ChildEffect == RikerCarrier) == true);
 
     internal static MonsterAttack? RikerExplosionFor(SpawnedMonster monster, MonsterAttack attack) =>
         IsRikerJumpCarrier(monster.Variety, attack)
@@ -99,9 +102,6 @@ public static class MonsterCandidateCues
 
     internal static bool IsRikerJumpCarrier(MonsterCatalog.Variety? variety, MonsterAttack attack) =>
         attack.Effect == RikerCarrier && attack.SkillId >= MonsterCombos.ChildSkillIdBase && IsRiker(variety);
-
-    internal static bool IsRikerJumpPayload(MonsterCatalog.Variety variety, int effect) =>
-        (effect is RikerCarrier or RikerExplosion) && IsRiker(variety);
 
     static bool IsRiker(MonsterCatalog.Variety? variety) => variety?.Id is
         "Metadata/Monsters/LeagueBetrayal/BetrayalRiker" or "Metadata/Monsters/LeagueBetrayal/StandaloneRiker_";

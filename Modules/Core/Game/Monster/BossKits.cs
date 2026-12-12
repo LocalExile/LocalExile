@@ -1871,7 +1871,7 @@ public static class BossKits
         var kit = monster.Kit;
         int count = kit.Count;
         if (count == 0)
-            return MonsterCandidateCues.IsInternalPayload(monster.Variety, monster.Attack?.Effect) ? null : monster.Attack;
+            return MonsterCandidateCues.IsPayloadOnly(monster.Variety, monster.Attack?.Effect) ? null : monster.Attack;
 
         bool isArakaali = IsArakaaliPhase(monster);
         var context = new MonsterAbilityContext(player, monsterId, monster, now, distance, usable, cachedAreaLists,
@@ -1907,8 +1907,7 @@ public static class BossKits
         for (int i = 0; i < count; i++)
         {
             var entry = kit[i];
-            if (entry.ContinuationOnly || MonsterNativeCombatCues.IsHillockLeapPayload(monster.Variety, entry.Effect)
-                || MonsterCandidateCues.IsRikerExplosionPayload(monster, entry.Effect)) continue;
+            if (entry.ContinuationOnly) continue;
             var atk = entry.Attack;
             // Cheap geometric & cooldown filters first before touching usability/corpse/summon queries.
             if (atk.Range < distance) continue;
@@ -1942,7 +1941,7 @@ public static class BossKits
 
     static bool IsSkillUsable(Player? player, uint monsterId, SpawnedMonster monster, MonsterAttack attack, double now,
         Func<MonsterAttack, bool>? usable, bool cachedAreaLists) =>
-        !MonsterCandidateCues.IsInternalPayload(monster.Variety, attack.Effect) && (player is not null
+        !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect) && (player is not null
             ? MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists)
             : usable is null || usable(attack));
 
@@ -1985,7 +1984,7 @@ public static class BossKits
         {
             var k = monster.Kit[i];
             if (!k.Attack.Ranged && !k.Attack.Spell && k.CooldownSeconds == 0 && !k.Attack.Damage.IsZero
-                && k.Attack.Use is null && k.Attack.Summon is null)
+                && k.Attack.Use is null && k.Attack.Summon is null && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, k.Effect))
             {
                 melee = k;
                 meleeIndex = i;
@@ -1999,7 +1998,8 @@ public static class BossKits
         for (int i = 0; i < monster.Kit.Count; i++)
         {
             var k = monster.Kit[i];
-            if (!ReferenceEquals(k, melee) && k.Attack.Range >= distance && k.Attack.Use is null)
+            if (!ReferenceEquals(k, melee) && k.Attack.Range >= distance && k.Attack.Use is null
+                && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, k.Effect))
             {
                 hasOtherInReach = true;
                 break;
@@ -2045,9 +2045,7 @@ public static class BossKits
         {
             var entry = kit[i];
             if (entry.ContinuationOnly || entry.TriggerThreshold != 0
-                || MonsterNativeCombatCues.IsHillockLeapPayload(monster.Variety, entry.Effect)
-                || MonsterCandidateCues.IsRikerExplosionPayload(monster, entry.Effect)
-                || MonsterCandidateCues.IsInternalPayload(monster.Variety, entry.Effect)
+                || MonsterCandidateCues.IsPayloadOnly(monster.Variety, entry.Effect)
                 || (isArakaali && !Arakaali.Allowed(monster, entry.Effect))) continue;
             var atk = entry.Attack;
             bool ok = IsSkillUsable(player, monsterId, monster, atk, now, usable, cachedAreaLists);
@@ -2084,7 +2082,7 @@ public static class BossKits
             anyAllowed ??= atk;
         }
         return anyNoCooldown ?? anyMelee ?? anyBlockedNoCooldown ?? anyMinRangeOkSoonest ?? anySoonest ?? anyAllowed
-            ?? (MonsterCandidateCues.IsInternalPayload(monster.Variety, kit[0].Effect) ? null : kit[0].Attack);
+            ?? (MonsterCandidateCues.IsPayloadOnly(monster.Variety, kit[0].Effect) ? null : kit[0].Attack);
     }
 
     /// <summary>Records the swing just ordered: the skill it used goes on cooldown, and even one without a cooldown
