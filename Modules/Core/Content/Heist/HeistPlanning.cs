@@ -21,10 +21,13 @@ public static class HeistPlanning
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
-    /// <summary>Inventory placement guards for rows 44 (Contract), 45..53 (Rogue Ally Equipment), 55 (Blueprint), and 56 (Heist Locker).</summary>
+    /// <summary>Inventory placement guards for rows 44 (Contract), 45..53 (Rogue Ally Equipment), 54 (Trinket), 55 (Blueprint), and 56 (Heist Locker).</summary>
     public static string? Refusal(Player player, byte row, Item item)
     {
         var baseType = ItemsFor(player).ByHash(item.TypeHash);
+        if (row == HeistTables.TrinketRow)
+            return !HeistTrinket.Unlocked(player) ? "Touch The Catch in a Grand Heist to unlock this slot."
+                : baseType?.Class != "Trinket" ? "Only a Thief's Trinket can be equipped here." : null;
         if (row == HeistTables.ContractMissionRow)
             return baseType is not null && (baseType.Class == "HeistContract" || HeistQuest.IsContract(baseType))
                 && HeistContractPlan.CanSign(item, baseType.Row)

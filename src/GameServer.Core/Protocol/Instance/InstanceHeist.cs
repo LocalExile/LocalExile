@@ -50,6 +50,16 @@ public static class InstanceHeist
     /// <summary><c>S→C 0x0164</c> kind byte routing to the Heist alert bar (<c>instance +0x4ff8</c> → PC HUD <c>+0xce8</c>).</summary>
     public const byte AlertBarKind = 2;
 
+    /// <summary>Subtype 1 binds the local actor. Without it, the client hides
+    /// the job button and ignores the league hotkey (0x140c962f0, 0x140cafac0).</summary>
+    public static byte[] ContractActor(byte row, uint entityId)
+    {
+        Span<byte> payload = stackalloc byte[5];
+        payload[0] = 1;
+        BinaryPrimitives.WriteUInt32LittleEndian(payload[1..], entityId);
+        return InstanceRulesets.Data(row, payload);
+    }
+
     public readonly record struct Companion(uint EntityId, byte Npc, byte State, byte[] Jobs);
 
     /// <summary>HeistContractRules subtype 0 (reader 0x14168e730). The ruleset payload

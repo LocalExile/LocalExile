@@ -17,6 +17,7 @@ public static class HeistTables
     public const byte ContractMissionRow = 44;
     public const byte FirstNpcEquipmentRow = 45;
     public const byte LastNpcEquipmentRow = 53;
+    public const byte TrinketRow = 54;
     public const byte BlueprintMissionRow = 55;
     public const byte HeistLockerRow = 56;
 

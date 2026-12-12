@@ -245,6 +245,8 @@ public sealed partial class HeistModule : IModule
         });
 
         HeistQuest.Register(module, _missions);
+        GameEvents.Drops.Add(id, HeistRewards.MonsterLoot);
+        HeistTrinket.Register(id);
         HeistTrip.Register(module, _missions);
         HeistWingEncounter.Register(module, _missions, contractRules);
         GameEvents.AreaTick.Add(id, start =>

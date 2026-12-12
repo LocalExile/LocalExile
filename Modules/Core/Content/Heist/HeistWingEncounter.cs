@@ -86,7 +86,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         GameEvents.PlayerEntered.Add(id, encounter.Enter);
         GameEvents.LocalGateUsed.Add(id, encounter.Enter);
         GameEvents.AreaTick.Add(id, start => HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash) ? HeistWingGuards.Follow : null);
-        HeistWingGuards.Register(id);
+        HeistWingGuards.Register(module);
         HeistBarriers.Register(module, missions);
         GameEvents.ObjectUse.Add(id, (p, use, at) => encounter.Use(p, use.TargetId, at));
         GameEvents.Packet(InstanceHeist.BeginJobId).Add(id, (p, bytes) =>
@@ -118,6 +118,9 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
     async Task Enter(Player p)
     {
         if (HeistTrip.Current(p) is not { } run || p.LeavingArea || p.Closed) return;
+        // Each admitted player can direct the crew. Target selection and the
+        // payout remain restricted to the leader in Use and HeistExtraction.
+        await PlayerOf(p).Send(InstanceHeist.ContractActor(contractRules, p.Id), "Heist job controls");
         await missions.OnPlayerEntered(p);
         if (HeistTrip.WingAt(p) is not { } plan)
         {
@@ -130,6 +133,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         var instance = p.Instance;
         await Activate(p, plan);
         if (p.Closed || p.LeavingArea || p.Instance != instance) return;
+        await HeistTrinket.Show(p, plan);
         // The hired NPC is one companion even when the blueprint assigns several jobs.
         var crew = plan.Wing.Jobs.Select((job, slot) => (job.Row, Npc: plan.Wing.Crew[slot]))
             .GroupBy(j => j.Npc)
@@ -319,6 +323,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
     {
         if (HeistTrip.WingAt(p) is not { } plan) return false;
         var state = Get(p, plan);
+        if (!jobRequest && await HeistTrinket.Use(p, plan, id, at)) return true;
         if (!state.Shown) await Activate(p, plan);
         if (!state.Cases.TryGetValue(id, out var box)) return false;
         var instance = p.Instance;
@@ -391,7 +396,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
             if (mission.LockdownActive || alarm == 2)
                 foreach (var other in state.Cases.Values)
                     if (!instance.HasState(other.Key)) await UpdateCase(p, plan, other, alarm == 2 ? 2 : 1, false);
-            await HeistRewards.Chest(p, plan, box.Reward, box.X, box.Y);
+            await HeistRewards.Chest(p, plan, box.Reward, box.X, box.Y, rewardRoom: box.Display.Kind == 1);
         }
     }
 }
