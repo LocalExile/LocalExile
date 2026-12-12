@@ -51,8 +51,9 @@ public static partial class Game
             }
             if (!TryBeginRangedAttack(player, at, duration, use.SkillId, use.Slot, out var shot, walkAction)) return;
             NotePlayerAttack(player);
+            using var celestialAttack = BeginCelestialAttack(player, SkillCatalog.FirstSkillId);
             var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
-                still: () => OrdinaryRangedReleaseCurrent(player, shot.Action, epoch));
+                still: () => OrdinaryRangedReleaseCurrent(player, shot.Action, epoch), attack: true);
             await ConfirmAndLaunchOrdinaryRanged(player,
                 [InstanceProtocol.ActionStarted(player.Id, shot.X, shot.Y, use.X, use.Y, use.SkillId, use.Slot, use.Flags), InstanceProtocol.ActionEnded(player.Id)],
                 $"0x01ab ranged attack ({projectileId}) at ({use.X}, {use.Y}) from ({shot.X}, {shot.Y}) (t={at:0.000})",

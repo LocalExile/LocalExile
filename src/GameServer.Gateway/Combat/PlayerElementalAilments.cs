@@ -525,18 +525,18 @@ public sealed class PlayerElementalAilments
             if (until <= from) return 0;
             var boundaries = effects.SelectMany(e => new[] { e.From, e.Until }).Where(t => from < t && t < until)
                 .Append(from).Append(until).Distinct().Order().ToArray();
-            double damage = carry;
+            double tickDamage = 0;
             for (int i = 1; i < boundaries.Length; i++)
             {
                 double at = (boundaries[i - 1] + boundaries[i]) / 2;
                 if (fireImmune || unaffectedByIgnite || effects.Where(e => e.Kind == Kind.Ignite && e.From <= at && at < e.Until)
                         .MaxBy(e => e.Magnitude) is not { } ignite) continue;
                 int fromSource = ignite.Source is uint source && takenFrom is not null ? takenFrom(source) : 0;
-                damage += DamageModel.Mitigate(ignite.Magnitude, fireResistance, maxFireResistance)
+                tickDamage += DamageModel.Mitigate(ignite.Magnitude, fireResistance, maxFireResistance)
                     * DamageTakenFactor(at, fromSource, suppressShock) * fireDamageTime.Seconds(boundaries[i - 1], boundaries[i]);
             }
             effects.RemoveAll(e => e.Until <= until);
-            damage *= dotTakenFactor;
+            double damage = carry + tickDamage * Math.Max(0, dotTakenFactor);
             int whole = (int)Math.Min(int.MaxValue, Math.Floor(damage));
             carry = damage - whole;
             return whole;

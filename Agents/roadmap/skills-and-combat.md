@@ -52,8 +52,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   conditional damage and support/modifier scope; check equipment UI refresh live.
   Attack base/added coefficients are separate; negative weapon conditions, remaining weapon families,
   skill-specific added inputs and native checks stay in #368.
-- **Warcries:** remaining warcry buffs and exerted attacks; explosions need global added damage, flat crit chance, on-hit
-  effects, their native art and the wave delay ([11](../docs/protocol/11-skills.md) §10i).
+- **Warcries:** remaining buffs after Arcane Surge sharing and Escalation, plus exerted attacks. Explosions still need
+  global added damage, flat crit chance, on-hit effects, their native art and the wave delay ([11](../docs/protocol/11-skills.md) §10i).
 - **Character panel (#75)** ([11](../docs/protocol/11-skills.md) §14):
   - Regeneration: other conversions than Zealot's Oath, named conditional/more modifiers and other recovery systems.
   - Charges: the Affliction non-damaging effect and Absorption recoup consumers.
@@ -99,7 +99,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   Passive enemy auras other than the implemented ones (the Occultist's) need consumers for their stats first (§10e).
 - **Start:** the auras' 3D effects (BuffVisuals EPKs of the `IsSkillBuff` rows do not render, unlike Righteous Fire's);
   enemy aura executors, the other Vaal auras and unsupported conditional effects.
-  Vaal auras: allies do not receive them, and no skill bar soul gain prevention countdown is shown.
+  Vaal auras: allies do not receive them.
   Verify the herald combat matrix, retail Virulence decay, remaining skill-specific trap and mine payloads, and the
   skill-bar indicator's buff association (0x1c1 bit3) live.
 - **Done when:** the standard auras reserve correctly, their effects match PoB, and the character panel and HUD show

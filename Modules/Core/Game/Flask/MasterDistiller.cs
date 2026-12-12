@@ -9,7 +9,9 @@ public static partial class Game
     public readonly record struct MasterDistillerBonus(int ElementalPenetrationPct, int CriticalChancePct, int PhysicalAsChaosPct)
     {
         public static readonly MasterDistillerBonus None = default;
-        public bool Any => ElementalPenetrationPct != 0 || CriticalChancePct != 0 || PhysicalAsChaosPct != 0;
+        public int AilmentDotMultiplierPlus { get; init; }
+        public bool Any => ElementalPenetrationPct != 0 || CriticalChancePct != 0 || PhysicalAsChaosPct != 0
+            || AilmentDotMultiplierPlus != 0;
     }
 
     internal sealed class MasterDistillerCast(Player owner, ushort skill, MasterDistillerBonus bonus)
@@ -57,11 +59,12 @@ public static partial class Game
     {
         var merged = new Dictionary<uint, int>(stats);
         AddMasterDistillerStats(merged, bonus);
+        AddAttackAilmentMultiplier(merged, bonus.AilmentDotMultiplierPlus);
         return merged;
     }
 
     internal static Dictionary<uint, int> WithDefaultAttackDamageBonuses(IReadOnlyDictionary<uint, int> playerStats,
-        long exertedIncreased, int physicalAsChaosPct)
+        long exertedIncreased, int physicalAsChaosPct, int celestialCold = 0, int ailmentMultiplier = 0)
     {
         var updated = new Dictionary<uint, int>(playerStats);
         if (exertedIncreased != 0)
@@ -69,7 +72,16 @@ public static partial class Game
         if (physicalAsChaosPct != 0)
             updated[Stat.PhysicalDamagePctToAddAsChaos] = ActorScale.Add(Stat.PhysicalDamagePctToAddAsChaos,
                 playerStats.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsChaos), physicalAsChaosPct);
+        if (celestialCold > 0) AddCelestialAttackCold(updated, celestialCold);
+        AddAttackAilmentMultiplier(updated, ailmentMultiplier);
         return updated;
+    }
+
+    static void AddAttackAilmentMultiplier(Dictionary<uint, int> stats, int multiplier)
+    {
+        if (multiplier != 0)
+            stats[Stat.AilmentDotMultiplierPlus] = ActorScale.Add(Stat.AilmentDotMultiplierPlus,
+                stats.GetValueOrDefault(Stat.AilmentDotMultiplierPlus), multiplier);
     }
 
     internal static void AddMasterDistillerStats(IDictionary<uint, int> stats, MasterDistillerBonus bonus)
@@ -102,28 +114,43 @@ public static partial class Game
         return false;
     }
 
+    static int LifeFlaskHalfCapacity(Item item, ItemCatalog.BaseType type, ItemCatalog catalog) =>
+        type.Class == "LifeFlask" && catalog.FlaskChargesOf(type) is { } charges
+            ? FlaskCharges.Of(charges, ItemModStats.Local(item, catalog.Mods)).MaxCharges / 2 : -1;
+
     internal static async Task<MasterDistillerBonus> ConsumeMasterDistillerAsync(Player player, bool channelled,
-        Func<bool>? still = null)
+        Func<bool>? still = null, bool attack = false)
     {
         if (channelled || !CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
             || still is not null && !still())
             return MasterDistillerBonus.None;
         var stats = CharacterPlayerStats(player);
         int chargeCost = stats.GetValueOrDefault(Stat.PathfinderSkillsConsumeXChargesFromABismuthDiamondOrAmethystFlask);
-        if (chargeCost <= 0) return MasterDistillerBonus.None;
+        int perLifeCharge = attack
+            ? stats.GetValueOrDefault(Stat.ConsumeUpTo50PctLifeFlaskChargesOnAttackForAilmentDotMultiplierPlusPerCharge) : 0;
+        if (chargeCost <= 0 && perLifeCharge <= 0) return MasterDistillerBonus.None;
 
         var catalog = ItemsFor(player);
-        if (!HasQualifyingMasterDistillerFlask(ItemsOf(player), catalog, chargeCost))
+        if (perLifeCharge <= 0 && !HasQualifyingMasterDistillerFlask(ItemsOf(player), catalog, chargeCost))
             return MasterDistillerBonus.None;
 
         bool consumedBismuth = false, consumedDiamond = false, consumedAmethyst = false;
+        int consumedLifeCharges = 0;
         await ChangeFlaskBar(player, items =>
         {
             if (still is not null && !still()) return null;
-            InventoryItem? bismuth = null, diamond = null, amethyst = null;
+            InventoryItem? bismuth = null, diamond = null, amethyst = null, life = null;
+            int lifeHalf = 0;
             foreach (var flask in items.Items(PlayerInventories.Flask))
             {
-                if (flask.Item.Charges < chargeCost || catalog.ByHash(flask.Item.TypeHash) is not { } type) continue;
+                if (catalog.ByHash(flask.Item.TypeHash) is not { } type) continue;
+                if (perLifeCharge > 0 && (life is null || flask.X < life.X)
+                    && LifeFlaskHalfCapacity(flask.Item, type, catalog) is >= 0 and var half && flask.Item.Charges > half)
+                {
+                    life = flask;
+                    lifeHalf = half;
+                }
+                if (chargeCost <= 0 || flask.Item.Charges < chargeCost) continue;
                 if (type.Id == BismuthFlaskMetadata)
                 {
                     if (bismuth is null || flask.X < bismuth.X) bismuth = flask;
@@ -137,10 +164,10 @@ public static partial class Game
                     if (amethyst is null || flask.X < amethyst.X) amethyst = flask;
                 }
             }
-            if (bismuth is null && diamond is null && amethyst is null) return null;
+            if (bismuth is null && diamond is null && amethyst is null && life is null) return null;
 
-            var changed = new List<InventoryItem>(3);
-            var removed = new List<uint>(3);
+            var changed = new List<InventoryItem>(4);
+            var removed = new List<uint>(4);
             void Deduct(InventoryItem? target, ref bool flag)
             {
                 if (target is null) return;
@@ -155,15 +182,26 @@ public static partial class Game
             Deduct(bismuth, ref consumedBismuth);
             Deduct(diamond, ref consumedDiamond);
             Deduct(amethyst, ref consumedAmethyst);
+            if (life is not null && items.ChangeUnsaved(PlayerInventories.Flask, life.Id,
+                item => item.Charges > lifeHalf ? item with { Charges = lifeHalf } : item) is { } drained
+                && drained.Item.Charges < life.Item.Charges)
+            {
+                consumedLifeCharges = life.Item.Charges - drained.Item.Charges;
+                changed.Add(drained);
+                removed.Add(drained.Id);
+            }
             return changed.Count == 0 ? null : ([.. removed], changed);
-        }, changed => $"0x00c6 Master Distiller: {string.Join(", ", changed.Select(c => $"{c.X}: {c.Item.Charges}"))} charges");
+        }, changed => $"0x00c6 {(consumedLifeCharges > 0 ? "Khatal's Weeping" : "Master Distiller")}: {string.Join(", ", changed.Select(c => $"{c.X}: {c.Item.Charges}"))} charges");
 
-        if (!consumedBismuth && !consumedDiamond && !consumedAmethyst)
+        if (!consumedBismuth && !consumedDiamond && !consumedAmethyst && consumedLifeCharges == 0)
             return MasterDistillerBonus.None;
 
         int pen = consumedBismuth ? stats.GetValueOrDefault(Stat.PathfinderSkillsPenetrateElementalResistancesPctIfChargesConsumedFromBismuthFlask) : 0;
         int crit = consumedDiamond ? stats.GetValueOrDefault(Stat.PathfinderSkillsCriticalStrikeChancePlusPctIfChargesConsumedFromDiamondFlask) : 0;
         int chaos = consumedAmethyst ? stats.GetValueOrDefault(Stat.PathfinderSkillsPhysicalDamagePctToAddAsChaosIfChargesConsumedFromAmethystFlask) : 0;
-        return new(pen, crit, chaos);
+        return new(pen, crit, chaos)
+        {
+            AilmentDotMultiplierPlus = ActorScale.Saturate((long)consumedLifeCharges * perLifeCharge),
+        };
     }
 }

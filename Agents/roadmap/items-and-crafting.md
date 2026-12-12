@@ -71,9 +71,8 @@ essence upgrading remain separate features.
   Vaal Orb implements the 3.29 retail outcome tables across gems, equipment (normal through unique), maps/MapKeys,
   jewels (standard, Abyss, Cluster) and flasks in `Modules/Core/Game/Item/VaalCorruption.cs`; fresh real-client
   verification remains pending. See [the notes](../docs/re/vaal-coe.md).
-  Chance's local 30/70 rule and weighted chance-to-Unique outcomes (`OrbOfChanceUnique`) have validated admission
-  (including Eldritch-implicit refusal); CoE beta has no Chance handler, so official unique/rarity weights remain
-  estimated. See [the boundary](../docs/re/chance-coe.md).
+  Chance, bench Action 7 and Omen of Fortune share unique selection. Verify remaining drop restrictions and
+  the bench's Normal fallback. Chance rates and tier weights remain estimates. See [the boundary](../docs/re/chance-coe.md).
   Annulment's removal rule has validated admission and CoE metamod/rarity checks; recheck it natively. See
   [the evidence](../docs/re/annulment-coe.md).
   The four Eldritch Ichors and Embers add tiered Eater/Exarch implicits and have CoE base/tier checks. The Orb of
