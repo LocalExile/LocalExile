@@ -89,8 +89,8 @@ public static class IncursionWire
     /// <item>bytes 40-43: u32 big-endian, the slot the run opens as an index into the 11, 0xffffffff when no run is
     /// going.</item>
     /// </list>
-    /// The caller then opens or closes the panel with 0x7b kind <see cref="TempleUiKind"/>.</summary>
-    public static byte[] TempleState(IncursionTemple temple, bool open, IncursionTemple.PickedRoom? pick = null)
+    /// </summary>
+    public static byte[] TempleState(IncursionTemple temple, IncursionTemple.PickedRoom? pick = null)
     {
         var body = new byte[44];
         body[1] = 0xe0;
@@ -100,7 +100,7 @@ public static class IncursionWire
             BinaryPrimitives.WriteUInt16LittleEndian(body.AsSpan(4 + i * 2), IncursionTables.RoomHash16(temple.Rooms[slots[i]]));
         body[26] = (byte)temple.Done;
         BinaryPrimitives.WriteUInt32LittleEndian(body.AsSpan(29), temple.Connections);
-        int ordinal = open && pick is not null ? temple.ClientSlotIndex(pick.Slot) : -1;
+        int ordinal = pick is not null ? temple.ClientSlotIndex(pick.Slot) : -1;
         if (ordinal >= 0)
         {
             int? challenger = pick!.Resident is not null ? pick.First : pick.Second;
@@ -114,9 +114,7 @@ public static class IncursionWire
 
     public const ushort TempleStateId = 0x223;
 
-    /// <summary>The 0x7b kind of the Temple of Atzoatl panel: 1 opens it, 0 closes it. The official server opens it at
-    /// a run's start, 7 messages after the 0x223 state [capture 4/4]; when it closes it is not measured (the captured
-    /// close came long after the run's end), so this module closes it with the end state.</summary>
+    /// <summary>0x7b opens this panel seven messages after the 0x223 state at the start of a run [capture 4/4].</summary>
     public const byte TempleUiKind = 0x18;
 
     /// <summary>ClosedDoorPast: the position, <c>00 00</c>, the variant byte (4 or 5 in the captures; what draws it is

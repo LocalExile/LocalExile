@@ -646,7 +646,7 @@ public sealed class IncursionEncounter
     {
         int level = LiveOf(player)?.Run.Level ?? ServerLevels.AreaLevel(player.Layout.Id);
         if (IncursionTemple.FromJson(await PlanFor(player, level)) is not { } temple) return false;
-        await SendTempleUi(player, temple, open: true);
+        await ShowTemple(player, temple);
         await Send(player, InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options again (the temple panel is open)");
         return true;
     }
@@ -737,7 +737,7 @@ public sealed class IncursionEncounter
         }
         await SendWorldRemoval(player, id, "Altar of Passage opened");
         foreach (var member in InsideClients(player, live))
-            await Send(member, IncursionWire.TempleState(temple, true, pick), "0x0223 Incursion passage opened");
+            await Send(member, IncursionWire.TempleState(temple, pick), "0x0223 Incursion passage opened");
     }
 
     static async Task<bool> Interact(Player player, Live live, InstanceTransfer.UseSkillOnObject use, double requestedAt,
@@ -782,7 +782,7 @@ public sealed class IncursionEncounter
             await Place(player, live.Landing);
             run.ResendAll();
             // The panel the run's start opened for the others.
-            if (live.Temple is { } running) await SendTempleUi(player, running, open: true, live.Pick);
+            if (live.Temple is { } running) await ShowTemple(player, running, live.Pick);
             return;
         }
         if (run.Current != IncursionRun.Stage.Open || !CanStart(player)) return;
@@ -1031,7 +1031,7 @@ public sealed class IncursionEncounter
             + $"{run.Total} monster(s), {architectRows.Count} architect(s), {live.Treasures.Count} cursed treasure(s), level {level}");
         foreach (var client in Clients(player)) await SyncPlayer(client, live);
         // The temple panel opens at the run's start: the state, then the panel [capture 4/4].
-        if (temple is not null) await SendTempleUi(player, temple, open: true, pick);
+        if (temple is not null) await ShowTemple(player, temple, pick);
     }
 
     static (int X, int Y)? FitFloor(AreaLayout layout, (int X, int Y) centre, (int X, int Y)? offset) =>
@@ -1194,7 +1194,7 @@ public sealed class IncursionEncounter
         await Return(player, live, inside);
         var leftovers = run.Finish();
         await RemoveRoom(player, live, leftovers);
-        await SendTempleUi(inside, temple, open: false);
+        await UpdateTemple(inside, temple);
         if (live.Effect != 0) await RemoveEffect(player, live);
         await Component(player, live.Alva, InstanceEntities.StateMachineUpdate(live.Alva, IncursionWire.AlvaStateMachine, new StateMachineData([2, 1, 0], 0)), "Alva lookat 2");
         await Component(player, live.Portal, InstanceEntities.TransitionableUpdate(live.Portal, IncursionWire.PortalTransitionable, 3), "IncursionPortal1 transitionable 3");
@@ -1234,7 +1234,7 @@ public sealed class IncursionEncounter
         await Return(player, live, inside);
         var rest = live.Run.Abandon();
         await RemoveRoom(player, live, rest);
-        await SendTempleUi(inside, live.Temple, open: false);
+        await UpdateTemple(inside, live.Temple);
         live.Owner = null;
         live.MissionFailed = true;
         foreach (var client in Clients(player)) await SyncPlayer(client, live);
@@ -1310,16 +1310,18 @@ public sealed class IncursionEncounter
 
     // ---- the wire ------------------------------------------------------------------------------------------------
 
-    static async Task SendTempleUi(Player player, IncursionTemple temple, bool open, IncursionTemple.PickedRoom? pick = null)
+    static async Task ShowTemple(Player player, IncursionTemple temple, IncursionTemple.PickedRoom? pick = null)
     {
-        await Send(player, IncursionWire.TempleState(temple, open, pick), $"0x0223 Incursion temple state ({(open ? "open" : "close")})");
-        await Send(player, InstanceWaypoints.OpenUi(IncursionWire.TempleUiKind, open ? 1u : 0u), $"0x007b {(open ? "open" : "close")} the temple panel");
+        await Send(player, IncursionWire.TempleState(temple, pick), "0x0223 Incursion temple state");
+        await Send(player, InstanceWaypoints.OpenUi(IncursionWire.TempleUiKind, 1), "0x007b open the temple panel");
     }
 
-    static async Task SendTempleUi(IEnumerable<Player> players, IncursionTemple? temple, bool open)
+    static async Task UpdateTemple(IEnumerable<Player> players, IncursionTemple? temple)
     {
         if (temple is null) return;
-        foreach (var player in players) await SendTempleUi(player, temple, open);
+        // Kind 0x18 opens the panel even with value 0 on 3.29.3d. A state update alone clears the active room.
+        var state = IncursionWire.TempleState(temple);
+        foreach (var player in players) await Send(player, state, "0x0223 Incursion temple state after return");
     }
 
     /// <summary>0x163 to each client in the run, only when the whole second changed.</summary>
