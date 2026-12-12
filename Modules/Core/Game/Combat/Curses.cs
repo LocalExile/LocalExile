@@ -255,6 +255,7 @@ public static partial class Game
             && existing.Unnerves == unnerves
             && existing.PreventsCriticalStrikes == preventsCritical && existing.IgnoresLimit == ignoresLimit
             && existing.PreventsLifeRegeneration == preventsRegeneration
+            && existing.LifeRegenerationPct == Get(Stat.EnemiesCursedByYouHaveLifeRegenerationRatePlusPct)
             && existing.EffectMagnitude is { } old && old.Increased == increased && old.More == more
             && old.BaseStats.Count == baseStats.Count && old.BaseStats.All(p => baseStats.GetValueOrDefault(p.Key) == p.Value)
             && existing.Stats.Count == stats.Count && existing.Stats.All(p => stats.GetValueOrDefault(p.Key) == p.Value)) return true;

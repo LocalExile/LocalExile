@@ -155,7 +155,7 @@ public static partial class Game
         static void RemoveCursedGroundHex(Player owner, CursedGround zone, SpawnedMonster monster, double now)
         {
             if (!monster.HasCurses || !monster.Curses.All.ContainsKey((zone.Id, zone.Effect))) return;
-            monster.Curses.Remove(zone.Id, zone.Effect);
+            monster.Curses.Remove(zone.Id, zone.Effect, now);
             monster.PresentationChanged?.Invoke();
             ReleaseEndedDoomBlastsLocked(owner, monster, now);
         }
