@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
-using GameServer.Modding;
+using System.Collections.Concurrent;
 
 namespace GameServer.Modules.Heist;
 
@@ -15,7 +15,7 @@ public sealed class HeistMissionController
     const string StateKey = "Heist.Mission";
     const float DefaultLockdownSeconds = 20f;
 
-    readonly ConditionalWeakTable<InstanceState, MissionState> _missions = new();
+    readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<int, MissionState>> _missions = new();
     readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
 
     public sealed class MissionState
@@ -67,93 +67,105 @@ public sealed class HeistMissionController
 
     public void Clear() => _missions.Clear();
 
-    public MissionState For(Player player) => _missions.GetValue(player.Instance, instance =>
-        instance.ContentState.TryGetValue(StateKey, out var text)
-            ? JsonSerializer.Deserialize<MissionState>(text, _json) ?? new()
-            : new());
+    static string Key(int wing) => $"{StateKey}.{wing}";
 
-    void Save(Player player, MissionState state) =>
-        player.Instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
+    internal MissionState For(Player p, HeistContractPlan plan) => For(p.Instance, plan);
+
+    internal MissionState For(InstanceState instance, HeistContractPlan plan)
+    {
+        var map = _missions.GetOrCreateValue(instance);
+        if (map.TryGetValue(plan.WingIndex, out var active)) return active;
+        return map.GetOrAdd(plan.WingIndex, wing =>
+            instance.ContentState.TryGetValue(Key(wing), out var value)
+                ? JsonSerializer.Deserialize<MissionState>(value, _json) ?? new() : new());
+    }
+
+    void Save(Player p, HeistContractPlan plan, MissionState state) =>
+        p.Instance.ContentState[Key(plan.WingIndex)] = JsonSerializer.Serialize(state, _json);
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
-    static IEnumerable<Player> Clients(Player player) =>
-        InGame.Keys.Where(c => c.HasClient && ReferenceEquals(c.Instance, player.Instance) && Current(c));
+    static IEnumerable<Player> Clients(Player p, HeistContractPlan plan) =>
+        p.Frames.Players().Where(c => ReferenceEquals(c.Instance, p.Instance) && Current(c)
+            && HeistTrip.WingAt(c)?.WingIndex == plan.WingIndex);
 
-    public async Task OnPlayerEntered(Player player)
+    static Task Timer(Player player, int seconds)
     {
-        if (!HeistTables.IsMissionArea(player.Layout.Id, player.Layout.Hash)) return;
-        var state = For(player);
-        await state.Gate.WaitAsync();
-        try
-        {
-            await PlayerOf(player).Send(InstanceHeist.AlertLevel(state.AlertLevel),
-                $"0x0164 Heist alert level {state.AlertLevel:0.00} (enter)");
-            if (state.LockdownActive && state.LockdownRemaining > 0f)
-            {
-                uint sec = (uint)Math.Max(1, (int)MathF.Ceiling(state.LockdownRemaining));
-                await PlayerOf(player).Send(InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Heist, sec),
-                    $"0x0163 Heist lockdown timer {sec}s (enter)");
-            }
-        }
-        finally { state.Gate.Release(); }
+        var type = InstanceTimers.MissionTimerType.Heist;
+        return PlayerOf(player).Send(seconds > 0 ? InstanceTimers.MissionTimer(type, (uint)seconds)
+            : InstanceTimers.HideMissionTimer(type), $"0x0163 Heist lockdown {seconds}s");
     }
 
-    public async Task RaiseAlert(Player player, float delta)
+    public async Task OnPlayerEntered(Player p)
     {
-        if (!HeistTables.IsMissionArea(player.Layout.Id, player.Layout.Hash)) return;
-        var state = For(player);
+        var plan = HeistTrip.WingAt(p);
+        var state = plan is null ? null : For(p, plan);
+        float alert = state?.AlertLevel ?? 0;
+        await PlayerOf(p).Send(InstanceHeist.AlertLevel(alert),
+            $"0x0164 Heist alert level {alert:0.00} (wing {plan?.WingIndex.ToString() ?? "entrance"})");
+        // A zero-duration Heist timer tells the HUD to show “Escape the Facility”.
+        if (state is { LockdownActive: true } or { LockdownFinished: true })
+            await Timer(p, state.LastSentTimerSeconds);
+    }
+
+    internal async Task RaiseAlert(Player player, HeistContractPlan plan, float delta, bool target = false)
+    {
+        var state = For(player, plan);
         float alert;
-        bool triggered;
-        uint lockdownSec;
+        bool triggered, finished;
+        int seconds;
         await state.Gate.WaitAsync();
         try
         {
-            triggered = state.AddAlert(delta);
+            if (state.LockdownFinished) return;
+            float duration = target ? 0 : HeistCrew.Lockdown(player, plan);
+            triggered = state.AddAlert(delta, duration);
+            // Taking the target bypasses the grace period even during an existing countdown.
+            finished = target || triggered && duration == 0;
+            if (finished) state.TickLockdown(state.LockdownRemaining + 1);
             alert = state.AlertLevel;
-            lockdownSec = (uint)Math.Max(0, state.LastSentTimerSeconds);
-            Save(player, state);
+            seconds = state.LastSentTimerSeconds;
+            Save(player, plan, state);
         }
         finally { state.Gate.Release(); }
-
-        var alertPkt = InstanceHeist.AlertLevel(alert);
-        var timerPkt = triggered ? InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Heist, lockdownSec) : null;
-        foreach (var peer in Clients(player))
+        var packet = InstanceHeist.AlertLevel(alert);
+        foreach (var peer in Clients(player, plan))
         {
-            await PlayerOf(peer).Send(alertPkt, $"0x0164 Heist alert level {alert:0.00}");
-            if (timerPkt is not null)
-                await PlayerOf(peer).Send(timerPkt, $"0x0163 Heist lockdown timer {lockdownSec}s");
+            await PlayerOf(peer).Send(packet, $"0x0164 Heist wing {plan.WingIndex} alert level {alert:0.00}");
+            if (triggered || finished) await Timer(peer, seconds);
         }
+        if (finished) await Lockdown(player, plan);
+    }
+
+    static async Task Lockdown(Player p, HeistContractPlan plan)
+    {
+        await HeistWingEncounter.Timeout(p, plan);
+        await HeistWingGuards.Populate(p, plan, true);
     }
 
     public async Task OnTick(Player player, double dt)
     {
-        if (!HeistTables.IsMissionArea(player.Layout.Id, player.Layout.Hash)) return;
-        if (!Current(player) || player.Paused || player.PlayerLife == 0) return;
-        if (!ReferenceEquals(Clients(player).Where(c => c.PlayerLife > 0).MinBy(c => c.Id), player)) return;
-
-        var state = For(player);
-        int? nextSec;
-        await state.Gate.WaitAsync();
-        try
+        // Keep the countdown running even if the party splits, or leaves this
+        // particular wing. Only the instance runner advances each clock.
+        if (!Current(player) || player.Paused || !IsMonsterRunner(player)
+            || HeistTrip.Current(player) is not { } run) return;
+        foreach (var plan in run.Wings)
         {
-            nextSec = state.TickLockdown((float)Math.Clamp(dt, 0.0, 0.5));
-            if (nextSec is not null) Save(player, state);
-        }
-        finally { state.Gate.Release(); }
-
-        if (nextSec is int sec)
-        {
-            if (sec == 0 && HeistTrip.Current(player) is { } plan)
+            // Also hydrate an unoccupied wing after a reload, so splitting up
+            // cannot freeze a pending lockdown.
+            var state = For(player, plan);
+            if (!state.LockdownActive) continue;
+            int? nextSec;
+            await state.Gate.WaitAsync();
+            try
             {
-                await HeistWingEncounter.Timeout(player);
-                await HeistWingGuards.Populate(player, plan, true);
+                nextSec = state.TickLockdown((float)Math.Clamp(dt, 0.0, 0.5));
+                if (nextSec is not null) Save(player, plan, state);
             }
-            var pkt = sec > 0
-                ? InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Heist, (uint)sec)
-                : InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Heist);
-            foreach (var peer in Clients(player))
-                await PlayerOf(peer).Send(pkt, sec > 0 ? $"0x0163 Heist lockdown {sec}s" : "0x0163 Heist lockdown ended");
+            finally { state.Gate.Release(); }
+            if (nextSec is not int sec) continue;
+            if (sec == 0) await Lockdown(player, plan);
+            foreach (var peer in Clients(player, plan)) await Timer(peer, sec);
         }
     }
 }

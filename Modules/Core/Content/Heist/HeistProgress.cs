@@ -140,11 +140,13 @@ public static class HeistProgress
     {
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
-        bool IsContract(InventoryItem entry) =>
-            catalog.ByHash(entry.Item.TypeHash) is { Class: "HeistContract" } type
+        bool IsMission(InventoryItem entry) =>
+            entry.Item.HeistBlueprint is { Confirmed: true } ||
+            catalog.ByHash(entry.Item.TypeHash) is { } type && (type.Class == "HeistContract" || HeistQuest.IsContract(type))
             && HeistContractPlan.CanSign(entry.Item, type.Row);
-        return items.Items(HeistTables.ContractMissionRow).Any(IsContract)
-            || items.Items(PlayerInventories.MainInventory).Any(IsContract);
+        return items.Items(HeistTables.ContractMissionRow).Any(IsMission)
+            || items.Items(HeistTables.BlueprintMissionRow).Any(IsMission)
+            || items.Items(PlayerInventories.MainInventory).Any(IsMission);
     }
 
     public static byte[] BuildStatePacket(Player player, ProgressData? progress = null)

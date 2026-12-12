@@ -1,3 +1,4 @@
+using GameServer.Core;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using GameServer.Core.Protocol.Instance;
@@ -13,6 +14,8 @@ namespace GameServer.Modules.Heist;
 public sealed partial class HeistModule : IModule
 {
     const string LockerType = "Metadata/MiscellaneousObjects/Heist/HeistStash_Hideout";
+    const string TableType = "Metadata/Terrain/Leagues/Heist/Objects/HeistBlueprint";
+    static readonly uint TableHash = InstanceEntities.ObjectTypeHash(TableType);
     const string HubLockerType = "Metadata/MiscellaneousObjects/Heist/HeistStash";
     const string HubLockerModel = "Metadata/Terrain/Doodads/Leagues/Heist/HeistStash.ao";
     static readonly (int X, int Y, float Rotation) HubLockerFallback = (275, 354, 0f);
@@ -32,6 +35,8 @@ public sealed partial class HeistModule : IModule
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public uint Locker;
+        public uint Table;
+        public (int X, int Y) TableAt;
         public (int X, int Y)? LockerAt;
         public int LockerReach;
     }
@@ -78,12 +83,39 @@ public sealed partial class HeistModule : IModule
             : (HubLockerFallback.X, HubLockerFallback.Y, HubLockerFallback.Rotation, null, HubLockerModel);
     }
 
+    // The planning table is a server-only tile object, distinct from the surrounding room NPCs.
+    static async Task SpawnTable(Player player, State state)
+    {
+        if (state.Table != 0 && player.Area.Objects.Has(state.Table)) return;
+        var placement = player.Layout.Level?.TileQuestObjects.FirstOrDefault(o => o.Type == TableType);
+        if (placement is null) return;
+        state.TableAt = (placement.X, placement.Y);
+        var existing = player.Area.Objects.SnapshotCreates().FirstOrDefault(o => o.TypeHash == TableHash);
+        if (existing.Id != 0)
+        {
+            state.Table = existing.Id;
+            return;
+        }
+        var (x, y) = state.TableAt;
+        var table = new QuestObject(x, y, ["Positioned", "BaseEvents", "Animated", "StateMachine", "InteractionAction"],
+            placement.Rotation, placement.Z, string.IsNullOrEmpty(placement.Model) ? null : placement.Model)
+        {
+            StateMachine = new StateMachineData([1], 0, ["world_description_button"]),
+            InteractionFlags = 1,
+        };
+        uint id = player.TakeObjectId();
+        if (await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, TableHash, table.Blob()),
+            $"0x02bb Heist planning table 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false))
+            state.Table = id;
+    }
+
     async Task SpawnRogueHarbourLocker(Player player)
     {
         var state = _states.GetOrCreateValue(player.Area);
         await state.Gate.WaitAsync();
         try
         {
+            await SpawnTable(player, state);
             if (state.Locker != 0 && player.Area.Objects.Has(state.Locker)) return;
             var (x, y, rot, z, model) = HubLockerPlacement(player);
             var info = QuestObjectTypes.Find(HubLockerType);
@@ -164,6 +196,16 @@ public sealed partial class HeistModule : IModule
 
         GameEvents.ObjectUse.Add(id, async (player, use, at) =>
         {
+            if (_states.TryGetValue(player.Area, out var hub) && hub.Table != 0 && hub.Table == use.TargetId)
+            {
+                if (await WorldOf(player).WalkUpTo(hub.TableAt.X, hub.TableAt.Y, 10, at))
+                {
+                    await HeistProgress.SendState(player, reason: "planning table");
+                    await PlayerOf(player).Send(InstanceWaypoints.OpenUi(HeistPlanning.BlueprintUi, 1, uint.MaxValue),
+                        "0x007b open Heist planning table");
+                }
+                return true;
+            }
             bool isLocker = LockerOf(player) is uint locker && use.TargetId == locker;
             if (!isLocker)
             {
@@ -189,13 +231,10 @@ public sealed partial class HeistModule : IModule
                 await HeistProgress.EnsureRogueUnlocks(player);
                 await HeistProgress.SendState(player, reason: "entered Rogue Harbour");
             }
-            else if (HeistTables.IsMissionArea(player.Layout.Id, player.Layout.Hash))
-            {
-                await _missions.OnPlayerEntered(player);
-            }
         });
 
-        HeistTrip.Register(module);
+        HeistQuest.Register(module, _missions);
+        HeistTrip.Register(module, _missions);
         HeistWingEncounter.Register(module, _missions);
         GameEvents.AreaTick.Add(id, start =>
             HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash) ? _missions.OnTick : null);
@@ -225,12 +264,17 @@ public sealed partial class HeistModule : IModule
             {
                 SpawnedNpc? npc;
                 lock (talk.Player.Npcs) npc = talk.Player.Npcs.GetValueOrDefault(talk.Player.TalkingTo);
-                byte revealerRow = npc is not null && HeistTables.RevealerByNpcRow.TryGetValue(npc.Npc.Row, out byte rev) ? rev : (byte)0;
+                if (npc is null) return false;
+                // HeistNPCBlueprintTypes selects planning (1), reveal (2) or departure (3).
+                // The second argument is an NPCs row, not a HeistRevealingNPCs index.
+                var mode = ClientTables.Table("HeistNPCBlueprintTypes").By("NPCsKey")[npc.Npc.Row]
+                    .Select(r => r.Int("__col1")).FirstOrDefault();
+                if (mode == 0) return false;
                 await WorldOf(talk.Player).NpcClose("0x0084 close NPC dialogue for Heist screen");
-                await HeistProgress.SendState(talk.Player, reason: "open reveal blueprint screen");
+                await HeistProgress.SendState(talk.Player, reason: "open blueprint screen");
                 await talk.ModPlayer.Send(
-                    InstanceWaypoints.OpenUi(HeistPlanning.BlueprintUi, revealerRow, unchecked((uint)-1)),
-                    $"0x007b open HeistBlueprint reveal ({talk.Npc}: revealer {revealerRow}, NPCTalk {talk.Row})");
+                    InstanceWaypoints.OpenUi(HeistPlanning.BlueprintUi, (uint)mode, (uint)npc.Npc.Row),
+                    $"0x007b open HeistBlueprint ({talk.Npc}: mode {mode}, NPCTalk {talk.Row})");
                 return true;
             }
 

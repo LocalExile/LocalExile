@@ -26,6 +26,9 @@ static class HeistEnchantments
 
     /// <summary>The enchant is applied; null when the target is refused (corrupted, mirrored, not a weapon / body armour,
     /// or no enchant fits the item level and the gems in its sockets), so no orb is spent.</summary>
+    internal static Item? Roll(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, Random rng) =>
+        Apply(catalog, type.Class == "Body Armour" ? ArmourAction : WeaponAction, item, type, rng);
+
     static Item? Apply(ItemCatalog catalog, string action, Item item, ItemCatalog.BaseType type, Random random)
     {
         var mods = catalog.Mods;

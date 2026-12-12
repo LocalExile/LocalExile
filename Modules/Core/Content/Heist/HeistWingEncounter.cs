@@ -1,7 +1,8 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
-using GameServer.Core.World;
 using GameServer.Modding;
 using GameServer.Data.Terrain.Generation;
 
@@ -9,21 +10,30 @@ namespace GameServer.Modules.Heist;
 
 sealed class HeistWingEncounter(HeistMissionController missions)
 {
-    // The target remains contraband until extraction. Its Marker payout and progression share one claim.
-    const string Taken = "Heist.target", Lost = "Heist.failed", Paid = "Heist.paid";
-    const byte Bag = PlayerInventories.MainInventory;
-    sealed record Display(string Type, string? Model, IReadOnlyList<string> Components, StateMachineData Machine);
-    sealed record Case(uint Id, int Room, int X, int Y, Display Display, Item? Target)
-    {
-        public string Key => Target is null ? $"Heist.chest.{Room}" : Taken;
-    }
+    sealed record Display(string Type, string? Model, IReadOnlyList<string> Components, StateMachineData Machine, int Kind, int Weight);
+    sealed record Case(uint Id, int X, int Y, Display Display, string Reward, int Job, int Index, Item? Target, string Key);
     sealed class State
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public readonly Dictionary<uint, Case> Cases = [];
         public volatile bool Shown;
+        public bool Populated;
     }
-    static readonly ConditionalWeakTable<InstanceState, State> States = new();
+    static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<int, State>> States = new();
+
+    static State Get(Player p, HeistContractPlan plan) =>
+        States.GetOrCreateValue(p.Instance).GetOrAdd(plan.WingIndex, static _ => new());
+
+    static readonly JsonSerializerOptions ItemJson = new() { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
+    static string TargetKey(HeistContractPlan plan, int index) => $"Heist.target.{plan.WingIndex}.{index}";
+
+    // The choice remains claimable after a module reload, including a reload
+    // between taking it and crossing the return gate with a full inventory.
+    public static Item? Target(Player p, HeistContractPlan plan, int index) =>
+        p.Instance.ContentState.TryGetValue(TargetKey(plan, index), out var data)
+            && JsonSerializer.Deserialize<CharacterSaves.SavedItem>(data, ItemJson) is { } saved
+                ? CharacterSaves.FromSaved(saved, ItemsFor(p)) : null;
+
     static readonly Lazy<Dictionary<int, List<Display>>> Displays = new(LoadDisplays);
 
     static Dictionary<int, List<Display>> LoadDisplays()
@@ -35,13 +45,13 @@ sealed class HeistWingEncounter(HeistMissionController missions)
         foreach (var row in ClientTables.Table("HeistChests"))
         {
             int reward = row.Int("HeistChestTypesKey");
-            if (reward is not (0 or 1)) continue;
+            if (reward is not (0 or 1 or 2)) continue;
             if (ClientTables.Table("Chests").Row(row.Int("ChestsKey")) is not { } chest
                 || !types.TryGetValue(chest.Text("InheritsFrom") ?? "", out var type)) continue;
             var parts = ObjectTypes.Components(type);
             if (!QuestObject.CanSerialize(parts, true) || parts.Contains("HeistRewardDisplay") != (reward == 0)) continue;
             var def = new Display(chest.Text("Id")!, chest.Texts("AOFiles").FirstOrDefault(), parts,
-                ObjectTypes.StateMachine(type, shared) ?? new StateMachineData([], 0));
+                ObjectTypes.StateMachine(type, shared) ?? new StateMachineData([], 0), reward, row.Int("Weight"));
             foreach (int area in row.Ints("HeistAreasKey"))
             {
                 if (!result.TryGetValue(area, out var group)) result[area] = group = [];
@@ -74,267 +84,295 @@ sealed class HeistWingEncounter(HeistMissionController missions)
         var encounter = new HeistWingEncounter(missions);
         string id = module.Manifest.Id;
         GameEvents.PlayerEntered.Add(id, encounter.Enter);
+        GameEvents.LocalGateUsed.Add(id, encounter.Enter);
         GameEvents.AreaTick.Add(id, start => HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash) ? HeistWingGuards.Follow : null);
-        GameEvents.ObjectUse.Add(id, encounter.Use);
+        HeistBarriers.Register(module, missions);
+        GameEvents.ObjectUse.Add(id, (p, use, at) => encounter.Use(p, use.TargetId, at));
+        GameEvents.Packet(InstanceHeist.BeginJobId).Add(id, (p, bytes) =>
+            InstanceHeist.TryReadBeginJob(bytes, out uint target)
+                ? encounter.Use(p, target, AreaTime(p), jobRequest: true) : Task.FromResult(false));
+        GameEvents.VendorRecipe.Add(id, HeistRewards.SellObjective);
+        GameEvents.VendorSaleCompleted.Add(id, HeistRewards.Sold);
         GameEvents.PlayerDied.Add(id, (p, _) =>
         {
-            if (HeistTrip.Current(p) is not null && HeistTrip.IsOwner(p) && p.Instance.HasState(Taken))
-                p.Instance.SetState(Lost);
+            if (HeistTrip.Current(p) is not null) HeistExtraction.Died(p);
             return Task.CompletedTask;
         });
     }
 
-    static int Area(HeistContractPlan plan) => ClientTables.Table("HeistContracts")[plan.ContractRow].Int("HeistAreasKey");
-    static ItemCatalog.BaseType? Objective(Player p, HeistContractPlan plan) =>
-        ItemsFor(p).Row(ClientTables.Table("HeistObjectives")[plan.Objective].Int("BaseItemType"));
-
     public static bool Supported(Player p, HeistContractPlan plan) =>
-        HeistTrip.Rooms(p).Count == plan.Route.Rooms.Count && plan.Route.Rooms.Count > 1
-        && Resolve(Area(plan), plan.Wing.Jobs[0].Row, 0) is not null && Objective(p, plan) is { Supported: true }
+        HeistTrip.Rooms(p, plan).Count == plan.Route.Rooms.Count && plan.Route.Rooms.Count > 1 && HeistQuest.Ready(p, plan)
+        && (!HeistQuest.NeedsCase(plan) || Resolve(plan.Biome, plan.Wing.Jobs[0].Row, 0) is not null
+            && (plan.Blueprint || HeistRewards.Objective(p, plan) is { Supported: true }))
         && ItemsFor(p).Find(HeistTables.HeistCoinPath) is { Supported: true };
 
     async Task Enter(Player p)
     {
-        if (HeistTrip.Current(p) is not { } plan || !Supported(p, plan)) return;
+        if (HeistTrip.Current(p) is not { } run || p.LeavingArea || p.Closed) return;
+        await missions.OnPlayerEntered(p);
+        if (HeistTrip.WingAt(p) is not { } plan)
+        {
+            if (!await HeistExtraction.Collect(p, run))
+                await PlayerOf(p).Tell("Make room in your inventory, then use the exit portal to collect your reward.");
+            return;
+        }
+        if (plan.Quest is not null) await HeistQuest.Enter(p, plan);
+        await Activate(p, plan);
+    }
+
+    async Task Activate(Player p, HeistContractPlan plan)
+    {
+        var state = Get(p, plan);
         var instance = p.Instance;
-        var state = States.GetOrCreateValue(instance);
         await state.Gate.WaitAsync();
         try
         {
+            if (instance != p.Instance || p.LeavingArea) return;
+            var mission = missions.For(p, plan);
+            bool locked = mission.LockdownFinished || HeistExtraction.Taken(p, plan);
+            await HeistBarriers.Show(p, plan, locked);
+            if (state.Populated) return;
             if (!state.Shown)
             {
-                var rooms = HeistTrip.Rooms(p);
-                var mission = missions.For(p);
-                int goal = plan.Route.Rooms.TakeWhile(r => r.Reward < 0).Count() - 1;
-                for (int i = goal; i < rooms.Count; i++)
-                {
-                    int reward = i == goal ? 0 : plan.Route.Rooms[i].Reward;
-                    if ((i != goal && reward <= 0) || Resolve(Area(plan), plan.Wing.Jobs[0].Row, reward) is not { } def) continue;
-                    if (instance.HasState(i == goal ? Taken : $"Heist.chest.{i}")) continue;
-                    var room = rooms[i];
-                    string marker = i == goal ? "Metadata/Terrain/Leagues/Heist/Objects/HeistChestMarker"
-                        : "Metadata/Terrain/Leagues/Heist/Objects/HeistChestMarkerRewardRoom";
-                    var point = room.Room.Points.FirstOrDefault(pt => pt.Name == marker);
-                    var (x, y, angle) = point is not null ? AreaObjects.Place(room, point.X, point.Y, point.Angle)
-                        : ((room.X * 2 + room.Width) * 23 / 2, (room.Y * 2 + room.Height) * 23 / 2, 0f);
-                    if (point is null) (x, y) = p.Layout.Near((x, y));
-                    var target = i == goal ? ItemCatalog.Create(Objective(p, plan)!) with { ItemLevel = plan.AreaLevel } : null;
-                    var obj = new QuestObject(x, y, def.Components, angle, Model: def.Model)
-                    {
-                        StateMachine = ChestStates(def, instance.HasState(Taken) || mission.LockdownFinished ? 2
-                            : mission.LockdownActive ? 1 : 0),
-                        InteractionFlags = 1,
-                        RewardDisplay = target is null ? null : new RewardDisplayData(target),
-                    };
-                    uint id = instance.World.TakeObjectId();
-                    var box = new Case(id, i, x, y, def, target);
-                    state.Cases[id] = box;
-                    await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(def.Type), obj.Blob()),
-                        $"Heist {def.Type} 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false);
-                }
+                await Show(p, plan, state, locked ? 2 : mission.LockdownActive ? 1 : 0);
                 state.Shown = true;
             }
+            await HeistWingGuards.Populate(p, plan, false);
+            if (locked) await HeistWingGuards.Populate(p, plan, true);
+            state.Populated = !p.Closed && !p.LeavingArea && instance == p.Instance;
         }
         finally { state.Gate.Release(); }
-        await HeistWingGuards.Populate(p, plan, instance.HasState(Taken) || missions.For(p).LockdownFinished);
     }
 
-    // An admitted crew has already met this room's job requirement. The actual
-    // opening action still checks that crew, the player's position and the alarm.
-    static StateMachineData ChestStates(Display display, int alarm, bool opened = false) =>
-        display.Machine.Set("heist_alert", alarm).Set("perception_hidden", 0)
-            .Set("heist_locked", alarm == 2 && !opened ? 2 : 0).Set("opened", opened ? 1 : 0);
+    static Display? PathChest(Player p, int area, Random rng)
+    {
+        if (!Displays.Value.TryGetValue(area, out var all)) return null;
+        bool hard = LeagueFor(p).HardMode;
+        var pool = all.Where(d => d.Kind == 2 && d.Type.Contains("HardMode", StringComparison.Ordinal) == hard).ToArray();
+        int roll = rng.Next(pool.Sum(d => d.Weight));
+        return pool.FirstOrDefault(d => (roll -= d.Weight) < 0);
+    }
 
-    static async Task UpdateCase(Player player, Case box, int alarm, bool opened)
+    static string PathKind(string path)
+    {
+        const string prefix = "HeistChestSecondary";
+        string kind = path[(path.IndexOf(prefix, StringComparison.Ordinal) + prefix.Length)..];
+        foreach (string faction in new[] { "Military", "Science", "Robot", "Thug" })
+            if (kind.EndsWith(faction, StringComparison.Ordinal))
+                return kind.Length == faction.Length ? "Generic" : kind[..^faction.Length];
+        return "Generic";
+    }
+
+    static async Task Show(Player p, HeistContractPlan plan, State state, int alarm)
+    {
+        var instance = p.Instance;
+        var rooms = HeistTrip.Rooms(p, plan);
+        int goal = plan.Route.Rooms.TakeWhile(r => r.Reward < 0).Count() - 1;
+        int choice = 0;
+        // A single random seed per instance and wing keeps a displayed choice fixed across reloads.
+        string seedKey = $"Heist.displays.{plan.WingIndex}";
+        int seed = int.Parse(instance.ContentState.GetOrAdd(seedKey, _ => AreaRng(p).Next().ToString()));
+        var random = new Random(seed);
+        for (int i = 0; i < rooms.Count; i++)
+        {
+            var room = rooms[i];
+            var route = plan.Route.Rooms[i];
+            int job = HeistCrew.Job(plan, i);
+            if (job < 0) job = plan.Wing.Jobs[0].Row;
+            int n = 0;
+            foreach (var point in room.Room.Points)
+            {
+                Display? def;
+                string reward;
+                Item? target = null;
+                int index = -1;
+                if (i == goal && HeistQuest.NeedsCase(plan) && (point.Name.EndsWith("/HeistChestMarker", StringComparison.Ordinal)
+                    || plan.Blueprint && point.Name == "blueprint_reward_chest"))
+                {
+                    def = Resolve(plan.Biome, job, 0);
+                    index = choice++;
+                    target = plan.Blueprint ? HeistRewards.Curio(p, plan, index, random) : HeistRewards.ContractTarget(p, plan);
+                    // Advance the same RNG even on replay so the subsequent chest types stay fixed.
+                    if (!instance.ContentState.TryAdd(TargetKey(plan, index),
+                        JsonSerializer.Serialize(CharacterSaves.ToSaved(target, ItemsFor(p).Mods), ItemJson)))
+                        target = Target(p, plan, index) ?? target;
+                    reward = "Target";
+                }
+                else if (route.Reward > 0 && route.Revealed && (point.Name.EndsWith("/HeistChestMarkerRewardRoom", StringComparison.Ordinal)
+                    || point.Name.EndsWith("/HeistChestMarkerRewardRoomBonus", StringComparison.Ordinal)))
+                {
+                    def = Resolve(plan.Biome, job, route.Reward);
+                    reward = ClientTables.Table("HeistChestRewardTypes")[route.Reward].Text("Id") ?? "Generic";
+                }
+                else if (point.Name.EndsWith("/HeistChestMarkerSecondary", StringComparison.Ordinal))
+                {
+                    def = PathChest(p, plan.Biome, random);
+                    reward = def is null ? "" : PathKind(def.Type);
+                }
+                else continue;
+                if (def is null) continue;
+                string key = $"Heist.chest.{plan.WingIndex}.{i}.{n++}";
+                if (instance.HasState(key)) continue;
+                var (x, y, angle) = AreaObjects.Place(room, point.X, point.Y, point.Angle);
+                string objectKey = key + ".object";
+                if (!instance.ContentState.TryGetValue(objectKey, out var value) || !uint.TryParse(value, out uint id)
+                    || !p.Area.Objects.Has(id))
+                {
+                    var obj = new QuestObject(x, y, def.Components, angle, Model: def.Model)
+                    {
+                        StateMachine = ChestStates(p, plan, def, alarm), InteractionFlags = 1,
+                        RewardDisplay = target is null ? null : new RewardDisplayData(target),
+                    };
+                    id = instance.World.TakeObjectId();
+                    if (!await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(def.Type), obj.Blob()),
+                        $"Heist wing {plan.WingIndex} {def.Type} 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false)) continue;
+                    instance.ContentState[objectKey] = id.ToString();
+                }
+                state.Cases[id] = new(id, x, y, def, reward, job, index, target, key);
+            }
+        }
+    }
+
+    // The two lockdown overrides are HeistLockType rows 9 and 10. They spend
+    // the assigned rogue's per-wing allowance on completion, never on a request.
+    readonly record struct Lock(int Type, int Job, int TimeMs, byte? Specialist = null, string? Charge = null);
+
+    static Lock? ChestLock(Player p, HeistContractPlan plan, Display display, int alarm)
+    {
+        if (display.Kind == 0) return null;
+        if (alarm == 2)
+        {
+            Lock? Override(byte rogue, int type, int job, uint count)
+            {
+                if (!plan.Wing.Crew.Contains(rogue)) return null;
+                int limit = HeistCrew.Bonus(p, plan, count, rogue);
+                for (int i = 0; i < limit; i++)
+                {
+                    string key = $"Heist.override.{plan.WingIndex}.{rogue}.{i}";
+                    if (!p.Instance.HasState(key)) return new(type, job, 2500, rogue, key);
+                }
+                return null;
+            }
+            return Override(3, 9, 1, Stat.HeistContractMechanicalUnlockCount)
+                ?? Override(1, 10, 4, Stat.HeistContractMagicalUnlockCount);
+        }
+        var states = display.Machine;
+        if (!states.TryGet("heist_locked", out int locked) || locked != 2
+            || !states.TryGet("heist_lock_type", out int type)) return null;
+        int job = ClientTables.Table("HeistLockType")[type].Int("HeistJobsKey");
+        return HeistCrew.Slot(plan, job) < 0 ? null
+            : new(type, job, states.TryGet("heist_pick_time", out int time) ? time : 2500);
+    }
+
+    static StateMachineData ChestStates(Player p, HeistContractPlan plan, Display display, int alarm, bool opened = false)
+    {
+        var job = opened ? null : ChestLock(p, plan, display, alarm);
+        var machine = display.Machine.Set("heist_alert", alarm).Set("perception_hidden", 0)
+            .Set("door_opened", 1).Set("opened", opened ? 1 : 0).Set("pickable", job.HasValue ? 1 : 0);
+        return job is { } work
+            ? machine.Set("heist_lock_type", work.Type).Set("heist_pick_time", work.TimeMs).Set("heist_locked", 2)
+            : machine.Set("heist_locked", alarm == 2 && !opened ? 1 : 0);
+    }
+
+    static async Task UpdateCase(Player player, HeistContractPlan plan, Case box, int alarm, bool opened)
     {
         var parts = box.Display.Components.ToList();
         int machine = parts.IndexOf("StateMachine");
         if (machine >= 0)
             await SendWorldRecord(player, box.Id, InstanceEntities.StateMachineUpdate(box.Id, (byte)machine,
-                ChestStates(box.Display, alarm, opened)), $"Heist case {box.Room} alert {alarm} opened {opened}");
+                ChestStates(player, plan, box.Display, alarm, opened)), $"Heist case {box.Key} alert {alarm} opened {opened}");
         int display = parts.IndexOf("HeistRewardDisplay");
         if (opened && display >= 0)
             await SendWorldRecord(player, box.Id, InstanceEntities.RewardDisplayUpdate(box.Id, (byte)display,
                 RewardDisplayData.Empty), "Heist emptied target display");
     }
 
-    // Cases are immutable once Shown is published. The timeout runs on the area tick
-    // and must never wait on a job that is itself awaiting area time.
-    static async Task Alarm(Player player, State state, int stage)
+    public static async Task Timeout(Player p, HeistContractPlan plan)
     {
-        foreach (var box in state.Cases.Values)
-            if (!player.Instance.HasState(box.Key)) await UpdateCase(player, box, stage, false);
+        var state = Get(p, plan);
+        await HeistBarriers.Lockdown(p, plan);
+        if (state.Shown)
+            foreach (var box in state.Cases.Values)
+                if (!p.Instance.HasState(box.Key)) await UpdateCase(p, plan, box, 2, false);
     }
 
-    public static Task Timeout(Player player) =>
-        States.TryGetValue(player.Instance, out var state) && state.Shown && !player.Instance.HasState(Taken)
-            ? Alarm(player, state, 2) : Task.CompletedTask;
-
-    async Task<bool> Use(Player p, InstanceTransfer.UseSkillOnObject use, double at)
+    async Task<bool> Use(Player p, uint id, double at, bool jobRequest = false)
     {
-        if (p.Instance is not { } instance || !States.TryGetValue(instance, out var state)
-            || !state.Cases.TryGetValue(use.TargetId, out var box) || HeistTrip.Current(p) is not { } plan) return false;
-        if (p.Closed || p.LeavingArea || p.PlayerLife == 0 || !HeistTrip.IsOwner(p) || instance.HasState(box.Key)) return true;
-        if (!TryBeginObjectWalk(p, at, box.X, box.Y, 3, out var walk)) return true;
-        var (action, now, here, _, arrive) = walk;
-        if (!use.Started)
-            await SendWorldRecord(p, p.Id, InstanceProtocol.ActionStarted(p.Id, here.X, here.Y, box.X, box.Y,
-                use.SkillId, use.Sequence, use.Flags, targetObjectId: box.Id), null, still: () => PlayerActionCurrent(p, action));
-        if (arrive > now) await AreaDelay(p, arrive - now);
-        await state.Gate.WaitAsync();
-        try
+        if (HeistTrip.WingAt(p) is not { } plan) return false;
+        var state = Get(p, plan);
+        if (!state.Shown) await Activate(p, plan);
+        if (!state.Cases.TryGetValue(id, out var box)) return false;
+        var instance = p.Instance;
+        if (p.Closed || p.LeavingArea || p.PlayerLife == 0 || instance.HasState(box.Key)) return true;
+        if (box.Target is not null && !HeistTrip.IsOwner(p))
         {
-            bool Ready() => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && p.Instance == instance
-                && PlayerActionCurrent(p, action) && PlayerWalk.InWalkUpRange(p.Walk.Position(AreaTime(p)), (box.X, box.Y), 3);
-            if (!Ready() || instance.HasState(Taken) || missions.For(p).LockdownFinished || instance.HasState(box.Key)) return true;
-            var job = plan.Wing.Jobs[0];
-            byte crew = plan.Wing.Crew[0];
-            if (HeistProgress.EffectiveJobLevel(p, HeistProgress.Load(p), crew, job.Row) < job.Level) return true;
-            // Guard the job with the same action as the walk. Moving or dying interrupts it.
-            await PlayerOf(p).Send(InstanceChat.ChatLine($"{HeistTables.Rogues[crew].Name} is opening the display."), "Heist job");
-            await AreaDelay(p, Math.Clamp(1 + Bonus(p, plan, Stat.HeistContractObjectiveCompletionTimePlusPct) / 100.0, 0.1, 10));
-            if (!Ready() || missions.For(p).LockdownFinished || !instance.SetState(box.Key)) return true;
-            await UpdateCase(p, box, missions.For(p).LockdownActive ? 1 : 0, true);
-            await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
-            if (box.Target is not null)
-            {
-                await missions.RaiseAlert(p, 1);
-                await Alarm(p, state, 2);
-                await PlayerOf(p).Send(InstanceChat.ChatLine($"You have taken {Objective(p, plan)!.Name}. Escape to the Rogue Harbour."), "Heist target taken");
-                await HeistWingGuards.Populate(p, plan, true);
-            }
-            else
-            {
-                float alert = 0.35f * Math.Max(0, 100 + Bonus(p, plan, Stat.HeistContractAlertLevelPlusPct)
-                    + Bonus(p, plan, Stat.HeistContractAlertLevelFromChestsPlusPct)) / 100;
-                await missions.RaiseAlert(p, alert);
-                if (missions.For(p).LockdownActive) await Alarm(p, state, 1);
-                await Reward(p, plan, box);
-            }
+            await PlayerOf(p).Tell("Only the Heist leader can take the target.");
+            return true;
         }
-        finally
-        {
-            state.Gate.Release();
-            await SendWorldRecord(p, p.Id, InstanceProtocol.ActionEnded(p.Id), null, still: () => PlayerActionCurrent(p, action));
-        }
+        var mission = missions.For(p, plan);
+        int Alarm() => mission.LockdownFinished || HeistExtraction.Taken(p, plan) ? 2 : mission.LockdownActive ? 1 : 0;
+        bool Current() => instance == p.Instance && !p.Closed && !p.LeavingArea && p.PlayerLife > 0
+            && HeistTrip.WingAt(p)?.WingIndex == plan.WingIndex && !instance.HasState(box.Key);
+        if (jobRequest && ChestLock(p, plan, box.Display, Alarm()) is null) return true;
+        if (!await WorldOf(p).WalkUpTo(box.X, box.Y, 5, at) || !Current()) return true;
+        var job = ChestLock(p, plan, box.Display, Alarm());
+        if (job is { } work)
+            await HeistJobs.Begin(p, plan, work.Job, id, box.X, box.Y, work.TimeMs, Complete, work.Specialist);
+        else if (!jobRequest) await Complete(p);
         return true;
-    }
 
-    static Item RollReward(Player p, int level, string? kind, Random rng)
-    {
-        var catalog = ItemsFor(p);
-        var drops = DropsFor(p);
-        if (kind == "Uniques")
+        async Task Complete(Player opener)
         {
-            var eligible = UniquesFor(p).All.Where(u => !u.EncounterOnly && drops.IsDropEligibleUnique(u, level)
-                && catalog.Find(u.BaseTypeId) is { Supported: true }).ToArray();
-            if (eligible.Length > 0 && drops.PickUnique(eligible, rng) is { } selected
-                && UniquesFor(p).Create(selected, rng) is { } unique) return unique with { ItemLevel = (byte)level };
+            await state.Gate.WaitAsync();
+            try
+            {
+                if (!Current()) return;
+                int alarm = Alarm();
+                if (alarm == 2 && job?.Charge is null || job != ChestLock(opener, plan, box.Display, alarm)) return;
+                if (job?.Charge is { } charge && !instance.SetState(charge)) return;
+                await Open(opener, plan, state, box, mission, alarm);
+            }
+            finally { state.Gate.Release(); }
         }
-        if (kind == "DivinationCards" && drops.Card(rng, level) is { } card) return card.Item;
-        if (kind == "Currency" && drops.CurrencyDrop(level, rng, excludeScrolls: true) is { } currency) return currency.Item;
-        // The area limits the base and affix pools. Relative weights within a reward family are estimates.
-        string map = $"Metadata/Items/Maps/MapKeyTier{Math.Clamp(level - 67, 1, 16)}";
-        var types = catalog.All.Where(t => t.Supported && t.DropLevel <= level && (kind switch
+    }
+
+    async Task Open(Player p, HeistContractPlan plan, State state, Case box, HeistMissionController.MissionState mission, int alarm)
+    {
+        var instance = p.Instance;
+
+        if (box.Target is { } target)
         {
-            "Gems" => t.Id.StartsWith("Metadata/Items/Gems/SkillGem", StringComparison.Ordinal) && ItemDrops.Droppable(t),
-            "Maps" => t.Id == map,
-            "Gold" => t.Id == "Metadata/Items/Currency/GoldCoin",
-            "Trinkets" => t.Id == "Metadata/Items/Trinkets/Trinket1",
-            "Weapon" => t.Id.StartsWith("Metadata/Items/Weapons/", StringComparison.Ordinal) && ItemDrops.Droppable(t),
-            "Armour" => t.Id.StartsWith("Metadata/Items/Armours/", StringComparison.Ordinal) && ItemDrops.Droppable(t),
-            "Essences" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal),
-            "Fragments" => t.Id.StartsWith("Metadata/Items/MapFragments/CurrencyVaalFragment1_", StringComparison.Ordinal),
-            "Blight" => t.Id.StartsWith("Metadata/Items/Currency/Mushrune", StringComparison.Ordinal),
-            "Delirium" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyAfflictionOrb", StringComparison.Ordinal)
-                && ItemDrops.Droppable(t),
-            _ => false,
-        })).ToArray();
-        var type = types.Length > 0 ? types[rng.Next(types.Length)] : catalog.Find(HeistTables.HeistCoinPath)!;
-        var item = ItemCatalog.Create(type) with { ItemLevel = (byte)level };
-        if (type.MaxStack > 1 && (type.Id == HeistTables.HeistCoinPath || kind == "Gold"))
-            return item with { StackSize = (ushort)Math.Clamp(level, 1, (int)type.MaxStack) };
-        if (kind is "Armour" or "Weapon" or "Trinkets") return RollsFor(p).Alchemy(item, rng) ?? item;
-        return item;
-    }
-
-    static async Task Reward(Player p, HeistContractPlan plan, Case box)
-    {
-        var kind = ClientTables.Table("HeistChestRewardTypes")[plan.Route.Rooms[box.Room].Reward].Text("Id");
-        var item = RollReward(p, plan.AreaLevel, kind, AreaRng(p));
-        var ground = new WorldItemObject(box.X, box.Y, item);
-        var id = p.Instance.Ground.Add(ground, p);
-        await SendGroundItem(p, id, ground, $"Heist {kind} chest drops {ItemsFor(p).ByHash(item.TypeHash)?.Name}", justDropped: true);
-    }
-
-    // Rogue equipment contributes only for the hired crew member, never every unlocked rogue.
-    static int Bonus(Player p, HeistContractPlan plan, uint stat)
-    {
-        int total = MapRunOf(p)?.Mods.Get(stat) ?? 0;
-        var equipment = (byte)(HeistTables.FirstNpcEquipmentRow + plan.Wing.Crew[0]);
-        var mods = ItemsFor(p).Mods;
-        foreach (var item in ItemsOf(p).Items(equipment))
-            foreach (var affix in item.Item.Mods)
-                if (mods.ByHash(affix.Hash) is { } def)
-                    for (int i = 0; i < def.Stats.Count && i < affix.Values.Count; i++)
-                        if (def.Stats[i].Id == stat) total += affix.Values[i];
-        return total;
-    }
-
-    // The contract UI compares the wing level with this threshold (3.29.3d, 0x1404bea40).
-    static int RevealLevel(int playerLevel) => Math.Clamp((int)(playerLevel * 1.142f - 12.9f), 0, 68);
-
-    static Item Markers(Player p, HeistContractPlan plan)
-    {
-        float scale = (float)ClientTables.Table("HeistConstants")[5].Real("Value");
-        float value = (float)ClientTables.Table("HeistObjectives")[plan.Objective].Real("ValueMulti");
-        float baseValue = (float)ClientTables.Table("HeistBalancePerLevel")[plan.AreaLevel - 1].Real("__col18");
-        int quantity = (int)((1 + (plan.Wing.Jobs[0].Level - 1) * scale) * value * baseValue
-            * (100 + Bonus(p, plan, Stat.MapHeistContractPrimaryTargetValuePlusPctFinal)) / 100f);
-        return ItemCatalog.Create(ItemsFor(p).Find(HeistTables.HeistCoinPath)!) with { StackSize = (ushort)Math.Clamp(quantity, 1, ushort.MaxValue) };
-    }
-
-    static bool Earned(Player p) => HeistTrip.IsOwner(p) && p.Instance.HasState(Taken)
-        && !p.Instance.HasState(Lost) && !p.Instance.HasState(Paid);
-
-    public static bool CanReturn(Player p) => !Earned(p) || HeistTrip.Current(p) is { } plan
-        && ItemsOf(p).Fits(Bag, Markers(p, plan), ShapeOf);
-
-    public static async Task Leave(Player p)
-    {
-        if (HeistTrip.Current(p) is not { } plan || p.PlayerLife == 0) return;
-        if (!Earned(p))
-        {
-            if (HeistTrip.IsOwner(p) && !p.Instance.HasState(Paid)) await HeistWingGuards.Alert(p, abandoned: true);
-            return;
+            // HeistChestRewardDisplay.ot requires two attempts. The first click cracks
+            // the glass without selecting a reward or starting lockdown.
+            if (instance.SetState(box.Key + ".cracked"))
+            {
+                int display = box.Display.Components.ToList().IndexOf("HeistRewardDisplay");
+                await SendWorldRecord(p, box.Id, InstanceEntities.RewardDisplayUpdate(box.Id, (byte)display,
+                    new RewardDisplayData(target, OpenAttempts: 1)), $"Heist display {box.Id} cracked");
+                return;
+            }
+            if (!HeistExtraction.Take(p, plan, box.Index)) return;
+            if (plan.Quest is not null) await HeistQuest.Acquired(p, plan);
         }
-        var job = plan.Wing.Jobs[0];
-        var crew = plan.Wing.Crew[0];
-        if (!HeistTables.TryFindRogueJobSlot(crew, job.Row, out int slot, out _)) return;
-        var constants = ClientTables.Table("HeistConstants");
-        double xp = constants[0].Real("Value") * Math.Pow(constants[1].Real("Value"), plan.AreaLevel - 1)
-            + Math.Max(0, plan.AreaLevel - 67) * constants[2].Real("Value");
-        // These nine XP stat rows are in HeistJobs order.
-        xp *= Math.Max(0, 100 + Bonus(p, plan, Stat.HeistContractNpcExperienceGainPlusPct)
-            + Bonus(p, plan, Stat.HeistContractNpcLockpickingExperienceGainPlusPct + job.Row)) / 100.0;
-        int reveals = 1 + Bonus(p, plan, Stat.MapHeistContractAdditionalRevealsGranted);
-        var markers = Markers(p, plan);
-        var items = ItemsOf(p);
-        if (!items.Fits(Bag, markers, ShapeOf) || !p.Instance.SetState(Paid)) return;
-        var change = items.AddStacked(Bag, markers, ShapeOf);
-        var progress = HeistProgress.Update(p, data =>
+        if (!instance.SetState(box.Key)) return;
+        await UpdateCase(p, plan, box, alarm, true);
+        await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
+        if (box.Target is not null)
         {
-            data.CompletedContracts++;
-            int index = crew * InstanceHeist.JobSlotsPerRogue + slot;
-            data.JobXp[index] = (uint)Math.Min(uint.MaxValue, data.JobXp[index] + Math.Floor(xp));
-            if (plan.AreaLevel < RevealLevel(Progression.LevelFor(p.Character.Experience, CharacterStats.LevelStarts))) return;
-            byte Grant(byte old) => (byte)Math.Clamp(old + reveals, 0, byte.MaxValue);
-            data.WhakanoReveals = Grant(data.WhakanoReveals);
-            if (crew == 1) data.NilesReveals = Grant(data.NilesReveals);
-            if (crew == 7) data.GiannaReveals = Grant(data.GiannaReveals);
-        });
-        await PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(Bag), items.NextRevision(Bag),
-            change.RemovedIds, change.AddedItems), $"Heist extracted {markers.StackSize} markers");
-        await HeistProgress.SendState(p, progress, "contract complete");
+            await PlayerOf(p).Tell($"You have taken {ItemsFor(p).ByHash(box.Target.TypeHash)?.Name}. Escape the wing.");
+            await missions.RaiseAlert(p, plan, 1, target: true);
+        }
+        else
+        {
+            if (alarm == 0)
+            {
+                float alert = HeistCrew.ChestAlert(p, plan, box.Display.Kind == 2, box.Job);
+                if (alert > 0) await missions.RaiseAlert(p, plan, alert);
+            }
+            if (mission.LockdownActive || alarm == 2)
+                foreach (var other in state.Cases.Values)
+                    if (!instance.HasState(other.Key)) await UpdateCase(p, plan, other, alarm == 2 ? 2 : 1, false);
+            await HeistRewards.Chest(p, plan, box.Reward, box.X, box.Y);
+        }
     }
 }
