@@ -44,6 +44,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   modules are implemented.
   Mercenaries have build armour and voice cues. Calibrate voice timing, walk-off distance and the distance
   followers close behind cover against a reference.
+  Check hired follower collision in narrow passages with a late-joining party member in both movement modes.
   Emerge monsters: the official emerge distance and whether a pack rises together are unknown (the server's `.ais`
   files); types whose Transitionable lists more states (SpiderBoss: 3) are still created risen.
   Corpse consumers still need authoritative final-death registration and identity; one-use consumption exists only as
