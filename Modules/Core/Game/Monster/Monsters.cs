@@ -877,6 +877,9 @@ public static partial class Game
         double swing = !kingActor && effect >= 0 && (catalog.IsSpell(effect)
             || NativeMonsterStat(nativeStats, Stat.CastTimeOverridesAttackDuration) != 0) && catalog.CastTimeMs(effect) > 0
             ? catalog.CastTimeMs(effect) / 1000.0 : variety.AttackMs / 1000.0;
+        // A retained default attack bypasses BossKits.AttackFor. Scale the same wheel clip before applying mods.
+        bool wheelDefault = MonsterNativeCombatCues.UsesBoulder(variety, effect);
+        if (wheelDefault) swing = MonsterNativeCombatCues.WheelClipSeconds;
         double attackSeconds = summon is { CastSeconds: > 0 } ? summon.CastSeconds
             : kingActor || brine || atlas ? mods.Effects.AttackSeconds(swing, spell)
             : NativeActionSeconds(mods.Effects, swing, spell, nativeStats);
@@ -921,6 +924,7 @@ public static partial class Game
             HitDebuffs = nativeStats is null ? [] : MonsterSkillHitDebuffs(NativeMonsterStatReader(nativeStats)),
             CooldownSeconds = cooldownSeconds,
             Scripted = kingActor || brine || atlas,
+            StationaryAttack = wheelDefault,
             // A weapon/item in the off hand, not a shield (ItemStances 10), quiver (9), or bow's left-hand model (Type 0x68).
             // Check variety.Weapons too: dual-wielding monsters like Overseer Krow equip both hands on the client and alternate hands.
             DualWielding = (ownedLooks ?? variety.Weapons).Any(l => l.Slot == 1 && l.Stance is not (9 or 10 or 0xff))
@@ -2474,8 +2478,7 @@ public static partial class Game
             summonAim = playerAt;
             // The client-drawn straight mortar and ordinary ranged attacks retain the action order's aim throughout
             // windup (141ba7c30 -> 141b6c630). Reacquiring here at release would turn a dodged shot toward the player.
-            if (a.Projectile is { Variation: > 0, Lobbed: false } || ShouldUseOrdinaryMonsterProjectileFlight(a)
-                || (wheelAttack && a.Effect == MonsterNativeCombatCues.BoulderThrow))
+            if (a.Projectile is { Variation: > 0, Lobbed: false } || ShouldUseOrdinaryMonsterProjectileFlight(a))
                 projectileAim = playerAt;
             // A storm is aimed where the player stood when the cast began; its falls scatter around that cell.
             if (a.Storm is not null) stormAim = a.AreaAtSelf ? from : playerAt;
@@ -2508,6 +2511,7 @@ public static partial class Game
                 if (wasMoving)
                     stopTeleport = InstanceProtocol.Teleport(id, from.X, from.Y, worldZ: InstanceProtocol.FollowTerrainZ);
             }
+            if (wheelAttack && a.Effect == MonsterNativeCombatCues.BoulderThrow) projectileAim = playerAt;
             byte[] actionBytes;
             if (hillockSlam)
                 actionBytes = MonsterNativeCombatCues.StartAnimation(id, seconds, MonsterNativeCombatCues.HillockSlamAnimation, from, aim);
@@ -2530,7 +2534,7 @@ public static partial class Game
             else if (wheelAttack && player.Instance?.World.MonsterOrigins.TryGetValue(id, out var original) == true
                 && original.Object.ActorStance != MonsterNativeCombatCues.BoulderStance)
                 actionBytes = MonsterNativeCombatCues.StartRigClip(id, a.Effect == MonsterNativeCombatCues.BoulderThrow ? 8u : 1u,
-                    (float)(2.5 / seconds), from, aim);
+                    (float)(MonsterNativeCombatCues.WheelClipSeconds / seconds), from, aim);
             else
                 actionBytes = walkUp ? InstanceProtocol.ActionStartedNow(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, 0, aimedObject)
                     : InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, player.MonsterOrderFlags, targetObjectId: aimedObject);

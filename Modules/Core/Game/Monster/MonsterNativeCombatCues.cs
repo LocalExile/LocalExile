@@ -9,6 +9,7 @@ internal static class MonsterNativeCombatCues
 
     internal const string BoulderState = "have_boulder";
     internal const byte BoulderStance = 1; // FleshHulk.act's second, wheel-carrying stance.
+    internal const double WheelClipSeconds = 2.5;
     internal const int BoulderThrow = 1867, BoulderSlam = 7259;
     internal const int HillockSlam = 9207, HillockLeap = 2617, HillockLeapExplosion = 9146;
     const int HolySwordSpray = 9021;
@@ -56,7 +57,7 @@ internal static class MonsterNativeCombatCues
         // Both effects set action_attack_or_cast_time_uses_animation_length. The two wheel clips are 2.5 s.
         return attack with
         {
-            Seconds = 2.5,
+            Seconds = WheelClipSeconds,
             StationaryAttack = true,
             Release = effect == BoulderSlam ? new("Wheel_attack_02", 1248.0 / 2500.0, null, false)
                 : BoulderRelease(variety, effect),
