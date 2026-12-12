@@ -616,7 +616,10 @@ Part of [Status](../Status.md); what to build next in this area is in
     Server transactions have automated coverage; live purchases remain unverified because the current balance is zero.
     Delve areas receive equipment stats and depths (`0x0228`). In-mine Flare/Dynamite throwing (`0x0190` /
     `0x022f`) is wired. Darkness stacks, life loss and recovery of light were checked live with generated rails.
-    Flares, Dynamite, depth scaling and monster immunity await live checks. Fractured Walls remain partial.
+    Live 3.29.3d checks cover a Flare suppressing Darkness until expiry and Dynamite opening a Fractured Wall.
+    On a three-cell trip the same walk stopped before the wall, then passed through after detonation. A missed
+    throw leaves the barrier intact. A broken wall stays open on re-entry to the same instance. Depth scaling,
+    monster immunity and the loot behind the wall still need checks.
   - Delve chart routes now persist completed points/edges and the last successful checkpoint per account/league.
     The entrance layout is used only for the first trip; later edges connect two mine checkpoint rooms in the selected
     direction. Later trips generate fresh native Mines windows with new seeds, varied rooms and authored rail shapes;
@@ -648,7 +651,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     `DelveGeneration.cs` covers ten biomes, cross-biome seams, city chambers, boss sub-areas, obstructions, DarkChest
     corridors, drill shafts and outer sealing. Biomes 0–6 use depth weights. Rail extraction uses 426 rooms in
     `client.db`. The first mine matched the 3.29.3d client at seed 1. Two additional two-cell windows failed to
-    generate in local checks. Biome-specific encounters and Fractured Walls remain partial.
+    generate in local checks. Biome-specific encounters and walled chest rewards remain partial.
   - The Crawler stands on the rails by the mine entrance at (408, 310), facing 90°, on every entry (placed live
     2026-10-30); the stash and the guild stash stand at hub.arm's own lines, (357, 294) and (347, 292).
   - `/stash_place` and `/guild_stash_place <x> <y> <degrees>` move the stash and the guild stash of any area until the

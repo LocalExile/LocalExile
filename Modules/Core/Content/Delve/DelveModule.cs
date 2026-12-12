@@ -400,6 +400,7 @@ public sealed partial class DelveModule : IModule
                 await SpawnGenerator(module, modPlayer);
             }
             finally { Program.ViewOf.Value = null; }
+            await CreateWalls(player);
             await StartPendingTrip(module, modPlayer);
         });
         GameEvents.ObjectUse.Add(module.Manifest.Id, async (player, use, at) =>
@@ -760,6 +761,7 @@ public sealed partial class DelveModule : IModule
             if (!valid()) return;
             await RemoveSceneObject(modPlayer, dynId);
             if (player.Area is null) return;
+            await BreakWalls(player, spot, radius);
             KeyValuePair<uint, SpawnedMonster>[] targets;
             using (global::Game.ProjectileMutation(player, advance: false, phase: "delve dynamite"))
                 targets = [.. player.Area.MonstersNear(spot, radius)];
