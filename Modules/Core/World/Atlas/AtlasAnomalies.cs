@@ -544,7 +544,7 @@ public static partial class AtlasAnomalies
             Model = info.AnimatedModel,
         };
         if (path == VentorsStrongboxPath)
-            obj = VentorAppearance(player, obj, LoadBox(PersonalStashOf(RunOwner(player) ?? player)));
+            obj = VentorAppearance(player, obj, BoxForDisplay(player));
         await global::Game.SendWorldCreate(player, id,
             () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(path), obj.Blob()),
             $"0x02bb create Anomaly object {path.Split('/')[^1]} 0x{id:x} at ({x}, {y})", wake: true);

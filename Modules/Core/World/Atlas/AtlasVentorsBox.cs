@@ -78,9 +78,20 @@ public static partial class AtlasAnomalies
         ], $"Ventor's Strongbox: {box.Opens} opens, next cost {box.Cost}");
     }
 
-    static BoxProgress LoadBox(AccountStash stash)
+    static BoxProgress BoxForDisplay(Player viewer)
     {
-        try { return stash.ModuleData(BoxKey) is { Length: > 0 } json ? JsonSerializer.Deserialize<BoxProgress>(json) ?? new() : new(); }
+        if (RunOwner(viewer) is { } owner) return LoadBox(PersonalStashOf(owner));
+        // A guest can enter first while the owner is offline or between areas.
+        if (MapOwnerOf(viewer) is not { Length: > 0 } name) return new();
+        var key = AccountStash.Key(CharacterSaves.AccountOf(name) ?? name, viewer.Character.League);
+        return ReadBox(Saves.LoadStash(key)?.ModuleData?.GetValueOrDefault(BoxKey));
+    }
+
+    static BoxProgress LoadBox(AccountStash stash) => ReadBox(stash.ModuleData(BoxKey));
+
+    static BoxProgress ReadBox(string? json)
+    {
+        try { return json is { Length: > 0 } ? JsonSerializer.Deserialize<BoxProgress>(json) ?? new() : new(); }
         catch (JsonException) { return new(); }
     }
 
