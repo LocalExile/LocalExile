@@ -26,6 +26,38 @@ public sealed class RuleAilments
     /// <summary>An ailment was added, updated, removed, or retimed (the presentation that shows it follows).</summary>
     public Action? Changed;
 
+    public void CollectPeriods(double from, double until, List<(double From, double Until)> periods, Func<int, bool> include)
+    {
+        void Add(Instance e)
+        {
+            if (include(e.Kind) && e.Magnitude > 0 && e.From < until && e.Until > from) periods.Add((e.From, e.Until));
+        }
+        lock (instances)
+        {
+            foreach (var e in instances) Add(e);
+            if (held is not null) foreach (var e in held.Values) Add(e);
+        }
+    }
+
+    /// <summary>The next start or end within the stored intervals, including effects held by an aura.</summary>
+    public double NextChangeAt(double now, Func<int, bool> include)
+    {
+        if (Volatile.Read(ref count) == 0) return double.PositiveInfinity;
+        double next = double.PositiveInfinity;
+        void Check(Instance e)
+        {
+            if (!include(e.Kind)) return;
+            if (e.From > now) next = Math.Min(next, e.From);
+            else if (e.Until > now) next = Math.Min(next, e.Until);
+        }
+        lock (instances)
+        {
+            foreach (var e in instances) Check(e);
+            if (held is not null) foreach (var e in held.Values) Check(e);
+        }
+        return next;
+    }
+
     /// <summary>Nothing runs and nothing is shown.</summary>
     public bool Idle { get { lock (instances) return instances.Count == 0 && held is not { Count: > 0 } && shown.Count == 0; } }
 

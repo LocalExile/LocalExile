@@ -467,12 +467,13 @@ public static partial class Game
         RetaliationArmourWindow(player, sources, now).Armour;
 
     // Retaliation Mastery's armour and when the oldest counted use leaves its window.
-    static (int Armour, double? Expiry) RetaliationArmourWindow(Player player, IReadOnlyDictionary<uint, int>? sources, double now)
+    static (int Armour, int Distinct, double? Expiry) RetaliationArmourWindow(Player player, IReadOnlyDictionary<uint, int>? sources, double now)
     {
         int pct = sources?.GetValueOrDefault(Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds) ?? 0;
-        if (pct == 0) return (0, null);
+        if (pct == 0 && sources?.GetValueOrDefault(Stat.TrackNumberOfRetaliationSkillsUsedInPast10Seconds) is null or 0)
+            return (0, 0, null);
         var used = player.RecentEvents.CountIndexed(RetaliationUseHistory, now, RetaliationUseSeconds, 0);
-        return (ActorScale.Saturate((long)pct * used.Distinct), used.Expiry);
+        return (ActorScale.Saturate((long)pct * used.Distinct), used.Distinct, used.Expiry);
     }
 
     // Whether the pools hold another Evasion and Energy Shield or Retaliation Mastery bonus than the one due now.

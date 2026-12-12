@@ -477,6 +477,12 @@ public static partial class Game
             var preplacedCandidates = placedRooms.Where(r => !trialRooms.Contains(r))
                 .SelectMany(r => r.Points.Where(p => p.Name.StartsWith("Metadata/Monsters/", StringComparison.Ordinal)).Select(p => (Room: r.Path, Point: p)))
                 .Concat(layoutDirectMonsters.Where(d => !trialSet.Contains(d.Room) && !capturedSet.Contains(d.Room)));
+            // The Augmented Memory arena has captured monster points but no quest objects, so FitRooms
+            // returns its points without a PlacedRoom. Keep the same room guard allowlist and cell deduplication.
+            if (layout.Id == SyntheteMark.Area)
+                preplacedCandidates = preplacedCandidates.Concat(points
+                    .Where(p => p.Room is not null && capturedSet.Contains(p.Room) && mapRoomMonsters!.ContainsKey(p.Name))
+                    .Select(p => (Room: p.Room!, Point: p)));
             int directPackId = spawns.Count == 0 ? 1 : spawns.Max(s => s.PackId) + 1;
             var roomDirectPackIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var (roomPath, p) in preplacedCandidates)

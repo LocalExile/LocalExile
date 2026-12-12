@@ -238,8 +238,21 @@ public static partial class Game
             : extraIncreased == 0 ? PlayerAccuracy(player, playerStats)
             : WeaponAccuracyFor(player, null, playerStats ?? CharacterPlayerStats(player), null, effect: -1, extraIncreased);
 
+    static long AttackCriticalIncreaseForAccuracy(CharacterStats.Pools pools, int per200Accuracy, int accuracy) =>
+        // The shared pool already includes the main-hand contribution.
+        pools.CriticalStrikeChancePct + (long)per200Accuracy
+            * (Math.Max(0, accuracy) / 200 - Math.Max(0, pools.Accuracy) / 200);
+
+    static long HandAttackCriticalIncrease(Player player, AttackHand hand, IReadOnlyDictionary<uint, int> playerStats)
+    {
+        int per200Accuracy = playerStats.GetValueOrDefault(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating);
+        return hand == AttackHand.Off && per200Accuracy != 0 && EquippedOffhandWeaponFor(player) is { } off
+            ? AttackCriticalIncreaseForAccuracy(player.Pools, per200Accuracy, WeaponAccuracyFor(player, off, playerStats))
+            : player.Pools.CriticalStrikeChancePct;
+    }
+
     /// <summary>The default attack's critical chance with the swinging hand (Pools.AttackCriticalStrikeChance is the
-    /// main hand's): the off-hand weapon's own base and local modifiers with the same increases and override.</summary>
+    /// main hand's): the off-hand weapon's own base, local modifiers and accuracy-scaled increases.</summary>
     public static int HandAttackCriticalChance(Player player, AttackHand hand, IReadOnlyDictionary<uint, int> playerStats) =>
         HandAttackCriticalChance(player, hand, playerStats, extraBaseCrit: 0);
 
@@ -253,13 +266,13 @@ public static partial class Game
         int PlayerStat(uint key) => playerStats.GetValueOrDefault(key);
         int RawCritical(uint key) => IsCriticalProhibition(key) ? 0 : PlayerStat(key);
         var weapon = WeaponProfileFor(player, activeSet: true);
-        int weaponBase = hand == AttackHand.Off && EquippedOffhandWeaponFor(player) is not null
-            ? HandWeaponCritical(player, hand, playerStats) : weapon.Critical;
+        var off = hand == AttackHand.Off ? EquippedOffhandWeaponFor(player) : null;
+        int weaponBase = off is not null ? HandWeaponCritical(player, hand, playerStats) : weapon.Critical;
         int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, RawCritical) + extraBaseCrit);
-        int chance = AttackBaseCriticalStrike.ChanceOfBase(basis,
-            player.Pools.CriticalStrikeChancePct + extraIncreasedCrit
-                + JewelRound5AttackCriticalChanceBonusPct(playerStats, hand), RawCritical);
-        chance = TimelessAndRageMasteryMechanics.ApplySecondSightMeleeCritChance(chance, weapon.Melee, RawCritical);
+        long increased = HandAttackCriticalIncrease(player, hand, playerStats) + extraIncreasedCrit
+            + JewelRound5AttackCriticalChanceBonusPct(playerStats, hand);
+        int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, increased, RawCritical,
+            skill: null, meleeMore: SecondSightCriticalMore(player, playerStats, off?.Melee ?? (weapon.Unarmed || weapon.Melee)));
         return DisplayedCriticalChance(player, chance, RawCritical);
     }
 

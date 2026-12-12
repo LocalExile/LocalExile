@@ -287,6 +287,8 @@ public static partial class MonsterSkills
         !ChimeraSmokeOwnsSkill(player, m, a.Effect)
         && (!a.IsDischarge || HasAnyMonsterCharge(m))
         && (a.Effect is not (6193 or 6824) || BuffRecipient(player, m, a.Effect.Value, now) is not null)
+        && (a.Effect is not int volatileEffect || !SyntheteVolatiles.Handles(m.Variety, volatileEffect)
+            || SyntheteVolatiles.CanUse(player, m, volatileEffect, now))
         && (!(a.Use?.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0)
             || MonsterEnergyShieldOf(m) is var shield && shield.Current < shield.Max)
         && (a.Use is not { OnCorpse: true } || a.Effect == ExileCorpseWarp || CorpseFor(player, m, a, now, cachedAreaLists) is not null)
@@ -747,6 +749,12 @@ public static partial class MonsterSkills
                         await DistantMemory.BeginWave(player, id, m);
                     return;
                 }
+                if (a.Effect is int volatileEffect && SyntheteVolatiles.Handles(m.Variety, volatileEffect))
+                {
+                    if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                        await SyntheteVolatiles.Execute(player, id, m, action, volatileEffect);
+                    return;
+                }
                 if (recipient is { } selected)
                 {
                     if (!selected.Monster.Dead && selected.Monster.Life > 0 && MonsterPresent(player, selected.Id, selected.Monster))
@@ -776,6 +784,12 @@ public static partial class MonsterSkills
                     if (a.Effect is int auraEffect && TemporaryExileAura(auraEffect))
                         BuffNearbyAllies(player, id, m, use, auraEffect, radius: 45);
                 }
+                break;
+            case MonsterSkillShape.TargetDebuff when SyntheteMark.Handles(m.Variety, a.Effect):
+                double markAt = AreaTime(player);
+                if (player.PlayerLife > 0 && !InGracePeriod(player)
+                    && Dist(player.Walk.Position(markAt), m.Walk.Position(markAt)) <= a.Range)
+                    await SyntheteMark.Start(player, id, m, action, use);
                 break;
             case MonsterSkillShape.Curse:
                 await Curse(player, id, use);

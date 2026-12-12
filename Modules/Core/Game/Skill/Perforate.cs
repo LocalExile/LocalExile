@@ -84,10 +84,11 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) from, (int X, int Y) to, ushort sequence, int repeat, AttackHand hand, SkillCatalog.Unarmed weapon,
         int? offCritical, SkillCriticalRoll critical, double radiusMore, double damageMore, RuthlessUse ruthless,
-        bool exerted, bool seismicExerted, double now, int? rallyingDamage = null, uint? mirage = null)
+        bool exerted, bool seismicExerted, double now, int? rallyingDamage = null, uint? mirage = null,
+        IReadOnlyDictionary<uint, int>? areaStats = null)
     {
         var session = ProjectilesFor(player);
-        var stats = SkillAreaStats(player, admitted.Stats, gem.Effect);
+        var stats = SkillAreaStats(player, areaStats ?? admitted.Stats, gem.Effect);
         int StatValue(uint stat) => stats.GetValueOrDefault(stat);
         bool bloodshed = SkillsFor(player).BehaviourVariation(gem.Effect) == 3;
         bool sand = PerforateSand(player, gem.Effect);

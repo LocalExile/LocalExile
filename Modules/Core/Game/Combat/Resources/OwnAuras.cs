@@ -521,6 +521,7 @@ public static partial class Game
         PresentCrabLocked(player);
         PresentSelfVulnerabilityLocked(player);
         PresentFragileRegrowth(player);
+        PresentReplicaKalisa(player);
         PresentMadnessLocked(player);
         PresentCooldownTriggersLocked(player);
         PresentCraftedAspectsLocked(player);

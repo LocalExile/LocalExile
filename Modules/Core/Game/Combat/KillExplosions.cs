@@ -20,14 +20,14 @@ public static partial class Game
             var corpses = new SortedDictionary<uint, SpawnedMonster>();
             foreach (var (id, corpse) in world.Monsters)
                 if ((corpse.Dead || corpse.Life == 0) && !corpse.CorpseConsumed
-                    && corpse.Curses.All.Values.Any(c => c.RemainsOnDeath))
+                    && corpse.Curses.Applications.Any(c => c.RemainsOnDeath))
                     corpses.Add(id, corpse);
             return corpses;
         });
 
     static void RememberCursedCorpse(Player player, uint id, SpawnedMonster corpse)
     {
-        if (!corpse.CorpseConsumed && corpse.Curses.All.Values.Any(c => c.RemainsOnDeath))
+        if (!corpse.CorpseConsumed && corpse.Curses.Applications.Any(c => c.RemainsOnDeath))
         {
             var corpses = CursedCorpsesOf(player.Area);
             lock (corpses) corpses[id] = corpse;
@@ -61,7 +61,7 @@ public static partial class Game
                 int percent = 0;
                 if (!corpse.CorpseConsumed && ReferenceEquals(area.Monsters.GetValueOrDefault(id), corpse))
                 {
-                    foreach (var curse in corpse.Curses.All.Values)
+                    foreach (var curse in corpse.Curses.Applications)
                     {
                         if (!curse.RemainsOnDeath || curse.Until <= now) continue;
                         hasActiveCurse = true;

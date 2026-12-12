@@ -8,27 +8,75 @@ static partial class Sirus
 {
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
     internal const string Area = "AtlasExilesBoss5", Root = "Metadata/Monsters/AtlasExiles/",
-        Body = Root + "AtlasExile5", Throne = Root + "AtlasExile5Throne", Apparition = Root + "AtlasExile5ApparitionDetached",
+        // 8378 `AtlasExile5Apparition`, not 8379 `...ApparitionDetached`: only 8378's kit carries the full-size
+        // meteor rain (`10145`, whose clip has the 401-unit forward landing point) and the full beam sweep (`10941`).
+        Body = Root + "AtlasExile5", Throne = Root + "AtlasExile5Throne", Apparition = Root + "AtlasExile5Apparition",
+        Detached = Apparition + "Detached",
         Storm = "Metadata/Monsters/InvisibleFire/InvisibleFireOrionDeathZone",
         StationaryStorm = "Metadata/Monsters/InvisibleFire/InvisibleFireOrionDeathZoneStationary";
     const string Art = "Metadata/Effects/Spells/monsters_effects/AtlasExiles/Orion/";
-    internal static bool IsActor(MonsterCatalog.Variety? v) => v?.Id is Body or Throne or Apparition or Storm or StationaryStorm or Kirac or Zana;
+    internal static bool IsActor(MonsterCatalog.Variety? v) => v?.Id is Body or Throne or Apparition or Detached or Storm or StationaryStorm or Kirac or Zana;
+    /// <summary>How fast he drifts out of the newly formed storm while on the throne, in cells per second. The live
+    /// intermission takes 15-30 s to cross the storm's reach (~52 cells at 3.5 cells/s = ~15 s).</summary>
+    internal const double ThroneDriftCellsPerSecond = 3.5;
+    /// <summary>How close a player has to get for him to leave the throne. The wiki's rule is "close proximity with
+    /// Sirus after the Deatomization Storm is created" — they have to walk underneath him, not merely into the
+    /// arena, so this is deliberately tighter than the 48-cell re-engage distance.</summary>
+    internal const double ThroneDismountCells = 24;
     internal static LifePhaseGate? Phases(MonsterCatalog.Variety v) => v.Id == Body ? new([75, 50, 25]) : null;
+    /// <summary>Area level 85 is Uber Sirus (Awakening Fragments, `MapDeviceRecipes` row 56 `UberBossSirus`,
+    /// which sets level 85 on `MapRunOf(c)?.Area.Level`; the level-84 crest fight is the ordinary one). The client's
+    /// own level-85 rows are the Uber twins: `7013`/`7014` for the spam beam, `8101` for the clone beam, `10974` for
+    /// the beam bomb, and `10970`-`10972` for the apparition's sweep.</summary>
+    internal static bool Uber(Player c) => LevelFor(c) >= 85;
+    internal static int LevelFor(Player c) =>
+        (MapRunOf(c) is { Area.Level: > 0 } run ? run.Area.Level : ServerLevels.AreaLevel(c.Layout.Id)) >= 85 ? 85 : 84;
+    // The map modifier may already be included by MonsterModEffects.DamageTaken.
+    internal static int BaselineDamage(Player c, SpawnedMonster m) =>
+        Uber(c) && m.Effects[global::Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone] == 0 ? 30 : 100;
+    static int Pick(Player c, int normal, int uber) => Uber(c) ? uber : normal;
     internal static StateMachineData? StartStates(MonsterCatalog.Variety v) => !IsActor(v) ? null
         : v.StateMachine?.Set("boss_life_bar", 0).Set("disable_life_bar", 1);
-    static readonly int[] BodyEffects = [7008, 7012, 10948, 10949, 6809, 8098, 7019, 7020, 7021, 7022, 7023,
-        7024, 7025, 7026, 7027, 7028, 7029, 7030, 7031, 9851, 10147, 8100, 10950, 10951, 10952, 10953,
-        10973, 9690, 10141, 10945, 8099, 10991];
-    static readonly int[] ApparitionEffects = [10967, 10968, 10969, 10954, 9849, 7032, 7033, 9685, 9687, 10956, 10946, 6832, 3629];
+    // The client's `GrantedEffectsKeys` order, which is also the order the wire skill id counts in:
+    // `Skill` is `0x4000 + index`, so a missing entry shifts every later skill onto the wrong one.
+    // `AtlasBosses.SirusEffects` is the same list and is what `SkillsFor` sends; this aliases it so the two
+    // can never drift apart again.
+    static int[] BodyEffects => AtlasBosses.SirusEffects;
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int, byte), (int Level, Dictionary<uint, int> Stats, double Multiplier, int Crit)>> Native = new();
     static (int Level, Dictionary<uint, int> Stats, double Multiplier, int Crit) Data(Player c, int effect, byte level) =>
         Native.GetValue(Game.SkillsFor(c), _ => new()).GetOrAdd((effect, level), p => GolemData.Skill(Game.SkillsFor(c), p.Item1, p.Item2));
     static int Stat(Player c, int effect, byte level, uint name) => name is var key ? Data(c, effect, level).Stats.GetValueOrDefault(key) : 0;
-    static int[] Effects(MonsterCatalog.Variety v) => v.Id == Body ? BodyEffects : v.Id == Apparition ? ApparitionEffects : [];
-    static ushort Skill(MonsterCatalog.Variety v, int effect) => (ushort)(0x4000 + Array.IndexOf(Effects(v), effect));
+    static IReadOnlyList<int> Effects(MonsterCatalog.Variety v) => v.Id == Body ? BodyEffects
+        : v.Id is Apparition or Detached ? v.GrantedEffects ?? [] : [];
+    static ushort Skill(MonsterCatalog.Variety v, int effect)
+    {
+        var effects = Effects(v);
+        for (int i = 0; i < effects.Count; i++)
+            if (effects[i] == effect) return (ushort)(0x4000 + i);
+        throw new InvalidOperationException($"{v.Id} does not grant Sirus effect {effect}");
+    }
+    static IReadOnlyList<(uint, int)> SkillStats(Player c, MonsterCatalog.Variety v, byte level, int effect)
+    {
+        var own = WithBehaviourVariation(c, effect, Attack(c, v, level, effect).InPlaceSkillStats()).ToList();
+        var raw = Data(c, effect, level).Stats;
+        // Client action classes read the virtual duration stats (`0x168 skill_effect_duration`,
+        // `0xca1 secondary_skill_effect_duration`) and the maze ring count (`10845`) from the skill's
+        // stat block (`OrionBeamBomb` slot 161 `0x141d19f10`, `OrionCircleMazeBlast` `0x141d1c420`),
+        // and `MonsterProjectileSkillStats` strips only cast-time/mana keys when forwarding the rest.
+        if (raw.GetValueOrDefault(global::Stat.BaseSkillEffectDuration) is > 0 and int dur
+            && own.All(s => s.Item1 != global::Stat.SkillEffectDuration))
+            own.Add((global::Stat.SkillEffectDuration, dur));
+        if (raw.GetValueOrDefault(global::Stat.BaseSecondarySkillEffectDuration) is > 0 and int secDur
+            && own.All(s => s.Item1 != global::Stat.SecondarySkillEffectDuration))
+            own.Add((global::Stat.SecondarySkillEffectDuration, secDur));
+        var taken = own.Select(s => s.Item1).Concat(MonsterSkillStatsNotSent).ToHashSet();
+        foreach (var (k, val) in raw)
+            if (!taken.Contains(k)) own.Add((k, val));
+        return own;
+    }
     internal static IReadOnlyList<GrantedSkill>? SkillsFor(Player c, MonsterCatalog.Variety v, byte level) =>
-        !IsActor(v) || Effects(v).Length == 0 ? null : [.. Effects(v).Select(e => Game.SkillsFor(c).FindByRow(Skill(v, e), e,
-            Data(c, e, level).Level, WithBehaviourVariation(c, e, Attack(c, v, level, e).InPlaceSkillStats()))).OfType<GrantedSkill>()];
+        !IsActor(v) || Effects(v).Count == 0 ? null : [.. Effects(v).Select(e => Game.SkillsFor(c).FindByRow(Skill(v, e), e,
+            Data(c, e, level).Level, SkillStats(c, v, level, e))).OfType<GrantedSkill>()];
     internal static MonsterAttack Attack(Player c, MonsterCatalog.Variety v, byte level, int effect)
     {
         var damage = DamagePacket.Empty;

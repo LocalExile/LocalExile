@@ -119,7 +119,14 @@ public static class PlayerDamageTaken
         .Concat(DamageTypes.ConversionOrder.Select(TypedAvoid))
         .Concat(DamageTypes.ConversionOrder.Select(TypedFlat))
         .Concat([Increased, ElementalIncreased, MeleeIncreased, SpellIncreased, FlatPhysicalFromAttacks, Blocked, ElementalBlocked,
-            ManaShield, ManaBeforeLife, GlancingBlows, AvoidEach, ItemChargeDefences.ElementalHitTaken]);
+            ManaShield, ManaBeforeLife, GlancingBlows, AvoidEach, ItemChargeDefences.ElementalHitTaken,
+            Stat.ElementalDamageTakenPlusPctFinal]);
+
+    internal static double ElementalFinalFactor(Func<uint, int> get) =>
+        Math.Max(0, 1 + get(Stat.ElementalDamageTakenPlusPctFinal) / 100d);
+
+    internal static double TypedFinalFactor(DamageType type, Func<uint, int> get) =>
+        DamageTypes.IsElemental(type) ? ElementalFinalFactor(get) : 1;
 
     static readonly string[] AvoidInputs = ["typed_avoid", "avoid_each", "shared", "cap"],
         IncreasedInputs = ["generic_inc", "typed_inc", "elem_inc", "melee_inc", "spell_inc", "proj_inc", "leeching_inc"],

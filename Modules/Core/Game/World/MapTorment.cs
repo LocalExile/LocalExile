@@ -514,7 +514,7 @@ public static partial class MapTorment
             stats[Stat.BaseDamageTakenPlusPct] = stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPct) + taken;
         var before = m.Effects;
         m.Mods = m.Mods with { Mods = [.. m.Mods.Mods, .. mods], Effects = m.Mods.Effects.Combine(stats) };
-        if (m.Attack is { } attack)
+        if (!RefreshTormentKit(player, m) && m.Attack is { } attack)
             m.Attack = attack with
             {
                 Damage = MonsterModEffects.AddedTo(attack.Damage, stats),
@@ -562,6 +562,17 @@ public static partial class MapTorment
             if (ReferenceEquals(player.Area, world) && (oldScale != newScale || after.MovementPct != before.MovementPct
                 || after.ActorScalePct != before.ActorScalePct)) Show(player, area, id, monster, static _ => { });
         });
+    }
+
+    // A later observer gets the retained creation followed by this mark's stats. Refresh both
+    // without applying the spirit again or adding another entry to its drop stats.
+    public static bool RefreshMark(Player player, uint id, SpawnedMonster monster)
+    {
+        if (Of(player) is not { } area) return false;
+        lock (area.Marks)
+            if (!area.Marks.ContainsKey(id)) return false;
+        Show(player, area, id, monster, static _ => { });
+        return true;
     }
 
     /// <summary>A touched or possessed monster's record for the clients (its mods, the stats they

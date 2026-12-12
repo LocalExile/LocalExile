@@ -63,6 +63,8 @@ all original items. Socketed equipment cannot enter the sale until its gems have
 - Three ordinary scarabs yield one eligible scarab of a different type.
 - Each Veiled Scarab sold yields one random scarab of the scarab drop pool (poewiki: it "became a random scarab
   when right-clicked or vendored").
+- Both recipes and the Veiled Scarab right-click use the player's league drops. Leagues sharing the default
+  catalog also share `DropsFor`, so each draw carries the league ID for overlays, including the quote and acceptance.
 - The offer shows the outputs of both scarab recipes as "A random Scarab": `HiddenItem1x1` with the Imprint
   component's text (flag bit 1, a compact ClientStrings row + 1, `HiddenItemScarab`), one placeholder per scarab (it
   does not stack). Acceptance checks worst-case inventory room for the placeholders before drawing (preventing

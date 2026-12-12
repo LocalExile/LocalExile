@@ -92,6 +92,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     }
     internal readonly struct ImpaleModifiers(Game.ImpaleRules rules)
     {
+        readonly int matureEffect = rules.MatureEffectPercent;
         readonly int nonImpaledEffect = rules.NonImpaledEffectPercent;
         // WeaponImpaleRules caps all five percentages at 100.
         readonly byte consumeAll = (byte)rules.ConsumeAllChance;
@@ -100,7 +101,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
         readonly byte ignore = (byte)rules.IgnorePhysReductionChance;
         readonly byte overwhelm = (byte)rules.OverwhelmPhysReductionPct;
         internal Game.ImpaleRules WithBase(ImpaleStats.Settings settings) =>
-            new(settings, nonImpaledEffect, consumeAll, doNotConsume, additional, ignore, overwhelm);
+            new(settings, nonImpaledEffect, consumeAll, doNotConsume, additional, ignore, overwhelm, matureEffect);
     }
     internal ImpaleModifiers ImpaleMasteries { get; init; }
     internal Game.ImpaleRules ImpaleFor(bool critical) =>

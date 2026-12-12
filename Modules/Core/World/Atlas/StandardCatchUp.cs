@@ -12,10 +12,7 @@ namespace GameServer.Modules.Atlas;
 /// </summary>
 public static class StandardCatchUp
 {
-    // The server keeps no "ever acquired" record: a Voidstone is an item that is socketed or carried. A socketed stone
-    // is latched on the account's Standard stash (whichever league it was socketed in, as the rule is account-wide), so
-    // unsocketing it later does not forget it.
-    public const string AcquiredKey = "atlas.voidstone_acquired";
+    public const string AcquiredKey = global::Game.VoidstoneAcquiredKey;
 
     /// <summary>One node the catch-up changed: newly completed, or newly bonus-completed (<see cref="Bonus"/>).</summary>
     public readonly record struct CaughtUp(AtlasProgress.Node Node, bool Bonus);
@@ -26,16 +23,18 @@ public static class StandardCatchUp
         LeagueCatalog.Startup.FindLoaded(league ?? LeagueCatalog.Standard)
             is { } found && found.Base.Equals(LeagueCatalog.Standard, StringComparison.OrdinalIgnoreCase);
 
-    static AccountStash AccountStashOf(Player player) =>
-        AccountStash.For(AccountStash.Key(player.Character.Account ?? CharacterName(player), LeagueCatalog.Standard), ItemsFor(player));
-
-    /// <summary>Remembers, for the whole account, that a Voidstone was acquired.</summary>
-    public static void Latch(Player player) => AccountStashOf(player).ChangeModuleData(AcquiredKey, old => old ?? "1");
+    public static void Latch(Player player) => global::Game.RecordVoidstoneAcquired(player);
 
     public static bool VoidstoneAcquired(Player player)
     {
-        if (AccountStashOf(player).ModuleData(AcquiredKey) is not null) return true;
-        if (MapBossFights.CachedVoidstoneMask(PersonalStashOf(player), ItemsFor(player)) == 0) return false;
+        if (global::Game.VoidstoneAccount(player).ModuleData(AcquiredKey) is not null) return true;
+        // Migrate characters who picked up their first stone before pickups recorded the account flag.
+        var catalog = ItemsFor(player);
+        bool Carried(byte row) => ItemsOf(player).Items(row).Any(i =>
+            catalog.ByHash(i.Item.TypeHash) is { } type && MapBossFights.Current?.StoneByItem(type.Id) is not null);
+        if (MapBossFights.CachedVoidstoneMask(PersonalStashOf(player), catalog) == 0
+            && !Carried(PlayerInventories.MainInventory) && !Carried(PlayerInventories.ExpandedInventory)
+            && !Carried(PlayerInventories.Cursor)) return false;
         Latch(player);
         return true;
     }

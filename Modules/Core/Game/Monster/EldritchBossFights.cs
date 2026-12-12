@@ -832,7 +832,7 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
     const string Art = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/cleansingfire/ao/";
     const string FlameWallArt = Art + "flame_wall.ao";
     const string LanternExplodeArt = Art + "lantern_explode.ao";
-    const string SnakeRuneArt = Art + "snake_rune.ao";
+    internal const string SnakeRuneArt = Art + "snake_rune.ao";
     const string MeteorBallArt = Art + "bug_proj_01.ao";
     const string MeteorImpactArt = Art + "bug_impact.ao";
     const string ArenaGlowArt = Art + "arena_glow.ao";
@@ -913,34 +913,9 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         if (runeTickDue) nextRuneTick = now + 0.5;
         foreach (var peer in Present())
         {
-            var state = AtlasBosses.EffectsOf(peer);
             bool inside = peer.PlayerLife > 0 && !InGracePeriod(peer) && InsideRune(peer.Walk.Position(now));
-            bool entered = inside && !state.OnSearingRune;
-            bool statsChanged = inside != state.OnSearingRune;
-            if (statsChanged)
-            {
-                state.OnSearingRune = inside;
-                if (inside) peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.ExarchSearingRuneRow, id));
-                else
-                {
-                    peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchSearingRuneRow, id);
-                    runeExposure.Remove(peer);
-                }
-            }
-            if (inside)
-            {
-                statsChanged |= state.SearingRuneUntil <= now;
-                state.SearingRuneUntil = now + 8;
-                if (entered || runeTickDue)
-                    peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.ExarchCauterisedRow, id, U68: Buff.Seconds(8)));
-            }
-            else if (state.SearingRuneUntil > 0 && now >= state.SearingRuneUntil)
-            {
-                state.SearingRuneUntil = 0;
-                peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchCauterisedRow, id);
-                statsChanged = true;
-            }
-            if (statsChanged) await RefreshPlayerStats(peer);
+            await UpdateRune(peer, id, inside, now, runeTickDue);
+            if (!inside) runeExposure.Remove(peer);
             if (inside && runeTickDue)
             {
                 if (!runeExposure.TryGetValue(peer, out var exposure)) runeExposure[peer] = exposure = new();
@@ -1060,6 +1035,33 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
                 (int)Math.Round(pos.Y + (playerAt.Y - pos.Y) * fraction));
             await Move(player, player.Layout.Near(chase), now);
         }
+    }
+
+    internal static async Task UpdateRune(Player peer, uint id, bool inside, double now, bool runeTickDue)
+    {
+        var state = AtlasBosses.EffectsOf(peer);
+        bool entered = inside && !state.OnSearingRune;
+        bool statsChanged = inside != state.OnSearingRune;
+        if (statsChanged)
+        {
+            state.OnSearingRune = inside;
+            if (inside) peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.ExarchSearingRuneRow, id));
+            else peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchSearingRuneRow, id);
+        }
+        if (inside)
+        {
+            statsChanged |= state.SearingRuneUntil <= now;
+            state.SearingRuneUntil = now + 8;
+            if (entered || runeTickDue)
+                peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.ExarchCauterisedRow, id, U68: Buff.Seconds(8)));
+        }
+        else if (state.SearingRuneUntil > 0 && now >= state.SearingRuneUntil)
+        {
+            state.SearingRuneUntil = 0;
+            peer.Area.Buffs.Clear(peer.Id, AtlasBosses.ExarchCauterisedRow, id);
+            statsChanged = true;
+        }
+        if (statsChanged) await RefreshPlayerStats(peer);
     }
 
     bool InsideRune((int X, int Y) at) => runes.Any(rune => Distance(at, rune.Where) <= 6);

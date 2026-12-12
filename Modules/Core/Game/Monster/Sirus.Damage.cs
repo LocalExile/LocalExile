@@ -7,16 +7,45 @@ static partial class Sirus
 {
     internal static DamagePacket Dot(Player c, int effect, bool minion)
     {
+        byte level = (byte)LevelFor(c);
         var packet = DamagePacket.Empty;
         foreach (var type in DamageTypes.ConversionOrder)
         {
-            double dps = Stat(c, effect, 84, global::Stat.Of("base_" + type.ToString().ToLowerInvariant() + "_damage_to_deal_per_minute")) / 60d;
+            double dps = Stat(c, effect, level, global::Stat.Of("base_" + type.ToString().ToLowerInvariant() + "_damage_to_deal_per_minute")) / 60d;
             if (dps > 0) packet = packet.Add(type, new(dps, dps));
         }
-        double penalty = minion ? Math.Max(0, 1 + Stat(c, effect, 84,
+        double penalty = minion ? Math.Max(0, 1 + Stat(c, effect, level,
             global::Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d) : 1;
         // Conversion affects hits only; the stat set already specifies each degeneration type.
         return packet.Scale(penalty);
+    }
+
+    // BuffDefinitions 1449 lists the recovery locks and three maximum resistances.
+    // GrantedEffects 10940 supplies the resistance penalty. Ground applies the actual damage separately.
+    const ushort MeteorGroundBuff = 1449;
+    static readonly Dictionary<uint, int> DesolationStats = new()
+    {
+        [global::Stat.BaseMaximumFireDamageResistancePct] = -10,
+        [global::Stat.BaseMaximumChaosDamageResistancePct] = -10,
+        [global::Stat.BaseMaximumLightningDamageResistancePct] = -10,
+        [global::Stat.CannotRecoverLife] = 1,
+        [global::Stat.NoEnergyShieldRecovery] = 1,
+    };
+    static void SetDesolation(Player p, Exposure e, bool active)
+    {
+        if (e.Desolated == active) return;
+        e.Desolated = active;
+        if (active)
+        {
+            const uint penalty = unchecked((uint)-10);
+            p.Area.SetStatBuff(new(p.Id), e, DesolationStats);
+            p.Area.Buffs.Set(p.Id, new(MeteorGroundBuff, p.Id, Values: [0, 0, 0, 0, penalty, penalty, penalty, 1, 1]));
+        }
+        else
+        {
+            p.Area.RemoveStatBuff(new(p.Id), e);
+            p.Area.Buffs.Clear(p.Id, MeteorGroundBuff, p.Id);
+        }
     }
 
     internal sealed partial class Fight
@@ -24,13 +53,16 @@ static partial class Sirus
         DamagePacket Ground(Player c, (int X, int Y) at, bool minion, double now)
         {
             var packet = DamagePacket.Empty;
-            if (storms.Any(s => Distance(at, s.Monster.Walk.Position(now)) < 38)) packet = packet.Add(Dot(c, minion ? 10981 : 6833, minion));
-            if (storms.Any(s => Distance(at, s.Monster.Walk.Position(now)) < 13)) packet = packet.Add(Dot(c, minion ? 10982 : 6834, minion));
-            if (quads.Any(q => now >= q.From && Enumerable.Range(0, 4).Any(i =>
-                KitavaActTen.LineDistance(at, q.At, (q.At.X + (int)(Math.Cos(q.Angle + (now - q.From) * .32 + i * Math.PI / 2) * 80),
-                    q.At.Y + (int)(Math.Sin(q.Angle + (now - q.From) * .32 + i * Math.PI / 2) * 80))) < 3)))
-                packet = packet.Add(Dot(c, 10973, minion));
-            if (patches.Any(g => Distance(at, g.At) <= g.Radius)) packet = packet.Add(Dot(c, 10945, minion));
+            if (storms.Any(s => Distance(at, s.Monster.Walk.Position(now)) < s.Radius(now))) packet = packet.Add(Dot(c, minion ? 10981 : 6833, minion));
+            if (storms.Any(s => Distance(at, s.Monster.Walk.Position(now)) < 13 * s.Radius(now) / 38)) packet = packet.Add(Dot(c, minion ? 10982 : 6834, minion));
+            // The rotating arms turn about the core at `q.Pivot`, where the four clones converged (`OrionBeamBomb`
+            // attaches `SleepableBeamEffect` to `+0x130` and rotates `OrionBeamBomb.ot` there).
+            if (quads.Any(q => now >= q.From && now < q.Until && Enumerable.Range(0, q.Arms).Any(i =>
+                KitavaActTen.LineDistance(at, q.Pivot, (q.Pivot.X + (int)(Math.Cos(q.Angle + (now - q.From) * QuadSpin + i * Math.Tau / q.Arms) * 80),
+                    q.Pivot.Y + (int)(Math.Sin(q.Angle + (now - q.From) * QuadSpin + i * Math.Tau / q.Arms) * 80))) < 3)))
+                packet = packet.Add(Dot(c, Uber(c) ? 10974 : 10973, minion));
+            var burn = patches.FirstOrDefault(g => g.Covers(at, now));
+            if (burn is not null) packet = packet.Add(Dot(c, burn.Effect, minion));
             return packet;
         }
 
@@ -46,6 +78,7 @@ static partial class Sirus
                 var raw = p.PlayerLife == 0 || p.Immune || Get(global::Stat.BaseCannotBeDamaged) > 0 || InGracePeriod(p)
                     ? DamagePacket.Empty
                     : PlayerDamageTaken.ShiftOverTime(Ground(p, p.Walk.Position(now), false, now), Get);
+                SetDesolation(p, e, p.PlayerLife > 0 && !InGracePeriod(p) && patches.Any(g => g.Covers(p.Walk.Position(now), now)));
                 var immune = PlayerImmunities(p);
                 double shieldBefore = p.EnergyShield.Current;
                 uint lifeBefore = p.PlayerLife;
@@ -133,7 +166,11 @@ static partial class Sirus
             });
             if (shieldChanged) await SendPlayerEnergyShield(p);
             if (manaChanged) await SendPlayerMana(p, "[Sirus] ground mana");
-            if (died) await PlayerDied(p, "[Sirus] ground damage", deathKind: InstanceProtocol.DeathKindDegen);
+            if (died)
+            {
+                await RemoveExposure(p);
+                await PlayerDied(p, "[Sirus] ground damage", deathKind: InstanceProtocol.DeathKindDegen);
+            }
         }
     }
 }

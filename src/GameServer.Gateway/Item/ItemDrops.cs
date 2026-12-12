@@ -349,7 +349,12 @@ public sealed class ItemDrops
             && !cardAreaIndex.SourceExclusiveCards.Contains(t.Id) && !cardAreaIndex.SourceExclusiveCards.Contains(t.Name))];
         var cardWeights = PublishedWeights(dropData, "card");
         var scarabWeights = PublishedWeights(dropData, "scarab");
-        var scarabs = LoadScarabs(catalog, folder, hardMode);
+        var hardModeDisabled = hardMode ? DisabledHardModeScarabRows() : null;
+        // Apply the same exclusions to the client list and overlays. A new mod base can have no published
+        // weight, but a retired or zero-weight scarab must also stay out of the uniform fallback.
+        bool ScarabAllowed(ItemCatalog.BaseType type) => hardModeDisabled?.Contains(type.Row) != true
+            && (!dropData.ItemWeights.TryGetValue(("scarab", type.Id), out var row) || row is { Enabled: true, Weight: > 0 });
+        var scarabs = LoadScarabs(catalog, ScarabAllowed);
 
         var currencyOverlays = new List<ResolvedOverlayEntry>();
         var equipmentOverlays = new List<ResolvedOverlayEntry>();
@@ -390,7 +395,7 @@ public sealed class ItemDrops
                         cardOverlays.Add(new(entry, cd, null));
                     break;
                 case DropPoolCategory.Scarab:
-                    if (ResolveBase(entry.ItemId) is { } sc) scarabOverlays.Add(new(entry, sc, null));
+                    if (ResolveBase(entry.ItemId) is { } sc && ScarabAllowed(sc)) scarabOverlays.Add(new(entry, sc, null));
                     break;
                 case DropPoolCategory.Unique:
                     if (ResolveExactUnique(entry.ItemId) is { } uq)
@@ -904,26 +909,24 @@ public sealed class ItemDrops
             .Where(row => (row.Text("DescriptionHardmode") ?? "").Contains("DISABLED", StringComparison.OrdinalIgnoreCase))
             .Select(row => row.IntOrNull("BaseItemTypesKey")).OfType<int>()];
 
-    static List<ItemCatalog.BaseType> LoadScarabs(ItemCatalog catalog, string folder, bool hardMode)
+    static List<ItemCatalog.BaseType> LoadScarabs(ItemCatalog catalog, Func<ItemCatalog.BaseType, bool> allowed)
     {
         var list = new List<ItemCatalog.BaseType>();
         var seen = new HashSet<int>();
-        var hardModeDisabled = hardMode ? DisabledHardModeScarabRows() : null;
         if (ClientTables.Has("Scarabs"))
         {
             foreach (var row in ClientTables.Table("Scarabs"))
                 foreach (int n in row.Ints("Items"))
                 {
                     if (!seen.Add(n)) continue;
-                    if (hardModeDisabled is not null && hardModeDisabled.Contains(n)) continue;
-                    if (catalog.Row(n) is { Supported: true } type) list.Add(type);
+                    if (catalog.Row(n) is { Supported: true } type && allowed(type)) list.Add(type);
                 }
         }
-        if (list.Count == 0)
+        if (seen.Count == 0)
         {
             foreach (var t in catalog.All)
-                if (t.Class == "MapFragment" && t.Id.Contains("/Scarabs/", StringComparison.Ordinal) && t.Supported && seen.Add(t.Row)
-                    && (hardModeDisabled is null || !hardModeDisabled.Contains(t.Row)))
+                if (t.Class == "MapFragment" && t.Id.Contains("/Scarabs/", StringComparison.Ordinal) && t.Supported
+                    && seen.Add(t.Row) && allowed(t))
                     list.Add(t);
         }
         return list;

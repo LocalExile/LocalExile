@@ -47,6 +47,10 @@ that close and then explode), `orionbeambomb` / `orionbeambombclone`, `orionclon
 | 8378 | `AtlasExile5Apparition` | 20 | 2400 | 150 | 1995 | 40 | 4 | no | the body's + **4121** |
 | 8379 | `AtlasExile5ApparitionDetached` | 18 | 2400 | 150 | 1995 | 40 | 4 | no | 4134, 4686, 23585, 32441 (+7475) |
 | 8380 | `AtlasExile5Intruder` | 1 (11770) | 2400 | **70** | 1995 | 40 | 4 | no | none |
+| 8381 | `AtlasExile5Wild` | 11 | 2400 | **70** | 1995 | 40 | 4 | no | none (`11770` + influence geysers/meteors/sweeps) |
+| 8382 | `AtlasExile5WildUber__` | 11 | 2400 | **70** | 1995 | 40 | 4 | no | none (`11770` + Uber influence sweeps/meteors) |
+| 8384 | `AtlasExile5Gauntlet` | 36 | 2400 | 150 | 1500 | 40 | 4 | yes | the body's + **4121** (identical 36-skill kit) |
+| 8385 / 8386 | `AtlasExile5Standalone` / `...Mirage` | 35 | **3200** | 150 | 1500 | 40 | 4 | yes | the body's + **4121** (drops `6809`/`9690`/`10991`, adds `8383`/`3941` DeathBarrage/DeathProjectile) |
 
 All five carry `AilmentThreshold` 504 and `MonsterCategory` 5. The body and the throne share `BaseMonsterTypeIndex`
 `Metadata/Monsters/AtlasExiles/AtlasExile5`, while their `AOFiles`/`ACTFiles` name the throne's pair
@@ -321,11 +325,34 @@ every aura):
 
 `SSMOrionApparitionSummonDeathZone` (3629): `number_of_monsters_to_summon` 1, `alternate_minion` 611,
 `summon_specific_monsters_radius_+%` -99, `summoned_monsters_are_minions`, `minion_dies_when_parent_dies`,
-`minion_dies_when_parent_deleted`, `monster_no_drops_or_experience`. `MonsterVarieties` 611 is a Bonewarped Archer, so
-611 does not name the storm variety.
+`minion_dies_when_parent_deleted`, `monster_no_drops_or_experience`. `alternate_minion` 611 is the **`Id` column**
+of `SummonedSpecificMonsters` (row 594), whose `MonsterVarietiesKey` is **3284**
+`Metadata/Monsters/InvisibleFire/InvisibleFireOrionDeathZoneApparition` (reading 611 as a `_row` instead of `Id`
+mis-resolves).
 
 The arena room `fountain.arm` places six `InvisibleFireOrionDeathZoneStationary` at (375,463) (513,223) (374,273)
 (223,350) (181,538) (536,441).
+
+## The Uber and Gauntlet twins
+
+`AtlasExile5` 8376 carries 36 effects; the level-85 rows are its Uber twins, and the arena's own level decides
+which of each pair is cast. The static area is level 84. Recipe 56 sets level 85 on the map run.
+The controller uses the full apparition (8378) on the ground and the detached one (8379) during intermissions.
+The client tables establish which skills each form owns. The timing of the switch is provisional.
+
+| pair | ordinary | Uber | what the Uber row changes |
+|---|---|---|---|
+| spam beam | 7008 / 7012 | **7013 / 7014** | `+50%` final AoE radius, one stack of Corrupted Blood for 5 s; animation `26` (`beam_uber_01/02`) |
+| clone beam | 8100 | **8101** | `Animation` 31 instead of 35 (`trap_beam_uber_01`) |
+| beam bomb | 10973 | **10974** | `Animation` 39; **six** arms instead of four; `base_*_damage_to_deal_per_minute` 17509 vs 11673 |
+| apparition sweep | 10967-10969 | **10970-10972** | `Animation` 51 (`double_beam_hands_uber_01`) instead of 15 |
+
+The maze is the same five rows (10949-10953) at both levels; only the charge duration shortens (the level-85
+stat set is 1.2 / 2.0 / 2.8 s against 2.0 / 4.0 / 6.0). `AtlasExile5Gauntlet` 8384 is the body's 36-effect kit
+verbatim plus mod 4121, so nothing in the table differs; `AtlasExile5Standalone`/`Mirage` 8385/8386 carry
+`LifeMultiplier` 3200 and swap `6809`/`9690`/`10991` for `8383 AtlasExileOrionDeathBarrage` and
+`3941 AtlasExileOrionDeathProjectile`. `AtlasExile5Intruder` 8380 has one effect (11770) and damage 70;
+`AtlasExile5Wild`/`WildUber__` 8381/8382 carry the eleven influence variants of the geyser and meteor kit.
 
 ## The mods
 
@@ -337,7 +364,7 @@ The arena room `fountain.arm` places six `InvisibleFireOrionDeathZoneStationary`
 | 32441 | `PinnacleAtlasBoss` | none, only the tag `pinnacle_boss` |
 | 33065 | `MonsterDroppedItemsConqueror` | `dropped_items_have_random_conqueror_influence` 1, `monster_dropped_item_quantity_+%_final_for_influenced_monster` -50 |
 | 7475 (special) | `ImmuneToKnockback` | `cannot_be_knocked_back` 1 |
-| 4121 | `MonsterGauntletRuinEnabled` | `monster_gauntlet_ruin_enabled` 1 (row 8378 only) |
+| 4121 | `MonsterGauntletRuinEnabled` | `monster_gauntlet_ruin_enabled` 1 (carried by 8378, 8384, 8385 and 8386, not by the body 8376) |
 
 The area's `ModsKeys` (12663, 22720, 7490) are area mods, not monster mods.
 
@@ -388,6 +415,9 @@ the client:
 - the arena holds several storms; touching one deals **2102-3154** damage (50 % physical, 25 % fire, 25 % chaos) plus
   **548** base physical and **1368** base fire and chaos damage per second;
 - the **maze** gains one wall ring per phase, up to three, and every ring has an exit marked by animated flares;
+- the **corridor** puts the player in its **middle**, not at its far end, and both ends are open, so the way out is
+  whichever end is nearer; its length is `|origin − him| + 75` (the client's slot 158), he stands at the mouth and the
+  ground fire is the lava carpet (`death_carpeting_wave.ao`);
 - from the page's version history: he heals to **75 %** of his maximum life at the start of his final phase (3.10.0);
   he teleports away before **Corridor Blast** and takes **80 % less damage** while casting it (3.10.0); he does not cast
   Meteor or Corridor Blast near a storm (3.10.1d), nor while his apparition is using a skill (3.10.1c); he teleports to the
@@ -400,7 +430,6 @@ the client:
   convert to cells.
 - How long a storm lives (`DiesAfterTime {}` is empty) and how `base_actor_scale_+% = -80` combines with the
   Supporter's `ModelSizeMultiplier` 50.
-- Which variety 3629 summons (`alternate_minion` 611 resolves to no storm).
 - How long the maze's walls stand: `meteor_maze_01` is 3500 ms and no row states a wall lifetime.
 
 ## Sources
