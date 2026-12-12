@@ -7,10 +7,9 @@ namespace GameServer.Modules.Incursion;
 /// <summary>IncursionRoomBossFightEvents rows 3–8. The combat clock belongs to the instance runner.</summary>
 sealed class OmnitectTurrets
 {
-    const string Root = "Metadata/Monsters/LeagueIncursion/";
-    const string Fire = Root + "VaalSaucerRoomTurret";
-    const string Lightning = Root + "VaalSaucerTurret5";
-    const string Initiator = Root + "WallTurrets/WallTurretInitiator";
+    const string Fire = "Metadata/Monsters/LeagueIncursion/VaalSaucerRoomTurret";
+    const string Lightning = "Metadata/Monsters/LeagueIncursion/VaalSaucerTurret5";
+    const string Initiator = "Metadata/Monsters/LeagueIncursion/WallTurrets/WallTurretInitiator";
     sealed class Gun(uint id, SpawnedMonster actor, MonsterAttack[] attacks, double first)
     {
         public readonly uint Id = id;
