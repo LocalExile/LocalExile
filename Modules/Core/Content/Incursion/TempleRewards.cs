@@ -17,7 +17,8 @@ static class TempleRewards
     static byte? TempleRules;
     public static (byte Row, byte? PreloadGroup)? Ruleset(Player player) =>
         TempleRules is byte row && TempleRun.IsTemple(player) ? (row, null) : null;
-    sealed record Choice(QuestObjectTypes.Info Chest, int MinLevel, int MaxLevel, int Weight);
+    sealed record Choice(int MinLevel, int MaxLevel, int Weight, QuestObjectTypes.Info? Chest = null, string? Box = null, string? Unique = null);
+    sealed record Prize(PlacedTileObject Marker, Choice Choice, string Kind);
     sealed record Reward(string Marker, string Kind, int Count, Choice[] Choices);
     sealed record Cache(PlacedTileObject Marker, QuestObjectTypes.Info Chest, string Kind);
     sealed class State
@@ -43,11 +44,20 @@ static class TempleRewards
         var choices = new Dictionary<int, Choice>();
         foreach (var row in ClientTables.TableOrEmpty("IncursionChests"))
         {
-            if (row.IntOrNull("ChestsKey") is not int index || index < 0 || index >= chests.Count
-                || chests[index].TextOrNull("Id") is not { } type || chests[index].TextOrNull("InheritsFrom") is not { } parent
-                || QuestObjectTypes.Find(parent) is not { } info || !QuestObject.CanSerialize(info.Components)
-                || chests[index].Texts("AOFiles").FirstOrDefault() is not { } model || row.IntOrNull("Weight") is not > 0) continue;
-            choices[row.Index] = new(info with { Type = type, Model = model }, row.Int("MinLevel"), row.Int("MaxLevel"), row.Int("Weight"));
+            if (row.Int("Weight") <= 0) continue;
+            var choice = new Choice(row.Int("MinLevel"), row.Int("MaxLevel"), row.Int("Weight"));
+            if (row.IntOrNull("UniqueChestsKey") is int key && ClientTables.Table("UniqueChests").Row(key)?.TextOrNull("Id") is { } unique)
+            {
+                choices[row.Index] = choice with { Unique = unique };
+                continue;
+            }
+            if (row.IntOrNull("ChestsKey") is not int index || chests.Row(index)?.TextOrNull("Id") is not { } type) continue;
+            if (type.StartsWith("Metadata/Chests/StrongBoxes/", StringComparison.Ordinal))
+                choices[row.Index] = choice with { Box = type };
+            else if (chests[index].TextOrNull("InheritsFrom") is { } parent
+                && QuestObjectTypes.Find(parent) is { } info && QuestObject.CanSerialize(info.Components)
+                && chests[index].Texts("AOFiles").FirstOrDefault() is { } model)
+                choices[row.Index] = choice with { Chest = info with { Type = type, Model = model } };
         }
         var rooms = ClientTables.TableOrEmpty("IncursionRooms");
         foreach (var row in ClientTables.TableOrEmpty("IncursionChestRewards"))
@@ -55,22 +65,41 @@ static class TempleRewards
             if (row.IntOrNull("IncursionRoomsKey") is not int index || index < 0 || index >= rooms.Count
                 || rooms[index].TextOrNull("PresentARMFile") is not { } path || row.TextOrNull("ChestMarkerMetadata") is not { } marker) continue;
             string kind = Path.GetFileName(marker).Replace("ChestMarker", "", StringComparison.Ordinal);
-            if (kind is not ("Currency" or "Maps" or "Gems" or "Armour" or "Weapon" or "Trinkets" or "Chests" or "Storm")
+            if (kind is not ("Currency" or "Maps" or "Gems" or "Armour" or "Weapon" or "Trinkets" or "Chests" or "Storm"
+                or "Explosives" or "Strongbox")
                 && !RoomUniques.ContainsKey(kind)) continue;
-            // [ESTIMATE] In 3.29.3d both pairs of min/max chest counts agree in every row.
-            // A single valuable item in the room description, one marker, zero random chest count.
-            int fixedCount = RoomUniques.ContainsKey(kind) || kind == "Storm" ? 1 : 0;
+            // Both pairs of min/max counts agree in every 3.29.3d row. Rooms with fixed
+            // contents have zero random chests and the exact number in their descriptions.
+            int fixedCount = kind == "Explosives" ? rooms[index].Int("Tier")
+                : RoomUniques.ContainsKey(kind) || kind == "Storm" ? 1 : 0;
             Reward Pool(string column, string count) => new(marker, kind, Math.Max(fixedCount, row.IntOrNull(count) ?? 0),
                 [.. row.Ints(column).Select(key => choices.GetValueOrDefault(key)).OfType<Choice>()]);
             Rewards[path] = (Pool("IncursionChestsKeys", "__col5"), Pool("RuthlessIncursionChestsKeys", "__col7"));
         }
     }
 
-    static IEnumerable<Cache> Plan(ServerLevels.Level level, int areaLevel, uint seed, bool hardMode)
+    static IEnumerable<PlacedTileObject> Markers(ServerLevels.Level level)
+    {
+        foreach (var marker in level.RoomObjects)
+            if (marker.SourceRoom is not null && marker.Type.EndsWith("ChestMarker", StringComparison.Ordinal))
+                yield return marker;
+        // Armour and weapon markers are in the individual tiles, not the room's object list.
+        // Resolve their owning room before looking up the tier and chest pool.
+        foreach (var marker in level.TileChests)
+        {
+            if (!marker.Type.EndsWith("ChestMarker", StringComparison.Ordinal)) continue;
+            int x = marker.X / 23, y = marker.Y / 23;
+            var owner = level.Records.SelectMany(r => r.Rooms).FirstOrDefault(room =>
+                x >= room.X && x < room.X + room.Width && y >= room.Y && y < room.Y + room.Height
+                && Rewards.TryGetValue(room.Room.Path, out var pool) && pool.Normal.Marker == marker.Type);
+            if (owner is not null) yield return marker with { SourceRoom = owner };
+        }
+    }
+
+    static IEnumerable<Prize> Plan(ServerLevels.Level level, int areaLevel, uint seed, bool hardMode)
     {
         var rng = new Random(unchecked((int)seed) ^ 0x43484553);
-        var markers = level.RoomObjects.Where(m => m.SourceRoom != null && m.Type.EndsWith("ChestMarker", StringComparison.Ordinal));
-        foreach (var group in markers.GroupBy(m => m.SourceRoom))
+        foreach (var group in Markers(level).GroupBy(m => m.SourceRoom))
         {
             if (!Rewards.TryGetValue(group.Key!.Room.Path, out var rewards)) continue;
             var reward = hardMode ? rewards.Hard : rewards.Normal;
@@ -85,7 +114,7 @@ static class TempleRewards
                 foreach (var choice in pool)
                     if ((roll -= choice.Weight) < 0)
                     {
-                        yield return new(marker, choice.Chest, reward.Kind);
+                        yield return new(marker, choice, reward.Kind);
                         break;
                     }
             }
@@ -99,8 +128,21 @@ static class TempleRewards
         await state.Gate.WaitAsync();
         try
         {
-            foreach (var cache in Plan(level, MapRunOf(player)!.Area.Level, player.Seed, LeagueFor(player).HardMode))
-                await Present(player, state, cache);
+            var run = MapRunOf(player)!;
+            foreach (var (spot, choice, kind) in Plan(level, run.Area.Level, player.Seed, LeagueFor(player).HardMode))
+            {
+                if (choice.Chest is { } chest)
+                {
+                    await Present(player, state, new(spot, chest, kind));
+                    continue;
+                }
+                // SpawnAt keeps its own guards, opened state and presentation for late joiners.
+                string key = $"Incursion.strongbox.{spot.X}.{spot.Y}";
+                if (!player.Instance.SetState(key)) continue;
+                var request = new MapStrongboxes.SpawnRequest(spot.X, spot.Y, null, run.Area.Level, run.Mods)
+                    { TypeId = choice.Box, Unique = choice.Unique };
+                if (await MapStrongboxes.SpawnAt(player, [request], AreaRng(player)) == 0) player.Instance.ClearState(key);
+            }
             if (Bomb is { } bomb)
                 foreach (var at in level.RoomObjects.Where(m => m.Type == BombChest))
                     await Present(player, state, new(at, bomb, "Bomb"));
@@ -127,9 +169,9 @@ static class TempleRewards
             id = player.TakeObjectId();
             var obj = new QuestObject(at.X, at.Y, info.Components, at.Rotation, float.IsNaN(at.Z) ? null : at.Z,
                 info.Model, TransitionState: (byte)(opened ? info.States : 1), Opened: opened, Blocked: cache.Kind == "Door" && !opened)
-                { InteractionFlags = (byte)(cache.Kind == "Door" && !opened ? 1 : 0) };
+                { InteractionFlags = (byte)(cache.Kind is "Door" or "Explosives" && !opened ? 1 : 0) };
             if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
-                InstanceEntities.ObjectTypeHash(info.Type), obj.Blob()), info.Type, wake: true, awaitBirth: false)) return;
+                InstanceEntities.ObjectTypeHash(info.Type), obj.Blob()), $"{info.Type} at ({at.X}, {at.Y})", wake: true, awaitBirth: false)) return;
             player.Instance.ContentState[key] = id.ToString();
         }
         if (!opened) state.Closed[id] = cache;
@@ -199,7 +241,7 @@ static class TempleRewards
         try
         {
             if (player.Closed || player.LeavingArea || player.Instance != instance || player.PlayerLife == 0) return true;
-            if (cache.Kind == "Door")
+            if (cache.Kind is "Door" or "Explosives")
             {
                 uint id = use.TargetId;
                 if (!state.Closed.ContainsKey(id) || instance.ChestOpened(at.X, at.Y)) return true;
@@ -207,7 +249,8 @@ static class TempleRewards
                 var items = ItemsOf(player);
                 if (itemId == 0 || items.Remove(row, itemId) is not { } spent)
                 {
-                    await PlayerOf(player).Tell("You need a Flashpowder Keg to destroy this wall.");
+                    await PlayerOf(player).Tell(cache.Kind == "Door" ? "You need a Flashpowder Keg to destroy this wall."
+                        : "You need a Flashpowder Keg to open this Sealed Coffer.");
                     return true;
                 }
                 if (!instance.OpenChest(at.X, at.Y))
@@ -216,13 +259,17 @@ static class TempleRewards
                     return true;
                 }
                 state.Closed.TryRemove(id, out _);
-                foreach (var member in instance.PlayersExcept(player.Id).Prepend(player))
-                    if (member.Instance == instance) BlockDoor(member, id, at, true);
+                if (cache.Kind == "Door")
+                    foreach (var member in instance.PlayersExcept(player.Id).Prepend(player))
+                        if (member.Instance == instance) BlockDoor(member, id, at, true);
                 await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
                     items.NextRevision(row), [itemId], []), "Place Explosives");
                 int index = QuestObject.TransitionableIndex(cache.Chest.Components);
                 await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, 2), "Flashpowder Keg detonates");
-                await SendWorldRecord(player, id, InstanceEntities.BlockageUpdate(id, false), null);
+                if (cache.Kind == "Door") await SendWorldRecord(player, id, InstanceEntities.BlockageUpdate(id, false), null);
+                else
+                    foreach (var prize in DropsFor(player).Container(MapRunOf(player)!.Area.Level, 4, 0, AreaRng(player)))
+                        await Drop(player, prize.Item, (at.X, at.Y), cache.Chest.Type);
                 return true;
             }
             if (cache.Kind == "Sacrifice")
