@@ -200,12 +200,26 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// wire and forbids removing, splitting, socketing or crafting the item (only in-place replacement is allowed).</summary>
     public bool MercenaryLocked { get; init; }
 
+    /// <summary>The persistent stolen state (ClientStrings ItemPopupStolen, ItemErrorStolenFromHeist).
+    /// Unlike a temporary header override, this travels with the item through saves, splits and stack upgrades.</summary>
+    public bool Stolen => ContentData?.ContainsKey(StolenKey) == true;
+    const string StolenKey = "Stolen";
+
+    public Item WithStolen(bool value)
+    {
+        if (value == Stolen) return this;
+        var data = ContentData is null ? [] : new Dictionary<string, string>(ContentData, StringComparer.Ordinal);
+        if (value) data[StolenKey] = "1";
+        else data.Remove(StolenKey);
+        return this with { ContentData = data.Count > 0 ? data : null, RequiredLevel = RequiredLevel };
+    }
+
     /// <summary>The u16 after the type hash (reader 0x1421f2d00): bit 0 → item +0x28; bit 1 → +0x29, which keeps the item
     /// out of every inventory but InventoryIdKey 0 and 0x41 and is required for 0x41 (0x141d65f80); bit 2 → +0x2a, with
     /// bit 1 the tooltip's second marker icon (0x140c998a0); bit 3 → +0x2b, refused in every inventory; bit 4 the
-    /// constructor argument; bits 5-8 → +0x2d, +0x2c, +0x2e, +0x2f. Bit 9 (a u64 follows) is never sent. <b>Not saved</b>:
-    /// a feature that sets it keeps its own record of the items and clears or re-sets the bits itself after a reload.</summary>
-    public ushort HeaderFlags { get; init; }
+    /// constructor argument; bits 5-8 → +0x2d, +0x2c, +0x2e, +0x2f. Bit 9 (a u64 follows) is never sent. Explicit overrides are transient.
+    /// The persisted <see cref="Stolen"/> state supplies bit 1 again after a reload.</summary>
+    public ushort HeaderFlags { get => (ushort)(field | (Stolen ? 2 : 0)); init; }
 
     /// <summary>Hinekora's Lock: the item is in the foreseeing state. Sent as the Mods component's flag bit 8
     /// (0x0100); the client reads it at item +0x2c0 and shows the purple glow and the Lock tooltip text.</summary>
