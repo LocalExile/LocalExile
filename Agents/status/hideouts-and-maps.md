@@ -619,7 +619,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   - Delve chart routes now persist completed points/edges and the last successful checkpoint per account/league.
     The entrance layout is used only for the first trip; later edges connect two mine checkpoint rooms in the selected
     direction. Later trips generate fresh native Mines windows with new seeds, varied rooms and authored rail shapes;
-    account history rejects repeated geometry/routes and prevents minimap reuse. Other biomes remain unfinished. Successful destinations expand
+    account history rejects repeated geometry/routes and prevents minimap reuse. Successful destinations expand
     chart blocks down and sideways. A complete neighbour halo preserves the native five-cell fog fade across block corners.
     Each confirmation reaches its selected node, then the Crawler parks.
     Intermediate corridor cells are part of that journey and never become separate checkpoint stops.
@@ -643,8 +643,11 @@ Part of [Status](../Status.md); what to build next in this area is in
     Mine windows follow chart-cell origins so the underground position arrow follows the occupied checkpoint.
     Live Azurite shards (`0x0227`), trip cost (`0x022d`), completion ack (`0x022e`), full route `0x022c`, incremental
     `0x0240`, entry `0x015b`, Crawler `0x01b9`/`0x01bb` (`StopMovement`), and in-place multi-run routes are wired.
-    Live checks are pending.
-    General biome/encounter parity and Fractured Walls remain partial.
+    Live checks of Crawler stops and in-place trips are pending.
+    `DelveGeneration.cs` covers ten biomes, cross-biome seams, city chambers, boss sub-areas, obstructions, DarkChest
+    corridors, drill shafts and outer sealing. Biomes 0–6 use depth weights. Rail extraction uses 426 rooms in
+    `client.db`. The first mine matched the 3.29.3d client at seed 1. Two additional two-cell windows failed to
+    generate in local checks. Biome-specific encounters and Fractured Walls remain partial.
   - The Crawler stands on the rails by the mine entrance at (408, 310), facing 90°, on every entry (placed live
     2026-10-30); the stash and the guild stash stand at hub.arm's own lines, (357, 294) and (347, 292).
   - `/stash_place` and `/guild_stash_place <x> <y> <degrees>` move the stash and the guild stash of any area until the
