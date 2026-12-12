@@ -313,6 +313,7 @@ static class TempleRewards
     {
         if (roll.Monster.VarietyId != Omnitect.Boss || !TempleRun.IsTemple(roll.Player)
             || MapRunOf(roll.Player) is not { } run) return;
+        IncursionRares.Omnitect(roll, run);
         int choice = AreaRng(roll.Player).Next(Math.Max(10000, Vials.Sum(v => run.Mods.Get(v.Stat))));
         foreach (var (stat, suffix) in Vials)
             if ((choice -= run.Mods.Get(stat)) < 0)
