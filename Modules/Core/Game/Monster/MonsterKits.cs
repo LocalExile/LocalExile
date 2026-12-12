@@ -16,6 +16,8 @@ public static class MonsterKits
     public const int MaxOrdinaryKitSkills = 16;
     const double KinDeathChargeRadiusCells = 60.0;
     const string ParasiteSwarmEffect = "SummonParasitesOnDeath";
+    const string Collector = "Metadata/Monsters/AbyssTwoLeague/Collector";
+    const int CollectorDeathTrigger = 7742, CollectorLivingBlood = 5783;
     const int IcebearerDeathTrigger = 11918, IcebearerDeathCloud = 5722;
 
     /// <summary>Cached un-modded template for one <c>(Variety.Row, Level)</c>, including pre-built base
@@ -60,6 +62,8 @@ public static class MonsterKits
         bool comboParent = false)
     {
         if (effect < 0 || string.IsNullOrEmpty(id)) return true;
+        // AbyssTwoCollector.act has Melee and OffMelee, no SpellAreaOfEffect for an active ground cast.
+        if (effect == CollectorLivingBlood && variety.Id == Collector) return true;
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id))
             return true;
         if (effect == BossKits.GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
@@ -527,6 +531,25 @@ public static class MonsterKits
         List<DeathSkillSpec>? list = null;
         foreach (int effect in effects)
         {
+            if (effect == CollectorDeathTrigger && variety.Id == Collector && effects.Contains(CollectorLivingBlood))
+            {
+                // Infer the ground trigger from the paired GSCollectorAbyssExplodeOnDeath and
+                // CGECollectorAbyssGround grants and the pop on Collector.ao's death_01.
+                // Only Living Blood has a radius source (GroundEffects 140). No separate hit.
+                var blood = GolemData.Skill(catalog, CollectorLivingBlood, level).Stats;
+                int variation = blood.GetValueOrDefault(Stat.GroundBloodArtVariation);
+                int physical = blood.GetValueOrDefault(Stat.BasePhysicalDamageToDealPerMinute);
+                int duration = blood.GetValueOrDefault(Stat.BaseSkillEffectDuration);
+                if (physical > 0 && duration > 0 && GroundKindOf("Blood", variation) is { ArtCells: > 0 } kind)
+                {
+                    int cells = SkillArea.Radius((int)Math.Round(kind.ArtCells), blood.GetValueOrDefault, spell: true);
+                    var pool = new MonsterGroundSpec(kind.Type, variation,
+                        new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = physical }, cells, duration / 1000d);
+                    var payload = new MonsterAttack(SkillCatalog.FirstSkillId, 0, 0, DamagePacket.Empty) { Ground = pool };
+                    (list ??= []).Add(new DeathSkillSpec(effect, payload, null, cells, pool, null, false));
+                }
+                continue;
+            }
             if (effect == IcebearerDeathTrigger)
             {
                 // basiczombie.ao's death cloudspawn calls GeometryTrigger 285, then CGEExpeditionZombie.
@@ -760,6 +783,14 @@ public static class MonsterKits
             if (spec.AreaRadius > 0 && (!attack.Damage.IsZero || spec.Ground is not null))
             {
                 double scaledRadius = spec.AreaRadius * m.Effects.AreaScaleFactor;
+                if (spec.Effect == CollectorDeathTrigger && spec.Ground is { } pool)
+                {
+                    // One shared patch per corpse, including replay for players returning to the area.
+                    if (GroundKindOf(pool.Type, pool.ArtVariation) is { } blood)
+                        await PlaceHostileGroundBatch(player, [(blood, MonsterDamageSuppressed(m, AreaTime(player))
+                            ? EmptyStats : pool.Stats, at, scaledRadius)], pool.Seconds);
+                    continue;
+                }
                 if (spec.Effect == IcebearerDeathTrigger && spec.Ground is { } cloud)
                 {
                     foreach (var peer in player.Frames.Players())
