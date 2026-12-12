@@ -386,10 +386,12 @@ Fort walls, healing totems and turrets occupy room points. Each living wall clos
 for everyone present, including players joining after a restore. The totems grant 225% life regeneration per
 minute after a one-second cast. The nearest available totem supports one member at a time.
 Intervention fails when the owner dies. Research pairs the evidence and scientist markers in each room.
-A surviving scientist destroys its evidence after four damage stages. Transportation follows walkable
-ground from the three cart positions. In cramped areas without a route the carts stay put.
-The eight-second Research pulses, one surviving cache requirement, cart speed and escape distance
-are estimates. A failed encounter leaves no choices.
+A surviving scientist destroys its evidence after four damage stages. Only the Syndicate Conduit has
+BetrayalScientistReflectionBeam. Its short_beam_01 clip connects at 600 ms. The bounce order, two-cell
+half-width and use of the secondary duration (300 ms) between reflectors are estimates, as are the
+eight-second evidence pulses and one surviving cache requirement. Carts follow walkable ground from
+their three positions, staying put without a route. Cart speed and escape distance are estimates.
+A failed encounter leaves no choices.
 
 The first entrant receives JobAssassinationRules after population and before the first payload.
 The number of portals changes with MonsterSpawnerGroupsPerLevel. TableMonsterSpawners supplies
@@ -401,10 +403,13 @@ tiers to cart and fort markers. A module reload retains occupied slots and the n
 Members kneel instead of dying. Reward them once at that transition, sharing experience with nearby players.
 Some granted skills are child effects without standalone animations. In 3.29.3d Hillock has LeapSlam
 and no GroundSlam. Aisling's BlastRain spin has 21 mortar contacts and no SpellProjectile clip.
-The event bindings and direction of fixed-distance mortar shots are inferred from those clips.
+Riker's smoke bomb hides him at 1413 ms. Thane Jorgin's enrage and return clips switch his
+effect at 661 and 522 ms. His stance3 gait is 653 instead of 435. Alternating on the two skills'
+13-second cooldown, combo bindings and the direction of fixed-distance shots are inferred.
 League quest flags 537–587 record member ranks. QuestStates 1129 requires flag 588, awarded only for a
 desert fort in Standard or any desert encounter in Ruthless (HardMode flag 989). Flags 589–591 record
-Transportation, Research and Intervention. Jun's tutorial conversation sets 592 and her vault dialogue sets 595.
+Transportation, Research and Intervention. Closing Jun's tutorial board sends 0x0082 option 7 to
+the still-open NPCTalk 1915. Continue to 1916 for flag 592. Her vault dialogue sets 595.
 JunFirstFortChoseInterrogate (94) selects NPCTalk 1913 in place of 1912. Gossip also checks
 seeing Janus (594), full intelligence (597), leader intelligence (596) and access to the leader
 (593). For the Medallion version of Betrayal, a safehouse clear grants 596 and carrying a
@@ -421,16 +426,19 @@ Caravan uses seed 3 instead of 1 (client and server tile hash 2924078193).
 The generated arena is behind a local transition. Jun waits at the entrance. The caravan and lab
 have fixed escorts and scientists. Shore triggers start assassin and champion waves. Siege markers
 use the corresponding numbered spawners. The 55-cell activation range and one trigger per point are estimates.
-A member without a placed reward room gets a chest in the loot hall. The client opens a safehouse craft with window 0x23 (object, inventory, BYOCrafting row) and
-submits 0x0259 with the object id. Match the action to the division's current reward before offering a craft.
+The reward rooms and loot hallway exclude random packs. A member without a room gets a hall chest.
+The safehouse craft window 0x23 takes object, inventory and BYOCrafting row. The client submits
+0x0259 with the object id. An invalid input needs 0x025c (object, ClientStrings row + 1) to release
+the Craft button. Reopening with an item still in the slot leaves it disabled.
 In 3.29.3d the timed craft window (0x007b kind 0x24 at `0x14216aa0f`) takes object id,
 CraftingSpreeType row plus one, input inventory and milliseconds. The trapped stash (kind 0x25)
 takes object id and milliseconds. Both start with 0x0259. The reply 0x025a binds the object
-to a temporary inventory (2×4 crafting supplies or 12×5 stash). Only the submitted item can
-use the supplies. Riker's theft reward allows one pickup. A module reload keeps the same inventory,
-remaining stacks and deadline. Death, departure or expiry ends the offer. The owner's input stays in
-the ordinary bench slot. Shift-repeat (0x72) includes the source inventory at offset 15, which
-distinguishes a delayed repeat from spending an orb in the player's bag.
+to a temporary inventory (2×4 crafting supplies or 12×5 stash). ClientStrings 4462 and a live
+Vagan swap support replacing the bench item during the timer. Each new item must pass the
+station's admission rules. Riker's theft allows one pickup (4461). A reload keeps the inventory,
+remaining stacks and deadline. Death, departure or expiry ends the offer without removing the
+owner's bench item. Shift-repeat (0x72) carries the source inventory at offset 15, distinguishing
+a delayed repeat from spending an orb in the player's bag.
 
 CraftingSpreeType has no currency lists or link to a target. Matches to BetrayalTraitorRewards,
 durations and stack sizes are inferred. Research Haku's reference to hair and Hinekora1–3 suggest
@@ -454,7 +462,11 @@ In a live Fortification raid (seed 403595024) Vagan's statue petrified the playe
 His stash froze the player and dropped three Enshrouded uniques. Leo's and Guff's stashes cast Ice Nova.
 
 A cleared safehouse awards a Syndicate Medallion. MapDeviceRecipes row 65 opens the Mastermind's Lair with one.
-QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution.
+QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution. The
+entrance and Sculpture Garden exclude random packs. The eight named Djinn in entrance.arm must
+stay dormant until revival, including when a second player arrives. Catarina's two mortar clips
+release 16 and 3 shots. Unearth has 12 releases of three projectiles. Each peer resolves its own
+contacts, with one visible flight per projectile. Salvo angles are inferred.
 Execution records Bloodline witnesses and rolls loot. BetrayalCatarinaFinal.ot delays drops by 13 seconds.
 Chest and boss drops enter the instance before their animations finish so a disconnect cannot reroll them.
 Each rune locks the next life interval until a player charges it. Partial charge survives a module reload.
@@ -462,6 +474,10 @@ The Garden groups ground and tomb spawners by nearest rune. TableMonsterSpawners
 GeometryAttack IDs 165 and 167 give the volatile radius (20) and pillar delay (850 ms).
 The pillar uses MiscAnimated 2724 and treats the rectangle's 50 cells as full width over 110 cells of travel.
 Wave grouping, thresholds, charge duration and attack cadence are estimates.
+
+Ziggurat's Nightmare of Catarina has a separate .ot. Its initial engage=0 hides the staff while
+no_normal_staff=0 shows it. Keep the staff hidden until the first attack to avoid relying on the
+order of those callbacks. The standalone variant has neither callback.
 
 The Allflame scarab multiplies the client table's pack substitution
 counts; Ember-specific reward and behaviour scripts are separate from this count effect.
