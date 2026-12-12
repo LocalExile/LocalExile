@@ -23,8 +23,9 @@ public sealed partial class BetrayalEncounter
         else w.U8(1).WStr32(point.Model);
         w.Stats([]).U32(0).U32(0).U8(0).U16(0);
         for (int i = 0; i < 3; i++) w.U32(i == 0 ? 1u : 0u).U32(0).U16(0).U32(0).U32(0);
-        PylonOff.Write(w.U8(0));
-        return w.ToArray();
+        w.U8(0); // Life flags
+        PylonOff.Write(w);
+        return w.U8(0).ToArray(); // trailing object task count
     }
 
     internal sealed record Pylon(uint Id, int X, int Y)
