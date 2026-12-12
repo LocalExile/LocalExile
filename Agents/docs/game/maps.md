@@ -73,6 +73,22 @@ into that list (`AtlasStats`, `Game.MapAreaStats`) from the active preset:
   content with it. Its 0–80% more mod effect, Growing Hordes, Eye of the Djinn's per-empty-slot scarab effect and the
   device gates (Unwavering Vision) are not applied.
 
+### Vaal side areas
+
+Lucid Dreams permits the map owner to craft an unvisited entrance. The 3.29.3d client checks
+AreaTransition bit 5 before sending `0x74` or `0x79`. The first transfer locks the roll for the party.
+The end portal released by a Vaal Vessel uses MiscObjects 701, with a trailing Transitionable byte.
+The entrance still leads back to the parent even when the end portal continues an Endless Nightmare.
+
+Words 1484–1486 and Mods 5392–5400 identify three unique outcomes. Grand Dreams adds 20 architects
+and a fractured Incursion item from the boss. Endless Nightmare adds random affixes and has an 80%
+chance to continue. Bane of Chaos uses standalone Atziri. Its vessel gives The Adorned, as stat
+description 9236 specifies despite the older `tower_of_ordeals` stat name. Ordinary vessel bonuses
+(Mods 5380–5391) join the loot before the duplication roll.
+
+The unique roll uses the server's Orb of Chance rate. Equal weights among the three areas, their
+difficulty modifier groupings, the number of extra random affixes and the Temple base weights are estimates.
+
 ## Drops
 
 - The lowest tier drops during the campaign; inside a map, higher tiers start dropping.
