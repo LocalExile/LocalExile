@@ -2143,6 +2143,7 @@ public static partial class Game
         bonus = WithSlotMasteries(player, bonus, shieldDefence.EnergyShield, EquipmentStat) with
         {
             LifeToEnergyShieldPct = EquipmentStat(Stat.MaximumLifePctToConvertToMaximumEnergyShield),
+            EvasionIncreasePer500MaximumMana = EquipmentStat(Stat.EvasionRatingPlusPctPer500MaximumMana),
             EvasionPerTenMaximumLife = EquipmentStat(Stat.EvasionRatingPlusPer10PlayerLife),
             ArmourStrengthDivisor = ActiveHandStat(Stat.PhysicalDamageReductionRatingPlus1PctPerXStrengthWhenInOffHand, ActiveOffHand),
             ManaStrengthDivisor = ActiveHandStat(Stat.MaximumManaPlus1PctPerXStrengthWhenInMainHandFromFoulbornDoonCuebiyari, ActiveMainHand),
@@ -2623,14 +2624,25 @@ public static partial class Game
                 pools.EnergyShield * Math.Max(0, 100L + bladeShield) / 100) };
         if (EquipmentInput(Stat.KeystoneMedvedsExchange) != 0)
             pools = pools with { Ward = (uint)(pools.Ward * 60L / 100) };
+        bool defencesAreZero = EquipmentInput(Stat.DefencesAreZero) != 0;
+        if (defencesAreZero)
+            pools = pools with
+            {
+                Armour = 0, ArmourWhileMoving = null,
+                Evasion = 0, EvasionWhileMoving = null,
+                EnergyShield = 0, Ward = 0,
+            };
         player.Ward.SetMaximum(player.PlayerLife > 0 ? pools.Ward : 0);
         return pools with
         {
             IgnoreAttributeRequirements = ignoreAttributeRequirements,
             FixedMovementVelocity = fixedMovement > 0,
-            EvasionBasedOnWard = EquipmentInput(Stat.KeystoneVoranasAdaption) != 0,
+            EvasionBasedOnWard = !defencesAreZero && EquipmentInput(Stat.KeystoneVoranasAdaption) != 0,
             ImpalesNearbyEnemies = EquipmentInput(Stat.KeystoneImpale) != 0,
             HalveColdAndLightningResistance = EquipmentInput(Stat.KeystoneTemperedByWar) != 0,
+            FixedElementalResistances = (ResistanceOvercap.Fixed(sources, Stat.FireDamageResistanceIsPct),
+                ResistanceOvercap.Fixed(sources, Stat.ColdDamageResistanceIsPct),
+                ResistanceOvercap.Fixed(sources, Stat.LightningDamageResistanceIsPct)),
             ZeroElementalResistance = EquipmentInput(Stat.ZeroElementalResistance) != 0,
             ZeroChaosResistance = EquipmentInput(Stat.ZeroChaosResistance) != 0,
             IgnoreLightningResistance = EquipmentInput(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,

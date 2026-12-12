@@ -2555,6 +2555,15 @@ public static partial class Game
     public static int Resistance(Player player, DamageType type)
     {
         if (player.Pools.ZeroElementalResistance && DamageTypes.IsElemental(type)) return 0;
+        var fixedResistances = player.Pools.FixedElementalResistances;
+        int? fixedValue = type switch
+        {
+            DamageType.Fire => fixedResistances.Fire,
+            DamageType.Cold => fixedResistances.Cold,
+            DamageType.Lightning => fixedResistances.Lightning,
+            _ => null,
+        };
+        if (fixedValue is int value) return value;
         int modifier = type switch
         {
             DamageType.Fire => player.Pools.FireResistance,
