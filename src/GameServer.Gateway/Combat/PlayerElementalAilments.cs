@@ -13,7 +13,10 @@ public sealed class PlayerElementalAilments
     public readonly record struct HitSettings(int IgniteChance, int FreezeChance, int ShockChance,
         int ChillEffectFinalPct, int ShockDurationFinalPct, int IgniteDamageFinalPct)
     {
+        public bool NeverIgnite { get; init; }
         public bool NeverFreeze { get; init; }
+        public int IgniteDurationIncreasePct { get; init; }
+        public int ShockEffectIncreasePct { get; init; }
         public bool AllDamageCanIgnite { get; init; }
         public bool AllDamageCanFreeze { get; init; }
         public bool PhysicalDamageCanChill { get; init; }
@@ -71,6 +74,7 @@ public sealed class PlayerElementalAilments
             (int)Magnitude(Kind.Shock, now));
 
     public bool HasEffects { get { lock (effects) return effects.Count > 0; } }
+    public bool HasIgnites { get { lock (effects) return effects.Exists(effect => effect.Kind == Kind.Ignite); } }
 
     public int ActiveIgnites(double now)
     {
@@ -306,7 +310,18 @@ public sealed class PlayerElementalAilments
 
     public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
         Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
-        Func<Kind, bool>? canInflict)
+        int damagingAilmentDurationPct) =>
+        Apply(baseHit, taken, critical, maxLife, now, get, random, settings, source, durationFactor,
+            canInflict: null, damagingAilmentDurationPct: damagingAilmentDurationPct);
+
+    public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
+        Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
+        Func<Kind, bool>? canInflict) =>
+        Apply(baseHit, taken, critical, maxLife, now, get, random, settings, source, durationFactor, canInflict, 0);
+
+    void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
+        Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
+        Func<Kind, bool>? canInflict, int damagingAilmentDurationPct)
     {
         lock (effects)
         {
@@ -399,14 +414,14 @@ public sealed class PlayerElementalAilments
     }
 
     void AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
-        uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null)
+        uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null, int additionalDurationPct = 0)
     {
         if (now < protectedUntil[(int)kind]
             || kind == Kind.Shock && now < latestShockStart + RecentEvents.WindowSeconds
                 && get(Stat.CannotBeShockedIfYouHaveBeenShockedRecently) != 0) return;
         if (canInflict is not null && !canInflict(kind)) return;
         if (AdmissionGate is { } gate && !gate(kind)) return;
-        int reducedPct = get(KindStats[(int)kind].SelfDuration);
+        int reducedPct = ActorScale.Saturate((long)get(KindStats[(int)kind].SelfDuration) - additionalDurationPct);
         // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
         if (get(Stat.KeystoneSolipsism) != 0)
         {
@@ -517,13 +532,26 @@ public sealed class PlayerElementalAilments
 
     public int Advance(double from, double until, Func<uint, int> get, int fireResistance, int maxFireResistance,
         bool fireImmune, DamageTakenWindow fireDamageTime, Func<uint, int>? takenFrom = null, double dotTakenFactor = 1,
-        bool suppressShock = false)
+        bool suppressShock = false) =>
+        Advance(from, until, get, fireResistance, maxFireResistance, fireImmune, fireDamageTime, takenFrom, dotTakenFactor,
+            suppressShock, null);
+
+    public int Advance(double from, double until, Func<uint, int> get, int fireResistance, int maxFireResistance,
+        bool fireImmune, DamageTakenWindow fireDamageTime, Func<uint, int>? takenFrom, double dotTakenFactor,
+        bool suppressShock, Func<uint, double, double>? sourceFactor) =>
+        Advance(from, until, get, fireResistance, maxFireResistance, fireImmune, fireDamageTime, takenFrom, dotTakenFactor,
+            suppressShock, sourceFactor, null);
+
+    public int Advance(double from, double until, Func<uint, int> get, int fireResistance, int maxFireResistance,
+        bool fireImmune, DamageTakenWindow fireDamageTime, Func<uint, int>? takenFrom, double dotTakenFactor,
+        bool suppressShock, Func<uint, double, double>? sourceFactor, IEnumerable<double>? sourceBoundaries)
     {
         lock (effects)
         {
             Reconcile(get);
             if (until <= from) return 0;
-            var boundaries = effects.SelectMany(e => new[] { e.From, e.Until }).Where(t => from < t && t < until)
+            var boundaries = effects.SelectMany(e => new[] { e.From, e.Until }).Concat(sourceBoundaries ?? [])
+                .Where(t => from < t && t < until)
                 .Append(from).Append(until).Distinct().Order().ToArray();
             double tickDamage = 0;
             for (int i = 1; i < boundaries.Length; i++)
@@ -532,7 +560,8 @@ public sealed class PlayerElementalAilments
                 if (fireImmune || unaffectedByIgnite || effects.Where(e => e.Kind == Kind.Ignite && e.From <= at && at < e.Until)
                         .MaxBy(e => e.Magnitude) is not { } ignite) continue;
                 int fromSource = ignite.Source is uint source && takenFrom is not null ? takenFrom(source) : 0;
-                tickDamage += DamageModel.Mitigate(ignite.Magnitude, fireResistance, maxFireResistance)
+                double moreFromSource = ignite.Source is uint attacker ? sourceFactor?.Invoke(attacker, at) ?? 1 : 1;
+                tickDamage += DamageModel.Mitigate(ignite.Magnitude, fireResistance, maxFireResistance) * moreFromSource
                     * DamageTakenFactor(at, fromSource, suppressShock) * fireDamageTime.Seconds(boundaries[i - 1], boundaries[i]);
             }
             effects.RemoveAll(e => e.Until <= until);
@@ -547,13 +576,22 @@ public sealed class PlayerElementalAilments
     /// unmitigated Fire DoT amount (with shock/source taken and <paramref name="dotTakenFactor"/> applied, before
     /// resistance/immunity/Guard), for callers that shift Fire DoT into other damage types before mitigation.</summary>
     public double AdvanceRaw(double from, double until, Func<uint, int> get,
-        Func<uint, int>? takenFrom = null, double dotTakenFactor = 1, bool suppressShock = false)
+        Func<uint, int>? takenFrom = null, double dotTakenFactor = 1, bool suppressShock = false) =>
+        AdvanceRaw(from, until, get, takenFrom, dotTakenFactor, suppressShock, null);
+
+    public double AdvanceRaw(double from, double until, Func<uint, int> get, Func<uint, int>? takenFrom,
+        double dotTakenFactor, bool suppressShock, Func<uint, double, double>? sourceFactor) =>
+        AdvanceRaw(from, until, get, takenFrom, dotTakenFactor, suppressShock, sourceFactor, null);
+
+    public double AdvanceRaw(double from, double until, Func<uint, int> get, Func<uint, int>? takenFrom,
+        double dotTakenFactor, bool suppressShock, Func<uint, double, double>? sourceFactor, IEnumerable<double>? sourceBoundaries)
     {
         lock (effects)
         {
             Reconcile(get);
             if (until <= from) return 0;
-            var boundaries = effects.SelectMany(e => new[] { e.From, e.Until }).Where(t => from < t && t < until)
+            var boundaries = effects.SelectMany(e => new[] { e.From, e.Until }).Concat(sourceBoundaries ?? [])
+                .Where(t => from < t && t < until)
                 .Append(from).Append(until).Distinct().Order().ToArray();
             double damage = 0;
             for (int i = 1; i < boundaries.Length; i++)
@@ -562,7 +600,9 @@ public sealed class PlayerElementalAilments
                 if (unaffectedByIgnite || effects.Where(e => e.Kind == Kind.Ignite && e.From <= at && at < e.Until)
                         .MaxBy(e => e.Magnitude) is not { } ignite) continue;
                 int fromSource = ignite.Source is uint source && takenFrom is not null ? takenFrom(source) : 0;
-                damage += ignite.Magnitude * DamageTakenFactor(at, fromSource, suppressShock) * (boundaries[i] - boundaries[i - 1]);
+                double moreFromSource = ignite.Source is uint attacker ? sourceFactor?.Invoke(attacker, at) ?? 1 : 1;
+                damage += ignite.Magnitude * DamageTakenFactor(at, fromSource, suppressShock) * moreFromSource
+                    * (boundaries[i] - boundaries[i - 1]);
             }
             effects.RemoveAll(e => e.Until <= until);
             return damage * dotTakenFactor;

@@ -244,14 +244,25 @@ public static partial class Game
         double letheFactor = Get(Stat.KeystoneLetheShade) != 0 && until - dotStart < 1 ? .5 : 1;
         int damage = 0, lifeDamage = auraDamage;
         bool cannotBeDamaged = player.Immune || Get(Stat.BaseCannotBeDamaged) > 0;
+        int focalPoint = Get(Stat.DamageTakenPlusPctFinalFromEnemiesNearMarkedEnemy);
+        var markPeriods = focalPoint != 0 && (player.ElementalAilments.HasIgnites || !player.IncomingAilments.Idle)
+            ? FocalPointMarkPeriods(player, from, until) : null;
+        var markBoundaries = markPeriods?.SelectMany(mark => new[] { mark.From, mark.Until })
+            .Where(at => from < at && at < until).Distinct().ToArray();
+        double FocalPointForSource(uint source, double at) =>
+            markPeriods is { Count: > 0 } && player.Area.Monsters.TryGetValue(source, out var attacker)
+                && markPeriods.Any(mark => mark.From <= at && at < mark.Until && !ReferenceEquals(mark.Target, attacker)
+                    && Dist(attacker.Walk.Position(at), mark.Target.Walk.Position(at)) <= Slayer.NearbyRadius)
+                ? DamageFactor(focalPoint) : 1;
         if (player.ElementalAilments.HasEffects)
         {
+            Func<uint, double, double>? focalSourceFactor = markPeriods is { Count: > 0 } ? FocalPointForSource : null;
             if (HasOverTimeShift(DamageType.Fire, Get, out _))
             {
                 double rawIgnite = player.ElementalAilments.AdvanceRaw(from, until, Get,
                     source => DamageTakenFromBlindedPct(player, source, stats)
                         + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats),
-                    letheFactor, PaidChannelSuppressesShock(player));
+                    letheFactor, PaidChannelSuppressesShock(player), focalSourceFactor, markBoundaries);
                 if (cannotBeDamaged) rawIgnite = 0;
                 int shiftedLife = ApplyShiftedOverTimeDamageLocked(player, DamageType.Fire, rawIgnite, from, until,
                     stats, immunities, out damage, out _);
@@ -262,8 +273,9 @@ public static partial class Game
                 damage = player.ElementalAilments.Advance(from, until, Get, Resistance(player, DamageType.Fire),
                     MaxResistance(player, DamageType.Fire), immunities.Contains(DamageType.Fire), GuardDamageOverTime(player, DamageType.Fire),
                     source => DamageTakenFromBlindedPct(player, source, stats)
-                        + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats), letheFactor,
-                    PaidChannelSuppressesShock(player));
+                        + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats),
+                    letheFactor, PaidChannelSuppressesShock(player), focalSourceFactor,
+                    markBoundaries);
                 if (Get(Stat.BaseCannotBeDamaged) > 0) damage = 0;
                 damage = PlayerTakenOverTime(player, damage, Get, ref player.NonChaosDotTakenCarry,
                     IncomingResourceDefences.LessTakenPct(player.Pools, Get));
@@ -277,6 +289,9 @@ public static partial class Game
         var chaosProfile = chaosShifted ? OverTimeShiftProfile(player, chaosUnitShift, Get, immunities) : default;
         if (player.PlayerLife > 0 && !player.IncomingAilments.Idle)
         {
+            Func<uint, double, double>? sourceFactor = markPeriods is { Count: > 0 } ? FocalPointForSource : null;
+            Func<uint, double, double, IEnumerable<double>>? sourceBoundaries = markBoundaries is { Length: > 0 }
+                ? (_, _, _) => markBoundaries : null;
             var physical = DamageType.Physical;
             var chaos = DamageType.Chaos;
             int bleedRes = Resistance(player, physical), bleedMaxRes = MaxResistance(player, physical);
@@ -349,6 +364,7 @@ public static partial class Game
                 bleedImmune, poisonImmune, player.Walk.MovingSeconds,
                 ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry, GuardDamageOverTime(player, physical),
                 letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, player.InCausticCloud, observeBleed,
+                sourceFactor: sourceFactor, sourceBoundaries: sourceBoundaries,
                 physicalTakenFactor: player.IncomingAilments.Bleeding(until) || player.IncomingAilments.Bleeding(from)
                     ? MonsterPrideTakenFactorLocked(player, until) : 1,
                 damageBleed: (bleedDmg, bleedAt) => DamagePlayerNonChaosOverTime(player, physical, bleedDmg, bleedAt,
