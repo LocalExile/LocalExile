@@ -24,9 +24,6 @@ static class LegionEnshroud
         ["Metadata/Items/Currency/LegionCocoonBodyArmour"] = ("Body Armour", "Metadata/Items/Legion/CocoonedBodyArmour"),
     };
 
-    /// <summary><see cref="Item.ContentData"/> key keeping the original unique's name for the Crystal of Permutation.</summary>
-    public const string OriginalKey = "Legion.EnshroudedOriginal";
-
     // ClientStrings rows + 1: 2426 ItemErrorTargetNotUnique ("Target is not Unique."), 1229 ItemErrorSocketsNotEmpty
     // ("Item's Sockets are not empty."), 4560 ItemErrorCannotApplyToVestigialItem, 4561 ItemErrorCannotApplyToMutatedItem
     // ("Cannot apply to Foulborn Items.").
@@ -59,34 +56,7 @@ static class LegionEnshroud
             (context.Refusal, context.ErrorCode) = ($"{name} cannot enshroud a Vestigial item", ItemErrorCannotApplyToVestigialItem);
         else if (items.ById(rule.Enshrouded) is not { } enshrouded)
             context.Refusal = $"{rule.Enshrouded} is not in the item catalog";
-        else
-        {
-            uint word = target.NameWords.Count > 0 ? target.NameWords[0] : 0;
-            var data = new Dictionary<string, string>
-            {
-                [Item.CocoonedItemContentKey] = Convert.ToHexString(Component(word, target.VisualIdentity)),
-                [OriginalKey] = definition.Name,
-            };
-            context.Result = ItemCatalog.Create(enshrouded) with
-            {
-                ItemLevel = target.ItemLevel, Identified = true, ContentData = data,
-            };
-        }
+        else context.Result = EnshroudedItems.Create(enshrouded, target, definition.Name);
         return Task.CompletedTask;
-    }
-
-    /// <summary>Variants Tested needed per Variant Rarity. ESTIMATED: neither the client data nor the wiki gives it.</summary>
-    const uint VariantsNeeded = 100;
-
-    /// <summary>The CocoonedItem component (13-items.md, the fields read off the tooltip): u8 +0x18 (not shown), u8 +0x19
-    /// the Variant Rarity (of 3), u32 +0x1c the Variants Tested needed, u32 +0x20 the Variants Tested in hundredths, the
-    /// original unique's Words HASH32, u32 +0x24 (not shown), its ItemVisualIdentity HASH16. A fresh item: nothing tested.</summary>
-    internal static byte[] Component(uint word, ushort visual)
-    {
-        var bytes = new byte[Item.CocoonedItemEmptySize];
-        BitConverter.TryWriteBytes(bytes.AsSpan(2), VariantsNeeded);
-        BitConverter.TryWriteBytes(bytes.AsSpan(10), word);
-        BitConverter.TryWriteBytes(bytes.AsSpan(18), visual);
-        return bytes;
     }
 }

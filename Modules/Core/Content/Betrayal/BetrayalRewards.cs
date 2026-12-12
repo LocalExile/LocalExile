@@ -109,7 +109,8 @@ internal static class BetrayalRewards
             {
                 case "Aisling": return Currency("CurrencyRerollRareVeiledChaos");
                 case "Leo": return Currency("CurrencyMoreCorrupt");
-                case "Haku" when rng.Next(100) < rank: return ById(CurrencyEffects.HinekorasLock);
+                case "Haku": return rng.Next(100) < rank ? ById(CurrencyEffects.HinekorasLock)
+                    : Currency("AncestralTattooHinekora" + rng.Next(1, 6));
                 case "Tora": return Currency("CurrencyRerollGem");
                 case "Vorici": return ById(CurrencyEffects.OrbOfChance);
                 case "Riker": return ById(CurrencyEffects.AncientOrb);
@@ -128,6 +129,16 @@ internal static class BetrayalRewards
         if (job == Job.Fortification)
         {
             if (id == "Aisling") return Currency("CurrencyRerollRareVeiled");
+            if (id == "Vagan")
+            {
+                for (int i = 0; i < 8; i++)
+                    if (drops.UniqueDrop(level, rng, out string name,
+                        t => t.Class is "Gloves" or "Boots" or "Helmet" or "Shield" or "Body Armour") is { } original
+                        && !original.Item.Corrupted && !original.Item.Vestigial && !original.Item.Foulborn
+                        && items.ById("Metadata/Items/Legion/Cocooned" + original.Type.Class.Replace(" ", "")) is { Supported: true } type)
+                        return EnshroudedItems.Create(type, original.Item, name);
+                return null;
+            }
             if (id == "Vorici") return ById(rank switch
             {
                 1 => CurrencyEffects.JewellersOrb, 2 => CurrencyEffects.ChromaticOrb, _ => CurrencyEffects.OrbOfFusing,
@@ -142,12 +153,19 @@ internal static class BetrayalRewards
                 return map with { ItemLevel = (byte)level, Mods = [.. map.Mods, originator.Roll(ModSection.Implicit, rng)] };
             if (id == "Elreon") return ById("Metadata/Items/MapFragments/CurrencyVaalFragment1_" + rng.Next(1, 5));
             if (id == "Janus" && Currency("GoldCoin") is { } gold) return gold with { StackSize = (ushort)(level * 10) };
-            if (id is "Vorici" or "Guff") return drops.CurrencyDrop(level, rng, excludeScrolls: true)?.Item;
-            if (id == "Gravicius") return ById("Metadata/Items/DivinationCards/DivinationCardDeck");
+            if (id == "Aisling") return Veiled(items, rolls, member, level, false, rng);
+            if (id == "Vorici") return ById(rng.Next(4) switch
+            {
+                0 => CurrencyEffects.AncientOrb, 1 => CurrencyEffects.OrbOfScouring,
+                2 => CurrencyEffects.TaintedMythicOrb, _ => CurrencyEffects.OrbOfChance,
+            });
+            if (id == "Guff") return drops.CurrencyDrop(level, rng, excludeScrolls: true)?.Item;
+            if (id == "Gravicius" && drops.Card(rng, level) is { } set)
+                return set.Item with { StackSize = set.Type.MaxStack };
         }
         if (id == "Tora" && drops.GemDrop(level, rng) is { } gem) return gem.Item with { Quality = (byte)(5 + rank * 5) };
         if (id == "Gravicius") return drops.Card(rng, level)?.Item;
-        if (id is "Leo" or "Vagan" or "Riker" or "ItThatFled" && job != Job.Research && drops.UniqueDrop(level, rng) is { } unique)
+        if (id is "Leo" or "Riker" or "ItThatFled" && job != Job.Research && drops.UniqueDrop(level, rng) is { } unique)
             return unique.Item with { Corrupted = unique.Item.Corrupted || id is "Leo" or "ItThatFled" };
         if (id is "Cameria" or "Jorgin" or "Guff" || job == Job.Fortification && id is "Elreon" or "Korell"
             || id == "Hillock" || job == Job.Research && id == "Vagan")
