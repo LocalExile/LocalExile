@@ -15,8 +15,6 @@ public sealed class PlayerElementalAilments
     {
         public bool NeverIgnite { get; init; }
         public bool NeverFreeze { get; init; }
-        public int IgniteDurationIncreasePct { get; init; }
-        public int ShockEffectIncreasePct { get; init; }
         public bool AllDamageCanIgnite { get; init; }
         public bool AllDamageCanFreeze { get; init; }
         public bool PhysicalDamageCanChill { get; init; }
@@ -331,18 +329,7 @@ public sealed class PlayerElementalAilments
 
     public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
         Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
-        int damagingAilmentDurationPct) =>
-        Apply(baseHit, taken, critical, maxLife, now, get, random, settings, source, durationFactor,
-            canInflict: null, damagingAilmentDurationPct: damagingAilmentDurationPct);
-
-    public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
-        Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
-        Func<Kind, bool>? canInflict) =>
-        Apply(baseHit, taken, critical, maxLife, now, get, random, settings, source, durationFactor, canInflict, 0);
-
-    void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
-        Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
-        Func<Kind, bool>? canInflict, int damagingAilmentDurationPct)
+        Func<Kind, bool>? canInflict)
     {
         lock (effects)
         {
