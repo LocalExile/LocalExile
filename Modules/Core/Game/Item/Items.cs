@@ -2305,7 +2305,7 @@ public static partial class Game
                 return (left, PlayerInventories.Cursor, [], [onCursor]);
             }
             var stacked = items.AddStacked(PlayerInventories.MainInventory, card, ShapeOf);
-            return (left, PlayerInventories.MainInventory, [.. stacked.Changed.Select(i => i.Id)], [.. stacked.Changed, .. stacked.Added]);
+            return (left, PlayerInventories.MainInventory, stacked.RemovedIds, stacked.AddedItems);
         });
         if (drawn is not { } result)
         {
@@ -2350,7 +2350,7 @@ public static partial class Game
                 return (consumed, PlayerInventories.Cursor, [], [onCursor]);
             }
             var stacked = items.AddStacked(PlayerInventories.MainInventory, card, ShapeOf);
-            return (consumed, PlayerInventories.MainInventory, [.. stacked.Changed.Select(i => i.Id)], [.. stacked.Changed, .. stacked.Added]);
+            return (consumed, PlayerInventories.MainInventory, stacked.RemovedIds, stacked.AddedItems);
         });
         if (drawn is not { } result)
         {

@@ -753,9 +753,8 @@ public static class RitualFavours
                 {
                     if (!items.Fits(row, offer.RealItem, ShapeOf)) continue;
                     var stacked = items.AddStacked(row, offer.RealItem, ShapeOf);
-                    invRemoved.AddRange(stacked.Changed.Select(i => i.Id));
-                    invAdded.AddRange(stacked.Changed);
-                    invAdded.AddRange(stacked.Added);
+                    invRemoved.AddRange(stacked.RemovedIds);
+                    invAdded.AddRange(stacked.AddedItems);
                     placedRow = row;
                     placed = true;
                     break;

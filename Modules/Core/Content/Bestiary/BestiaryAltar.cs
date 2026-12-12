@@ -389,9 +389,8 @@ public static class BestiaryAltar
                     if (!items.Fits(row, entry.Item, ShapeOf)) continue;
                     items.Remove(Slot, entry.Id);
                     var stacked = items.AddStacked(row, entry.Item, ShapeOf);
-                    invRemoved.AddRange(stacked.Changed.Select(i => i.Id));
-                    invAdded.AddRange(stacked.Changed);
-                    invAdded.AddRange(stacked.Added);
+                    invRemoved.AddRange(stacked.RemovedIds);
+                    invAdded.AddRange(stacked.AddedItems);
                     placedRow = row;
                     placed = true;
                     break;

@@ -952,9 +952,8 @@ public sealed class RitualEncounter
             if (depositRow == row && items.Fits(row, vesselItem, ShapeOf))
             {
                 var placed = items.AddStacked(row, vesselItem, ShapeOf);
-                removed.AddRange(placed.Changed.Select(i => i.Id));
-                added.AddRange(placed.Changed);
-                added.AddRange(placed.Added);
+                removed.AddRange(placed.RemovedIds);
+                added.AddRange(placed.AddedItems);
                 await Send(player, InstanceItems.InventoryChange(srcInvId, items.NextRevision(row), removed, added),
                     "0x00bf Ritual Vessel bottled -> Blood-filled Vessel");
             }
@@ -965,8 +964,8 @@ public sealed class RitualEncounter
                 if (depositRow != row && items.Fits(depositRow, vesselItem, ShapeOf))
                 {
                     var placed = items.AddStacked(depositRow, vesselItem, ShapeOf);
-                    List<uint> depRemoved = [.. placed.Changed.Select(i => i.Id)];
-                    List<InventoryItem> depAdded = [.. placed.Changed, .. placed.Added];
+                    List<uint> depRemoved = [.. placed.RemovedIds];
+                    List<InventoryItem> depAdded = [.. placed.AddedItems];
                     await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(depositRow), items.NextRevision(depositRow), depRemoved, depAdded),
                         "0x00bf Ritual Vessel bottled -> Blood-filled Vessel (main)");
                 }

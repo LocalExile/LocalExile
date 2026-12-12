@@ -1466,13 +1466,17 @@ public sealed partial class PlayerInventories
         return result;
     }
 
-    /// <summary>What <see cref="AddStacked"/> did: stacks that grew (same ids), new items, and how many did not fit.</summary>
+    /// <summary>What <see cref="AddStacked"/> did: stacks that grew (same ids), new items, and how many did not fit.
+    /// <see cref="Gone"/>: stacks that filled up and went onto a stack of their full-stack item (5 Scroll Fragments onto
+    /// the Scroll of Wisdom stack), so they are no longer there.</summary>
     public sealed record Stacking(IReadOnlyList<InventoryItem> Changed, IReadOnlyList<InventoryItem> Added, int Left)
     {
-        /// <summary>For the inventory's 0xbf: the grown stacks are removed and added again, the new items added.</summary>
-        public IReadOnlyList<uint> RemovedIds => [.. Changed.Select(c => c.Id)];
+        public IReadOnlyList<uint> Gone { get; init; } = [];
+        /// <summary>For the inventory's 0xbf: the gone stacks are removed, the grown ones removed and added again, the
+        /// new items added.</summary>
+        public IReadOnlyList<uint> RemovedIds => [.. Gone, .. Changed.Select(c => c.Id)];
         public IReadOnlyList<InventoryItem> AddedItems => [.. Changed, .. Added];
-        public bool Any => Changed.Count + Added.Count > 0;
+        public bool Any => Changed.Count + Added.Count + Gone.Count > 0;
     }
 
     /// <summary>
@@ -1518,7 +1522,10 @@ public sealed partial class PlayerInventories
                 }
             result = grids.ToDictionary(p => p.Key, p => new Stacking(
                 p.Value.Where(i => before[p.Key].TryGetValue(i.Id, out var old) && old != i).ToArray(),
-                p.Value.Where(i => !before[p.Key].ContainsKey(i.Id)).ToArray(), left));
+                p.Value.Where(i => !before[p.Key].ContainsKey(i.Id)).ToArray(), left)
+            {
+                Gone = [.. before[p.Key].Keys.Except(p.Value.Select(i => i.Id))],
+            });
             if (!preview)
             {
                 foreach (var (row, grid) in grids) _items[row] = grid;
@@ -1551,6 +1558,7 @@ public sealed partial class PlayerInventories
         int max = HasSocketedGem(item) ? 1 : Math.Max((int)shape.MaxStack, 1), left = item.StackSize;
         var changed = new List<InventoryItem>();
         var added = new List<InventoryItem>();
+        var gone = new List<uint>();
         if (max > 1 && item.MercenaryContract is null && item.ContentData is not { Count: > 0 })
             foreach (var s in items.Where(i => !_offered.ContainsKey(i.Id) && i.Item.MercenaryContract is null
                          && i.Item.ContentData is not { Count: > 0 } && !HasSocketedGem(i.Item) && i.Item.TypeHash == item.TypeHash
@@ -1561,26 +1569,55 @@ public sealed partial class PlayerInventories
                 if (left == 0) break;
                 int take = Math.Min(left, max - s.Item.StackSize);
                 left -= take;
-                var grown = Completed(s with
+                var grown = s with
                 {
                     Item = s.Item with
                     {
                         StackSize = (ushort)(s.Item.StackSize + take),
                         Note = MergeNotes(s.Item.Note, item.Note),
                     },
-                }, shape);
-                items[items.IndexOf(s)] = grown;
+                };
+                int at = items.IndexOf(s);
+                if (FoldFull(items, grown, shape, shapeOf, changed, added)) { items.RemoveAt(at); gone.Add(s.Id); continue; }
+                items[at] = grown = Completed(grown, shape);
                 changed.Add(grown);
             }
         while (!stacksOnly && left > 0 && FreeCellIn(row, items, shape.Width, shape.Height, shapeOf) is { } cell)
         {
             int take = Math.Min(left, max);
             left -= take;
-            var placed = Completed(new InventoryItem(nextId++, cell.X, cell.Y, item with { StackSize = (ushort)take }), shape);
+            var placed = new InventoryItem(nextId++, cell.X, cell.Y, item with { StackSize = (ushort)take });
+            if (FoldFull(items, placed, shape, shapeOf, changed, added)) continue;
+            placed = Completed(placed, shape);
             items.Add(placed);
             added.Add(placed);
         }
-        return new(changed, added, left);
+        return new(changed, added, left) { Gone = gone };
+    }
+
+    /// <summary>A stack that fills up while items go in (<see cref="StackInto"/>) becomes one of its full-stack item
+    /// (<see cref="Completed"/>), and that one goes onto a stack of its type with room when there is one (fullest first):
+    /// 5 Scroll Fragments onto the Scroll of Wisdom stack, 20 Alteration Shards onto the Orb of Alteration stack. True when
+    /// it did (the filled stack is then gone: the caller drops it); the grown stack is recorded in
+    /// <paramref name="changed"/>, or updated in <paramref name="added"/> when it is new this time.</summary>
+    bool FoldFull(List<InventoryItem> items, InventoryItem filled, Shape shape, Func<Item, Shape?> shapeOf,
+        List<InventoryItem> changed, List<InventoryItem> added)
+    {
+        if (shape.FullStack is null || shape.MaxStack <= 1 || filled.Item.StackSize < shape.MaxStack) return false;
+        var full = Completed(filled, shape).Item;
+        int fullMax = shapeOf(full)?.MaxStack ?? 1;
+        if (fullMax <= 1) return false;
+        var onto = items.Where(i => !_offered.ContainsKey(i.Id) && i.Item.TypeHash == full.TypeHash && i.Item.StackSize < fullMax
+                && i.Item.MercenaryContract is null && i.Item.ContentData is not { Count: > 0 } && !HasSocketedGem(i.Item)
+                && string.IsNullOrEmpty(i.Item.Note))
+            .OrderByDescending(i => i.Item.StackSize).FirstOrDefault();
+        if (onto is null) return false;
+        var grown = onto with { Item = onto.Item with { StackSize = (ushort)(onto.Item.StackSize + 1) } };
+        items[items.IndexOf(onto)] = grown;
+        if (added.FindIndex(i => i.Id == grown.Id) is var a and >= 0) added[a] = grown;
+        else if (changed.FindIndex(i => i.Id == grown.Id) is var c and >= 0) changed[c] = grown;
+        else changed.Add(grown);
+        return true;
     }
 
     /// <summary>A fresh id for an item that enters the inventories (picked up from the ground, out of a socket).</summary>
@@ -1956,7 +1993,10 @@ public sealed partial class PlayerInventories
             _nextItemId = probe;
             var old = before.ToDictionary(i => i.Id);
             result = new([.. after.Where(i => old.TryGetValue(i.Id, out var previous) && previous != i)],
-                [.. after.Where(i => !old.ContainsKey(i.Id))], 0);
+                [.. after.Where(i => !old.ContainsKey(i.Id))], 0)
+            {
+                Gone = [.. old.Keys.Except(after.Select(i => i.Id))],
+            };
         }
         Persist();
         return result;
@@ -1995,7 +2035,10 @@ public sealed partial class PlayerInventories
             _nextItemId = probe;
             var old = before.ToDictionary(i => i.Id);
             result = new([.. after.Where(i => old.TryGetValue(i.Id, out var previous) && previous != i)],
-                [.. after.Where(i => !old.ContainsKey(i.Id))], 0);
+                [.. after.Where(i => !old.ContainsKey(i.Id))], 0)
+            {
+                Gone = [.. old.Keys.Except(after.Select(i => i.Id))],
+            };
         }
         Persist();
         return result;

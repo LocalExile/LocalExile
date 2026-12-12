@@ -25,7 +25,8 @@ public static class ItemMoves
     /// items that arrived; or the item id that left the tab and what is left of it there).</summary>
     public sealed record Transfer(byte Row, uint InventoryItemId, InventoryItem? LeftInInventory, int Tab,
         IReadOnlyList<InventoryItem> TabChanged, IReadOnlyList<InventoryItem> TabAdded,
-        IReadOnlyList<InventoryItem> InventoryChanged, IReadOnlyList<InventoryItem> InventoryAdded, uint TabItemId = 0, InventoryItem? LeftInTab = null);
+        IReadOnlyList<InventoryItem> InventoryChanged, IReadOnlyList<InventoryItem> InventoryAdded, uint TabItemId = 0, InventoryItem? LeftInTab = null,
+        IReadOnlyList<uint>? InventoryGone = null);
 
     /// <summary>
     /// An item out of a stash tab into the main inventory (Ctrl + click, C→S 0xe3): a stack onto the inventory's stacks of
@@ -47,7 +48,7 @@ public static class ItemMoves
             var leftInTab = moved == inTab.Item.StackSize ? null : stash.Shrink(tab, itemId, moved);
             if (leftInTab is null) stash.Take(tab, itemId);
             stash.SetLastTab(tab);
-            return new Transfer(Main, 0, null, tab, [], [], stacked.Changed, stacked.Added, itemId, leftInTab);
+            return new Transfer(Main, 0, null, tab, [], [], stacked.Changed, stacked.Added, itemId, leftInTab, stacked.Gone);
         }
         if (items.FreeCell(Main, shape.Width, shape.Height, shapeOf) is not { } cell || stash.Take(tab, itemId) is not { } taken) return null;
         stash.SetLastTab(tab);
