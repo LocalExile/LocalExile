@@ -59,6 +59,13 @@ static class Omnitect
                 spot.X, spot.Y, alone: false, rotation: spot.Rotation, placement: MonsterPlacement.Established);
             if (id == 0) player.Instance.ContentState.TryRemove(key, out _);
         }
+        if (run.Mods.Get(Stat.MapSpawnExtraTormentSpirits) > 0)
+        {
+            // Torture Cages names one spirit, Sadist's Den several [ESTIMATE: two].
+            int grips = run.Mods.Get(Stat.MapIncursionTormentedSpiritRandomPossess2) > 0 ? 2 :
+                run.Mods.Get(Stat.MapIncursionTormentedSpiritRandomPossess) > 0 ? 1 : 0;
+            await MapTorment.EnterRoom(player, grips, static type => type == Boss || IsArchitect(type));
+        }
     }
 
     public static Task Tick(Player player, double seconds)
