@@ -131,6 +131,7 @@ static partial class HeistWingGuards
 
     static IEnumerable<Guard> Guards(Player player, HeistContractPlan plan, bool lockdown)
     {
+        if (MapRunOf(player)?.Mods.Get(Stat.MapMonstrousTreasureNoMonsters) > 0) yield break;
         var rooms = HeistTrip.Rooms(player, plan);
         int seed = unchecked((int)plan.Seed) ^ (plan.WingIndex << 8) ^ (lockdown ? 1 : 0);
         var random = new Random(seed);
