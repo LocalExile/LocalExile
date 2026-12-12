@@ -368,6 +368,8 @@ It uses the same level, room mods and connections.
 The panel, the Chronicle and the terrain plugin share the client's room and passage order.
 The panel reads 26 open passage bits starting at byte 29 of the plan.
 Character saves retain the original graph order and store closed passages.
+The map owner starts the room and commits progress at timeout. If the owner leaves early,
+party members return to Alva and the room stays available for another attempt.
 
 Currency, map, gem, armour, weapon, jewellery and Storage Room caches use the room's chest markers.
 The client tables supply chest weights and separate Ruthless pools.
@@ -384,7 +386,9 @@ Killing a phantasm prevents its share of the shield refill.
 The eight starting positions come from the boss room's movement markers.
 Wave size, shield increments and the timeout for blocked phantasms are estimates.
 The Forge and Lightning rooms activate attacks at the Omnitect's turret and wall positions.
-The lightning room uses its turret monster at the wall initiators. Attack timing and coverage are estimates.
+Each lightning initiator starts five pairs of wall turrets. Tier III adds the perpendicular bank.
+The client scripts give the 1.5 second charge and 250 ms contact delay.
+The spacing between casts and the Forge sweep coverage are estimates.
 
 The Altar of Sacrifice takes one unique equipment item. Tier II and III keep its item class.
 At tier III a matching vial upgrades the unique instead. The eleven pairs come from
