@@ -848,9 +848,10 @@ public sealed class ItemRolls
         }
         // A required-tag reforge must use the roll restrictions present before it removes the old explicits.
         var generation = requiredTag is not null ? rules : new MetacraftRules(item with { Mods = kept }, catalog.Mods);
-        var pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))
             .Where(p => (!(respectMetamods || requiredTag is not null) || generation.Allows(p.Mod))
                 && (allow is null || allow(p.Mod))).ToList();
+        if (t_affixFilter is { } filter) pool = filter(pool);
         var chosen = new List<ModCatalog.Mod>(count + 2);
         var usedHashes = new HashSet<uint>();
         var usedFamilies = new HashSet<int>();
@@ -1160,6 +1161,26 @@ public sealed class ItemRolls
             !have.Any(h => h.Families.Intersect(p.Mod.Families).Any()) && (requiredTag is null || p.Mod.Tags.Contains(requiredTag)))];
     }
 
+    public delegate IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> AffixFilter(
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool);
+
+    [ThreadStatic] static AffixFilter? t_affixFilter;
+
+    /// <summary>Filter random affixes for the duration of one synchronous roll, after eligibility checks.
+    /// The filter must leave the shared pool intact. Nested calls restore the enclosing filter.</summary>
+    public static T WithAffixFilter<T>(AffixFilter filter, Func<T> roll)
+    {
+        var outer = t_affixFilter;
+        t_affixFilter = filter;
+        try { return roll(); }
+        finally { t_affixFilter = outer; }
+    }
+
+    /// <summary>The pool through the enclosing <see cref="WithAffixFilter"/> filter, for callers that pick from a pool
+    /// themselves; unchanged outside one.</summary>
+    public static IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> FilterAffixes(
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool) => t_affixFilter is { } filter ? filter(pool) : pool;
+
     /// <summary>The Foulborn orbs' "higher level modifiers being more likely" (their CurrencyItems text): each eligible
     /// affix weighs <c>weight × (1 + Mods.Level / 20)</c>, the rule Deepwater's vat used, so low tiers can still roll.</summary>
     static IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> FavorHigherTiers(IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool) =>
@@ -1171,6 +1192,7 @@ public sealed class ItemRolls
         var allowed = AffixesToAdd(item, max, respectMetamods, requiredTag);
         if (spawnTag is not null)
             allowed = [.. allowed.Where(p => p.Mod.SpawnWeights.Any(w => w.Tag == spawnTag && w.Weight > 0))];
+        if (t_affixFilter is { } filter) allowed = filter(allowed);
         if (allowed.Count == 0) return null;
         if (favorHigherTiers) allowed = FavorHigherTiers(allowed);
         return AddExplicit(item, Pick(allowed, rng), rng);

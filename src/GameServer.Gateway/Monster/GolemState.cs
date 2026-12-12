@@ -68,6 +68,7 @@ public sealed class GolemState
         SkillCatalog.MonsterProjectileInfo? Projectile = null, int Crit = 0)
     {
         public int? RepeatCriticalRoll { get; init; }
+        public int RepeatDoubleDamageChance { get; init; }
     }
     public sealed record Action(Ability Ability, uint Target, SpawnedMonster? Victim, (int X, int Y) Aim, double ContactAt, int Generation)
     {
