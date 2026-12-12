@@ -895,6 +895,7 @@ public static partial class Game
             var rampageSource = RampageOnMeleeHitLocked(player, m, state.OwnerContact && snap.IsMeleeSkill, rampagePlayer);
             bool pyreTarget = state.PyreSupport && m.Ignites.IgnitedAt(at);
             uint lifeBefore = m.Life;
+            bool targetLowLifeBeforeHit = EnemyOnLowLife(m);
             uint shieldBefore = state.OwnerContact ? MonsterEnergyShieldOf(m).Current : 0;
             var cull = critical ? snap.CullCritical : snap.CullNormal;
             if (state.ShatterFrozen && !isSplashVictim) cull = cull with { ShatterFrozen = true };
@@ -1022,7 +1023,7 @@ public static partial class Game
                     playerHit: state.OwnerContact, attackerSize: state.OwnerContact ? LivingCollision.PlayerSize : 1, ownHit: state.OwnerContact,
                     projectileDamage: false, projectileFreezeChance: 0, glacialFreezeMore: state.GlacialFreezeMore,
                     weaponWitherChance: snap.WeaponWitherChance, extraShockChance: overlay.ExtraShockChance, cascadeBurst: overlay.CascadeBurst,
-                    meleeSplashHit: isSplashVictim,
+                    targetLowLifeBeforeHit: targetLowLifeBeforeHit, meleeSplashHit: isSplashVictim,
                     decay: overlay.DecayMore == 1 ? default : new(DecayActor.Player, More: overlay.DecayMore),
                     meleeStrike: snap.IsStrikeSkill && !isSplashVictim,
                     weaponAllDamageChills: snap.PrimaryChills && !snap.SplitChill,
