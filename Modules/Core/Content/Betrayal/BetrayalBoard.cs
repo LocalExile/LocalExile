@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GameServer.Core;
 using static GameServer.Modules.Betrayal.BetrayalTables;
 
 namespace GameServer.Modules.Betrayal;
@@ -40,14 +41,16 @@ internal sealed partial class BetrayalBoard
 
     public bool Finish(Safehouses.Raid raid)
     {
-        if (!Owns(raid) || !Free(raid.Leader) || Leaders.GetValueOrDefault(raid.Job) != raid.Leader
-            || Intelligence.GetValueOrDefault(raid.Job) < 100) return false;
+        if (!Owns(raid) || Intelligence.GetValueOrDefault(raid.Job) < 100) return false;
         RaidTokens.Remove(raid.Job);
         RaidToken = null;
         Intelligence[raid.Job] = 0;
         foreach (var m in raid.Members)
             if (Roster.TryGetValue(m.Row, out var current)) Roster[m.Row] = current with { Known = true };
-        Roster[raid.Leader] = new(0, Job.Unassigned, true);
+        // The raid freezes the roster at opening. A second field encounter can move, replace or
+        // imprison its leader before entry. Spend only this claim and never demote the successor.
+        if (Free(raid.Leader) && Leaders.GetValueOrDefault(raid.Job) == raid.Leader)
+            Roster[raid.Leader] = new(0, Job.Unassigned, true);
         ElectLeaders();
         return true;
     }
@@ -57,7 +60,11 @@ internal sealed partial class BetrayalBoard
 
     internal static BetrayalBoard Read(string? saved, string? legacy)
     {
-        if (saved != null && JsonSerializer.Deserialize<BetrayalBoard>(saved) is { } boardSave) return boardSave;
+        if (saved != null && JsonSerializer.Deserialize<BetrayalBoard>(saved) is { } boardSave)
+        {
+            boardSave.ElectLeaders();
+            return boardSave;
+        }
         var old = legacy == null ? [] : JsonSerializer.Deserialize<Dictionary<int, Legacy>>(legacy) ?? [];
         var board = new BetrayalBoard();
         foreach (var m in Targets.OrderByDescending(m => m.Job != Job.Unassigned)
@@ -67,6 +74,8 @@ internal sealed partial class BetrayalBoard
             var entry = old.GetValueOrDefault(m.Row);
             int rank = Math.Clamp(entry?.Rank ?? m.Rank, 0, 3);
             board.Roster[m.Row] = new(rank, rank == 0 ? Job.Unassigned : m.Job, entry != null);
+            if (rank > 0 && m.Job != Job.Unassigned && ClientTables.Table("BetrayalTargets")[m.Row].Int("__col5") != 0)
+                board.Leaders[m.Job] = m.Row;
             // No division or intelligence was recorded for unassigned members in the original rank save.
             if (entry is { Turns: > 0 } && board.Prison.Count < PrisonSize)
                 board.Prison.Add(new(m.Row, m.Job, m.Job == Job.Unassigned ? 0 : BaseIntel(rank), entry.Turns, entry.KeepRank));
@@ -137,15 +146,23 @@ internal sealed partial class BetrayalBoard
         {
             int current = Leaders.GetValueOrDefault(job);
             if (Free(current) && Roster[current].Job == job) continue;
-            Leaders[job] = Roster.Where(p => p.Value.Job == job && Free(p.Key))
+            int successor = Roster.Where(p => p.Value.Job == job && Free(p.Key))
                 .OrderByDescending(p => p.Value.Rank).Select(p => p.Key).FirstOrDefault();
+            // Do not strand a full bar after the final member leaves or goes to prison.
+            if (successor == 0 && Intelligence.GetValueOrDefault(job) >= 100)
+            {
+                successor = Roster.Keys.FirstOrDefault(r => Free(r) && Roster[r].Job == Job.Unassigned);
+                if (successor != 0) Roster[successor] = Roster[successor] with { Rank = 1, Job = job };
+            }
+            Leaders[job] = successor;
         }
     }
 
     public void AddIntel(Job job, int amount)
     {
-        if (job != Job.Unassigned && amount > 0)
-            Intelligence[job] = (int)Math.Min(100, (long)Intelligence.GetValueOrDefault(job) + amount);
+        if (job == Job.Unassigned || amount <= 0) return;
+        Intelligence[job] = (int)Math.Min(100, (long)Intelligence.GetValueOrDefault(job) + amount);
+        if (Intelligence[job] == 100 && Leaders.GetValueOrDefault(job) == 0) ElectLeaders();
     }
 
     void Release(Prisoner prisoner)
@@ -206,6 +223,7 @@ internal sealed partial class BetrayalBoard
                 break; // Delivered in the area after the choice is committed.
             case Choice.Promote:
                 Roster[other] = Roster[other] with { Rank = 1, Job = target.Job };
+                Equip(other, 1, rng);
                 Relationships[Pair(row, other)] = Relationship.Trusted;
                 break;
             case Choice.SwapJobs:
@@ -216,29 +234,41 @@ internal sealed partial class BetrayalBoard
                 if (!Replace(choice == Choice.Leave ? row : other, rng)) return false;
                 break;
             case Choice.FreePrisoners:
-                foreach (var captive in Prison.ToArray()) Release(captive);
+                // 0x1424b7550 action 13 shows the remaining payout for each division.
+                foreach (var captive in Prison.ToArray())
+                {
+                    AddIntel(captive.Job, captive.Turns * captive.Intelligence);
+                    Release(captive);
+                }
                 break;
             case Choice.DestroyEquipment or Choice.DestroyRivalEquipment:
-                var division = choice == Choice.DestroyEquipment ? offer.Job : Roster[other].Job;
+                var division = choice == Choice.DestroyEquipment ? target.Job : Roster[other].Job;
                 foreach (var (id, m) in Roster.ToArray())
                     if (m.Job == division) Roster[id] = m with { Equipment = [] };
                 break;
             case Choice.EndRivalries or Choice.EndDivisionRivalries:
                 foreach (var (key, link) in Relationships.ToArray())
-                    if (link == Relationship.Rivals && (choice == Choice.EndRivalries || Roster[key & 255].Job == offer.Job
-                        || Roster[key >> 8].Job == offer.Job)) Relationships.Remove(key);
+                    if (link == Relationship.Rivals && (choice == Choice.EndRivalries || Roster[key & 255].Job == target.Job
+                        || Roster[key >> 8].Job == target.Job)) Relationships.Remove(key);
                 break;
             case Choice.ChangeDivisionRanks:
                 var rival = Roster[other].Job;
                 foreach (var (id, m) in Roster.ToArray())
                 {
-                    if (m.Job == target.Job && m.Rank < 3) Roster[id] = m with { Rank = m.Rank + 1 };
+                    if (m.Job == target.Job && m.Rank < 3)
+                    {
+                        Roster[id] = m with { Rank = m.Rank + 1 };
+                        if (id != row) Equip(id, 1, rng);
+                    }
                     if (m.Job == rival) Roster[id] = m.Rank <= 1 ? new(0, Job.Unassigned, m.Known) : m with { Rank = m.Rank - 1 };
                 }
                 break;
             case Choice.StealIntelligence:
                 Relationships[Pair(row, other)] = Relationship.Rivals;
-                goto case Choice.GainIntelligenceLarge;
+                // 0x1424b7430 uses the other member's rank, irrespective of leadership.
+                var victim = Roster[other];
+                AddIntel(victim.Job, Scale(victim.Rank switch { 3 => 10, 2 => 6, 1 => 4, _ => 2 }));
+                break;
             case Choice.GainIntelligenceLarge:
                 AddIntel(offer.Job, Scale(4 * (1 + target.Rank + (leader ? target.Rank : 0))));
                 break;
@@ -247,7 +277,7 @@ internal sealed partial class BetrayalBoard
                 break;
             case Choice.Befriend:
                 Relationships[Pair(row, other)] = Link(row, other) + 1;
-                AddIntel(offer.Job, Scale(4));
+                AddIntel(Roster[other].Job, Scale(4));
                 break;
             case Choice.SwapLeader:
                 Leaders[target.Job] = row;

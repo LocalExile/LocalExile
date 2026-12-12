@@ -10,6 +10,7 @@ internal sealed partial class BetrayalBoard
     {
         if (!Free(row)) return null;
         var member = Roster[row];
+        if (member.Job != Job.Unassigned) job = member.Job;
         var others = remaining.Where(r => r != row && Free(r)).ToArray();
         var betray = new List<Offer>();
         foreach (int other in others)
@@ -25,7 +26,7 @@ internal sealed partial class BetrayalBoard
                 if (HasEquipment(Roster[other].Job))
                     betray.Add(new(Revision, row, job, Choice.DestroyRivalEquipment, other));
             }
-            if (Intelligence.GetValueOrDefault(job) < 100)
+            if (Roster[other].Job != Job.Unassigned && Intelligence.GetValueOrDefault(Roster[other].Job) < 100)
                 betray.Add(new(Revision, row, job, Choice.StealIntelligence, other));
         }
         if (betray.Count > 0) return betray[rng.Next(betray.Count)];
@@ -40,9 +41,9 @@ internal sealed partial class BetrayalBoard
         var offers = new List<Offer>();
         void Add(Choice action, int other = 0) => offers.Add(new(Revision, row, job, action, other));
         if (Prison.Count > 0) Add(Choice.FreePrisoners);
-        if (HasEquipment(job)) Add(Choice.DestroyEquipment);
+        if (member.Job != Job.Unassigned && HasEquipment(job)) Add(Choice.DestroyEquipment);
         if (Relationships.ContainsValue(Relationship.Rivals)) Add(Choice.EndRivalries);
-        if (Relationships.Any(p => p.Value == Relationship.Rivals
+        if (member.Job != Job.Unassigned && Relationships.Any(p => p.Value == Relationship.Rivals
             && (Roster[p.Key & 255].Job == job || Roster[p.Key >> 8].Job == job))) Add(Choice.EndDivisionRivalries);
         if (Intelligence.GetValueOrDefault(job) < 100) Add(Choice.GainIntelligenceLarge);
         if (Reserves().Any()) Add(Choice.Leave);
@@ -52,7 +53,8 @@ internal sealed partial class BetrayalBoard
             var pool = available.Where(eligible).ToArray();
             if (pool.Length > 0) Add(action, pool[rng.Next(pool.Length)]);
         }
-        With(Choice.Befriend, r => Link(r, row) != Relationship.Trusted);
+        With(Choice.Befriend, r => Link(r, row) != Relationship.Trusted && Roster[r].Job != Job.Unassigned
+            && Intelligence.GetValueOrDefault(Roster[r].Job) < 100);
         if (member.Job != Job.Unassigned)
         {
             With(Choice.Promote, r => Roster[r].Job == Job.Unassigned && Link(r, row) == Relationship.Neutral);
