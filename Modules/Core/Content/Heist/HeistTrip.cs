@@ -348,6 +348,7 @@ static class HeistTrip
             var (x, y) = PortalAt(player);
             if (!await WorldOf(player).WalkUpTo(x, y, 10, at)) return true;
             await HeistWingEncounter.Leave(player);
+            await HeistContraband.Extracted(player, HeistWingEncounter.Escaped(player.Instance));
             await Escaped(player);
             await Return(player, hub);
             return true;

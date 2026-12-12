@@ -202,6 +202,7 @@ public sealed partial class HeistModule : IModule
         HeistTrip.Register(module);
         HeistGondolier.Register(module);
         HeistWingEncounter.Register(module, _missions);
+        HeistContraband.Register(module);
         GameEvents.AreaTick.Add(id, start =>
             HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash) ? _missions.OnTick : null);
 

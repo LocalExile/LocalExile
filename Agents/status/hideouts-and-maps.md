@@ -39,6 +39,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Cache contracts, blueprints and Whakano’s stock use the client’s per-job minimum levels.
   Regular and quest contracts support hiring, generated wings, loose chests, alert, lockdown and extraction. Grand Heists remain pending.
   The player takes the target from its display at once (no rogue job) into the inventory; Faustus buys it for Rogue's Markers.
+  Contract drops are Contraband (header flag 0x0002) until the extraction portal after the target; a death or other exit loses them.
   The Trialmaster base chance is estimated at 3% in level 81+ areas. All four Ruin tiers select guard families
   by seed. Six guards use special attacks, with dagger stacks inferred from the two Ruin clone strikes.
 - Generic 3.29 maps, first slice (2026-10-27): `MapKeyTierN` items serialize their MapKey component and `/item Map
