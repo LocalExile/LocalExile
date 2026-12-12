@@ -84,6 +84,7 @@ public static class IncomingResourceDefences
             * Math.Max(0, 1 - Math.Clamp(lessPct, 0, 100) / 100.0);
         if (Quantities.HasOverrides)
             factor = Quantities.OfDouble("incoming_final_taken_base_factor", factor, FinalTakenBaseInputs, [takenPct, conditionalPct, lessPct]);
+        factor *= PainshedTakenPercent(get) / 100d;
         factor *= Math.Max(0, 1 + get(Stat.DamageTakenPlusPctFinalIfYouHaveAnActiveTotemFromAbyssBloodline) / 100d);
         uint[] extra = _finalTaken;
         for (int i = 0; i < extra.Length; i++)
@@ -94,13 +95,23 @@ public static class IncomingResourceDefences
         return factor;
     }
 
+    static int PainshedTakenPercent(Func<uint, int> get)
+    {
+        int perFive = get(Stat.DamageTakenPlusPctFinalPer5RageFromPainshedCappedAt50PctLess);
+        if (perFive == 0) return 100;
+        // The displayed modifier caps the reduction at 30% despite the older stat identifier.
+        long adjustment = (long)perFive * (Math.Max(0, get(Stat.CurrentRage)) / 5);
+        return (int)Math.Clamp(100 + adjustment, 70, int.MaxValue);
+    }
+
     public static int Taken(int damage, Func<uint, int> get, int lessPct = 0)
     {
         decimal value = Math.Max(0, damage)
             * Math.Max(0m, 1 + get(TakenStat) / 100m)
             * Math.Max(0m, 1 + get(ConditionalTakenStat) / 100m)
             * Math.Max(0m, 1 + get(Stat.DamageTakenPlusPctFinalIfYouHaveAnActiveTotemFromAbyssBloodline) / 100m)
-            * (1 - Math.Clamp(lessPct, 0, 100) / 100m);
+            * (1 - Math.Clamp(lessPct, 0, 100) / 100m)
+            * (PainshedTakenPercent(get) / 100m);
         uint[] extra = _finalTaken;
         for (int i = 0; i < extra.Length; i++)
         {
