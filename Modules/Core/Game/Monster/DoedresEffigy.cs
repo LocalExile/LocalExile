@@ -14,7 +14,7 @@ public static partial class Game
     {
         if (InTown(player) || SupportedSkill(player, effigy.Source) is not { RequirementsMet: true, WornGrant: { } grant })
         {
-            ClearEffigyHexesLocked(effigy);
+            ClearEffigyHexesLocked(effigy, now);
             return;
         }
         var state = EffigyAuras.GetOrCreateValue(effigy);
@@ -32,7 +32,7 @@ public static partial class Game
                     state.Current.Add((monster, effect));
         }
         foreach (var (monster, effect) in state.Covered)
-            if (!state.Current.Contains((monster, effect))) RemoveEmittedHex(monster, effigy.Id, effect);
+            if (!state.Current.Contains((monster, effect))) RemoveEmittedHex(monster, effigy.Id, effect, now);
         (state.Covered, state.Current) = (state.Current, state.Covered);
         state.Current.Clear();
     }
@@ -49,7 +49,7 @@ public static partial class Game
     {
         if (InTown(player) || ground.Abilities.FirstOrDefault() is not { } curse)
         {
-            ClearEffigyHexesLocked(ground);
+            ClearEffigyHexesLocked(ground, now);
             return;
         }
         var state = EffigyAuras.GetOrCreateValue(ground);
@@ -63,7 +63,7 @@ public static partial class Game
                     casterId: ground.Id, additionalCapacity: 3))
                 state.Current.Add((monster, effect));
         foreach (var (monster, old) in state.Covered)
-            if (!state.Current.Contains((monster, old))) RemoveEmittedHex(monster, ground.Id, old);
+            if (!state.Current.Contains((monster, old))) RemoveEmittedHex(monster, ground.Id, old, now);
         (state.Covered, state.Current) = (state.Current, state.Covered);
         state.Current.Clear();
 
@@ -78,17 +78,17 @@ public static partial class Game
         }
     }
 
-    static void ClearEffigyHexesLocked(GolemState.Golem effigy)
+    static void ClearEffigyHexesLocked(GolemState.Golem effigy, double now)
     {
         if (!EffigyAuras.TryGetValue(effigy, out var state)) return;
-        foreach (var (monster, effect) in state.Covered) RemoveEmittedHex(monster, effigy.Id, effect);
+        foreach (var (monster, effect) in state.Covered) RemoveEmittedHex(monster, effigy.Id, effect, now);
         EffigyAuras.Remove(effigy);
     }
 
-    static void RemoveEmittedHex(SpawnedMonster monster, uint source, string effect)
+    static void RemoveEmittedHex(SpawnedMonster monster, uint source, string effect, double now)
     {
         if (!monster.Curses.All.ContainsKey((source, effect))) return;
-        monster.Curses.Remove(source, effect);
+        monster.Curses.Remove(source, effect, now);
         monster.PresentationChanged?.Invoke();
     }
 }

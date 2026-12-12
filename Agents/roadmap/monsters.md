@@ -21,11 +21,12 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Arakaali has the Silk/stance transition and linked turret rails; corner travel and laser/HP calibration remain.
   Yugul has mirror intervals, pool chill, Fearful orbs and turret volleys; calibrate Fearful magnitudes and orb AI.
   Solaris/Lunaris have celestial fire/cold hazards; calibrate original handoff timing, target distribution and radii.
-  Normal Sirus has its laboratory and four-phase controller; calibrate official decision weights and reward chances.
+  Verify normal and Uber Sirus storm radii and projection timing in co-op, then calibrate AI and reward weights.
   Act 11 pinnacle bosses (Maven, Infinite Hunger, Black Star, Eater of Worlds, Searing Exarch, and Incarnations of
-  Neglect, Fear, and Dread) have dedicated multi-phase controllers and boss drop tables; live verification and tuning
-  remain pending except Fear's ([status](../status/monsters.md#partly-working)); Fear's Orb Fire values and late
-  joiners' view of its memory remain open. Calibrate Neglect's beam width and lock delay against a reference.
+  Neglect, Fear, and Dread) have dedicated multi-phase controllers and boss drop tables.
+  Neglect's Sky Fall and dodges and Dread's tendrils and beam lanes have live coverage.
+  Check the remaining encounters and tune Neglect's beam width and lock delay against a reference.
+  Check Fear's Orb Fire values and late arrivals in the memory ([status](../status/monsters.md#partly-working)).
   Hits can make monsters flee ([11](../docs/protocol/11-skills.md) §6); a live check should settle the flee distance
   and whether the real server walks a fleeing monster with Monster.ot's `Flee` action instead of Move.
   Inherited Life corpse/sinking flags and the source eligibility predicate are implemented for ordinary creation
@@ -42,6 +43,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   (each needs its deserializer, schema.md; NPC, InteractionAction and Timer are written), tile spawner bosses
   (Marceus), and wiring campaign Bestiary, Blight, Delirium and Vaal Side Area encounters once their league
   modules are implemented.
+  Compare Hector Titucius's warning circles with the damage areas in a rendered Bath House fight.
   Compare direct spell cast distances for unique monsters and stationary totems with official encounters.
   Mercenaries have build armour and voice cues. Calibrate voice timing, walk-off distance and the distance
   followers close behind cover against a reference.

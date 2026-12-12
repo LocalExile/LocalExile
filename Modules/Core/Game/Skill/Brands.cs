@@ -2033,7 +2033,7 @@ public static partial class Game
             LeechOnHitLocked(player, m, brandTaken, damage, leech, critical);
         }
         else if (placement?.Device.Mine == true)
-            LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, playerStats, monsterId, takenRules);
+            LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, playerStats, critical, monsterId, takenRules);
 
         var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
         int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
@@ -2050,7 +2050,7 @@ public static partial class Game
             player.Minions.OutputQueue.Add(new(eoPacket, "Elemental Overload from brand crit", WorldId: player.Id));
         if (totem is not null && gem.Stats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
         {
-            LeechFromTotemHitLocked(player, m, damage, now, CharacterPlayerStats(player));
+            LeechFromTotemHitLocked(player, m, damage, now, CharacterPlayerStats(player), critical);
             var taken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
             GrantTotemSelfLeechLocked(player, totem, m, taken, damage, lifeBefore, critical,
                 HitLeechSources(caster, attack: false, gem.Stats, null, melee: false), now);

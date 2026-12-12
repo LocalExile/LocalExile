@@ -1585,7 +1585,14 @@ public static class LabyrinthTrials
     /// int, int, float, float, byte, float?)"/> writes a trial object's: <paramref name="blockage"/> gives Positioned a
     /// dynamic position, so only the TriggerableBlockage (<paramref name="blocked"/>) closes its cells.</summary>
     public static byte[] Blob(IReadOnlyList<string> components, string model, int x, int y, float angle, float scale, byte state,
-        float? height, bool blockage, bool blocked)
+        float? height, bool blockage, bool blocked) =>
+        Blob(components, model, x, y, angle, scale, state, height, blockage, blocked, states: null);
+
+    /// <summary>The blob of an object with these components and an optional <paramref name="states"/> block for its
+    /// <c>StateMachine</c> component (such as <c>OrionBlockingWall1/2</c>, whose <c>.ot</c> defines the shared state
+    /// <c>detonate</c>).</summary>
+    public static byte[] Blob(IReadOnlyList<string> components, string model, int x, int y, float angle, float scale, byte state,
+        float? height, bool blockage, bool blocked, StateMachineData? states)
     {
         var w = new BlobWriter().U8(0).U8(0);
         foreach (string c in components)
@@ -1606,6 +1613,9 @@ public static class LabyrinthTrials
                 case "Animated": if (model.EndsWith(".ao", StringComparison.OrdinalIgnoreCase)) w.U8(1).WStr32(model); else w.U8(0); break;
                 case "InteractionAction": w.U8(0); break;
                 case "Transitionable": w.U8(state); break;
+                // A type whose `.ot` defines shared states (`OrionBlockingWall1/2`: `define_shared_state = "detonate"`)
+                // makes the client's reader (`0x141fb6940`) assert that the server's count equals its own.
+                case "StateMachine": if (states is { } s) s.Write(w); break;
                 case "TriggerableBlockage": if (blocked) w.U8(1).U8(0); else w.U8(0); break;
                 case "MinimapIcon": w.U8(0); break;
                 case "Stats": w.Stats(null).U32(0).U32(0).U8(0); break;

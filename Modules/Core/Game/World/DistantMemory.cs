@@ -23,6 +23,49 @@ internal static class DistantMemory
     internal static bool IsShielded(SpawnedMonster boss) =>
         boss.Variety?.Row == Guardian && boss.TemporaryStats.ContainsKey(ShieldKey);
 
+    internal const string QuicksandKind = "SynthesisQuicksand";
+    internal const string QuicksandStartArt = "Metadata/Effects/Spells/monsters_effects/League_Synthesis/bosses/all_voidsand_start.ao";
+    internal const ushort QuicksandBuff = 946;
+
+    internal static bool IsGuardianArea(string area, int row) => row switch
+    {
+        7582 => area == Area,
+        7586 => area == SyntheteMark.Area,
+        7590 => area == "Synthesis_MapGuardian3",
+        7594 => area == "Synthesis_MapGuardian4",
+        _ => false,
+    };
+
+    internal static bool IsQuicksandEffect(MonsterCatalog.Variety variety, int effect) =>
+        effect == (variety.Row switch { 7582 or 7586 or 7590 => 8828, 7594 => 8829, _ => -1 });
+
+    internal static MonsterAttack QuicksandAttack(Player player, MonsterCatalog.Variety variety, byte level, MonsterAttack attack, int effect)
+    {
+        var catalog = SkillsFor(player);
+        var stats = GolemData.Skill(catalog, effect, level).Stats;
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        double radius = SkillArea.Radius(23, Get, spell: true);
+        var ground = new MonsterGroundSpec(QuicksandKind, Get(Stat.GroundQuicksandArtVariation),
+            new Dictionary<uint, int>
+            {
+                [Stat.BaseMovementVelocityPlusPct] = -38,
+                [Stat.BasePhysicalDamageTakenPerMinute] = Get(Stat.BasePhysicalDamageToDealPerMinute),
+            }, radius, double.PositiveInfinity);
+        return attack with
+        {
+            Damage = DamagePacket.Empty,
+            Seconds = catalog.CastTimeMs(effect) / 1000d,
+            Range = variety.AggroRange,
+            Spell = true,
+            Ranged = true,
+            Projectile = null,
+            AreaRadius = radius,
+            // The pre-ground visual is the effect of the paired 10613 row.
+            Strike = new(catalog.CastTimeMs(10613) / 1000d, QuicksandStartArt, null, 0, StrikesTogether: false),
+            Ground = ground,
+        };
+    }
+
     internal static MonsterAttack PhaseAttack(Player player, MonsterCatalog.Variety variety, MonsterAttack attack, int effect)
     {
         var catalog = SkillsFor(player);
@@ -79,6 +122,12 @@ internal static class DistantMemory
     {
         if (!CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea
             || player.Paused || !IsMonsterRunner(player)) return;
+        if (player.Layout.Id == SyntheteMark.Area)
+        {
+            await SyntheteMark.Tick(player);
+            await SyntheteVolatiles.Tick(player);
+            return;
+        }
         foreach (var (id, boss) in player.Area.Monsters.ToArray())
         {
             if (boss.Variety?.Row != Guardian || !boss.TemporaryStats.ContainsKey(ShieldKey)) continue;

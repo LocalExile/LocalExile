@@ -123,6 +123,7 @@ public static partial class Game
         return life.IsZero && mana.IsZero && shield.IsZero && overkill == 0 && vsShocked == 0 && vsCursed == 0 && vsFrozen == 0
             ? null : new(life, mana, shield)
             {
+                NoLifeLeechOnCritical = Get(Stat.CannotLeechLifeFromCriticalStrikes) != 0,
                 OverkillLifePct = overkill, LifeLeechVsShocked = vsShocked,
                 LifeLeechVsCursed = vsCursed, EnergyShieldLeechVsFrozen = vsFrozen,
             };
@@ -181,6 +182,7 @@ public static partial class Game
         }
         // Called before the hit's damage is applied, so the target's Life is what the hit has to overkill.
         amounts.Life += sources.OverkillLife(directDamage, target.Life);
+        if (critical && sources.NoLifeLeechOnCritical) amounts.Life = 0;
         var session = LeechOf(player);
         if (target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) amounts = default;
         else
@@ -205,7 +207,7 @@ public static partial class Game
             gain.Life = ActorScale.Saturate((long)gain.Life + 200);
         var cursedGain = sources.GainOnCursedAttackHit;
         if (sources.Attack && (cursedGain.Life > 0 || cursedGain.Mana > 0) && target.HasCurses
-            && target.Curses.All.Values.Any(curse => curse.Until > now))
+            && target.Curses.HasActive(now))
         {
             gain.Life = ActorScale.Saturate((long)gain.Life + cursedGain.Life);
             gain.Mana = ActorScale.Saturate((long)gain.Mana + cursedGain.Mana);
@@ -286,8 +288,9 @@ public static partial class Game
     }
 
     static void LeechFromTotemHitLocked(Player player, SpawnedMonster target, int damage, double now,
-        IReadOnlyDictionary<uint, int> ownerStats, double physicalAttackLeechRate = 0)
+        IReadOnlyDictionary<uint, int> ownerStats, bool critical, double physicalAttackLeechRate = 0)
     {
+        if (critical && ownerStats.GetValueOrDefault(Stat.CannotLeechLifeFromCriticalStrikes) != 0) return;
         double rate = ownerStats.GetValueOrDefault(Stat.TotemDamageLeechedAsLifeToYouPermyriad) + physicalAttackLeechRate;
         if (rate <= 0 || damage <= 0 || !target.Hostile || target.Invulnerable || player.PlayerLife == 0
             || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0)

@@ -36,9 +36,9 @@ public static partial class Game
     const ushort PopupDamageTakenBuffRow = 714;
     const int PopupHazardTotemVariety = 4782;
     const ushort PopupHazardBuffRow = 715; // aura_damage_on_movement_skill_use
-    static bool HazardTotemRow(int? row) => row is TemporalChainsTotemVariety or PopupSlowTotemVariety or PopupDamageTakenTotemVariety or PopupHazardTotemVariety;
+    static bool HazardTotemRow(int? row) => MapLabyrinthTotems.BaseRow(row) is TemporalChainsTotemVariety or PopupSlowTotemVariety or PopupDamageTakenTotemVariety or PopupHazardTotemVariety;
     static int TemporalChainsEffectOf(SpawnedMonster m) =>
-        m.Variety?.Row == PopupSlowTotemVariety ? PopupSlowTotemEffect : TemporalChainsTotemEffect;
+        MapLabyrinthTotems.BaseRow(m.Variety?.Row) == PopupSlowTotemVariety ? PopupSlowTotemEffect : TemporalChainsTotemEffect;
 
     [Flags]
     enum MonsterAuraFlags
@@ -177,11 +177,12 @@ public static partial class Game
         };
         if (m.Effects[Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPct] > 0)
             flags |= MonsterAuraFlags.Pride;
-        if (m.Variety?.Row is TemporalChainsTotemVariety or PopupSlowTotemVariety)
+        var totem = MapLabyrinthTotems.BaseRow(m.Variety?.Row);
+        if (totem is TemporalChainsTotemVariety or PopupSlowTotemVariety)
             flags |= MonsterAuraFlags.TemporalChains;
-        if (m.Variety?.Row == PopupDamageTakenTotemVariety)
+        if (totem == PopupDamageTakenTotemVariety)
             flags |= MonsterAuraFlags.DamageTaken;
-        if (m.Variety?.Row == PopupHazardTotemVariety)
+        if (totem == PopupHazardTotemVariety)
             flags |= MonsterAuraFlags.MovementHazard;
         if (m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
             && !m.TemporaryStats.ContainsKey(EncounterProximityShieldKey))

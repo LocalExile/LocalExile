@@ -1518,7 +1518,16 @@ public static partial class Game
                         foreach (bool support in new[] { false, true })
                             if (player.Instance.IsStartWeapon(TutorialObjects.DropKey(CharacterName(player), tutorial, support), id))
                                 return TutorialObjects.Claim(CharacterName(player), support, ground.Item, Put);
-                    return questFlags is not null ? QuestItems.Claim(CharacterName(player), questFlags, Put, HasLeague) : Put();
+                    InventoryItem? Claim() => questFlags is not null ? QuestItems.Claim(CharacterName(player), questFlags, Put, HasLeague) : Put();
+                    if (shape.Class != "AtlasUpgradeItem" || ItemsFor(player).ByHash(itemToPut.TypeHash) is not { } type
+                        || MapBossFights.Current?.StoneByItem(type.Id) is null)
+                        return Claim();
+                    return Saves.Atomically(() =>
+                    {
+                        var acquired = Claim();
+                        if (acquired is not null) RecordVoidstoneAcquired(player);
+                        return acquired;
+                    });
                 }, id, origin, held);
                 if (placed is not null)
                 {
@@ -2200,12 +2209,21 @@ public static partial class Game
 
     static bool IsStackedOpen(ItemCatalog.BaseType type) => type.Id is StackedDeck or VeiledScarab;
 
-    static Item? DrawStackedCard(Player player, ItemCatalog.BaseType type) =>
-        DrawStacked(DropsFor(player), AreaRng(player), ItemsFor(player), type.Id);
-
-    internal static Item? DrawStacked(ItemDrops drops, Random rng, ItemCatalog items, string typeId)
+    // Default-data leagues share Drops, so only the roll context can match a league-specific scarab overlay.
+    // Each reveal pays one scarab, including when the corresponding monster drop would be a stack.
+    internal readonly record struct ScarabPool(ItemDrops Drops, string? LeagueId)
     {
-        if (typeId == VeiledScarab) return drops.Scarab(rng, 0)?.Item is { } scarab ? scarab with { StackSize = 1 } : null;
+        public Item? Draw(Random rng, DropWeights? excluded = null) =>
+            Drops.Scarab(rng, level: 0, mods: null, factors: excluded, context: new DropContext(LeagueId: LeagueId))
+                is { Item: var scarab } ? scarab with { StackSize = 1 } : null;
+    }
+
+    static Item? DrawStackedCard(Player player, ItemCatalog.BaseType type) =>
+        DrawStacked(DropsFor(player), AreaRng(player), ItemsFor(player), type.Id, LeagueFor(player).Id);
+
+    internal static Item? DrawStacked(ItemDrops drops, Random rng, ItemCatalog items, string typeId, string? leagueId = null)
+    {
+        if (typeId == VeiledScarab) return new ScarabPool(drops, leagueId).Draw(rng);
         if (drops.Card(rng, 0)?.Item is { } card) return card;
         var fallback = items.Find("The Gambler")
             ?? items.All.FirstOrDefault(b => b.Class == "DivinationCard");
@@ -2566,7 +2584,7 @@ public static partial class Game
             // Rows the Id list above does not name, by their CurrencyItems.Action (CurrencyEffects.TryAction): the map
             // chisels (add_map_alt_quality, Cartographer's and the Maven's ones) and any future row with that action.
             _ => type is not null && CurrencyEffects.TryAction(ItemsFor(player), RollsFor(player), target, type, random,
-                    out var byAction, UniquesFor(player).RollsOf(target)) ? byAction : null,
+                    out var byAction, UniquesFor(player).RollsOf(target), LeagueFor(player).Rules) ? byAction : null,
         };
     }
 

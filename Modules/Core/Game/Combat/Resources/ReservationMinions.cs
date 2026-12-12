@@ -135,7 +135,7 @@ public static partial class Game
     {
         if (dies && !fighter.Monster.Dead && fighter.Monster.Life > 0)
             OwnedMinionDeathEffectsLocked(player, fighter, now);
-        ClearSkitterAuraLocked(fighter);
+        ClearSkitterAuraLocked(fighter, now);
         player.Reservations.Fighters.Remove(fighter.Id);
         player.Reservations.Until.Remove(fighter.Id);
         RemoveGolemLocked(player, fighter, now);

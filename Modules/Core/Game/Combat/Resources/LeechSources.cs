@@ -15,6 +15,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     public int ChanceToGain200LifeOnAttackHit { get; init; }
     public int LifeLeechVsBleeding { get; init; }
     public int LifeLeechOnAttackCritical { get; init; }
+    public bool NoLifeLeechOnCritical { get; init; }
     public int LifeLeechOnCritical { get; init; }
     public int LifeAndManaLeechAfterKill { get; init; }
     public int LifeLeechVsShocked { get; init; }
@@ -108,6 +109,8 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             LifeOnBlindedHit = attack ? Math.Max(0, Local(Stat.LocalLifeGainPerTargetVsBlindedEnemies)) : 0,
             LifeLeechVsBleeding = attack ? Math.Max(0, get(Stat.LifeLeechFromAttackDamagePermyriadVsBleedingEnemies)) : 0,
             LifeLeechOnAttackCritical = attack ? Math.Max(0, get(Stat.AttackCriticalStrikeDamageLifeLeechPermyriad)) : 0,
+            NoLifeLeechOnCritical = get(Stat.CannotLeechLifeFromCriticalStrikes) != 0
+                || attack && Local(Stat.CannotLeechLifeFromCriticalStrikes) != 0,
             LifeLeechOnCritical = Math.Max(0, get(Stat.LifeLeechPermyriadOnCrit)),
             LifeAndManaLeechAfterKill = attack ? Math.Max(0, get(Stat.LifeAndManaLeechFromAttackDamagePermyriadIfKilledRecently)) : 0,
             LifeLeechVsShocked = Math.Max(0, get(Stat.BaseLifeLeechPermyriadVsShockedEnemies)),

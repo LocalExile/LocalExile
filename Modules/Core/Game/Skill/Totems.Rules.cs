@@ -387,7 +387,8 @@ public static partial class Game
         if (critical && sources.LifeLeechOnAttackCritical > 0 && taken.MinTotal > 0)
             amounts.Life += directDamage * (sources.LifeLeechOnAttackCritical / 10000d);
         amounts.Life += sources.OverkillLife(directDamage, targetLifeBefore);
-        if (target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0) amounts.Life = 0;
+        if (critical && sources.NoLifeLeechOnCritical || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0)
+            amounts.Life = 0;
         if (target.Effects[Stat.CannotHaveEnergyShieldLeechedFrom] != 0) amounts.EnergyShield = 0;
         if (amounts.Life <= 0 && amounts.EnergyShield <= 0) return;
 
@@ -991,8 +992,18 @@ public static partial class Game
         var covering = ReceivedTotemAura(player, now);
         // The player walking in or out of an aura is its zone's event; a totem's end is timed.
         double? next = null;
+        double lastExpiry = now;
         foreach (var totem in player.Totems.Living(now))
+        {
+            lastExpiry = Math.Max(lastExpiry, totem.Until);
             if (totem.Aura is not null) next = Math.Min(next ?? double.PositiveInfinity, totem.Until);
+        }
+        const uint spire = Stat.DamageTakenPlusPctFinalIfYouHaveAnActiveTotemFromAbyssBloodline;
+        if (stats.GetValueOrDefault(spire) != 0)
+        {
+            if (lastExpiry <= now || player.PlayerLife == 0) stats[spire] = 0;
+            else next = Math.Min(next ?? double.PositiveInfinity, lastExpiry);
+        }
         if (next is double changes) StatsChangeIn(changes - now);
         if (VaalWarchiefMeleeBonus(player, now) is > 0 and var melee)
             stats[Stat.SlamAncestorTotemGrantedMeleeDamagePlusPctFinal] = melee;
@@ -1404,7 +1415,7 @@ public static partial class Game
             if (!attack) ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
             if (canLeech)
             {
-                LeechFromTotemHitLocked(player, m, directDamage, now, ownerStats, totemPhysicalLeech);
+                LeechFromTotemHitLocked(player, m, directDamage, now, ownerStats, crit, totemPhysicalLeech);
                 if (takenForLeech is { } leechTaken)
                     GrantTotemSelfLeechLocked(player, totem, m, leechTaken, directDamage, lifeBefore, crit, totemLeech, now);
             }
@@ -1443,7 +1454,7 @@ public static partial class Game
             if (hex is not null && id == hexblastTarget)
             {
                 splash = true;
-                TryConsumeHexblastHex(player, id, m, hex, skill.Stats.GetValueOrDefault(Stat.HexblastPctChanceToNotConsumeHex));
+                TryConsumeHexblastHex(player, id, m, hex, caster, skill.Stats, now);
             }
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);
             byte hitCode = HitCode(mitigated, damage, m.MaxLife, crit || accepted.Life == 0);

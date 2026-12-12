@@ -91,7 +91,8 @@ public static class PlayerHitDamage
         int elemental = get(Stat.ElementalDamagePlusPct)
             + (attack ? get(Stat.ElementalDamageWithAttackSkillsPlusPct) : 0), meleePhysical = melee ? get(Stat.MeleePhysicalDamagePlusPct) : 0;
         int physicalAttack = attack ? get(Stat.PhysicalAttackDamagePlusPct) : 0;
-        int attackFire = attack ? get(Stat.FireDamageWithAttackSkillsPlusPct) : 0,
+        int attackFire = (attack ? get(Stat.FireDamageWithAttackSkillsPlusPct) : 0)
+                + (melee ? get(Stat.MeleeFireDamagePlusPct) : 0),
             attackCold = attack ? get(Stat.ColdDamageWithAttackSkillsPlusPct) : 0,
             attackLightning = attack ? get(Stat.LightningDamageWithAttackSkillsPlusPct) : 0;
         int spellPhysical = !secondary && spell ? get(Stat.PhysicalDamageWithSpellSkillsPlusPct) : 0,

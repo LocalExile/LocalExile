@@ -406,6 +406,7 @@ public sealed class DamageConversion
     private readonly int[,] _global = new int[5, 5];
     private readonly int[,] _skill = new int[5, 5];
     private readonly int[,] _gain = new int[5, 5];
+    private int _physicalColdOrLightningGain;
     private int _physicalRandomElementGain;
     private int _physicalRandomElementConvert;
     private int _physicalRandomElementChance;
@@ -422,13 +423,13 @@ public sealed class DamageConversion
     public int PhysicalRandomElementChance => _physicalRandomElementChance;
     public int RandomElementChanceGainPercent => _randomElementChanceGain;
     public bool HasRandomElementGain => _physicalRandomElementGain > 0 || _physicalRandomElementConvert > 0
-        || _physicalRandomElementChance > 0;
+        || _physicalRandomElementChance > 0 || _physicalColdOrLightningGain > 0;
 
     public bool IsEmpty
     {
         get
         {
-            if (_physicalRandomElementGain != 0 || _physicalRandomElementConvert != 0 || _physicalRandomElementChance != 0) return false;
+            if (HasRandomElementGain) return false;
             for (int from = 0; from < 5; from++)
                 for (int to = 0; to < 5; to++)
                     if (_global[from, to] != 0 || _skill[from, to] != 0 || _gain[from, to] != 0) return false;
@@ -497,8 +498,14 @@ public sealed class DamageConversion
         return this;
     }
 
-    /// <summary>Resolve any pending random-element conversion/gain onto one specific element (<see cref="DamageType.Fire"/>,
-    /// <see cref="DamageType.Cold"/>, or <see cref="DamageType.Lightning"/>) for a single hit.</summary>
+    public DamageConversion AddPhysicalColdOrLightningGain(int percent)
+    {
+        if (percent > 0)
+            _physicalColdOrLightningGain = (int)Math.Min((long)_physicalColdOrLightningGain + percent, int.MaxValue);
+        return this;
+    }
+
+    /// <summary>Resolve unrestricted random-element conversion and gain onto one element for a hit.</summary>
     public DamageConversion WithRandomElement(DamageType element)
     {
         if (_physicalRandomElementGain <= 0 && _physicalRandomElementConvert <= 0) return this;
@@ -512,6 +519,7 @@ public sealed class DamageConversion
             result.AddGlobal(DamageType.Physical, element, _physicalRandomElementConvert);
         if (_physicalRandomElementGain > 0)
             result.AddGain(DamageType.Physical, element, _physicalRandomElementGain);
+        result._physicalColdOrLightningGain = _physicalColdOrLightningGain;
         return result;
     }
 
@@ -519,7 +527,7 @@ public sealed class DamageConversion
     public DamageConversion ResolveRandomElement(Random random)
     {
         bool chanceHit = _physicalRandomElementChance > 0 && random.Next(100) < _physicalRandomElementChance;
-        if (_physicalRandomElementGain <= 0 && _physicalRandomElementConvert <= 0 && !chanceHit) return this;
+        if (_physicalRandomElementGain <= 0 && _physicalRandomElementConvert <= 0 && _physicalColdOrLightningGain <= 0 && !chanceHit) return this;
         var result = new DamageConversion();
         Array.Copy(_global, result._global, _global.Length);
         Array.Copy(_skill, result._skill, _skill.Length);
@@ -538,6 +546,9 @@ public sealed class DamageConversion
             gainElement = RollElement(random);
             result.AddGain(DamageType.Physical, gainElement, _physicalRandomElementGain);
         }
+        if (_physicalColdOrLightningGain > 0)
+            result.AddGain(DamageType.Physical, random.Next(2) == 0 ? DamageType.Cold : DamageType.Lightning,
+                _physicalColdOrLightningGain);
         // The chance-based gain shares the always-on gain's element when both apply.
         if (chanceHit)
             result.AddGain(DamageType.Physical,
@@ -565,10 +576,21 @@ public sealed class DamageConversion
         Array.Copy(_skill, copy._skill, _skill.Length);
         Array.Copy(_gain, copy._gain, _gain.Length);
         copy._physicalRandomElementGain = _physicalRandomElementGain;
+        copy._physicalColdOrLightningGain = _physicalColdOrLightningGain;
         copy._physicalRandomElementConvert = _physicalRandomElementConvert;
         copy._physicalRandomElementChance = _physicalRandomElementChance;
         copy._randomElementChanceGain = _randomElementChanceGain;
         return copy;
+    }
+
+    double ProjectedGainPercent(int from, int to)
+    {
+        double gain = _gain[from, to];
+        if (from != (int)DamageType.Physical) return gain;
+        var destination = (DamageType)to;
+        if (DamageTypes.IsElemental(destination)) gain += _physicalRandomElementGain / 3.0;
+        if (destination is DamageType.Cold or DamageType.Lightning) gain += _physicalColdOrLightningGain / 2.0;
+        return gain;
     }
 
     // Shared coefficient calculation only. Apply retains its original quantity accumulation and floating order.
@@ -634,10 +656,7 @@ public sealed class DamageConversion
                     if (converted[to] != 0)
                         incoming[to, nextHistory] = incoming[to, nextHistory].Add(
                             new(range.Min * converted[to] / 100.0, range.Max * converted[to] / 100.0));
-                    double gainPct = _gain[from, to];
-                    if (from == (int)DamageType.Physical && _physicalRandomElementGain > 0 && DamageTypes.IsElemental((DamageType)to))
-                        gainPct += _physicalRandomElementGain / 3.0;
-                    double gained = gainPct / 100.0;
+                    double gained = ProjectedGainPercent(from, to) / 100.0;
                     if (gained != 0)
                         incoming[to, nextHistory] = incoming[to, nextHistory].Add(
                             new(range.Min * gained, range.Max * gained));
@@ -668,10 +687,7 @@ public sealed class DamageConversion
 
             for (int to = from + 1; to < 5; to++)
             {
-                double gainPct = _gain[from, to];
-                if (from == (int)DamageType.Physical && _physicalRandomElementGain > 0 && DamageTypes.IsElemental((DamageType)to))
-                    gainPct += _physicalRandomElementGain / 3.0;
-                double gained = gainPct / 100.0;
+                double gained = ProjectedGainPercent(from, to) / 100.0;
                 if (converted[to] != 0)
                 {
                     incomingMin[to] += min * converted[to] / 100.0;

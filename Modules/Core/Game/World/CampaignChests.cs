@@ -350,9 +350,9 @@ public static class CampaignChests
             return false;
         }
         var transitions = layout.AreaTransitions.Select(t => (X: t.Transition.GridX, Y: t.Transition.GridY)).ToList();
-        foreach (var t in layout.AreaTransitions)
-            if (t.Transition.TeleportTo is { } target)
-                transitions.Add((target.X, target.Y));
+        foreach (var (_, t) in layout.AreaTransitions)
+            if (t.TeleportTo is { } target)
+                transitions.Add(target);
         if (layout.Waypoint is { } wp) transitions.Add((wp.GridX, wp.GridY));
         lock (player.Npcs)
             foreach (var npc in player.Npcs.Values)
@@ -360,9 +360,10 @@ public static class CampaignChests
         if (StashCatalog.In(layout.Hash) is { } stash)
             transitions.Add((stash.X, stash.Y));
         var doorways = DoorwayPositions(layout);
-        var arrival = (X: layout.SpawnX, Y: layout.SpawnY);
+        var arrivals = ArrivalPositions(layout);
         static bool Near((int X, int Y) a, (int X, int Y) b, int d) =>
             (long)(a.X - b.X) * (a.X - b.X) + (long)(a.Y - b.Y) * (a.Y - b.Y) < (long)d * d;
+        bool NearArrival((int X, int Y) at, int distance) => arrivals.Any(p => Near(at, p, distance));
 
         var questChestCells = QuestChestPositions(player, layout);
 
@@ -373,7 +374,7 @@ public static class CampaignChests
             foreach (var o in staticSources)
             {
                 if (!Catalog.TryGetValue(o.Type, out var def)) continue;
-                if (InFeatureArea(o.X, o.Y) || Near((o.X, o.Y), arrival, 20) || transitions.Any(t => Near((o.X, o.Y), t, 14))) continue;
+                if (InFeatureArea(o.X, o.Y) || NearArrival((o.X, o.Y), 20) || transitions.Any(t => Near((o.X, o.Y), t, 14))) continue;
                 if (questChestCells.Any(q => Near(q, (o.X, o.Y), 8))) continue;
                 if (result.Any(c => Near((c.X, c.Y), (o.X, o.Y), 3))) continue;
                 result.Add(new PlacedChest(player.Instance.World.TakeObjectId(), result.Count, def.Id, o.X, o.Y, o.Rotation,
@@ -382,7 +383,7 @@ public static class CampaignChests
         }
 
         // 2. Seeded ChestClusters + standalone containers scattered over reachable walkable cells.
-        var reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, arrival);
+        var reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, layout.Anchor);
         if (reach is null) return result;
         int reachableCells = 0;
         var candidates = new List<(int X, int Y)>();
@@ -392,7 +393,7 @@ public static class CampaignChests
                 if (!reach[y * layout.GridW + x]) continue;
                 reachableCells++;
                 if ((x & 7) == 0 && (y & 7) == 0 && layout.WalkableFor(x, y, 2)
-                    && !InFeatureArea(x, y) && !Near((x, y), arrival, 45)
+                    && !InFeatureArea(x, y) && !Near((x, y), layout.Anchor, 45)
                     && !transitions.Any(t => Near((x, y), t, 30))
                     && !doorways.Any(d => Near((x, y), d, DoorwayClearance)))
                     candidates.Add((x, y));
@@ -427,6 +428,8 @@ public static class CampaignChests
         foreach (var c in candidates)
         {
             if (placedGroups >= targetGroups || result.Count - scatteredStart >= maxScattered) break;
+            // Apply landing clearance after the shuffle to preserve the order of unaffected candidates.
+            if (NearArrival(c, 30)) continue;
             if (centres.Any(other => Near(other, c, 24)) || questChestCells.Any(q => Near(q, c, 12))) continue;
             if (!HasPassageClearance(layout, c.X, c.Y, result)) continue;
 
@@ -454,7 +457,7 @@ public static class CampaignChests
                     int x = c.X + dx, y = c.Y + dy;
                     if ((uint)x >= (uint)layout.GridW || (uint)y >= (uint)layout.GridH || !reach[y * layout.GridW + x]) continue;
                     if (!layout.WalkableFor(x, y, 2) || InFeatureArea(x, y)) continue;
-                    if (Near((x, y), arrival, 30) || transitions.Any(t => Near((x, y), t, 20))) continue;
+                    if (NearArrival((x, y), 30) || transitions.Any(t => Near((x, y), t, 20))) continue;
                     if (doorways.Any(d => Near((x, y), d, DoorwayClearance))) continue;
                     if (questChestCells.Any(q => Near(q, (x, y), 8))) continue;
                     if (result.Any(existing => Near((existing.X, existing.Y), (x, y), 3))) continue;
@@ -477,6 +480,22 @@ public static class CampaignChests
         }
 
         return result;
+    }
+
+    // SpawnX/Y belong to the first player. Reserve the layout's possible landings instead, including
+    // disabled exits (Overseer's Tower into The Slave Pens) and the walkable offsets used by AreaLayout.Arrival.
+    static HashSet<(int X, int Y)> ArrivalPositions(AreaLayout layout)
+    {
+        var cells = new HashSet<(int X, int Y)> { layout.Anchor };
+        foreach (var point in layout.Level?.Entrances ?? [])
+        {
+            cells.Add((point.X, point.Y));
+            cells.Add(layout.Near((point.X, point.Y)));
+        }
+        foreach (var (_, t) in layout.AreaTransitions)
+            cells.Add(t.TeleportTo is null ? layout.Near((t.GridX, t.GridY)) : GateArrival(layout, t));
+        if (layout.Waypoint is { } wp) cells.Add(layout.Near((wp.GridX, wp.GridY)));
+        return cells;
     }
 
     const int DoorwayClearance = 12;

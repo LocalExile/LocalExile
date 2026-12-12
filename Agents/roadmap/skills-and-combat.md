@@ -134,6 +134,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     automated coverage; live real-client verification and remaining unmapped projectile/combo families stay open.
   - Player stun: verify substituted thresholds, conditional avoidance and monster stun modifiers live.
   - Verify the missing-Energy-Shield Armour Mastery against incoming physical hits in the supported client.
+  - Check overlapping Garb auras and timed Maim in a live party when one wearer leaves and rejoins.
   - Criticals: other conditional more chance, guaranteed-critical effects, off-hand chance/multiplier publication and
     execution, critical modifiers active while Focused, and curse lifecycles. The off-hand range/timing publication has no critical fields: do not infer
     completion from its other weapon fields.
