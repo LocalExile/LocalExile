@@ -8,7 +8,7 @@ public static partial class Game
         BleedFasterInputs = ["faster"];
     // A later hit can settle a bleed without a player argument. Keep the instance's roster and area, which
     // outlive the attacker changing area, so any wearer in that same area can affect the enemy.
-    sealed record BleedPresence(GameArea Area, AreaFrames Frames, InstanceState? Instance, WeakReference<Player> Origin);
+    sealed record BleedPresence(GameArea Area, InstanceState? Instance, WeakReference<Player> Origin);
     static readonly RuleTable<SpawnedMonster, BleedPresence> BleedAreas = new();
     static bool Has(IReadOnlyDictionary<uint, int> player, uint stat) =>
         stat is var key && player.GetValueOrDefault(key) != 0;
@@ -213,7 +213,7 @@ public static partial class Game
                 player.IgniteRandom, out double perSecond)) return null;
         target.Bleeds.Stacks = settings.Stacks;
         if (target.Hostile && !BleedAreas.TryGetValue(target, out _))
-            BleedAreas.AddOrUpdate(target, new(player.Area, player.Frames, player.Instance, new(player)));
+            BleedAreas.AddOrUpdate(target, new(player.Area, player.Instance, new(player)));
         player.Area.ActiveBleedMonsters.Add(id);
         if (playerOwned)
         {
@@ -323,11 +323,9 @@ public static partial class Game
 
         var at = monster.Walk.Position(now);
         if (presence.Origin.TryGetTarget(out var origin) && WearsBootsHere(origin)) return true;
-        foreach (var player in presence.Frames.Players())
-            if (!ReferenceEquals(player, origin) && WearsBootsHere(player)) return true;
         if (presence.Instance is { } instance)
-            foreach (var player in instance.PlayersExcept(origin?.Id ?? 0))
-                if (WearsBootsHere(player)) return true;
+            foreach (var player in instance.PlayersSnapshot)
+                if (!ReferenceEquals(player, origin) && InstancePresence.IsInGame(player) && WearsBootsHere(player)) return true;
         return false;
 
         bool WearsBootsHere(Player player) =>
