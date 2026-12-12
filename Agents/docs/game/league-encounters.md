@@ -403,6 +403,11 @@ tiers to cart and fort markers. A module reload retains occupied slots and the n
 Members kneel instead of dying. Reward them once at that transition, sharing experience with nearby players.
 Some granted skills are child effects without standalone animations. In 3.29.3d Hillock has LeapSlam
 and no GroundSlam. Aisling's BlastRain spin has 21 mortar contacts and no SpellProjectile clip.
+Tora's flip, snipe and butterfly animations carry 8, 1 and 33 contacts. Rin and Tora use
+their paired geometry spells on impact. Their slowing arrows still use straight flight.
+Janus releases 16 geysers with 666 ms to dodge each one. Following the target at each
+release is inferred. Riker's Arc Bomb has no standalone SpellProjectile clip despite its
+release art specifying SpellProjectileLightning. The separate trap trigger is unknown.
 Riker's smoke bomb hides him at 1413 ms. Thane Jorgin's enrage and return clips switch his
 effect at 661 and 522 ms. His stance3 gait is 653 instead of 435. Alternating on the two skills'
 13-second cooldown, combo bindings and the direction of fixed-distance shots are inferred.
