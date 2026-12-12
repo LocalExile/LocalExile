@@ -384,9 +384,8 @@ public sealed partial class AbyssEncounter
             final.Consort = stats.GetValueOrDefault(Stat.MapFinalAbyssPitSpawnAbyssMiniboss) > 0;
             final.Spire = stats.GetValueOrDefault(Stat.MapAbyssLeadsToStygianSpire) > 0;
             if (final.Plan.Chest is not null && AbyssTables.HasScarabChest
-                && stats.GetValueOrDefault(Stat.AbyssEnableBonusChests) > 0
                 && stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0
-                && RandomRolls.Chance(AbyssTables.ScarabChestChancePct, 100, rng))
+                && RollSkitterlock(stats, rng))
                 final.Plan = final.Plan with { Chest = AbyssTables.ScarabChest };
         }
         Save(player);
@@ -646,7 +645,7 @@ public sealed partial class AbyssEncounter
 
     static QuestObjectTypes.Info? ChestInfo(State state) =>
         QuestObjectTypes.Find(state.Plan.Chest ?? AbyssTables.RewardChest)
-        ?? QuestObjectTypes.Find(state.Plan.Chest == AbyssTables.ScarabChest
+        ?? QuestObjectTypes.Find(AbyssTables.IsScarabChest(state.Plan.Chest)
             ? AbyssTables.ScarabChestParentType : AbyssTables.ChestParentType);
 
     /// <summary>The index of a component in an object type's list (the update messages name it), or the fallback.</summary>
@@ -1048,6 +1047,11 @@ public sealed partial class AbyssEncounter
         }
     }
 
+    static bool RollSkitterlock(IReadOnlyDictionary<uint, int> stats, Random rng) =>
+        stats.GetValueOrDefault(Stat.AbyssEnableBonusChests) > 0
+        && stats.GetValueOrDefault(Stat.MapDisableScarabDrops) <= 0
+        && RandomRolls.Chance(AbyssTables.ScarabChestChancePct, 100, rng);
+
     static void PlanPitReward(State state, IReadOnlyDictionary<uint, int> stats)
     {
         if (state.Final || state.Plan.Chest is null) return;
@@ -1055,14 +1059,22 @@ public sealed partial class AbyssEncounter
         // to have Rewards". These agree for 2/3 empty pits. Keep this draw separate from placement,
         // the Depths and scarab rolls, and persist the resulting chest in the instance's plan.
         long chance = Math.Clamp(100L - 2L * stats.GetValueOrDefault(Stat.MapAbyssNoRewardChancePlusPct), 0, 300);
-        bool trove = AbyssTables.HasLesserChest && stats.GetValueOrDefault(Stat.MapAbyssesCanSpawnCrystals) <= 0
-            && new Random(state.Seed ^ 0x54726f76).Next(300) < chance;
-        state.Plan = state.Plan with { Chest = trove ? AbyssTables.LesserChestFor(state.Plan.Family) : null };
+        var rng = new Random(state.Seed ^ 0x54726f76);
+        string? chest = null;
+        if (AbyssTables.HasLesserChest && stats.GetValueOrDefault(Stat.MapAbyssesCanSpawnCrystals) <= 0
+            && rng.Next(300) < chance)
+        {
+            // Skittering Darkness replaces a trove. It cannot create rewards on empty pits.
+            chest = AbyssTables.HasLesserScarabChest && RollSkitterlock(stats, rng)
+                ? AbyssTables.LesserScarabChest : AbyssTables.LesserChestFor(state.Plan.Family);
+        }
+        state.Plan = state.Plan with { Chest = chest };
     }
 
     // Older plans have a greater chest on every pit, but only their final pit rewarded one.
     static bool HasTrove(State state) => state.Plan.Chest is not null
-        && (state.Final || state.Plan.Chest == AbyssTables.LesserChestFor(state.Plan.Family));
+        && (state.Final || state.Plan.Chest == AbyssTables.LesserScarabChest
+            || state.Plan.Chest == AbyssTables.LesserChestFor(state.Plan.Family));
 
     static async Task Success(Player player, State state)
     {
@@ -1187,9 +1199,13 @@ public sealed partial class AbyssEncounter
         var mods = MapModsOf(player);
         double areaQty = mods?.QuantityFactor ?? 1.0;
         double leagueQty = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
-        bool scarabs = state.Plan.Chest == AbyssTables.ScarabChest;
-        int quantity = scarabs ? AbyssTables.ScarabChestQuantityPct
-            : state.Final ? AbyssTables.ChestQuantityPct : AbyssTables.LesserChestQuantityPct;
+        bool scarabs = AbyssTables.IsScarabChest(state.Plan.Chest);
+        int quantity = state.Plan.Chest switch
+        {
+            AbyssTables.ScarabChest => AbyssTables.ScarabChestQuantityPct,
+            AbyssTables.LesserScarabChest => AbyssTables.LesserScarabChestQuantityPct,
+            _ => state.Final ? AbyssTables.ChestQuantityPct : AbyssTables.LesserChestQuantityPct,
+        };
         int count = Math.Max(1, (int)Math.Round((100 + quantity) / 100.0 * areaQty * leagueQty));
         var drops = scarabs ? ScarabChestDrops(player, state, count) : TroveDrops(player, state, count, mods?.Rarity ?? 0);
         var layout = player.Layout;
