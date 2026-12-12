@@ -536,8 +536,15 @@ public static partial class Game
                     if (ground.ChillStats is { } chill && chillLeft > 0)
                     {
                         uint owner = ground.Source.Player.Id;
+                        int ChillStat(uint key)
+                        {
+                            int value = PanelStats.Of(key, chill.GetValueOrDefault);
+                            return linked is null && key == Stat.VirtualChillEffectPlusPct
+                                ? ActorScale.Saturate((long)value + chill.GetValueOrDefault(Stat.ChilledGroundEffectPlusPct))
+                                : value;
+                        }
                         var applied = monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, ground.ChillSource, chillLeft, at,
-                            key => PanelStats.Of(key, chill.GetValueOrDefault), key => monster.Effects[key],
+                            ChillStat, key => monster.Effects[key],
                             linked is null && chill.GetValueOrDefault(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var magnitude
                                 ? magnitude : null,
                             coldTakenFromChill: linked is null && ChillingAreaIncreasesColdTaken(chill), owner: owner);
