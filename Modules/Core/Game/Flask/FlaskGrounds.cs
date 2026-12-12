@@ -17,10 +17,11 @@ public static partial class Game
     static void DesecrateOnBlockLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
     {
         int chance = stats.GetValueOrDefault(Stat.DesecrateOnBlockPctChanceToCreate);
+        if (chance <= 0 || player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.RageRetired || !CurrentGameWork) return;
         int radius = stats.GetValueOrDefault(Stat.DesecrateOnBlockBaseRadius);
         int durationMs = stats.GetValueOrDefault(Stat.DesecrateOnBlockDurationMs);
         int damagePerMinute = stats.GetValueOrDefault(Stat.DesecrateOnBlockBaseChaosDamageToDealPerMinute);
-        if (player.PlayerLife == 0 || chance <= 0 || radius <= 0 || durationMs <= 0 || damagePerMinute <= 0
+        if (radius <= 0 || durationMs <= 0 || damagePerMinute <= 0
             || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
         var at = player.Walk.Position(now);
         ProjectilesFor(player).PlaceDamageGround(new(at.X, at.Y), radius, durationMs / 1000d, DamageType.Chaos,
