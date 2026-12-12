@@ -44,7 +44,7 @@ public sealed class BetrayalModule : IModule
         GameEvents.EnterMessages.Add(id, encounter.EnterMessages);
         GameEvents.PlayerEntered.Add(id, encounter.Entered);
         GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.CancelOffer(player));
-        GameEvents.PlayerDied.Add(id, (player, _) => encounter.CancelOffer(player));
+        GameEvents.PlayerDied.Add(id, (player, _) => encounter.Died(player));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
         GameEvents.PlayerEntered.Add(id, Safehouses.EnterField);
         GameEvents.ObjectUse.Add(id, Safehouses.UseField);

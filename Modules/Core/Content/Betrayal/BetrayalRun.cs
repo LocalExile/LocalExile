@@ -90,6 +90,17 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
         }
     }
 
+    // A failed field encounter skips choices and their rewards. Use the normal
+    // departure cleanup for every member, including any that already knelt.
+    internal void Retreat()
+    {
+        lock (gate)
+        {
+            if (stage != Stage.Done) stage = Stage.Chosen;
+            timers.Clear();
+        }
+    }
+
     /// <summary>Puts <paramref name="what"/> <paramref name="frames"/> frames from now.</summary>
     public void After(int frames, Due what)
     {

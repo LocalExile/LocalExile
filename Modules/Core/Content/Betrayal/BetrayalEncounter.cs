@@ -304,6 +304,11 @@ public sealed partial class BetrayalEncounter
             && l.Run.Current is BetrayalRun.Stage.Fight or BetrayalRun.Stage.Defeated))
             await Investigation.Mark(player, Investigation.SeenJanus);
         Investigation.RegisterJun(player);
+        if (player.Instance.ContentState.ContainsKey(FailedKey))
+        {
+            await FailureFlags(player, all[0].Run.Plan.Job, owner);
+            return;
+        }
         bool complete = MissionComplete(all);
         bool ready = all.All(l => l.Run.Current >= BetrayalRun.Stage.Defeated) && all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated);
         var flags = new Dictionary<string, bool>
@@ -369,7 +374,14 @@ public sealed partial class BetrayalEncounter
     public async Task Advance(Player player, double seconds)
     {
         if (!IsMonsterRunner(player) || !Current(player)) return;
-        foreach (var live in AllOf(player)) await AdvanceOne(player, live, seconds);
+        var all = AllOf(player);
+        if (all.Length == 0) return;
+        if (player.Instance.ContentState.ContainsKey(FailedKey))
+        {
+            await Retreat(player, all);
+            return;
+        }
+        foreach (var live in all) await AdvanceOne(player, live, seconds);
     }
 
     async Task AdvanceOne(Player player, Live live, double seconds)
@@ -712,6 +724,7 @@ public sealed partial class BetrayalEncounter
                 break;
             case BetrayalRun.Due.RemovePortal:
                 await SendWorldRemoval(player, run.Portal, $"0x02bd entrance portal 0x{run.Portal:x}");
+                run.Portal = 0;
                 break;
             case BetrayalRun.Due.RemoveSpawners:
                 foreach (uint id in run.Spawners) await SendWorldRemoval(player, id, $"0x02bd assassination portal 0x{id:x}");
@@ -796,7 +809,7 @@ public sealed partial class BetrayalEncounter
                 || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), at, reach)
                 || !cache && run.Current != BetrayalRun.Stage.Defeated) return true;
             var all = AllOf(player);
-            if (Owner(player) != player || !all.Contains(live) || all.Any(l => l.Run.Current < BetrayalRun.Stage.Defeated)) return true;
+            if (Owner(player) != player || !all.Contains(live) || player.Instance.ContentState.ContainsKey(FailedKey) || all.Any(l => l.Run.Current < BetrayalRun.Stage.Defeated)) return true;
             if (cache)
             {
                 if (GameEvents.AllowsLoot(player)) await Safehouses.OpenChest(player, run);
