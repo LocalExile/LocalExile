@@ -87,15 +87,18 @@ Part of [Status](../Status.md); what to build next in this area is in
   Current native tooltip comparison is pending ([13 §2c](../docs/protocol/13-items.md)).
 - Harvest quality enchantments grant their per-quality effect (attack speed, critical strike chance, range, elemental
   damage, accuracy, Area of Effect, attributes, life, mana, resistances; live check pending).
-- Optional backpack mods can enable the native 20 slots; pickup stacks span both carried grids and quest rewards can enter the enabled backpack. Stored items remain removable after disabling the mod.
+- Optional backpack mods can enable the native 20 slots; pickup stacks span both carried grids and quest rewards
+  can enter the enabled backpack. Stored items remain removable after disabling the mod.
 
-- Character-build imports validate native items, trees, tattoo targets and limits, preserving secondary ascendancy and module-owned progress. Runtime golem sessions are cleared.
+- Character-build imports validate native items, trees, tattoo targets and limits, preserving secondary ascendancy
+  and module-owned progress. Runtime golem sessions are cleared.
   Docs: [modding](../docs/dev/modding.md).
 - On-kill explosions (Hinekora, Death's Fury's with its fiery corpse blast and sound) and Eater of Worlds attribute
   damage reduction.
   Docs: [13](../docs/protocol/13-items.md), "Kill explosions and attribute damage reduction".
 - Conditional item operators and qualified source lifetimes (#504). Docs: [13](../docs/protocol/13-items.md).
-  Doon Cuebiyari grants armour in the off hand. Wings of Entropy uses the axe's fire damage for main-hand attacks and chaos damage for off-hand attacks.
+  Doon Cuebiyari grants armour in the off hand. Wings of Entropy uses the axe's fire damage for main-hand attacks
+  and chaos damage for off-hand attacks.
 - Influenced item mods (Shaper, Elder, conquerors) apply, curses on hit and ground immunities included.
   Item-local Assassin's Mark levels enter the wearer's accepted-hit trigger path.
   Not checked live: ground immunities, bleeding removal on warcry, Assassin's Mark after this change.
@@ -127,7 +130,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   degeneration), The Sundered Will's chaos aura effect (Blasphemy hexes too) and hexes' no reservation as an aura
   (Impresence), Whispers of Infinity (Mana and Life costs paid as Energy Shield; per-minute costs still Mana), Pearl of
   Tsoatha's rolled slot supports (Helmet, Gloves, Boots, Passive Tree skills); most uniques' own mechanics are missing.
-  Bino's spreads the strongest poison and regenerates nearby players and allied monsters; fresh client checks are pending.
+  Bino's spreads the strongest poison and regenerates nearby players and allied monsters. Client checks are pending.
   Every client unique has a definition (from Path of Building, or the PoE wiki for those it lacks) but the maps,
   Impossible Escape, watchstones and the six unique Heist contracts. Docs: [13](../docs/protocol/13-items.md) §2e, §8a.
 - Ruthless items, flasks, drops and vendors. Docs: [league modes](../docs/game/league-modes.md).
@@ -258,9 +261,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Instilling Orb.** Docs: [13](../docs/protocol/13-items.md), "Enkindling Orb and Instilling Orb",
   [evidence](../docs/re/instilling-coe.md).
 - **Currency results look right in the client** for every implemented currency's main use (fresh client check pending
-  for the expanded 3.29 Vaal Orb targets). Currency cannot be used out of a public stash tab; currency other than quality and flask enchants is
-  refused on a worn item ("Item is currently equipped."), and on mirrored (except Scroll of Wisdom) or corrupted
-  targets with the client's reason ("Item is mirrored.", "Target is corrupted.").
+  for the expanded 3.29 Vaal Orb targets). Currency cannot be used out of a public stash tab. Currency other than
+  quality and flask enchants is refused on a worn item ("Item is currently equipped."), and on mirrored (except Scroll
+  of Wisdom) or corrupted targets with the client's reason ("Item is mirrored.", "Target is corrupted.").
 - **Glassblower's Bauble** (live 2026-12-10: as Armourer's Scrap, tinctures, flasks above 20% refused).
   Docs: [13](../docs/protocol/13-items.md), "Glassblower's Bauble".
 - **Catalysts and Tainted Catalyst** (live 2026-12-10: item-level gain, 1% on uniques, cap, type switch, relog):
