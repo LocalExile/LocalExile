@@ -18,6 +18,8 @@ public static class BetrayalTables
     public sealed record Member(int Row, string Id, Job Job, ushort Variety)
     {
         public int Rank { get; init; }
+        public int? WeaponClass { get; init; }
+        public string? RewardRoom { get; init; }
         public bool OnInitialBoard { get; init; }
         public int[] Upgrades { get; init; } = [];
     }
@@ -27,7 +29,7 @@ public static class BetrayalTables
 
     sealed record DialogueEntry(int? Job, int? PartnerRow, ushort NpcRow, ushort AudioRow);
 
-    internal sealed record Upgrade(int Row, int Slot, int[] Mods);
+    internal sealed record Upgrade(int Row, int Slot, int[] Mods, int? WeaponClass);
     internal static Upgrade[] Upgrades { get; private set; } = [];
     static int leagueRow = -1;
     static byte? assassinationRules;
@@ -67,15 +69,20 @@ public static class BetrayalTables
                 (ushort)r.Int("MonsterVarietiesKey"))
                 {
                     Rank = r.IntOrNull("BetrayalRanksKey") ?? 0,
+                    WeaponClass = r.IntOrNull("ItemClasses"),
+                    RewardRoom = r.TextOrNull("Safehouse_ARMFile"),
                     OnInitialBoard = r.IntOrNull("BetrayalJobsKey") is >= 0 and <= 4,
                 })];
         members = [.. targets.Where(m => m.Job is >= Job.Fortification and <= Job.Research)];
         candidates = [.. targets.Where(m => m.OnInitialBoard)];
-        // Restrict the initial equipment pool to stat effects supported by the normal monster modifier pipeline.
+        // A skill-only mod, or one missing its main stat in the monster pipeline, would be a cosmetic upgrade.
+        // The client stores a target's weapon class separately from its equipment slots.
+        var mods = ClientTables.TableOrEmpty("Mods");
         Upgrades = [.. ClientTables.TableOrEmpty("BetrayalUpgrades")
-            .Where(r => r.Text("Id") is "Boots1" or "Boots2" or "Boots4" or "Boots5" or "HelmetAttachment1"
-                or "HelmetAttachment4" or "HelmetAttachment7" or "BackAttachment1" or "BackAttachment4" or "BackAttachment5")
-            .Select(r => new Upgrade(r.Index, r.Int("BetrayalUpgradeSlotsKey"), r.Ints("ModsKey").ToArray()))];
+            .Where(r => r.Index is > 0 and <= byte.MaxValue && r.IntOrNull("BetrayalUpgradeSlotsKey") is >= 0 and < 5)
+            .Select(r => new Upgrade(r.Index, r.Int("BetrayalUpgradeSlotsKey"), r.Ints("ModsKey"), r.IntOrNull("ItemClassesKey")))
+            .Where(u => u.Mods.Length > 0 && u.Mods.All(row => mods.Row(row)?.IntOrNull("StatsKey1") is int primary
+                && MonsterModCatalog.Modelled.Contains((uint)primary + 1)))];
         lifeScaling = ClientTables.TableOrEmpty("BetrayalTargetLifeScalingPerLevel")
             .Where(row => row.IntOrNull("Level") is > 0)
             .ToDictionary(row => row.Int("Level"), row => row.Int("MoreLife"));

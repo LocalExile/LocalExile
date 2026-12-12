@@ -90,7 +90,9 @@ internal sealed class BetrayalBoard
     {
         if (!Roster.TryGetValue(row, out var member)) return false;
         var equipped = member.Equipment.ToList();
-        foreach (var group in Upgrades.GroupBy(u => u.Slot).OrderBy(_ => rng.Next()))
+        int? weapon = Targets.FirstOrDefault(m => m.Row == row)?.WeaponClass;
+        foreach (var group in Upgrades.Where(u => u.WeaponClass == null || u.WeaponClass == weapon)
+                     .GroupBy(u => u.Slot).OrderBy(_ => rng.Next()))
         {
             if (count <= 0) break;
             if (group.Any(u => equipped.Contains(u.Row))) continue;
@@ -215,6 +217,7 @@ internal sealed class BetrayalBoard
                 break;
             default: return false;
         }
+        if (Roster[row].Rank > target.Rank) Equip(row, Roster[row].Rank - target.Rank, rng);
         if (choice != Choice.Interrogate)
             AddIntel(offer.Job, stat(Stat.MapBetrayalNonInterrogateOptionsGrantXIntelligence));
         ElectLeaders();
