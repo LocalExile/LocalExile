@@ -2579,6 +2579,11 @@ public static partial class Game
             return false;
         }
         ushort? actionType = a.Effect is int activeEff ? SkillsFor(player).ActionHash(activeEff) : null;
+        if (m.Variety?.Row == TempleQueen.Row && a.Effect is 3387 or 3389 or 3392 or 3395 or 3398)
+        {
+            await TempleQueen.Cast(player, id, m, a, action, seq, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
         if (actionType == ChargedBlastAction && a.Effect is int chargedEffect
             && a.Summon is null && a.Trap is null && a.AreaRadius > 0)
         {
