@@ -1189,11 +1189,12 @@ public static partial class Game
         ItemModStats.Worn WithGems(ItemModStats.Worn item)
         {
             if (ignoreAttributes) item = item with { Strength = 0, Dexterity = 0, Intelligence = 0 };
-            bool ignoreGemAttributes = ignoreAttributes || SocketedGemAttributeRequirementsIgnored(catalog, item.Item);
+
             foreach (var socket in item.Item.Sockets)
                 if (socket is { Colour: SocketColour.Abyss, Gem: { } jewel } && catalog.ByHash(jewel.TypeHash) is { Class: "AbyssJewel" } eye)
                     item = item with { Level = Math.Max(item.Level, SentLevelRequirement(jewel, eye.DropLevel, catalog.Mods)) };
-                else if (socket.Gem is { } gem && SocketedGemRequirements(player, gem, requirementsPct, ignoreGemAttributes) is var g)
+                else if (socket.Gem is { } gem && SocketedGemRequirements(player, gem, requirementsPct,
+                    ignoreAttributes || SocketedGemAttributeRequirementsIgnored(catalog, item.Item, socket.Colour)) is var g)
                     item = item with { Level = Math.Max(item.Level, g.Level), Strength = Math.Max(item.Strength, g.Str),
                         Dexterity = Math.Max(item.Dexterity, g.Dex), Intelligence = Math.Max(item.Intelligence, g.Int) };
             return item;
@@ -1355,6 +1356,7 @@ public static partial class Game
         flagReads.MarkRead("_while_you_have_avatar_of_fire");
         flagReads.MarkRead("_while_affected_by_elusive");
         flagReads.MarkRead("source_onslaught");
+        flagReads.MarkRead("_if_changed_stance_recently");
         flagReads.MarkRead("_while_no_life_is_reserved");
         flagReads.MarkRead("_while_no_mana_reserved");
         flagReads.MarkRead("_if_left_ring_is_magic_item");
@@ -1418,6 +1420,10 @@ public static partial class Game
                     markLevel = Math.Max(markLevel, ItemModStats.LocalValue(equipped.Item, catalog.Mods, itemMark));
             if (markLevel > 0) sources[itemMark] = markLevel;
         }
+        // The conditional modifier folds into the wearer's regeneration. Retain the item roll for nearby allies.
+        const uint matua = Stat.YouAndNearbyAlliesLifeRegenerationRatePerMinutePctIfHaveBlockedRecently;
+        if (WornItemSum(player, itemBonuses).GetValueOrDefault(matua) is > 0 and var sharedRegen)
+            sources[matua] = sharedRegen;
         ApplyMinionSocketConversions(active, catalog, sources);
         // Clamp only this outgoing integer view; the authoritative attribute inputs remain wide beside it.
         foreach (var (name, value) in rawAttributes)
@@ -1450,6 +1456,18 @@ public static partial class Game
         }
         ApplyItemLocalRows(equipment, inactive, active, catalog.Mods, sources, LeagueFor(player));
         ItemStatAliases.Apply(sources, LeagueFor(player));
+        int foulbornLightning = sources.GetValueOrDefault(Stat.LightningSkillGemLevelPlusIfAtLeast4FoulbornUniquesEquipped);
+        int foulbornCold = sources.GetValueOrDefault(Stat.ColdSkillGemLevelPlusIfAtLeast4FoulbornUniquesEquipped);
+        if ((foulbornLightning != 0 || foulbornCold != 0)
+            && equippedActive.Count(item => item.Foulborn && item.Rarity == ItemRarity.Unique) >= 4)
+        {
+            if (foulbornLightning != 0)
+                sources[Stat.LightningSkillGemLevelPlus] = ActorScale.Saturate(
+                    (long)sources.GetValueOrDefault(Stat.LightningSkillGemLevelPlus) + foulbornLightning);
+            if (foulbornCold != 0)
+                sources[Stat.ColdSkillGemLevelPlus] = ActorScale.Saturate(
+                    (long)sources.GetValueOrDefault(Stat.ColdSkillGemLevelPlus) + foulbornCold);
+        }
         int esh = sources.GetValueOrDefault(Stat.HitsIgnoreEnemyLightningResistanceIfAllEquippedRingsAreSynaptic);
         int tul = sources.GetValueOrDefault(Stat.HitsIgnoreEnemyColdResistanceIfAllEquippedRingsAreCryonic);
         if (esh != 0 || tul != 0)
@@ -2110,6 +2128,8 @@ public static partial class Game
         var slots = EquippedArmourDefences(player, EquipmentInput).ToArray();
         var shieldDefence = slots.FirstOrDefault(d => d.Row == PlayerInventories.Offhand1).Defence;
         decimal extraShieldArmour = EquipmentInput(Stat.ArmourFromShieldDoubled) == 0 ? 0 : shieldDefence.Armour;
+        decimal armourFromShieldEvasion = Math.Truncate(shieldDefence.Evasion / 5)
+            * EquipmentInput(Stat.PhysicalDamageReductionRatingPer5EvasionOnShield);
         var bodyDefence = slots.FirstOrDefault(d => d.Row == PlayerInventories.BodyArmour).Defence;
         var helmet = slots.FirstOrDefault(d => d.Row == PlayerInventories.Helmet).Defence;
         var gloves = slots.FirstOrDefault(d => d.Row == PlayerInventories.Gloves).Defence;
@@ -2147,7 +2167,7 @@ public static partial class Game
             shieldDefence.Armour, shieldDefence.EnergyShield, EquipmentInput);
         bonus = bonus with
         {
-            Armour = bonus.Armour + gear.Armour + extraShieldArmour,
+            Armour = bonus.Armour + gear.Armour + extraShieldArmour + armourFromShieldEvasion,
             Evasion = bonus.Evasion + gear.Evasion
                 + helmet.EnergyShield * EquipmentInput(Stat.EvasionRatingPlusPer1HelmetEnergyShield)
                 + shieldEvasionBonus,
@@ -2985,6 +3005,7 @@ public static partial class Game
             ManaReservationEfficiencyPct: manaReservation, LifeReservationEfficiencyPct: lifeReservation,
             AuraEffectPct: auraEffect, AuraAreaPct: auraArea)
         {
+            IronFortressStrengthBonus = Get(Stat.StrengthDamageBonusGrantsMeleePhysicalDamagePlus3PctPer10StrengthInstead) != 0,
             ConvertSuppressionToSpellDodge = Get(Stat.KeystoneAcrobatics) != 0,
             BaseSpellDodgeChance = Get(Stat.ChanceToDodgeSpellsPct),
             NoEnergyShield = Get(Stat.KeystoneMiracleOfThaumaturgy) != 0 || Get(Stat.KeystoneVoranasAdaption) != 0
