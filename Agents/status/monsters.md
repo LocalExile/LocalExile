@@ -207,6 +207,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
   Minion attacks always hit, use ailment thresholds, keep +30% crit DoT multi, and carry across combat areas.

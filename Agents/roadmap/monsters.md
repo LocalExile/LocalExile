@@ -43,6 +43,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   (each needs its deserializer, schema.md; NPC, InteractionAction and Timer are written), tile spawner bosses
   (Marceus), and wiring campaign Bestiary, Blight, Delirium and Vaal Side Area encounters once their league
   modules are implemented.
+  Live check pending for a wounded monster hitting a player with and without Life leech immunity and on block.
   Compare Hector Titucius's warning circles with the damage areas in a rendered Bath House fight.
   Compare direct spell cast distances for unique monsters and stationary totems with official encounters.
   Mercenaries have build armour and voice cues. Calibrate voice timing, walk-off distance and the distance
