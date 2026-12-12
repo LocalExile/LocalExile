@@ -12,6 +12,8 @@ public sealed partial class DelveModule
     // Dedicated IDs make a module reload replace its own presentation rather than leave duplicate deposits/Nikos.
     const uint MineralFirstId = 0x0d100000, WildNikoId = MineralFirstId + 3;
     const int SulphiteGuardsPerDeposit = 8;
+    const string Hatchling = "Metadata/Monsters/Spiders/DelveSpiderPacks";
+    const string Skitterling = "Metadata/Monsters/Spiders/DelveSpiderPacksMedium";
     sealed record Deposit(uint Id, int Index, int X, int Y, string Type);
     sealed record NikoPlacement(int Index, int X, int Y);
     static string GuardRewardKey(uint id) => $"delve.sulphite.guard.{id}";
@@ -54,15 +56,7 @@ public sealed partial class DelveModule
         });
         GameEvents.AreaGenerated.Add(module.Manifest.Id, player => EnsureSulphite(module, PlayerOf(player)));
         GameEvents.PlayerEntered.Add(module.Manifest.Id, player => EnsureSulphite(module, PlayerOf(player)));
-        GameEvents.Kill.Add(module.Manifest.Id, kill =>
-        {
-            if (kill.Player.Instance is { } instance
-                && kill.Player.Area.Monsters.TryGetValue(kill.Monster.ObjectId, out var guard)
-                && ReferenceEquals(guard, kill.Monster)
-                && instance.ContentState.TryRemove(GuardRewardKey(kill.Monster.ObjectId), out var saved)
-                && int.TryParse(saved, CultureInfo.InvariantCulture, out int reward))
-                kill.Later(() => GrantBonusSulphite(kill.Player, reward, "Guarded Hoards"));
-        });
+        GameEvents.Kill.Add(module.Manifest.Id, RewardSulphiteGuard);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { _playerSulphite.Remove(player); return Task.CompletedTask; });
         GameEvents.PlayerDied.Add(module.Manifest.Id, async (player, _) =>
         {
@@ -489,13 +483,37 @@ public sealed partial class DelveModule
         return true;
     }
 
+    static void RewardSulphiteGuard(KillContext kill)
+    {
+        if (kill.VarietyId is not (Hatchling or Skitterling) || kill.Player.Instance is not { } instance
+            || !ReferenceEquals(kill.Player.Area.Monsters.GetValueOrDefault(kill.Monster.ObjectId), kill.Monster)) return;
+
+        string key = GuardRewardKey(kill.Monster.ObjectId);
+        if (!instance.ContentState.TryRemove(key, out var saved)
+            || !int.TryParse(saved, CultureInfo.InvariantCulture, out int reward) || reward <= 0) return;
+
+        // A transfer can discard projectile and minion output queues. Only the notification may wait.
+        ushort before, after;
+        try { (before, after) = CreditBonusSulphite(kill.Player, reward); }
+        catch
+        {
+            instance.ContentState.TryAdd(key, saved);
+            throw;
+        }
+        if (after <= before) return;
+        var packet = InstanceDelve.SulphiteChanged(before, after);
+        string log = $"Guarded Hoards: {before} -> {after}";
+        if (kill.CommittedOutput is { } output) output.Add((packet, log));
+        else kill.Later(() => PlayerOf(kill.Player).Send(packet, log));
+    }
+
     static async Task SulphiteGuards(Player player, SulphiteEncounter encounter, Deposit deposit, bool guardedHoards)
     {
         int amount = guardedHoards ? MapSulphite.GuardYield(encounter.AreaLevel, SulphiteGuardsPerDeposit) : 0;
         string reward = amount.ToString(CultureInfo.InvariantCulture);
         var instance = player.Instance;
         // Authored mine inhabitants, not ordinary packs from the surrounding map.
-        string[] varieties = ["Metadata/Monsters/Spiders/DelveSpiderPacks", "Metadata/Monsters/Spiders/DelveSpiderPacksMedium"];
+        string[] varieties = [Hatchling, Skitterling];
         for (int i = 0; i < SulphiteGuardsPerDeposit && !player.Closed && !player.LeavingArea; i++)
             if (Monsters.Find(varieties[(i + deposit.Index) % varieties.Length]) is { Supported: true } variety)
             {
