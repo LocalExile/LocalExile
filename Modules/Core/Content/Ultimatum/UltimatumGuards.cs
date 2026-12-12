@@ -43,7 +43,7 @@ public sealed partial class UltimatumModule
             "UltimatumGuardProjectileImpact" or "UltimatumGuardProjectileImpactRuin");
         if (impact is null) return kit;
 
-        var geometry = GuardGeometry(catalog, impact.Effect);
+        var geometry = AttackGeometry(catalog, impact.Effect);
         var art = geometry.Ints("Animation") is [int row] ? ClientTables.Table("MiscAnimated")[row].TextOrNull("AOFile") : null;
         var stats = GolemData.Skill(catalog, impact.Effect, level).Stats;
         double radius = SkillArea.Radius(geometry.Int("__col6"), stats.GetValueOrDefault, spell: false) * mods.AreaScaleFactor;
@@ -63,7 +63,7 @@ public sealed partial class UltimatumModule
         return result;
     }
 
-    static ClientRow GuardGeometry(SkillCatalog catalog, int effect) =>
+    static ClientRow AttackGeometry(SkillCatalog catalog, int effect) =>
         ClientTables.Table("GeometryAttack").By("Id")[catalog.BehaviourVariation(effect)].Single();
 
     const string Goliath = "Metadata/Monsters/LeagueUltimatum/Guard/GuardGoliathRuin";
@@ -80,7 +80,7 @@ public sealed partial class UltimatumModule
         if (cast < 0 || cone < 0 || kit.Any(s => s.Effect == cast)) return kit;
 
         var stats = GolemData.Skill(catalog, cone, level).Stats;
-        double reach = SkillArea.Radius(GuardGeometry(catalog, cone).Int("__col6"), stats.GetValueOrDefault,
+        double reach = SkillArea.Radius(AttackGeometry(catalog, cone).Int("__col6"), stats.GetValueOrDefault,
             spell: true) * mods.AreaScaleFactor;
         var raw = BossKits.AttackFor(p, guard, level, cone, MonsterCombos.ChildSkillIdBase);
         var hit = raw with
@@ -120,7 +120,7 @@ public sealed partial class UltimatumModule
         if (!await SendMonsterAction(p, id, m, action, () => InstanceProtocol.InstantAction(id, hit.SkillId,
             aim.X, aim.Y, targetObjectId: p.Id, sequence: sequence, triggered: true), "Ultimatum tendrils")) return;
         var origin = m.Walk.Position(AreaTime(p));
-        double halfAngle = GuardGeometry(SkillsFor(p), step.ChildEffect).Int("__col23") * Math.PI / 360;
+        double halfAngle = AttackGeometry(SkillsFor(p), step.ChildEffect).Int("__col23") * Math.PI / 360;
         double threshold = Distance(origin, aim) * Math.Cos(halfAngle);
         bool Inside((int X, int Y) at)
         {
