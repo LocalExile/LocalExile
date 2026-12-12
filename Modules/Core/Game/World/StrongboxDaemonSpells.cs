@@ -8,7 +8,7 @@ using static Program;
 /// box and sends its skill's action, so the client plays the skill (as the shrine daemons do); the server applies what the
 /// skill's stats give, at the skill's level for the area level:
 /// <list type="bullet">
-/// <item>ChestIceNova, ChestExplode (Unstable): one area hit around the box after the cast; Ice Nova leaves chilling ground.</item>
+/// <item>ChestIceNova, ChestExplode (Unstable): one area hit around the box after the cast; Ice Nova leaves no ground.</item>
 /// <item>ChestFirestorm, ChestLightningStorm: an impact every <c>fire_storm_fireball_delay_ms</c> for the skill's duration,
 /// at random spots in its storm area, then burning or shocking ground at each for its ground duration.</item>
 /// <item>ChestCausticCloud: a hit, then caustic ground (<c>base_chaos_damage_to_deal_per_minute</c>) for its duration.</item>
@@ -28,6 +28,12 @@ public static partial class MapStrongboxes
 
     /// <summary>The radius (cells) of a daemon whose skill gives none: OUR choice, the reach of an Ice Nova (26).</summary>
     const int DefaultRadius = 26;
+
+    // ChestExplode has no base radius stat. SuicideExplosion::execute starts at 15 cells
+    // (3.29.3d, 0x141a462cc, also used in MonsterKits), doubled by this skill's +100% final.
+    static int DaemonBaseRadius(int effect, int own) =>
+        own > 0 ? own : SkillCatalog.ActionTypeId(effect) == "SuicideExplosion" ? 15 : DefaultRadius;
+
     /// <summary>Base duration of Arctic strongbox freeze (ChestFreeze has no duration stat in client.db; PoE's max base freeze is 3 s).</summary>
     const double ChestFreezeSeconds = 3;
 
@@ -195,12 +201,23 @@ public static partial class MapStrongboxes
         bool storm = skill is "ChestFirestorm" or "ChestLightningStorm";
         var instance = player.Instance;
         var frames = player.Frames;
+        // A standalone reward trap has no tracked strongbox to retire its cast. Keep its
+        // area and body for cleanup even if the opener travels or the Game module stops.
+        var world = box.Index < 0 ? player.Area : null;
+        var stopping = world is null ? default : CombatLifetime?.Stopping ?? default;
+        uint shown = 0;
+        SpawnedMonster? body = null;
         bool InOriginalInstance(Player member) => !member.Closed && !member.LeavingArea
             && ReferenceEquals(member.Instance, instance);
-        Player? Runner() => InOriginalInstance(player) ? player
-            : storm || box.Index < 0 ? frames.Players().FirstOrDefault(p => InOriginalInstance(p) && p.Connection.PlayerSent) : null;
-        Task Delay(Player current, double seconds) => box.Index < 0
-            ? AreaDelay(current, seconds) : Task.Delay(TimeSpan.FromSeconds(seconds));
+        Player? Runner()
+        {
+            if (world is not null)
+                return stopping.IsCancellationRequested ? null : Survivor(instance, player);
+            return InOriginalInstance(player) ? player
+                : storm ? frames.Players().FirstOrDefault(p => InOriginalInstance(p) && p.Connection.PlayerSent) : null;
+        }
+        Task Delay(Player current, double seconds) => world is not null
+            ? AreaDelay(current, seconds, stopping) : Task.Delay(TimeSpan.FromSeconds(seconds));
         try
         {
             var catalog = SkillsFor(player);
@@ -215,11 +232,12 @@ public static partial class MapStrongboxes
             int Get(string name) => Stats.Key(name) is uint key ? stats.GetValueOrDefault(key) : 0;
             double cast = Math.Max(0.1, catalog.CastMs(row) / 1000.0);
             double seconds = Get("base_skill_effect_duration") / 1000.0;
-            int radius = Get("active_skill_base_area_of_effect_radius") is int r and > 0 ? r : DefaultRadius;
+            int radius = DaemonBaseRadius(row, Get("active_skill_base_area_of_effect_radius"));
             radius = (int)Math.Round(radius * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
             var random = new Random(seed);
             var at = (box.X, box.Y);
-            uint shown = await Show(player, daemon, row, at);
+            shown = await Show(player, daemon, row, at);
+            if (world is not null && shown != 0) body = world.Monsters.GetValueOrDefault(shown);
             Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {mod}: {skill} level {level} (area {AreaLevel(player)}), radius {radius}, " +
                 $"cast {cast:0.##} s, hit {Hit("spell")} / {Hit("secondary")}");
             // The action stays open for the skill's cast time (800 ms Ice Nova, 900 ms storms, 1000 ms Explode): the
@@ -292,12 +310,18 @@ public static partial class MapStrongboxes
                     break;
             }
             await Delay(runner, 1);
-            if (Runner() is { } cleanupRunner)
+            if (world is null && Runner() is { } cleanupRunner)
                 RemoveDaemon(cleanupRunner, shown);
         }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
         catch (Exception ex)
         {
             Console.WriteLine($"[map-content] strongbox daemon {skill} failed: {ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            if (world is not null && body is not null)
+                DropDaemon(world, instance, shown, body, "reward chest daemon ends");
         }
     }
 
@@ -315,7 +339,7 @@ public static partial class MapStrongboxes
         int GetKey(uint key) => stats.GetValueOrDefault(key);
         // The client scales a skill's nova, storm and ground from these two; without them it shows its own default ring
         // instead of the skill's (the shrine's Ice Nova sets them the same way).
-        int baseRadius = GetStat("active_skill_base_area_of_effect_radius") is int own and > 0 ? own : DefaultRadius;
+        int baseRadius = DaemonBaseRadius(effect, GetStat("active_skill_base_area_of_effect_radius"));
         int radius = SkillArea.Radius(baseRadius, GetKey, true);
         var action = new MonsterAttack(skillId, Math.Max(0.1, catalog.CastMs(effect) / 1000.0), radius, DamagePacket.Empty) { Spell = true };
         foreach (var (key, value) in action.InPlaceSkillStats()) stats[key] = value;
