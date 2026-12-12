@@ -51,6 +51,7 @@ public sealed partial class BetrayalEncounter
         public Revival? Revive;
         public Reflectors? Beams;
         public Rage? Rage;
+        public Arrival? Callout;
         public int[]? CartLegs;
         public Healing? Fort;
         public Wave[] Waves = [];
@@ -69,6 +70,7 @@ public sealed partial class BetrayalEncounter
         public Revival? Revive { get; init; }
         public Reflectors? Beams { get; init; }
         public Rage? Rage { get; init; }
+        public Arrival? Callout { get; init; }
     }
     const string SaveKey = "Betrayal.encounter.v1";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
@@ -80,6 +82,7 @@ public sealed partial class BetrayalEncounter
             Revive = live.Revive,
             Beams = live.Beams,
             Rage = live.Rage,
+            Callout = live.Callout,
             Waves = live.Waves.Length == 0 ? null : [.. live.Waves]
         };
         if (!lives.TryGetValue(player.Instance, out var all)) return;
@@ -99,7 +102,7 @@ public sealed partial class BetrayalEncounter
             if (!instance.ContentState.TryGetValue(SaveKey, out var text)) return [];
             all = lives.GetValue(instance, _ => [.. (JsonSerializer.Deserialize<Saved[]>(text, Json) ?? []).Select(s =>
                 new Live(BetrayalRun.Restore(s.Run)) { Reinforcement = s.Reinforcement, Kneel = s.Kneel, Revive = s.Revive, Beams = s.Beams,
-                    Rage = s.Rage, Waves = s.Waves ?? [], Snapshot = s })]);
+                    Rage = s.Rage, Callout = s.Callout, Waves = s.Waves ?? [], Snapshot = s })]);
         }
         Live[] snapshot;
         lock (all)
@@ -183,10 +186,15 @@ public sealed partial class BetrayalEncounter
                 $"0x01c7 Jun {label} (NPCs {npcRow}, NPCTextAudio {audioRow})");
     }
 
-    static async Task SayMember(Player player, Live live, int cue, string label, int? partnerRow = null)
+    static Task SayMember(Player player, Live live, int cue, string label)
     {
-        var run = live.Run;
-        if (PickDialogue(run.Plan.Member.Row, cue, run.Plan.Job, partnerRow) is not var (npcRow, audioRow)) return;
+        var plan = live.Run.Plan;
+        return PickDialogue(plan.Member.Row, cue, plan.Job) is var (npc, audio)
+            ? MemberLine(player, live.Run, npc, audio, label) : Task.CompletedTask;
+    }
+
+    static async Task MemberLine(Player player, BetrayalRun run, ushort npcRow, ushort audioRow, string label)
+    {
         foreach (var member in Clients(player))
             await Send(member, InstanceNpcs.TextAudio(run.Member, npcRow, audioRow),
                 $"0x01c7 {run.Plan.Member.Id} {label} (NPCs {npcRow}, NPCTextAudio {audioRow})");
@@ -440,6 +448,7 @@ public sealed partial class BetrayalEncounter
         if (!await live.Gate.WaitAsync(0)) return;
         var before = live.Run.Current;
         var hadTimers = live.Run.HasTimers;
+        var callout = live.Callout;
         try
         {
             var run = live.Run;
@@ -469,6 +478,11 @@ public sealed partial class BetrayalEncounter
                         await Defeat(player, live, body);
                     else if (run.MemberBody is SpawnedMonster caster)
                     {
+                        if (callout is not null && AreaTime(player) >= callout.At)
+                        {
+                            live.Callout = null;
+                            await MemberLine(player, run, callout.Npc, callout.Audio, ArrivalLabel(live));
+                        }
                         if (caster.Variety?.Row == 7399) await Smoke(player, run.Member, caster, AreaTime(player));
                         if (caster.Variety?.Row == 7388) await AdvanceRage(player, live, caster, AreaTime(player));
                         if (run.Casts.Length > 0) await AdvanceGear(player, live, caster);
@@ -479,7 +493,7 @@ public sealed partial class BetrayalEncounter
         }
         finally
         {
-            if (hadTimers || before != live.Run.Current) Persist(player, live);
+            if (hadTimers || before != live.Run.Current || callout != live.Callout) Persist(player, live);
             live.Gate.Release();
         }
     }
@@ -497,7 +511,7 @@ public sealed partial class BetrayalEncounter
 
     /// <summary>The member comes out at the first cart (or the spot): Jun leaves, the Intervention's ruleset goes active, the
     /// entrance portal opens under the member and the assassination portals around it.</summary>
-    async Task Start(Player player, Live live)
+    async Task<double> Start(Player player, Live live, double voiceAt = 0, BetrayalBoard.Relationship? link = null)
     {
         var run = live.Run;
         var plan = run.Plan;
@@ -525,11 +539,16 @@ public sealed partial class BetrayalEncounter
             if (Owner(player) is { } tracker) await MissionTracker(tracker, plan, true, false, false);
             var arrivalLine = (plan.Job switch
             {
+                Job.Fortification => JunArrivalFortAudio,
                 Job.Transportation => JunArrivalCartAudio,
                 Job.Intervention => JunArrivalInterventionAudio,
                 _ => null,
             }) ?? JunGenericIntroAudio;
-            if (plan.Raid == null) await SayJun(player, arrivalLine, $"arrival ({plan.Job})");
+            if (plan.Raid == null && arrivalLine is { } jun)
+            {
+                await SayJun(player, jun, $"arrival ({plan.Job})");
+                voiceAt = AreaTime(player) + ArrivalMs(jun.AudioRow) / 1000d;
+            }
         }
         var cell = plan.MemberCell;
         if (Monsters.All.ElementAtOrDefault(plan.Member.Variety) is { Supported: true } variety)
@@ -558,14 +577,17 @@ public sealed partial class BetrayalEncounter
                 run.MemberBody = body;
                 if (plan.Member.Id == "Janus")
                     foreach (var peer in Clients(player)) await Investigation.Mark(peer, Investigation.SeenJanus);
-                if (live.Reinforcement)
+                int? primary = live.Reinforcement ? AllOf(player).FirstOrDefault(l => !l.Reinforcement)?.Run.Plan.Member.Row : null;
+                int cue = live.Reinforcement ? CueReinforcementArrive : CueStartFight;
+                if (PickDialogue(plan.Member.Row, cue, plan.Job, primary, link, null) is var (npc, audio))
                 {
-                    int? primaryRow = AllOf(player).FirstOrDefault(l => !l.Reinforcement)?.Run.Plan.Member.Row;
-                    await SayMember(player, live, CueReinforcementArrive, "reinforcement arrives", primaryRow);
-                }
-                else
-                {
-                    await SayMember(player, live, CueStartFight, $"starts fight ({plan.Job})");
+                    // NPCTextAudio priority rises from Jun to primary to reinforcement.
+                    // Even a delayed 0x1c7 can evict a lower-priority pending line. Stage
+                    // field voices on the area clock without postponing combat.
+                    double now = AreaTime(player);
+                    if (voiceAt > now) live.Callout = new(voiceAt, npc, audio);
+                    else await MemberLine(player, run, npc, audio, ArrivalLabel(live));
+                    voiceAt = Math.Max(voiceAt, now) + ArrivalMs(audio) / 1000d;
                 }
             }
         }
@@ -608,7 +630,7 @@ public sealed partial class BetrayalEncounter
                     await companion.Gate.WaitAsync();
                     try
                     {
-                        await Start(player, companion);
+                        voiceAt = await Start(player, companion, voiceAt, board.Link(member.Row, plan.Member.Row));
                         Persist(player, companion);
                     }
                     finally { companion.Gate.Release(); }
@@ -623,11 +645,11 @@ public sealed partial class BetrayalEncounter
             // No Advance(Chosen) here: Leave performs the Chosen -> Done transition, and advancing past it first
             // would make Leave return at once with the carts stranded (review #1379 point 2).
             await Leave(player, live);
-            return;
+            return voiceAt;
         }
         if (!live.Reinforcement && plan.Raid == null)
             live.Waves = FieldWaves(run, AreaTime(player), AreaRng(player));
-        if (plan.Raid != null || plan.Job is Job.Fortification or Job.Research) return;
+        if (plan.Raid != null || plan.Job is Job.Fortification or Job.Research) return voiceAt;
         // A server object, not a monster: a monster id would make AreaObjectRecords skip it as a shared monster.
         run.Portal = instance.World.TakeObjectId();
         byte[] portal = BetrayalWire.Create(run.Portal, BetrayalWire.EffectType, BetrayalWire.PortalBody(cell, plan.MemberRotation, run.Member));
@@ -640,13 +662,17 @@ public sealed partial class BetrayalEncounter
             byte[] spawner = BetrayalWire.Create(id, tier == 1 ? BetrayalWire.SpawnerTier1 : BetrayalWire.SpawnerTier2, BetrayalWire.SpawnerBody(at));
             await SendWorldCreate(player, id, () => spawner, $"0x02bb assassination portal 0x{id:x}", awaitBirth: false);
         }
+        return voiceAt;
     }
+
+    static string ArrivalLabel(Live live) => live.Reinforcement ? "reinforcement arrives" : $"starts fight ({live.Run.Plan.Job})";
 
     /// <summary>The member is down: it kneels where it fell (its states and its NPC component as the official server's), stops
     /// fighting, and the MakeChoice stands there. The carts finish, the assassination portals close and go, and the
     /// Intervention's ruleset goes idle.</summary>
     async Task Defeat(Player player, Live live, SpawnedMonster body)
     {
+        live.Callout = null;
         var run = live.Run;
         var plan = run.Plan;
         var instance = player.Instance;
@@ -755,6 +781,7 @@ public sealed partial class BetrayalEncounter
             }
             var readyLine = plan.Job switch
             {
+                Job.Research => JunChoicesLabAudio,
                 Job.Transportation => JunChoicesCartAudio,
                 Job.Intervention => JunChoicesInterventionAudio,
                 _ => null,

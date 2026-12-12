@@ -27,7 +27,7 @@ public static class BetrayalTables
     /// <summary>BetrayalDialogue cue categories (__col1).</summary>
     public const int CueStartFight = 0, CueReinforcementArrive = 1, CueDefeated = 5, CueInterrogated = 11;
 
-    sealed record DialogueEntry(int? Job, int? PartnerRow, ushort NpcRow, ushort AudioRow);
+    sealed record DialogueEntry(int? Job, int? PartnerRow, int[] Relationships, ushort NpcRow, ushort AudioRow);
 
     internal sealed record Upgrade(int Row, int Slot, int[] Mods, int? WeaponClass, int? Skill);
     internal static Upgrade[] Upgrades { get; private set; } = [];
@@ -37,8 +37,8 @@ public static class BetrayalTables
     static IReadOnlyDictionary<int, int> lifeScaling = new Dictionary<int, int>();
 
     internal static int MoreLife(int level) => lifeScaling.GetValueOrDefault(level);
-    static (ushort NpcRow, ushort AudioRow)? junArrivalCart, junArrivalIntervention, junGenericIntro,
-        junChoicesCart, junChoicesIntervention, junInterrogate;
+    static (ushort NpcRow, ushort AudioRow)? junArrivalFort, junArrivalCart, junArrivalIntervention, junGenericIntro,
+        junChoicesCart, junChoicesLab, junChoicesIntervention, junInterrogate;
     static Dictionary<(int TargetRow, int Cue), DialogueEntry[]> dialogue = [];
 
     /// <summary>The CoreLeagues row of Betrayal, looked up by its Id (a bit of MapDisableLeagues).</summary>
@@ -51,9 +51,11 @@ public static class BetrayalTables
     public static IReadOnlyList<Member> Members => members;
     public static IReadOnlyList<Member> Targets => targets;
     public static IReadOnlyList<Member> Candidates => candidates;
+    public static (ushort NpcRow, ushort AudioRow)? JunArrivalFortAudio => junArrivalFort;
     public static (ushort NpcRow, ushort AudioRow)? JunArrivalCartAudio => junArrivalCart;
     public static (ushort NpcRow, ushort AudioRow)? JunArrivalInterventionAudio => junArrivalIntervention;
     public static (ushort NpcRow, ushort AudioRow)? JunGenericIntroAudio => junGenericIntro;
+    public static (ushort NpcRow, ushort AudioRow)? JunChoicesLabAudio => junChoicesLab;
     public static (ushort NpcRow, ushort AudioRow)? JunChoicesCartAudio => junChoicesCart;
     public static (ushort NpcRow, ushort AudioRow)? JunChoicesInterventionAudio => junChoicesIntervention;
     public static (ushort NpcRow, ushort AudioRow)? JunInterrogateAudio => junInterrogate;
@@ -105,11 +107,13 @@ public static class BetrayalTables
         lifeScaling = ClientTables.TableOrEmpty("BetrayalTargetLifeScalingPerLevel")
             .Where(row => row.IntOrNull("Level") is > 0)
             .ToDictionary(row => row.Int("Level"), row => row.Int("MoreLife"));
-        junArrivalCart = junArrivalIntervention = junGenericIntro = junChoicesCart = junChoicesIntervention = junInterrogate = null;
+        junArrivalFort = junArrivalCart = junArrivalIntervention = junGenericIntro = null;
+        junChoicesCart = junChoicesLab = junChoicesIntervention = junInterrogate = null;
         foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
         {
             string? id = r.TextOrNull("Id");
-            if (id is not ("JunOrtoiCloseToCart" or "JunOrtoiAssassinationOngoingArrival" or "JunOrtoiGenericMissionIntro"
+            if (id is not ("JunOrtoiCloseToFort" or "JunOrtoiOnCompletionLab"
+                or "JunOrtoiCloseToCart" or "JunOrtoiAssassinationOngoingArrival" or "JunOrtoiGenericMissionIntro"
                 or "JunOrtoiOnCompletionCart" or "JunOrtoiAssassinationOverArrival" or "JunOrtoiIfRelease"))
                 continue;
             int[] npcs = r.Ints("NPCs");
@@ -117,6 +121,8 @@ public static class BetrayalTables
             var entry = ((ushort)npcs[0], (ushort)r.Index);
             switch (id)
             {
+                case "JunOrtoiCloseToFort": junArrivalFort = entry; break;
+                case "JunOrtoiOnCompletionLab": junChoicesLab = entry; break;
                 case "JunOrtoiCloseToCart": junArrivalCart = entry; break;
                 case "JunOrtoiAssassinationOngoingArrival": junArrivalIntervention = entry; break;
                 case "JunOrtoiGenericMissionIntro": junGenericIntro = entry; break;
@@ -131,11 +137,17 @@ public static class BetrayalTables
     /// <summary>Picks a matching Syndicate member voice line from <c>BetrayalDialogue</c>, preferring partner- and
     /// job-specific lines when available.</summary>
     public static (ushort NpcRow, ushort AudioRow)? PickDialogue(int targetRow, int cue, Job job, int? partnerRow = null, Random? rng = null)
+        => PickDialogue(targetRow, cue, job, partnerRow, null, rng);
+
+    internal static (ushort NpcRow, ushort AudioRow)? PickDialogue(int targetRow, int cue, Job job, int? partnerRow,
+        BetrayalBoard.Relationship? link, Random? rng)
     {
         if (!dialogue.TryGetValue((targetRow, cue), out var pool) || pool.Length == 0) return null;
         int jobId = (int)job;
-        var filtered = pool.Where(d => (d.Job is null || d.Job == jobId) && (d.PartnerRow is null || d.PartnerRow == partnerRow)).ToArray();
-        if (filtered.Length == 0) filtered = pool;
+        var filtered = pool.Where(d => (d.Job is null || d.Job == jobId)
+            && (d.PartnerRow is null || d.PartnerRow == partnerRow)
+            && (d.Relationships.Length == 0 || link is { } relation && d.Relationships.Contains((int)relation))).ToArray();
+        if (filtered.Length == 0) return null;
         if (partnerRow is int pr)
         {
             var partnerMatches = filtered.Where(d => d.PartnerRow == pr).ToArray();
@@ -143,6 +155,8 @@ public static class BetrayalTables
         }
         var jobMatches = filtered.Where(d => d.Job == jobId).ToArray();
         if (jobMatches.Length > 0) filtered = jobMatches;
+        var related = filtered.Where(d => d.Relationships.Length != 0).ToArray();
+        if (related.Length > 0) filtered = related;
         var pick = filtered[(rng ?? Random.Shared).Next(filtered.Length)];
         return (pick.NpcRow, pick.AudioRow);
     }
@@ -157,8 +171,11 @@ public static class BetrayalTables
                 || cue is not (CueStartFight or CueReinforcementArrive or CueDefeated or CueInterrogated)
                 || r.IntOrNull("NPCTextAudioKey") is not int audioRow || audioRow is < 0 or > ushort.MaxValue)
                 continue;
-            // Skip lines gated on specific character tags, relationships, upgrades, or choices.
-            if (HasInts(r, "__col3") || HasInts(r, "Relationship") || r.IntOrNull("BetrayalUpgradesKey") is not null
+            // For an arriving secondary the partner is the primary defender. Other cues
+            // need their own context before we can select relationship-specific lines.
+            int[] relationships = r.Has("Relationship") && !r.IsNull("Relationship") ? r.Ints("Relationship") : [];
+            if (HasInts(r, "__col3") || (cue != CueReinforcementArrive && relationships.Length != 0)
+                || r.IntOrNull("BetrayalUpgradesKey") is not null
                 || HasInts(r, "__col10") || HasInts(r, "PossibleChoices"))
                 continue;
             if (audioTable.Row(audioRow) is not { } audio) continue;
@@ -168,7 +185,7 @@ public static class BetrayalTables
             if (junNpcRow is ushort jun && npcRow == jun) continue;
             var key = (targetRow, cue);
             if (!grouped.TryGetValue(key, out var list)) grouped[key] = list = [];
-            list.Add(new DialogueEntry(r.IntOrNull("Job"), r.IntOrNull("BetrayalTargetsKey"), npcRow, (ushort)audioRow));
+            list.Add(new DialogueEntry(r.IntOrNull("Job"), r.IntOrNull("BetrayalTargetsKey"), relationships, npcRow, (ushort)audioRow));
         }
         return grouped.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
     }

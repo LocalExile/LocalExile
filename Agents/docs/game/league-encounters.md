@@ -406,6 +406,12 @@ and no GroundSlam. Aisling's BlastRain spin has 21 mortar contacts and no SpellP
 Riker's smoke bomb hides him at 1413 ms. Thane Jorgin's enrage and return clips switch his
 effect at 661 and 522 ms. His stance3 gait is 653 instead of 435. Alternating on the two skills'
 13-second cooldown, combo bindings and the direction of fixed-distance shots are inferred.
+
+In 3.29.3d a higher-priority NPCTextAudio row can discard a pending 0x01c7 even with a delay.
+Field fights start immediately. Space Jun, primary and reinforcement speech by the measured
+English clip lengths on the area clock. This ordering is inferred. BetrayalDialogue gates rival
+lines on relationship 0 and cooperative lines on 1 or 2.
+
 League quest flags 537–587 record member ranks. QuestStates 1129 requires flag 588, awarded only for a
 desert fort in Standard or any desert encounter in Ruthless (HardMode flag 989). Flags 589–591 record
 Transportation, Research and Intervention. Closing Jun's tutorial board sends 0x0082 option 7 to
