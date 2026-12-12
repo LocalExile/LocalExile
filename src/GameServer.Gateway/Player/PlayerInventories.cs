@@ -1578,19 +1578,34 @@ public sealed partial class PlayerInventories
                     },
                 };
                 int at = items.IndexOf(s);
-                if (FoldFull(items, grown, shape, shapeOf, changed, added)) { items.RemoveAt(at); gone.Add(s.Id); continue; }
-                items[at] = grown = Completed(grown, shape);
+                if (grown.Item.StackSize == max && shape.FullStack is { } complete)
+                {
+                    var full = complete();
+                    if (FoldFull(items, full, shapeOf, changed, added))
+                    {
+                        items.RemoveAt(at);
+                        gone.Add(s.Id);
+                        continue;
+                    }
+                    grown = grown with { Item = full };
+                }
+                items[at] = grown;
                 changed.Add(grown);
             }
-        while (!stacksOnly && left > 0 && FreeCellIn(row, items, shape.Width, shape.Height, shapeOf) is { } cell)
+        while (left > 0)
         {
             int take = Math.Min(left, max);
+            // A whole group can go directly onto an existing stack even in a full grid, including during
+            // StackAcross's first pass. Only allocate a cell and an id for an item that needs its own slot.
+            var full = max > 1 && take == max ? shape.FullStack?.Invoke() : null;
+            if (full is null || !FoldFull(items, full, shapeOf, changed, added))
+            {
+                if (stacksOnly || FreeCellIn(row, items, shape.Width, shape.Height, shapeOf) is not { } cell) break;
+                var placed = new InventoryItem(nextId++, cell.X, cell.Y, full ?? item with { StackSize = (ushort)take });
+                items.Add(placed);
+                added.Add(placed);
+            }
             left -= take;
-            var placed = new InventoryItem(nextId++, cell.X, cell.Y, item with { StackSize = (ushort)take });
-            if (FoldFull(items, placed, shape, shapeOf, changed, added)) continue;
-            placed = Completed(placed, shape);
-            items.Add(placed);
-            added.Add(placed);
         }
         return new(changed, added, left) { Gone = gone };
     }
@@ -1600,11 +1615,9 @@ public sealed partial class PlayerInventories
     /// 5 Scroll Fragments onto the Scroll of Wisdom stack, 20 Alteration Shards onto the Orb of Alteration stack. True when
     /// it did (the filled stack is then gone: the caller drops it); the grown stack is recorded in
     /// <paramref name="changed"/>, or updated in <paramref name="added"/> when it is new this time.</summary>
-    bool FoldFull(List<InventoryItem> items, InventoryItem filled, Shape shape, Func<Item, Shape?> shapeOf,
+    bool FoldFull(List<InventoryItem> items, Item full, Func<Item, Shape?> shapeOf,
         List<InventoryItem> changed, List<InventoryItem> added)
     {
-        if (shape.FullStack is null || shape.MaxStack <= 1 || filled.Item.StackSize < shape.MaxStack) return false;
-        var full = Completed(filled, shape).Item;
         int fullMax = shapeOf(full)?.MaxStack ?? 1;
         if (fullMax <= 1) return false;
         var onto = items.Where(i => !_offered.ContainsKey(i.Id) && i.Item.TypeHash == full.TypeHash && i.Item.StackSize < fullMax

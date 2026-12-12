@@ -19,7 +19,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Utility flasks and the Iron Flask's Ward. Docs: [13](../docs/protocol/13-items.md) §8a,
   [Antiquarian](../docs/game/antiquarian.md).
 - Items: the start kit, moving, equipping, sockets, dropping, stacks (a filled shard or fragment stack goes onto its
-  orb's stack) and `/item`.
+  orb's stack even when the grid is full) and `/item`.
   Docs: [13](../docs/protocol/13-items.md) §4a.
 - Item mods: rarities, mod lists, magic and rare rolls, identification and their stats on the character.
   Battle royale mods (Id containing `Royale`) never roll.
