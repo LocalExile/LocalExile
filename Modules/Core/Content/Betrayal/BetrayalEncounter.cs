@@ -48,16 +48,17 @@ public sealed class BetrayalEncounter
         public StateMachineData? Kneel;
         public bool Reinforcement;
         public Saved? Snapshot;
+        public int FailurePending;
     }
 
     internal sealed record Saved(BetrayalRun.Snapshot Run, bool Reinforcement,
-        [property: JsonConverter(typeof(SavedMonster.StateMachineSnapshotConverter))] StateMachineData? Kneel);
+        [property: JsonConverter(typeof(SavedMonster.StateMachineSnapshotConverter))] StateMachineData? Kneel, bool FailurePending = false);
     const string SaveKey = "Betrayal.encounter.v1";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
 
     void Persist(Player player, Live live)
     {
-        live.Snapshot = new(live.Run.Save(), live.Reinforcement, live.Kneel);
+        live.Snapshot = new(live.Run.Save(), live.Reinforcement, live.Kneel, Volatile.Read(ref live.FailurePending) != 0);
         if (!lives.TryGetValue(player.Instance, out var all)) return;
         lock (all) player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(all.Select(l => l.Snapshot).OfType<Saved>().ToArray(), Json);
     }
@@ -74,7 +75,8 @@ public sealed class BetrayalEncounter
         {
             if (!instance.ContentState.TryGetValue(SaveKey, out var text)) return [];
             all = lives.GetValue(instance, _ => [.. (JsonSerializer.Deserialize<Saved[]>(text, Json) ?? []).Select(s =>
-                new Live(BetrayalRun.Restore(s.Run)) { Reinforcement = s.Reinforcement, Kneel = s.Kneel, Snapshot = s })]);
+                new Live(BetrayalRun.Restore(s.Run))
+                { Reinforcement = s.Reinforcement, Kneel = s.Kneel, Snapshot = s, FailurePending = s.FailurePending ? 1 : 0 })]);
         }
         Live[] snapshot;
         lock (all)
@@ -291,7 +293,7 @@ public sealed class BetrayalEncounter
     // ---- the tick ------------------------------------------------------------------------------------------------
 
     /// <summary>Whether the instance has a mission still to advance.</summary>
-    public bool Has(Player player) => AllOf(player).Any(l => l.Run.Current != BetrayalRun.Stage.Done);
+    public bool Has(Player player) => AllOf(player).Any(l => l.Run.Current != BetrayalRun.Stage.Done || Volatile.Read(ref l.FailurePending) != 0);
 
     public bool IsActivePause(Player player) => AllOf(player).Any(l => l.Run.Current == BetrayalRun.Stage.Fight);
 
@@ -318,6 +320,7 @@ public sealed class BetrayalEncounter
         try
         {
             var run = live.Run;
+            if (await FinishPendingFailure(player, live)) return;
             foreach (var due in run.Step(seconds)) await Run(player, live, due);
             switch (run.Current)
             {
@@ -626,6 +629,7 @@ public sealed class BetrayalEncounter
         {
             case BetrayalRun.Due.RemovePortal:
                 await SendWorldRemoval(player, run.Portal, $"0x02bd entrance portal 0x{run.Portal:x}");
+                run.Portal = 0;
                 break;
             case BetrayalRun.Due.RemoveSpawners:
                 foreach (uint id in run.Spawners) await SendWorldRemoval(player, id, $"0x02bd assassination portal 0x{id:x}");
@@ -675,7 +679,7 @@ public sealed class BetrayalEncounter
             if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0
                 || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), at, ChoiceReach)
                 || run.Current != BetrayalRun.Stage.Defeated) return true;
-            if (run.Plan.Job == Job.Transportation
+            if (run.Plan.Job is (Job.Transportation or Job.Intervention)
                 && AllOf(player).Any(l => l.Run.Failed || l.Run.Current < BetrayalRun.Stage.Defeated))
                 return true;
             if (Owner(player) is not { } owner || !BetrayalRanks.Interrogate(owner, run.Plan.Member,
@@ -742,33 +746,6 @@ public sealed class BetrayalEncounter
         await RemovePieces(player, live);
     }
 
-    async Task Fail(Player player, Live primary)
-    {
-        if (primary.Run.Fail()) await PublishFailure(player, primary);
-    }
-
-    async Task PublishFailure(Player player, Live primary)
-    {
-        foreach (var live in AllOf(player))
-        {
-            if (ReferenceEquals(live, primary)) continue;
-            await live.Gate.WaitAsync();
-            try
-            {
-                if (live.Run.Fail() || live.Run.Failed) await RemovePieces(player, live);
-                Persist(player, live);
-            }
-            finally { live.Gate.Release(); }
-        }
-        await RemovePieces(player, primary);
-        foreach (var member in Clients(player))
-        {
-            if (ClientHasQuestFlag(member, ChoicesReadyFlag)) await SetQuestFlags(member, [ChoicesReadyFlag], on: false);
-            if (!ClientHasQuestFlag(member, FailedFlag)) await SetQuestFlags(member, [FailedFlag]);
-        }
-        if (primary.Run.Plan.Job == Job.Transportation) await SayJun(player, JunFailedCartAudio, "transport escaped");
-    }
-
     static async Task RemovePieces(Player player, Live live)
     {
         var run = live.Run;
@@ -804,6 +781,61 @@ public sealed class BetrayalEncounter
         foreach (uint spawner in run.Spawners) await SendWorldRemoval(player, spawner, $"0x02bd assassination portal 0x{spawner:x}");
         run.Spawners.Clear();
         run.Carts.Clear();
+    }
+
+    public async Task PlayerDied(Player player)
+    {
+        var group = AllOf(player);
+        var live = group.FirstOrDefault(l => !l.Reinforcement && l.Run.Plan.Job == Job.Intervention);
+        if (live is null || !live.Run.OnInterventionDeath(group.Any(l => l.Reinforcement && l.Run.Current == BetrayalRun.Stage.Fight)))
+            return;
+        // Commit the death before waiting for any publication that may already own the area frame.
+        Interlocked.Exchange(ref live.FailurePending, 1);
+        if (!await live.Gate.WaitAsync(0)) return;
+        try { await FinishPendingFailure(player, live); }
+        finally { live.Gate.Release(); }
+    }
+
+    async Task<bool> FinishPendingFailure(Player player, Live live)
+    {
+        if (Interlocked.Exchange(ref live.FailurePending, 0) == 0) return false;
+        try { await PublishFailure(player, live); }
+        catch
+        {
+            Interlocked.Exchange(ref live.FailurePending, 1);
+            throw;
+        }
+        finally { Persist(player, live); }
+        return true;
+    }
+
+    async Task Fail(Player player, Live primary)
+    {
+        if (primary.Run.Fail()) await PublishFailure(player, primary);
+    }
+
+    async Task PublishFailure(Player player, Live primary)
+    {
+        foreach (var live in AllOf(player))
+        {
+            if (ReferenceEquals(live, primary)) continue;
+            await live.Gate.WaitAsync();
+            try
+            {
+                if (live.Run.Fail() || live.Run.Failed) await RemovePieces(player, live);
+                Persist(player, live);
+            }
+            finally { live.Gate.Release(); }
+        }
+        await RemovePieces(player, primary);
+        foreach (var member in Clients(player))
+        {
+            if (ClientHasQuestFlag(member, ChoicesReadyFlag)) await SetQuestFlags(member, [ChoicesReadyFlag], on: false);
+            if (!ClientHasQuestFlag(member, FailedFlag)) await SetQuestFlags(member, [FailedFlag]);
+        }
+        if (primary.Run.Plan.Job == Job.Transportation) await SayJun(player, JunFailedCartAudio, "transport escaped");
+        if (primary.Run.Plan.Job == Job.Intervention && AssassinationRules is { } row)
+            await Broadcast(player, InstanceRulesets.Data(row, [0]), "Betrayal Intervention failed");
     }
 
     // ---- the kills -----------------------------------------------------------------------------------------------

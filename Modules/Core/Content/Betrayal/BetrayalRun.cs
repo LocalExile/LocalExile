@@ -102,6 +102,12 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
         lock (gate) return stage is (Stage.Fight or Stage.Defeated) && MarkFailed();
     }
 
+    internal bool OnInterventionDeath(bool anotherMemberFighting = false)
+    {
+        lock (gate) return Plan.Job == Job.Intervention
+            && (stage == Stage.Fight || stage == Stage.Defeated && anotherMemberFighting) && MarkFailed();
+    }
+
     bool MarkFailed()
     {
         failed = true;

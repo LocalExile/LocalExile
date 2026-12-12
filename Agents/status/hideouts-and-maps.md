@@ -5,6 +5,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Dying during an active Intervention ends the ambush without a Syndicate choice, even after re-entry.
 - Transportation carts escape if left unchecked and stop when the last Syndicate defender falls.
 - Guarded Hoards adds guards around map deposits and awards sulphite on each guard kill.
 - Idols (Legacy of Phrecia; the mod `idols` in LocalExile-Mods): they drop in maps, the 41 unique ones too, can be gambled at Faustus, lie in the Atlas screen's side panel and add their modifiers to the maps opened.
