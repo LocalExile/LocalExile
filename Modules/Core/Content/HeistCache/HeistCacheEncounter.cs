@@ -372,12 +372,13 @@ public sealed class HeistCacheEncounter
             && !player.Character.QuestFlags.Contains(RampartsCacheFlag))
             await SetQuestFlags(player, [RampartsCacheFlag]);
 
+        GameEvents.RunChestDrops(player, "heist_cache", HeistCacheTables.Path, drops);
         var placed = new List<(uint Id, WorldItemObject Ground, string Log)>();
         foreach (var drop in ItemDrops.Stacked(drops))
         {
             var at = player.Layout.Near((box.Cell.X + rng.Next(-4, 5), box.Cell.Y + rng.Next(-4, 5)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
-            uint id = player.Instance.Ground.Add(ground, player);
+            uint id = player.Instance.Ground.Add(ground, player, shared: drop.Type.Quest is null);
             placed.Add((id, ground, $"Smuggler's Cache drops {drop.Type.Name}"));
         }
         return placed;
@@ -438,6 +439,8 @@ public sealed class HeistCacheEncounter
             bool revealed = fullyRevealed || w == 0;
             int jobCount = Math.Min(jobs.Length, rng.Next(2, 4));
             var pickedJobs = jobs.OrderBy(_ => rng.Next()).Take(jobCount).ToArray();
+            var requirements = HeistJobTiers.RollWing(pickedJobs, tiers, rng);
+            if (requirements is null) return null;
             var allowed = rooms.Where(r => r.Min <= bpLevel && r.Max >= bpLevel && r.Jobs.Overlaps(pickedJobs)).ToArray();
             if (allowed.Length == 0) allowed = rooms.Where(r => r.Min <= bpLevel && r.Max >= bpLevel).ToArray();
             if (allowed.Length == 0) return null;
@@ -458,7 +461,7 @@ public sealed class HeistCacheEncounter
 
             wings.Add(new(
                 revealed,
-                [.. pickedJobs.Select(j => new HeistJob((byte)j, (byte)tiers[j][rng.Next(tiers[j].Length)]))],
+                requirements,
                 [.. Enumerable.Repeat((byte)0xff, jobCount)],
                 wingRooms));
         }
