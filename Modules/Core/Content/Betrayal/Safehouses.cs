@@ -28,7 +28,7 @@ internal static partial class Safehouses
     // The client indexes its error table by result + 1 (0x14039a820).
     enum Access : byte { Ready, Busy, NotOwner, NoJun, Town, Insufficient, NoRoom, Locked = 10 }
 
-    static Access Location(Player player)
+    static async ValueTask<Access> Location(Player player)
     {
         if (InTown(player)) return Access.Town;
         if (MapDevices.IsMapArea(player.Layout.Hash))
@@ -45,16 +45,22 @@ internal static partial class Safehouses
         lock (player.Npcs)
             if (!player.Npcs.Values.Any(n => n.Npc.Id == "Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout"))
                 return Access.NoJun;
-        return MapDevice.OpenOf(CharacterName(player)) is { Left.Count: > 0 } ? Access.Busy : Access.Ready;
+        // The previous device can be in another town. An expired run there has no visible
+        // portals here to click and clear. Preserve unopened, pending and live runs.
+        string ownerName = CharacterName(player);
+        if (MapDevice.OpenOf(ownerName) is not { PortalsLeft: > 0 } open) return Access.Ready;
+        if (open.EntryPending || open.Instance == 0 || !await AreaInstances.Gone(player, open.Area.Hash16, open.Instance))
+            return Access.Busy;
+        return ReferenceEquals(open, MapDevice.OpenOf(ownerName)) ? Access.Ready : Access.Busy;
     }
 
     static bool Eligible(BetrayalBoard board, Job job) => board.Intelligence.GetValueOrDefault(job) >= 100
         && board.Free(board.Leaders.GetValueOrDefault(job));
 
     // 0x1421bb9a0 reads five native u32 values. The board looks up the job row, including row 0.
-    internal static byte[] Availability(Player player, BetrayalBoard board)
+    internal static async ValueTask<byte[]> Availability(Player player, BetrayalBoard board)
     {
-        var location = Location(player);
+        var location = await Location(player);
         var data = new BlobWriter().U32((uint)Access.Locked);
         for (var job = Job.Fortification; job <= Job.Research; job++)
             data.U32((uint)(location != Access.Ready ? location : !Eligible(board, job) ? Access.Insufficient
@@ -72,7 +78,8 @@ internal static partial class Safehouses
             await Send(player, new LoginWriter().U16(0x0253).U8((byte)result).ToArray(), $"0x0253 {job} raid: {result}");
             return true;
         }
-        var access = Location(player);
+        var access = await Location(player);
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
         if (access != Access.Ready) return await Reply(access);
         if (Area(job) is not { } area)
             return await Reply(Access.Locked);
