@@ -50,6 +50,7 @@ sealed class MonsterAuraEffect : IShrineEffect
     // Its maximum life follows the aura's stats from the frame they are built in (SpawnedMonster.AfterStatsRebuild).
     static void Change(Player player, uint id, SpawnedMonster monster, Action change)
     {
+        var world = player.Instance.World;
         change();
         monster.AfterStatsRebuild((was, effects) =>
         {
@@ -84,7 +85,14 @@ sealed class MonsterAuraEffect : IShrineEffect
                 ?? (uint)Math.Clamp(Math.Ceiling(monster.Life * (double)maximum / Math.Max(1, oldLife)), 0, maximum);
             var stats = new List<(uint, int)> { (Stat.MaximumLife, (int)Math.Min(int.MaxValue, maximum)) };
             if (Stat.ActorScalePlusPct is var scale) stats.Add((scale, effects.ActorScalePct));
+            if (!ReferenceEquals(player.Instance.World, world) || monster.Dead) return;
             SetStats(player, id, stats);
+            player.Area.Life.Set(id, AreaLife.LifePool, monster.Life);
+            if (!MapTorment.RefreshMark(player, id, monster) && world.MonsterOrigins.TryGetValue(id, out var origin))
+            {
+                var kept = (origin.Object.Stats ?? []).Where(s => s.Key != Stat.MaximumLife && s.Key != Stat.ActorScalePlusPct);
+                world.MonsterOrigins[id] = origin with { Object = origin.Object with { Stats = [.. kept, .. stats] } };
+            }
         });
     }
 

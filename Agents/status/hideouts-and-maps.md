@@ -315,6 +315,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Adaptation enhances each essence's difficulty and ordinary loot; its extra coefficient uses local balance (#505).
   Not right yet: crystal/statue visuals (`rig.ao` state-1 shards).
 - Twist of Fate rerolls eligible map openings. Paths Not Taken and Plenty use the map's resolved card sources.
+- A monster's Massive Shrine aura now updates the life pool, retained maximum life and actor size for new
+  observers. If a spirit has marked the monster, its saved stat update is refreshed too. Checked with two
+  3.29.3d clients joining the same instance after possession and aura removal.
 - Tormented Spirits in maps and the campaign: touch, possession, rewards, the Torment scarabs, the Atlas tree's stats
   and the Idols' once they reach maps (#1091) (name plate update: [14](../docs/protocol/14-monster-packs.md) §5).
   Not yet: the spirits' and Grips' own skills (#1129).
