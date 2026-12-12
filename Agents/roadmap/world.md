@@ -107,6 +107,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   [08](../docs/protocol/08-area-transitions.md) §3): in the real game the player comes out on the town side of the
   gate.
   Other one-way links fall back to the area's spawn until their named entrance points are added.
+  Keep campaign chest placement independent of the player's arrival point when adding new entrances.
 
 ### The Wildwood (Affliction) league
 

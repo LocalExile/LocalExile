@@ -77,6 +77,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   `/tp` (dev) teleports the player to a cell or next to a named monster, NPC, transition, waypoint or captured object.
   Code: `AreaLayout.Arrival`, Gateway; `/tp` is the `gm-commands` mod's (`Rules.TeleportTargets.cs`, LocalExile-Mods).
   Docs: [09](../docs/protocol/09-area-change.md) §4.
+- On The Coast, the same seed gives the same chest and breakable positions across entry routes.
 - Instances: one per town (all 12 act towns from WorldAreas `IsTown`);
   other areas get private instances that live 6 minutes once empty.
   Code: `InstanceRegistry.cs`, `WorldAreaTowns.cs`.

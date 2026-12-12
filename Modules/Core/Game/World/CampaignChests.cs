@@ -360,7 +360,8 @@ public static class CampaignChests
         if (StashCatalog.In(layout.Hash) is { } stash)
             transitions.Add((stash.X, stash.Y));
         var doorways = DoorwayPositions(layout);
-        var arrival = (X: layout.SpawnX, Y: layout.SpawnY);
+        // SpawnX/Y depend on the first player's entry route. The shared chest plan needs a stable origin.
+        var anchor = layout.Anchor;
         static bool Near((int X, int Y) a, (int X, int Y) b, int d) =>
             (long)(a.X - b.X) * (a.X - b.X) + (long)(a.Y - b.Y) * (a.Y - b.Y) < (long)d * d;
 
@@ -373,7 +374,7 @@ public static class CampaignChests
             foreach (var o in staticSources)
             {
                 if (!Catalog.TryGetValue(o.Type, out var def)) continue;
-                if (InFeatureArea(o.X, o.Y) || Near((o.X, o.Y), arrival, 20) || transitions.Any(t => Near((o.X, o.Y), t, 14))) continue;
+                if (InFeatureArea(o.X, o.Y) || Near((o.X, o.Y), anchor, 20) || transitions.Any(t => Near((o.X, o.Y), t, 14))) continue;
                 if (questChestCells.Any(q => Near(q, (o.X, o.Y), 8))) continue;
                 if (result.Any(c => Near((c.X, c.Y), (o.X, o.Y), 3))) continue;
                 result.Add(new PlacedChest(player.Instance.World.TakeObjectId(), result.Count, def.Id, o.X, o.Y, o.Rotation,
@@ -382,7 +383,7 @@ public static class CampaignChests
         }
 
         // 2. Seeded ChestClusters + standalone containers scattered over reachable walkable cells.
-        var reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, arrival);
+        var reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, anchor);
         if (reach is null) return result;
         int reachableCells = 0;
         var candidates = new List<(int X, int Y)>();
@@ -392,7 +393,7 @@ public static class CampaignChests
                 if (!reach[y * layout.GridW + x]) continue;
                 reachableCells++;
                 if ((x & 7) == 0 && (y & 7) == 0 && layout.WalkableFor(x, y, 2)
-                    && !InFeatureArea(x, y) && !Near((x, y), arrival, 45)
+                    && !InFeatureArea(x, y) && !Near((x, y), anchor, 45)
                     && !transitions.Any(t => Near((x, y), t, 30))
                     && !doorways.Any(d => Near((x, y), d, DoorwayClearance)))
                     candidates.Add((x, y));
@@ -454,7 +455,7 @@ public static class CampaignChests
                     int x = c.X + dx, y = c.Y + dy;
                     if ((uint)x >= (uint)layout.GridW || (uint)y >= (uint)layout.GridH || !reach[y * layout.GridW + x]) continue;
                     if (!layout.WalkableFor(x, y, 2) || InFeatureArea(x, y)) continue;
-                    if (Near((x, y), arrival, 30) || transitions.Any(t => Near((x, y), t, 20))) continue;
+                    if (Near((x, y), anchor, 30) || transitions.Any(t => Near((x, y), t, 20))) continue;
                     if (doorways.Any(d => Near((x, y), d, DoorwayClearance))) continue;
                     if (questChestCells.Any(q => Near(q, (x, y), 8))) continue;
                     if (result.Any(existing => Near((existing.X, existing.Y), (x, y), 3))) continue;
