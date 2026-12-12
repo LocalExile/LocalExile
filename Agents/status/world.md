@@ -11,7 +11,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   `0x01bb` `StopMovement`, and `0x02b2` emerge blocking.
 - Presentation polish across core modules: `0x0263`/`0x0225`/`0x0174` item/currency/utility-flask audio and FX, `0x00bb`+`0x00cb` fade teleports, portal `TransitionType` audio, keyed `AreaEnvironments` (`0x00df`), in-place Act 3/5/7 doors, and delayed animated despawns ([31](../docs/protocol/31-presentation-audio-and-polish.md)).
 - Map entry and re-entry report the level of the instance to the client.
-- Unique maps: Hall of Grandmasters opens waves and Death and Taxes advances all four avatars.
+- Unique maps: Hall of Grandmasters opens ten waves of five per hall and Death and Taxes advances all four avatars.
 
 - Rotting Core: organ portals and Black Heart work; the blood passage brings players and shared arena loot to Lilly
   ([Act 9](../docs/game/campaign/act9.md)).
@@ -117,7 +117,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- Mao Kun: Fairgraves starts the crew and Fairgraves, Never Dying directly (8 Booty Chests / ghostly phase pending).
+- Mao Kun: Fairgraves starts the crew and eight Booty Chests. The first seven summon temporary ghosts.
+  The last summons guards and Fairgraves, Never Dying. Placement, timings and currency rolls are estimates.
 - An exploding barrel (Chests ModsKeys: ChestBarrelExplosion) hits the players within 12 cells with its BarrelExplosion
   fire damage 51 ms after it breaks; the radius is estimated from 3.30 captures (hit at 10 cells, missed at 15), and
   monsters are not hit (no capture explosion hit one). `BarrelBlast.cs`.
@@ -184,7 +185,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and clicked on the box), the source's stack updated. Our own:
   `__col2` as the item count, Jumbled Abundance's one-in-four, the freeze's one second, stand-ins for the summons the
   tables leave empty. Fixed unique-map objective chests also spawn in Oba's Cursed Trove (`ObaChest1`–`ObaChest3`) and
-  Hall of Grandmasters (two Grandmaster caches, placed across intra-area transitions) alongside Vaults of Atziri;
+  Hall of Grandmasters (one cache at each cleared hall’s end marker) alongside Vaults of Atziri;
   opening one completes the unique map's Atlas objective once per instance.
   Source: `Modules/Core/Game/World/MapStrongboxes.cs` and the `Strongbox*.cs` beside it;
   [03](../docs/protocol/03-area-and-world.md#strongbox-objects-metadatachestsstrongboxes).

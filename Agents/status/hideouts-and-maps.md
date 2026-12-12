@@ -85,6 +85,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   live in 3.29.3d).
   Code: `AtlasCatalog.cs`, `AtlasPassives.cs`, `AtlasProgress.cs`, `MapDevice.cs`, `ItemDrops.cs`, `InstanceItems.cs`.
   Docs: [21](../docs/protocol/21-hideouts.md), [re/013](../docs/re/013-atlas-progress.md), [maps](../docs/game/maps.md), [05](../docs/protocol/05-inventories-and-ui.md).
+- Twilight Temple guard rooms unlock either wing. Caer Blaidd's guardians each open their own gate.
 - Portal Scroll and the Portal skill (its 2.5 s cast): outside towns and hideouts a portal opens beside the player,
   replacing the previous one; from a map it leads to the hideout, anywhere else to the last town.
   That town or hideout gets a portal back, which brings the player to the portal's cell of the same instance;
@@ -346,7 +347,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Map and Act 6 Coast encounters are client-verified; Logbook, subarea, boss and vendor flows need live checks.
 - Incursions have per-instance past rooms and portals, one architect choice per room and Time Dilation.
   A Stone of Passage opens a selected connection and removes its door. The present-day temple is pending.
-- Betrayal (Jun, map master mission): Transportation or Intervention, kneel, MakeChoice; board pending.
+- All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
   A completed mission sets LQF 592 (Jun's Invite to Hideout); Jun stands in the Oasis vault, Highgate, Karui Shores.
 
 - Sacred Grove (Harvest): the map rolls it from the composed area stats (Atlas, scarabs, sextants, Idols), on `.dgr`
@@ -508,8 +509,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Chart and border stats apply per cell on Charts and Voyages: pack size, Sulphur, experience, magic extra mods,
   combat affixes, Soul Eater, free lanterns, Strongboxes, Essence monoliths, Torment cages, Izaro altars, Treasure
   Anchors, minibosses, rare-monster drops and post-roll drop conversions.
-  Not applied: Wildwood Wisps, Pantheon rare mods, rare fracture-on-death, Friendly Jellyfish AI, wealthy barrel
-  clusters, and highly fishy.
+  Voyage ground patches return in their chart cells after module reloads.
+  Friendly Jellyfish spawn with chart packs but lack their special AI.
+  Wildwood Wisps, Pantheon rare mods, rare fracture-on-death, wealthy barrel clusters and highly fishy remain open.
   The Active Voyage window (0x7b kind 0x72) and Bathysphere descent countdown (0x162) are wired (live check pending).
   A new instance of an encounter area (`/goto DeepwaterEncounter`, `/goto DeepwaterEncounterVoyage`) gets a random grid
   of the Sandy, Coral Forest and Coral Reef rooms (one room, or a 3 × 3 Voyage) with The Sovereign in it, sent in

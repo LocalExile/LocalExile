@@ -23,6 +23,17 @@ public static class GameHooks
     /// map run, the opener's allocated Atlas nodes, and the mutable composed Atlas stats dictionary.</summary>
     public static readonly GameEvent<Action<string?, MapDevice.Run, IReadOnlyList<AtlasPassives.Node>, Dictionary<uint, int>>> MapAtlas = new();
 
+    /// <summary>Applies league-specific decisions after the area's map and Atlas stats have been composed.</summary>
+    public static readonly GameEvent<Action<AreaStatsRequest, Dictionary<uint, int>>> AreaStatsComposed = new();
+
+    internal static void RunAreaStatsComposed(AreaStatsRequest request, Dictionary<uint, int> stats)
+    {
+        if (!AreaStatsComposed.Any) return;
+        var runtime = ServerLeagues.Resolve(null, request.League, GameServer.Core.Accounts.LeagueCatalog.Startup);
+        foreach (var (owner, run) in AreaStatsComposed.Subscribers(runtime))
+            GameEventOwners.Guard(owner, nameof(AreaStatsComposed), () => run(request, stats));
+    }
+
     internal static long SkillHooksRevision =>
         SkillTypes.Revision + Supports.Revision + SkillStats.Revision
         + GameEvents.GemLevelStats.Revision + GameEvents.SpellRepeatCount.Revision
