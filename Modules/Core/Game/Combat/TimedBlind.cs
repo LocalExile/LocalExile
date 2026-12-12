@@ -2,21 +2,26 @@
 public sealed class TimedBlind
 {
     static readonly string[] BlindLessInputs = ["effect_percent"], BlindRatingInputs = ["rating", "less"];
-    readonly List<(double From, double Until, int Less)> effects = [];
+    readonly List<(double From, double Until, int Less, bool Owned)> effects = [];
     readonly List<(double From, double Until, int Less)>? history;
 
     public TimedBlind() { }
     internal TimedBlind(bool keepHistory) => history = keepHistory ? [] : null;
     public ushort Buff;
     public (int Less, double Until) Sent, SentOwn;
-    public bool Inflict(double now, double seconds, int effectPercent, bool immune)
+    public bool Inflict(double now, double seconds, int effectPercent, bool immune) =>
+        Inflict(now, seconds, effectPercent, immune, true);
+
+    internal bool OwnedAt(double now) => effects.Any(e => e.Owned && e.From <= now && now < e.Until);
+
+    internal bool Inflict(double now, double seconds, int effectPercent, bool immune, bool owned)
     {
         if (immune || seconds <= 0) return false;
         int less = (int)Math.Clamp(20L * Math.Max(0L, 100L + effectPercent) / 100, 0, 100);
         if (Quantities.HasOverrides)
             less = (int)Math.Clamp(Quantities.Of("blind_less_pct", less, BlindLessInputs, [effectPercent]), 0, 100);
         if (less == 0) return false;
-        effects.Add((now, now + Math.Min(seconds, 86400), less));
+        effects.Add((now, now + Math.Min(seconds, 86400), less, owned));
         return true;
     }
     /// <summary>When the first effect ends; null without one.</summary>
@@ -31,7 +36,7 @@ public sealed class TimedBlind
             var effect = effects[i];
             if (effect.Until <= now)
             {
-                history?.Add(effect);
+                history?.Add((effect.From, effect.Until, effect.Less));
                 effects.RemoveAt(i);
             }
             else if (effect.From <= now && (effect.Less > less || effect.Less == less && effect.Until > until))
@@ -50,7 +55,7 @@ public sealed class TimedBlind
         || history?.Any(e => e.From <= at && at < e.Until) == true;
     internal IEnumerable<double> Boundaries(double from, double until)
     {
-        foreach (var effect in history is null ? effects : effects.Concat(history))
+        foreach (var effect in effects.Select(e => (e.From, e.Until, e.Less)).Concat(history ?? []))
         {
             if (from < effect.From && effect.From < until) yield return effect.From;
             if (from < effect.Until && effect.Until < until) yield return effect.Until;
@@ -75,5 +80,5 @@ public sealed class TimedBlind
     public (double Seconds, int Less)[] Carry(double now)
     { var result = Capture(now); Clear(); return result; }
     public void Restore((double Seconds, int Less)[] values, double now)
-    { Clear(); effects.AddRange(values.Where(v => v.Seconds > 0).Select(v => (now, now + v.Seconds, v.Less))); }
+    { Clear(); effects.AddRange(values.Where(v => v.Seconds > 0).Select(v => (now, now + v.Seconds, v.Less, true))); }
 }

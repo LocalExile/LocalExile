@@ -217,7 +217,7 @@ public static partial class Game
     }
     public static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at,
         (int Chance, int Effect, double Seconds) input, Random? random = null) =>
-        InflictMonsterBlind(player, id, target, at, input, random, ownerStats: null);
+        InflictMonsterBlind(player, id, target, at, input, random, ownerStats: PlayerStatValues(player));
 
     static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at,
         (int Chance, int Effect, double Seconds) input, Random? random, IReadOnlyDictionary<uint, int>? ownerStats)
@@ -225,7 +225,7 @@ public static partial class Game
 
     public static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at,
         BlindHitInput input, bool spell, bool critical, Random? random = null) =>
-        InflictMonsterBlind(player, id, target, at, input, spell, critical, random, ownerStats: null);
+        InflictMonsterBlind(player, id, target, at, input, spell, critical, random, ownerStats: PlayerStatValues(player));
 
     static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at,
         BlindHitInput input, bool spell, bool critical, Random? random, IReadOnlyDictionary<uint, int>? ownerStats)
@@ -241,7 +241,7 @@ public static partial class Game
             || !RandomRolls.Chance(chance, 100, random ?? AreaRng(player))) return false;
         var state = ResourceEffectsOf(player);
         if (!(ResourceEffectsCurrent(player, state) && state.TargetBlind(id, target)
-            .Inflict(at, seconds, effect, target.Mods.Effects[Stat.CannotBeBlinded] != 0))) return false;
+            .Inflict(at, seconds, effect, target.Mods.Effects[Stat.CannotBeBlinded] != 0, ownerStats is not null))) return false;
         target.PresentationChanged?.Invoke();
         if (ownerStats is not null && ownerStats.GetValueOrDefault(Stat.BlindReflectedToSelf) != 0)
             InflictPlayerBlind(player, seconds, effect, ownerStats);
@@ -415,7 +415,7 @@ public static partial class Game
                     && world.Blinds.TryGetValue(id, out var rampage) && rampage.Until > now
                 || owner.ResourceEffectsState is ResourceEffectsState state && ResourceEffectsCurrent(owner, state)
                     && state.Targets.TryGetValue(id, out var held) && ReferenceEquals(held.Target, target)
-                    && held.Blind.Read(now).Less > 0;
+                    && held.Blind.OwnedAt(now);
             return ownBlind ? PlayerStat(owner, stat) : 0;
         }
     }

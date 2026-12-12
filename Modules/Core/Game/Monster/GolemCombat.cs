@@ -1203,7 +1203,7 @@ public static partial class Game
                 target.PresentationChanged?.Invoke();
             }
             InflictMonsterBlind(player, id, target, now, BlindHitInput.Capture(Golem), a.Attack.Spell, critical,
-                AreaRng(player));
+                AreaRng(player), ownerStats: null);
             MinionAilmentsLocked(player, g, a, supported.Stats, id, target, critical, now, ailmentFactor,
                 controlledBlaze, recentIgnites);
             ApplyMinionDecayLocked(player, g, a, id, target, now);
