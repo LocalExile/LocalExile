@@ -292,7 +292,42 @@ public sealed class BetrayalEncounter
         };
         foreach (var group in flags.Where(p => ClientHasQuestFlag(player, p.Key) != p.Value).GroupBy(p => p.Value))
             await SetQuestFlags(player, group.Select(p => p.Key), group.Key);
-        if (owner && ready) AdvanceBoard(player, all);
+        if (owner)
+        {
+            if (ready) AdvanceBoard(player, all);
+            await MissionTracker(player, all[0].Run.Plan, all.Any(l => l.Run.Current >= BetrayalRun.Stage.Fight), ready, complete);
+        }
+    }
+
+    // QuestStates 1129 ends the campaign quest with league flag 588. Maps and safehouses use the JunMission
+    // session flags instead (408–448). Reconstruct the same tracker when the owner returns through a portal.
+    static async Task MissionTracker(Player player, BetrayalPlan.Plan plan, bool started, bool ready, bool complete)
+    {
+        if (plan.Raid != null)
+        {
+            await SetQuestFlags(player, [complete ? "JunMission-SafehouseCompleted" : ready ? "JunMission-SafehouseDefeated"
+                : started ? "JunMission-SafehouseBoss" : "JunMission-SafehouseEntered"]);
+            return;
+        }
+        if (MapRunOf(player) == null)
+        {
+            if (complete && !player.Character.LeagueQuestFlags.Contains(588)) await SetLeagueQuestFlags(player, [588]);
+            return;
+        }
+        string suffix = plan.Job switch
+        {
+            Job.Fortification => "Fort", Job.Intervention => "Gank", Job.Research => "Lab", _ => "Cart",
+        };
+        List<string> flags = ["JunMission-Received"];
+        if (started)
+        {
+            flags.Add("JunMission-Seen" + suffix);
+            if (plan.Job == Job.Research) flags.Add("JunMission-EnteredLab");
+        }
+        if (ready) flags.Add("JunMission-Defeated" + suffix);
+        if (complete) flags.AddRange(["JunMission-Completed" + suffix, "JunMission-FinishedAllEncounters"]);
+        flags.RemoveAll(f => ClientHasQuestFlag(player, f));
+        if (flags.Count > 0) await SetQuestFlags(player, flags);
     }
 
     // ---- the tick ------------------------------------------------------------------------------------------------
@@ -379,6 +414,7 @@ public sealed class BetrayalEncounter
             foreach (var member in Clients(player))
                 if (!ClientHasQuestFlag(member, StartedFlag))
                     await SetQuestFlags(member, [StartedFlag]);
+            if (Owner(player) is { } tracker) await MissionTracker(tracker, plan, true, false, false);
             var arrivalLine = (plan.Job switch
             {
                 Job.Transportation => JunArrivalCartAudio,
@@ -566,7 +602,11 @@ public sealed class BetrayalEncounter
             foreach (var member in Clients(player))
                 if (!ClientHasQuestFlag(member, ChoicesReadyFlag))
                     await SetQuestFlags(member, [ChoicesReadyFlag]);
-            if (Owner(player) is { } leader) await Investigation.Progress(leader, BetrayalBoard.Load(leader));
+            if (Owner(player) is { } leader)
+            {
+                await MissionTracker(leader, plan, true, true, false);
+                await Investigation.Progress(leader, BetrayalBoard.Load(leader));
+            }
             var readyLine = plan.Job switch
             {
                 Job.Transportation => JunChoicesCartAudio,
@@ -607,6 +647,9 @@ public sealed class BetrayalEncounter
                     await SetStates(player, live, body, (byte)machine,
                         due == BetrayalRun.Due.Shackles ? kneel.Set("shackles", 2) : kneel.Set("interrogate", 1),
                         due == BetrayalRun.Due.Shackles ? "shackles 2" : "interrogate");
+                break;
+            case BetrayalRun.Due.Reward:
+                await BetrayalRewards.Drop(Owner(player) ?? player, run, 1);
                 break;
             case BetrayalRun.Due.Leave:
                 await Leave(player, live);
@@ -715,6 +758,12 @@ public sealed class BetrayalEncounter
                     new Random(unchecked((int)player.Seed ^ pending.Offer.Row * 7919))))) return true;
             if (run.Advance(BetrayalRun.Stage.Defeated))
             {
+                Console.WriteLine($"[betrayal] 0x0249 {run.Plan.Member.Id} {bytes[3]}/{bytes[4]} committed {choice}");
+                // The native choice pauses the area. Publish item creates on the first running frame, like the
+                // member's departure, so the client gets them after resuming. The run snapshot keeps the timers.
+                int count = choice == Choice.VeiledItems ? 1 + Math.Clamp(mods?.Get(Stat.MapBetrayalItemRewardsDropXAdditionalTimes) ?? 0, 0, 10)
+                    : run.Plan.Raid != null ? Math.Max(1, run.Plan.Member.Rank) : 0;
+                for (int i = 0; i < count; i++) run.After(1, BetrayalRun.Due.Reward);
                 if (run.Plan.Raid != null)
                     foreach (var defender in AllOf(player).Where(l => l.Reinforcement))
                     {
@@ -722,7 +771,11 @@ public sealed class BetrayalEncounter
                         try
                         {
                             if (defender.Run.Advance(BetrayalRun.Stage.Defeated))
+                            {
+                                for (int i = 0; i < Math.Max(1, defender.Run.Plan.Member.Rank); i++)
+                                    defender.Run.After(1, BetrayalRun.Due.Reward);
                                 defender.Run.After(BetrayalRun.LeaveFrames, BetrayalRun.Due.Leave);
+                            }
                         }
                         finally { Persist(player, defender); defender.Gate.Release(); }
                     }
@@ -730,11 +783,6 @@ public sealed class BetrayalEncounter
                 var board = BetrayalBoard.Load(player);
                 await Investigation.Progress(player, board, safehouseCleared: run.Plan.Raid != null);
                 await Investigation.Show(player, board);
-                if (choice == Choice.VeiledItems)
-                    await BetrayalRewards.Drop(player, run, 1 + Math.Clamp(mods?.Get(Stat.MapBetrayalItemRewardsDropXAdditionalTimes) ?? 0, 0, 10));
-                if (run.Plan.Raid != null)
-                    foreach (var defender in AllOf(player))
-                        await BetrayalRewards.Drop(player, defender.Run, Math.Max(1, defender.Run.Plan.Member.Rank));
             }
         }
         finally
@@ -763,6 +811,8 @@ public sealed class BetrayalEncounter
         if (choice == Choice.Interrogate) await SayMember(player, live, CueInterrogated, "interrogated");
         if (!live.Reinforcement && choice == Choice.Interrogate) await SayJun(player, JunInterrogateAudio, "interrogate");
         if (MissionComplete(AllOf(player)))
+        {
+            await MissionTracker(player, plan, true, false, true);
             foreach (var member in Clients(player))
             {
                 if (ClientHasQuestFlag(member, ChoicesReadyFlag))
@@ -770,6 +820,7 @@ public sealed class BetrayalEncounter
                 if (!ClientHasQuestFlag(member, CompleteFlag))
                     await SetQuestFlags(member, [CompleteFlag]);
             }
+        }
         if (choice == Choice.Interrogate) run.After(BetrayalRun.InterrogateFrames, BetrayalRun.Due.Interrogate);
         run.After(BetrayalRun.LeaveFrames, BetrayalRun.Due.Leave);
     }

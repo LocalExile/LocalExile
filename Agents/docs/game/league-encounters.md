@@ -367,13 +367,14 @@ and a safehouse with `0x024f` (BetrayalJobs row). The map owner decides. The cha
 The client calculates intelligence from rank, leadership and the area's intelligence modifier. Interrogation lasts
 three subsequent encounters. The oldest prisoner leaves when all slots are occupied. The 40% reinforcement base,
 relationship weights, choice frequencies and replacement leader order are server estimates. Jun's tutorial flag
-comes from her Investigation dialogue. Janus's reveal, full intelligence, a safehouse clear and entering the
+comes from her Investigation dialogue. The campaign tracker checks a different flag, 588 (QuestStates 1129).
+Janus's reveal, full intelligence, a safehouse clear and entering the
 Mastermind area stand in for the unverified timings of her Janus, safehouse, Catarina and Syndicate Leader gossip.
 
-In a hideout with Jun and an idle Map Device, three supported divisions open six portals. Defeating the division
+In a hideout with Jun and an idle Map Device, a division in the server's generated area list opens six portals. Defeating the division
 and executing its leader spends the intelligence. Intervention drops the member's scarab family. Other members
 currently drop a matching scarab or a veiled rare per rank in place of their individual reward rooms. Transportation
-keeps its intelligence until the Caravan area can generate reliably.
+keeps its intelligence on servers without the Caravan area.
 
 The Allflame scarab multiplies the client table's pack substitution
 counts; Ember-specific reward and behaviour scripts are separate from this count effect.

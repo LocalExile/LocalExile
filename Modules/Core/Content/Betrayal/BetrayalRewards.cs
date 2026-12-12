@@ -60,11 +60,17 @@ internal static class BetrayalRewards
         {
             var item = scarab is { Supported: true } ? ItemCatalog.Create(scarab)
                 : Veiled(items, RollsFor(player), run.Plan.Member, run.Level, rng.Next(100) < chance, rng);
-            if (item == null) continue;
+            if (item == null)
+            {
+                Console.WriteLine($"[betrayal] no eligible veiled base for {run.Plan.Member.Id} at level {run.Level}");
+                continue;
+            }
             var at = player.Layout.Near((cell.X + rng.Next(-5, 6), cell.Y + rng.Next(-5, 6)));
             var ground = new WorldItemObject(at.X, at.Y, item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"Syndicate reward from {run.Plan.Member.Id}", justDropped: true);
+            string label = $"{run.Plan.Member.Id} rewards {items.ByHash(item.TypeHash)?.Name} 0x{id:x} at ({at.X}, {at.Y})";
+            Console.WriteLine($"[betrayal] {label}");
+            await SendGroundItem(player, id, ground, $"0x02bb {label}", justDropped: true);
         }
     }
 }
