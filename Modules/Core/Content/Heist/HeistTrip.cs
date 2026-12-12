@@ -5,19 +5,23 @@ using GameServer.Modding;
 
 namespace GameServer.Modules.Heist;
 
-/// <summary>A single-use contract instance. The ticket carries the signed wing and the original
+/// <summary>A Heist instance. The ticket carries every signed wing and the original
 /// mission slot; the owner commits payment only after reaching a generated, playable instance.</summary>
 static class HeistTrip
 {
-    const string StateKey = "Heist.contract", Paid = "Heist.signed", Portal = "Heist.portal";
+    internal const string Paid = "Heist.signed";
+    const string StateKey = "Heist.contract", Portal = "Heist.portal";
     const string Slot = "Heist.slot", Payload = "Heist.payload", Cost = "Heist.cost";
     static readonly ConditionalWeakTable<MapDevice.Run, HeistContractPlan> Plans = new();
 
-    static HeistContractPlan? Plan(MapDevice.Run? run)
+    internal static HeistContractPlan? Plan(MapDevice.Run? run)
     {
         if (run?.ContentData?.GetValueOrDefault(StateKey) is not { } hex) return null;
         if (Plans.TryGetValue(run, out var existing)) return existing;
-        var plan = HeistContractPlan.Restore(run.Area.Id, (byte)run.Area.Level, Convert.FromHexString(hex));
+        byte[] state;
+        try { state = Convert.FromHexString(hex); }
+        catch (FormatException) { return null; }
+        var plan = HeistContractPlan.Restore(run.Area.Id, (byte)run.Area.Level, state);
         if (plan is not null) Plans.AddOrUpdate(run, plan);
         return plan;
     }
@@ -27,22 +31,43 @@ static class HeistTrip
 
     public static HeistContractPlan? Current(Player player) =>
         player.Instance.HasState(Paid) ? Plan(MapRunOf(player)) : null;
-    public static void MarkPaid(Player player) => player.Instance.SetState(Paid);
+    public static void MarkPaid(Player player) => HeistTravel.MarkPaid(player);
+
+    // A Grand Heist has a shared entrance and may have additional escape corridors.
+    // Only a wing record owns an alarm, guards and claims. Record indices follow
+    // generation order, whereas WingIndex always names the slot on the blueprint.
+    public static HeistContractPlan? WingAt(Player p) => WingAt(p, p.Walk.Position(AreaTime(p)));
+
+    static bool InRecord(Player p, int index, (int X, int Y) pos)
+    {
+        if (p.Layout.Level is not { } layout || index <= 0 || index >= layout.Records.Count) return false;
+        var record = layout.Records[index];
+        return pos.X >= record.X * 23 && pos.X < (record.X + record.W) * 23
+            && pos.Y >= record.Y * 23 && pos.Y < (record.Y + record.H) * 23;
+    }
+
+    public static bool AtEntrance(Player p, HeistContractPlan root) =>
+        InRecord(p, root.BossRecord == 0 ? 1 : 2, p.Walk.Position(AreaTime(p)));
+
+    public static HeistContractPlan? WingAt(Player p, (int X, int Y) pos)
+    {
+        if (Current(p) is not { } run) return null;
+        foreach (var plan in run.Wings)
+            if (InRecord(p, plan.Record, pos) || InRecord(p, plan.BossRecord, pos)) return plan;
+        return null;
+    }
 
     // Extra doorway overlays follow the wing rooms in e.g. the Laboratory and the Courts.
-    // The encounter and guard slots address only the initial room placements.
-    public static IReadOnlyList<PlacedRoom> Rooms(Player player)
+    public static IReadOnlyList<PlacedRoom> Rooms(Player player, HeistContractPlan plan)
     {
-        if (Plan(MapRunOf(player)) is not { } plan || player.Layout.Level?.Records.ElementAtOrDefault(2)?.Rooms is not { } rooms)
-            return [];
+        if (player.Layout.Level?.Records.ElementAtOrDefault(plan.Record)?.Rooms is not { } rooms) return [];
         return rooms.Count == plan.Route.Rooms.Count ? rooms : rooms.Take(plan.Route.Rooms.Count).ToArray();
     }
 
-    public static (int X, int Y)? Door(Player player, int index)
+    public static (int X, int Y)? Door(Player player, HeistContractPlan plan, int index)
     {
-        var placed = Rooms(player);
-        if (Current(player) is not { } plan || index <= 0 || index >= plan.Route.Rooms.Count || index >= placed.Count)
-            return null;
+        var placed = Rooms(player, plan);
+        if (index <= 0 || index >= plan.Route.Rooms.Count || index >= placed.Count) return null;
         var room = plan.Route.Rooms[index];
         if (room.Entry is not { } entry) return null;
         var origin = plan.Route.Rooms[room.Parent].Origin;
@@ -52,9 +77,16 @@ static class HeistTrip
             (placed[index].Y + Tile(entry.Y, room.Origin.Y, origin.Y, placed[room.Parent].Height)) * 23 + 11);
     }
 
-    static bool Ready(ServerLevels.Level? level, HeistContractPlan plan) =>
-        level is { Start: not null, Records.Count: 3 } && level.Records[2].Rooms.Count >= plan.Route.Rooms.Count
-        && level.Exits.Count(e => e is { Kind: ExitKind.Teleport, Target: not null, Enabled: true }) == 2;
+    static bool Ready(ServerLevels.Level? level, HeistContractPlan plan)
+    {
+        if (level?.Start is null || plan.Wings.Count == 0) return false;
+        var gates = level.Exits.Where(e => e is { Kind: ExitKind.Teleport, Target: not null, Enabled: true })
+            .Select(e => e.Number).ToHashSet();
+        return plan.Wings.All(w => w.Record < level.Records.Count
+            && level.Records[w.Record].Rooms.Count >= w.Route.Rooms.Count
+            && gates.Contains(w.EntryPad) && gates.Contains(w.ReturnPad) && gates.Contains(w.EscapePad)
+            && (w.BossRecord == 0 || gates.Contains(w.BossPad) && gates.Contains(w.BossPad + 1)));
+    }
 
     public static async Task<bool> Start(IModuleContext module, Player player, HeistContractPlan plan,
         InventoryItem entry, int cost, IReadOnlyDictionary<uint, int> stats)
@@ -70,18 +102,17 @@ static class HeistTrip
         var destination = new MapDevice.MapArea(area, plan.Area, AreaTransitionCatalog.NameOf(area) ?? plan.Area, 0)
             { Level = plan.AreaLevel };
         var mods = new MapMods(stats) { MapRarity = entry.Item.Rarity, Corrupted = entry.Item.Corrupted };
-        var run = new MapDevice.Run(CharacterName(player), destination, mods)
+        var ticket = new Dictionary<string, string>
         {
-            Atlas = false,
-            ContentData = new Dictionary<string, string>
-            {
-                [StateKey] = Convert.ToHexString(state), [Slot] = entry.Id.ToString(), [Cost] = cost.ToString(),
-                [Payload] = Convert.ToHexString(entry.Item.Payload()),
-            },
+            [StateKey] = Convert.ToHexString(state), [Slot] = entry.Id.ToString(), [Cost] = cost.ToString(),
+            [Payload] = Convert.ToHexString(entry.Item.Payload()),
         };
+        HeistTravel.Invite(player, ticket);
+        HeistCrew.Capture(player, plan, ticket);
+        var run = new MapDevice.Run(CharacterName(player), destination, mods) { Atlas = false, ContentData = ticket };
         Plans.Add(run, plan);
-        module.Log($"{run.Owner}: signing contract {plan.ContractRow}, {plan.Area} level {plan.AreaLevel}, seed {plan.Seed}, "
-            + $"rogue {plan.Wing.Crew[0]}, objective {plan.Objective}, {cost} Markers due on arrival");
+        module.Log($"{run.Owner}: signing Heist {plan.ContractRow} ({plan.Wings.Count} wings), {plan.Area} level {plan.AreaLevel}, seed {plan.Seed}, "
+            + $"party size {plan.Wing.Crew.Count}, objective {plan.Objective}, {cost} Markers due on arrival");
         await ChangeArea(player, new PendingTransfer(area, 0, New: true, AtSpawn: true)
         {
             Map = run, Seed = seed, TransitionType = InstanceTransfer.TransitionMapPortal,
@@ -89,9 +120,11 @@ static class HeistTrip
         return true;
     }
 
-    public static void Register(IModuleContext module)
+    public static void Register(IModuleContext module, HeistMissionController missions)
     {
         var id = module.Manifest.Id;
+        var travel = new HeistTravel(missions);
+        travel.Register(id);
         InstanceEvents.TerrainPluginStates.Add(id, request => Plan(request.Map) is { } plan
             && request.Area == request.Map!.Area.Hash16 && AreaTerrainPlugins.IdOf(HeistTables.HeistPluginId) is { } plugin
             ? [(plugin, plan.State())] : null);
@@ -101,14 +134,20 @@ static class HeistTrip
             var run = MapRunOf(player);
             if (Plan(run) is not { } plan || run!.ContentData is not { } data
                 || AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is not { } hub) return;
-            if (!Ready(player.Layout.Level, plan) || !HeistWingEncounter.Supported(player, plan)
+            bool returning = player.Instance.HasState(Paid);
+            if (!Ready(player.Layout.Level, plan)
+                || (returning ? !travel.Admit(player) : !IsOwner(player) || !plan.Wings.All(w => HeistWingEncounter.Supported(player, w)))
                 || !await AddPortal(player, hub)
-                || (!player.Instance.HasState(Paid) && (!IsOwner(player)
-                    || !await HeistPlanning.Pay(player, plan, uint.Parse(data[Slot]), data[Payload], int.Parse(data[Cost])))))
+                || (!returning && (!uint.TryParse(data.GetValueOrDefault(Slot), out uint slot)
+                    || !int.TryParse(data.GetValueOrDefault(Cost), out int cost) || cost < 0
+                    || data.GetValueOrDefault(Payload) is not { } payload
+                    || !await HeistPlanning.Pay(player, plan, slot, payload, cost))))
             {
                 module.Log($"{CharacterName(player)}: contract not admitted in {plan.Area} seed {player.Seed}");
-                await PlayerOf(player).Tell("Unable to start that Heist. No payment taken.");
+                await PlayerOf(player).Tell(returning ? "That Heist is no longer available to you."
+                    : "Unable to start that Heist. No payment taken.");
                 await Return(player, hub);
+                return;
             }
         });
         // The world create is queued for a frame. Repeat its standalone entry after the client finishes loading.
@@ -127,12 +166,11 @@ static class HeistTrip
                 || AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is not { } hub) return true;
             var (x, y) = PortalAt(player);
             if (!await WorldOf(player).WalkUpTo(x, y, 10, at)) return true;
-            if (!HeistWingEncounter.CanReturn(player))
+            if (Current(player) is not { } run || !await HeistExtraction.Collect(player, run))
             {
                 await PlayerOf(player).Tell("Make room in your inventory for the reward before leaving.");
                 return true;
             }
-            await HeistWingEncounter.Leave(player);
             await Return(player, hub);
             return true;
         });
