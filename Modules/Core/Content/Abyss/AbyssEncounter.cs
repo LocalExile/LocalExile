@@ -1261,6 +1261,8 @@ public sealed partial class AbyssEncounter
         // 3.29.2: slain elite Abyss monsters drop more items and give more experience. The notes give no amount and the
         // client data none either, so both bonuses are ESTIMATED loot constants.
         if (rarity == MonsterRarity.Rare) stats[Stat.BaseItemFoundQuantityPlusPct] += (int)EliteQuantity.Value;
+        int experience = MapModsOf(player)?.Get(Stat.MapAbyssMonsterExperiencePlusPct) ?? 0;
+        if (experience != 0) stats[Stat.MapAbyssMonsterExperiencePlusPct] = experience;
         uint id = await SpawnMonster(player, variety, state.Level, path == AbyssScarabs.Consort || path == AbyssScarabs.Spire ? MonsterRarity.Unique : rarity,
             cell.X, cell.Y, extraMods: new MonsterModSet([], [], new MonsterModEffects(stats)), log: rarity != MonsterRarity.Normal, alone: rarity != MonsterRarity.Normal);
         // Retail (a 3.30 capture) has every Abyss monster climb out with its Emerge basic action (AbyssTwoBase.ot;

@@ -476,7 +476,7 @@ public static partial class Game
     {
         var mods = MapModsOf(player);
         if (mods is null) return 0;
-        int bonus = SynthesisedStat(mods, m, SlainExperience);
+        int bonus = SynthesisedStat(mods, m, SlainExperience) + m.Effects[Stat.MapAbyssMonsterExperiencePlusPct];
         if (mods.Get(Stat.DisplayMapBossGivesExperiencePlusPct) is > 0 and var boss && IsMapBoss(player, m))
             bonus += boss;
         return bonus;
