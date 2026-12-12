@@ -9,7 +9,6 @@ namespace GameServer.Modules.Incursion;
 /// Only the map owner gets a live window. A currency item alone is never authority to use the device.</summary>
 static class TempleDevices
 {
-    const string Objects = "Metadata/Terrain/Leagues/Incursion/Objects/";
     // Inventories 38 (DONOTUSE5) is an unused crafting inventory, separate from the Vaal Ruins' character charge.
     const byte Row = 38;
     const byte GemUi = 0x1b;
@@ -52,8 +51,8 @@ static class TempleDevices
         {
             string? currency = at.Type switch
             {
-                Objects + "CorruptionRoomDevice2" => VaalCorruption.TempleCorrupt,
-                Objects + "GemRoomDevice" => VaalCorruption.TempleGemCorrupt,
+                "Metadata/Terrain/Leagues/Incursion/Objects/CorruptionRoomDevice2" => VaalCorruption.TempleCorrupt,
+                "Metadata/Terrain/Leagues/Incursion/Objects/GemRoomDevice" => VaalCorruption.TempleGemCorrupt,
                 _ => null,
             };
             if (currency is not null) yield return (at, altar with { Type = at.Type }, currency);

@@ -40,9 +40,12 @@ static class TempleRewards
             if (row.IntOrNull("IncursionRoomsKey") is not int index || index < 0 || index >= rooms.Count
                 || rooms[index].TextOrNull("PresentARMFile") is not { } path || row.TextOrNull("ChestMarkerMetadata") is not { } marker) continue;
             string kind = Path.GetFileName(marker).Replace("ChestMarker", "", StringComparison.Ordinal);
-            if (kind is not ("Currency" or "Maps" or "Gems" or "Armour" or "Weapon" or "Trinkets")) continue;
+            if (kind is not ("Currency" or "Maps" or "Gems" or "Armour" or "Weapon" or "Trinkets" or "Chests" or "Storm")
+                && !RoomUniques.ContainsKey(kind)) continue;
             // [ESTIMATE] In 3.29.3d both pairs of min/max chest counts agree in every row.
-            Reward Pool(string column, string count) => new(marker, kind, row.IntOrNull(count) ?? 0,
+            // A single valuable item in the room description, one marker, zero random chest count.
+            int fixedCount = RoomUniques.ContainsKey(kind) || kind == "Storm" ? 1 : 0;
+            Reward Pool(string column, string count) => new(marker, kind, Math.Max(fixedCount, row.IntOrNull(count) ?? 0),
                 [.. row.Ints(column).Select(key => choices.GetValueOrDefault(key)).OfType<Choice>()]);
             Rewards[path] = (Pool("IncursionChestsKeys", "__col5"), Pool("RuthlessIncursionChestsKeys", "__col7"));
         }
@@ -126,21 +129,59 @@ static class TempleRewards
             }
             if (!state.Closed.TryRemove(use.TargetId, out _) || !instance.OpenChest(at.X, at.Y)) return true;
             await ChestAnimations.Open(player, use.TargetId);
-            if (Roll(player, cache.Kind) is { } drop)
+            if (Roll(player, cache) is { } drop)
                 await Drop(player, drop.Item, (at.X, at.Y), cache.Chest.Type);
         }
         finally { state.Gate.Release(); }
         return true;
     }
 
+    // IncursionUniqueUpgradeComponents.BaseUnique -> Words.Text, keyed by the matching Vial family.
+    static readonly Dictionary<string, string> RoomUniques = new()
+    {
+        ["BossMinion"] = "Coward's Chains", ["BossFire"] = "Story of the Vaal", ["BossLightning"] = "Dance of the Offered",
+        ["Poison"] = "Apep's Slumber", ["Trap"] = "Architect's Hand", ["Healing"] = "Mask of the Spirit Drinker",
+    };
+
     // [ESTIMATE] One category roll per chest. Special affix, corruption and socket outcomes still need calibration.
-    static ItemDrops.Drop? Roll(Player player, string kind)
+    static ItemDrops.Drop? Roll(Player player, Cache cache)
     {
         var rng = AreaRng(player);
         var drops = DropsFor(player);
         int level = MapRunOf(player)!.Area.Level;
+        string kind = cache.Kind;
+        ItemDrops.Drop? Base(string id) => ItemsFor(player).Find(id) is { Supported: true } type
+            ? new(ItemCatalog.Create(type), type) : null;
+        if (RoomUniques.TryGetValue(kind, out string? name))
+        {
+            if (UniquesFor(player).Create(name, rng) is { } item && ItemsFor(player).ByHash(item.TypeHash) is { } unique)
+                return new(item with { ItemLevel = (byte)level, Identified = false }, unique);
+            return drops.UniqueDrop(level, rng);
+        }
+        if (kind == "Chests")
+        {
+            // The Storage Room family rolls other rooms' chests, fragments and essences from its own pool.
+            switch (Path.GetFileName(cache.Chest.Type))
+            {
+                case "IncursionChestAtziriFragments" or "IncursionChestAtziriFragments2":
+                    return Base($"Metadata/Items/MapFragments/VaalFragment1_{rng.Next(1, 5)}");
+                case "IncursionChestOfferingToTheGoddess":
+                    return Base("Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess");
+                case "IncursionChestEssences" or "IncursionChestEssences2":
+                    var essences = MapEssenceCatalog.Pool(level);
+                    if (essences.Count > 0) return Base(essences[rng.Next(essences.Count)].Item);
+                    return drops.CurrencyDrop(level, rng);
+                case "IncursionChestMapRoom": kind = "Maps"; break;
+                case "IncursionChestTrinketsRoom": kind = "Trinkets"; break;
+                case "IncursionChestGemsRoom": kind = "Gems"; break;
+                case "IncursionChestArmourRoom": kind = "Armour"; break;
+                case "IncursionChestWeaponRoom": kind = "Weapon"; break;
+                default: kind = "Currency"; break;
+            }
+        }
         switch (kind)
         {
+            case "Storm": return drops.UniqueDrop(level, rng);
             case "Currency": return drops.CurrencyDrop(level, rng);
             case "Maps": return drops.Map(level, MonsterRarity.Rare, Math.Clamp(level - 67, 0, 16), rng, chanceFactor: 1000);
             case "Gems": return drops.GemDrop(level, rng);
