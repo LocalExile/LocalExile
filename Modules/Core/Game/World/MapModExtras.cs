@@ -170,39 +170,58 @@ public static partial class Game
 
     static async Task LayMapGroundPatches(Player player, MapMods mods)
     {
+        var bounds = (X0: 0, Y0: 0, X1: player.Layout.GridW, Y1: player.Layout.GridH);
+        var batch = PlanMapGroundPatches(player, mods, bounds, new Random(unchecked((int)player.Seed ^ 0x6a3d)));
+        await ReplaceMapGroundPatches(player, GroundsKey, batch);
+        if (batch.Count > 0)
+            Console.WriteLine($"[gateway] {player.Layout.Id}: map ground patches: {batch.Count} of " +
+                $"{string.Join("/", batch.Select(p => p.Kind.Type).Distinct())} (radius {batch[0].Radius})");
+    }
+
+    internal static async Task ReplaceMapGroundPatches(Player player, string key,
+        IReadOnlyList<(GroundKind Kind, IReadOnlyDictionary<uint, int> Stats, (int X, int Y) At, double Radius)> batch)
+    {
         // After a module reload the old patches still show but no longer act: take them away, then lay them again.
-        if (player.Instance.ContentState.TryRemove(GroundsKey, out var old))
+        if (player.Instance.ContentState.TryRemove(key, out var old))
             foreach (var text in old.Split(',', StringSplitOptions.RemoveEmptyEntries))
                 if (uint.TryParse(text, out uint stale))
                 {
+                    // A content-only reload leaves the game module's active grounds intact.
+                    if (HostileGrounds.TryGetValue(player.Area, out var grounds)) grounds.TryRemove(stale, out _);
                     if (player.Area.Owned)
                         player.Area.Delta.RemoveSharedObject(stale, InstanceProtocol.RemoveObject(stale));
                     else
                         await SendWorldRemoval(player, stale, "map ground patch: reload");
                 }
+        var createdIds = await PlaceHostileGroundBatch(player, batch, 86400);
+        if (createdIds.Count > 0)
+            player.Instance.ContentState[key] = string.Join(',', createdIds);
+    }
+
+    internal static List<(GroundKind Kind, IReadOnlyDictionary<uint, int> Stats, (int X, int Y) At, double Radius)>
+        PlanMapGroundPatches(Player player, MapMods mods, (int X0, int Y0, int X1, int Y1) bounds, Random rng)
+    {
         int per100 = mods.Get(Stat.MapGroundEffectPatchesPer100Tiles);
         int radius = mods.Get(Stat.MapGroundEffectRadius);
-        if (per100 <= 0 || radius <= 0 || player.Layout.Walkable is not { } walk) return;
+        if (per100 <= 0 || radius <= 0 || player.Layout.Walkable is not { } walk) return [];
         // Every kind the map names (burning, desecrated, chilled, shocked, consecrated): a map with more than one lays them in turn.
         var kinds = new List<(GroundKind Kind, IReadOnlyDictionary<uint, int> Stats)>();
         foreach (var spec in MapGroundPatchSpecs(mods))
             if (GroundKindOf(spec.Kind) is { } kind)
                 kinds.Add((kind, spec.Stats));
-        if (kinds.Count == 0) return;
-        int w = player.Layout.GridW, h = player.Layout.GridH;
+        if (kinds.Count == 0) return [];
         var arrival = (X: player.Layout.SpawnX, Y: player.Layout.SpawnY);
         var cells = new List<(int X, int Y)>();
         long walkable = 0;
-        for (int y = 0; y < h; y += 4)
-            for (int x = 0; x < w; x += 4)
+        for (int y = bounds.Y0; y < bounds.Y1; y += 4)
+            for (int x = bounds.X0; x < bounds.X1; x += 4)
                 if (walk(x, y))
                 {
                     walkable += 16;
                     if (Dist((x, y), arrival) > 40) cells.Add((x, y));
                 }
         int count = (int)Math.Min(cells.Count, Math.Round(per100 * (walkable / 529.0) / 100));
-        if (count <= 0) return;
-        var rng = new Random(unchecked((int)player.Seed ^ 0x6a3d));
+        if (count <= 0) return [];
         var placed = new List<(int X, int Y)>();
         var batch = new List<(GroundKind Kind, IReadOnlyDictionary<uint, int> Stats, (int X, int Y) At, double Radius)>();
         for (int tries = 0; placed.Count < count && tries < count * 20; tries++)
@@ -213,11 +232,7 @@ public static partial class Game
             placed.Add(at);
             batch.Add((kind, stats, at, radius));
         }
-        var createdIds = await PlaceHostileGroundBatch(player, batch, 86400);
-        if (createdIds.Count > 0)
-            player.Instance.ContentState[GroundsKey] = string.Join(',', createdIds);
-        Console.WriteLine($"[gateway] {player.Layout.Id}: map ground patches: {placed.Count} of " +
-            $"{string.Join("/", kinds.Select(k => k.Kind.Type))} (radius {radius})");
+        return batch;
     }
 
     /// <summary>Restless dead: an undead monster that fell in a map with the stat stands up once, X seconds later.</summary>

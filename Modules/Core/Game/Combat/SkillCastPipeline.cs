@@ -119,11 +119,17 @@ public static partial class Game
             var activated = await ActivatePaidGemCastAsync(state);
             if (activated is bool activationOutcome) return activationOutcome;
 
+            var skills = SkillsFor(state.Player);
+            bool directAttack = context.TriggeredCurrent is null && !context.LocationInstant && state.Current()
+                && state.PlacedAdmission is null && skills.IsAttack(state.Gem.Effect)
+                && !skills.IsChannelled(state.Gem.Effect) && !IsTotemSkill(state.Player, state.SkillId);
+            using var celestialAttack = directAttack ? BeginCelestialAttack(state.Player, state.SkillId) : null;
             var distiller = !context.LocationInstant && state.Gem.Name is not null
                 ? await ConsumeMasterDistillerAsync(state.Player,
                     channelled: SkillsFor(state.Player).IsChannelled(state.Gem.Effect) && !IsTotemSkill(state.Player, state.SkillId),
                     still: () => state.Current() && (state.PlacedAdmission is not null || state.ActionToken is null
-                        || PlayerActionCurrent(state.Player, state.Action)))
+                        || PlayerActionCurrent(state.Player, state.Action)),
+                    attack: directAttack)
                 : MasterDistillerBonus.None;
             using var distillerScope = distiller.Any ? new MasterDistillerScope(new(state.Player, state.SkillId, distiller)) : null;
             using var pactScope = state.PactSpell is null ? null : new GhorrCastScope(state.PactSpell);
