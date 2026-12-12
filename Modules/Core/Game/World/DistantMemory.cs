@@ -122,6 +122,11 @@ internal static class DistantMemory
     {
         if (!CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea
             || player.Paused || !IsMonsterRunner(player)) return;
+        if (player.Layout.Id == SyntheteMark.Area)
+        {
+            await SyntheteMark.Tick(player);
+            return;
+        }
         foreach (var (id, boss) in player.Area.Monsters.ToArray())
         {
             if (boss.Variety?.Row != Guardian || !boss.TemporaryStats.ContainsKey(ShieldKey)) continue;

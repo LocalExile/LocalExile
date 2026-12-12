@@ -199,6 +199,7 @@ public static class BossKits
             // An aura is no move: it stands on the monster from its spawn (MonsterSkills.Auras).
             || catalog.IsAura(effect) && !(auraAttacks && catalog.IsAttack(effect))) return false;
         if (DistantMemory.IsQuicksandEffect(variety, effect)
+            || SyntheteMark.Handles(variety, effect)
             || DistantMemory.IsPhaseEffect(variety, effect))
             return !MonsterKitHooks.HasEffectFilters || MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect));
         string? id = catalog.EffectId(effect);
@@ -496,6 +497,21 @@ public static class BossKits
             }
             bool memoryQuicksand = DistantMemory.IsQuicksandEffect(variety, effect);
             if (memoryQuicksand && !DistantMemory.IsGuardianArea(player.Layout.Id, variety.Row)) continue;
+            if (SyntheteMark.Handles(variety, effect))
+            {
+                if (player.Layout.Id != SyntheteMark.Area) continue;
+                ushort markId = (ushort)(0x4000 + kit.Count);
+                var mark = AttackFor(player, variety, level, effect, markId) with { Effect = effect };
+                var markUse = SyntheteMark.Use(catalog, level);
+                var stats = GolemData.Skill(catalog, effect, level).Stats;
+                double range = catalog.IsSpell(effect)
+                    ? Math.Max(mark.Range, Math.Min(variety.AggroRange, ActionClasses.SpellActionDistance(effect, key => stats.GetValueOrDefault(key))))
+                    : Math.Max(variety.AggroRange, mark.Range);
+                var (minimum, group) = KitSkillConstraints(catalog, effect, level, range);
+                kit.Add(new(effect, ScaleNewNativeAction(mark with { Use = markUse, Range = range }), Math.Max(cooldown, markUse.Seconds + 2))
+                    { MinRange = minimum, CooldownGroup = group });
+                continue;
+            }
             if (memoryQuicksand)
             {
                 var sand = DistantMemory.QuicksandAttack(player, variety, level, AttackFor(player, variety, level, effect, (ushort)(0x4000 + kit.Count)) with { Effect = effect }, effect);

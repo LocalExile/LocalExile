@@ -777,6 +777,12 @@ public static partial class MonsterSkills
                         BuffNearbyAllies(player, id, m, use, auraEffect, radius: 45);
                 }
                 break;
+            case MonsterSkillShape.TargetDebuff when SyntheteMark.Handles(m.Variety, a.Effect):
+                double markAt = AreaTime(player);
+                if (player.PlayerLife > 0 && !InGracePeriod(player)
+                    && Dist(player.Walk.Position(markAt), m.Walk.Position(markAt)) <= a.Range)
+                    await SyntheteMark.Start(player, id, m, action, use);
+                break;
             case MonsterSkillShape.Curse:
                 await Curse(player, id, use);
                 break;

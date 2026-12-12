@@ -660,6 +660,11 @@ public static partial class Game
             scripted = true;
             extraKit = BossKits.WithExtra(modulePlan.Kit, extraKit);
         }
+        if (!friendly && SyntheteMark.IsTurret(player.Layout.Id, variety.Row))
+        {
+            scripted = true;
+            extraKit = BossKits.WithExtra(extraKit ?? [], [SyntheteMark.TurretSkill(player, variety, level)]);
+        }
         // A hostile unique (a Rogue Exile, a kept one too) holds the weapons its variety names, as Izaro's are given.
         if (ownedLooks is null && !friendly && rarity == MonsterRarity.Unique && variety.Weapons.Count > 0) ownedLooks = variety.Weapons;
         uint id;
