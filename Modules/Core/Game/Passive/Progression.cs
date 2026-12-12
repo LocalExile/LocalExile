@@ -1437,6 +1437,23 @@ public static partial class Game
         EmptySocketPools.Apply(equippedActive, sources);
         EmptySocketPools.ApplyItemSocketScaling(equippedActive, catalog.Mods, sources);
         ApplySocketedGhastlyEyeBonuses(active, catalog, sources);
+        int corruptedThreshold = sources.GetValueOrDefault(Stat.HalfPhysicalBypassesEsHalfChaosDamagesEsWhenXCorruptedItemsEquipped);
+        if (corruptedThreshold > 0)
+        {
+            // Passive jewels and module-supplied stat items can grant effects but are not worn equipment.
+            int corruptedWorn = 0;
+            foreach (var (row, equipped) in wornEquipment ?? items.EquipmentSnapshot())
+            {
+                if (!equipped.Item.Corrupted || inactive.Contains(equipped.Id)) continue;
+                if (row == PlayerInventories.Ring3 && !equipment.Any(entry => entry.Row == row && entry.Item.Id == equipped.Id)) continue;
+                if (++corruptedWorn < corruptedThreshold) continue;
+                sources[Stat.PctPhysicalDamageBypassesEnergyShield] = Math.Max(50, sources.GetValueOrDefault(Stat.PctPhysicalDamageBypassesEnergyShield));
+                // The jewel adds to the non-bypass share from equipment and the Energy Shield mastery.
+                sources[Stat.BaseChaosDamageDamagesEnergyShieldPct] = ActorScale.Saturate(
+                    50L + sources.GetValueOrDefault(Stat.BaseChaosDamageDamagesEnergyShieldPct));
+                break;
+            }
+        }
         ApplyItemLocalRows(equipment, inactive, active, catalog.Mods, sources, LeagueFor(player));
         ItemStatAliases.Apply(sources, LeagueFor(player));
         int foulbornLightning = sources.GetValueOrDefault(Stat.LightningSkillGemLevelPlusIfAtLeast4FoulbornUniquesEquipped);

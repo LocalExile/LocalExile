@@ -186,6 +186,7 @@ public static partial class Game
             OpenRetaliationWindows(player, blocked: true, now);
             player.RecentEvents.Record(spell ? StatConditions.BlockedSpell : StatConditions.BlockedAttack, now);
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Block);
+            DesecrateOnBlockLocked(player, now, stats);
             if (enemy) TryQueueManaStaffWave(player, now);
             if (ItemEffectRules.Enabled) CastSocketedSpellOnBlock(player, now, attacker);
         }
