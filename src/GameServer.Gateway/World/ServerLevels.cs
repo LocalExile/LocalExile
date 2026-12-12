@@ -594,8 +594,8 @@ public static class ServerLevels
             var exits = AreaExits.Resolve(files, result, (x, y) => WithinReach(walk.Walk, walk.Width, walk.Height, x, y, 13));
             var questObjects = AreaObjects.TileObjects(files, result, QuestObjectTypes.IsTileQuestObject);
             Program.GameLogicOrNull?.AddGeneratedObjects(areaId, files, result, exits.Exits, questObjects);
-            // A room's waypoint line when no tile places one (The Ledge).
-            if (!objects.Any(o => o.Type == GameServer.Core.Protocol.Instance.WaypointObject.MetadataPath)) objects.AddRange(AreaObjects.RoomWaypoints(result));
+            // A room's waypoint line when no tile places one (The Ledge; the Rogue Harbour's Gondolier extends the type).
+            if (!objects.Any(o => ObjectTypes.IsWaypoint(o.Type))) objects.AddRange(AreaObjects.RoomWaypoints(result, ObjectTypes.IsWaypoint));
             var start = AreaObjects.Start(result);
             Console.WriteLine($"[gateway] server levels: generated {areaId} seed {seed} level {areaLevel}{(node is null ? "" : $" labyrinth node {node.Row} of day {node.Seed}")}{(area.Stats is { Count: > 0 } s ? $" with {s.Count} area stat(s)" : "")}{(category == LeagueCategory.None ? "" : $" league category {category}")}{(pluginStates is null ? "" : $" with {pluginStates.Count} terrain plugin state(s)")}{(area.HardMode ? " in HardMode" : "")} ({walk.Width}x{walk.Height} cells, " +
                 $"{objects.Count} tile object(s), {doodads.Placed.Count} doodads){(start is { } st ? $", start ({st.X}, {st.Y})" : "")}, tile hash {result.Grid.Hash()}, in {clock.ElapsedMilliseconds} ms");

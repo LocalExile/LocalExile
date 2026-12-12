@@ -110,7 +110,9 @@ public static class AreaObjects
     /// <summary>The waypoints a placed .arm room holds as a server object line (type <c>Waypoint</c>) instead of a tile
     /// object: The Ledge's <c>Act1/Area5/Rooms/waypoint.arm</c>. Not in the recorder's .transitions.json (it records tile
     /// objects only).</summary>
-    public static List<PlacedTileObject> RoomWaypoints(GenerationResult result) => RoomObjects(result, t => t == WaypointType);
+    /// <remarks><paramref name="isWaypoint"/> also takes the types that extend it (the Rogue Harbour's Gondolier).</remarks>
+    public static List<PlacedTileObject> RoomWaypoints(GenerationResult result, Func<string, bool>? isWaypoint = null) =>
+        RoomObjects(result, isWaypoint ?? (t => t == WaypointType));
 
     /// <summary>The server object lines of the placed .arm rooms whose type <paramref name="keep"/> takes (default: any type
     /// but the plain doodad: a waypoint, an area transition such as The Submerged Passage's <c>DepthsReturnTransition</c>

@@ -3043,7 +3043,7 @@ public static partial class Game
         var waypoint = InstanceEvents.RunAreaWaypoint(player, layout.Waypoint);
         if (waypoint is not null)
             messages.Add(($"0x02bb create waypoint 0x{WaypointCatalog.ObjectId:x} {waypoint}",
-                Create(WaypointCatalog.ObjectId, InstanceEntities.ObjectTypeHash(WaypointObject.MetadataPath), waypoint.Blob(), awake: true)));
+                Create(WaypointCatalog.ObjectId, InstanceEntities.ObjectTypeHash(waypoint.Type), waypoint.Blob(), awake: true)));
         if (Environment.GetEnvironmentVariable("Game_GATEWAY_ENTER") == "1")
         {
             var tabs = PersonalStashOf(player).Records((int)StashSelectAffinity);
