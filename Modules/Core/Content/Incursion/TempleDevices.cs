@@ -41,7 +41,7 @@ static class TempleDevices
                 items.Remove(Row, held.Id);
     }
 
-    static bool Owner(Player player) => string.Equals(MapRunOf(player)?.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+    internal static bool Owner(Player player) => string.Equals(MapRunOf(player)?.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
 
     public static IEnumerable<(PlacedTileObject At, QuestObjectTypes.Info Info, string Currency)> Plan(ServerLevels.Level level)
     {

@@ -86,6 +86,9 @@ static class TempleRewards
         {
             foreach (var cache in Plan(level, MapRunOf(player)!.Area.Level, player.Seed, LeagueFor(player).HardMode))
                 await Present(player, state, cache);
+            foreach (var at in level.RoomObjects.Where(m => TempleSacrifice.Altar(m.Type)))
+                await Present(player, state, new(at, new(at.Type, ["Positioned", "BaseEvents", "Animated", "InteractionAction",
+                    "Transitionable", "MinimapIcon"], 2, 4, false, null), "Sacrifice"));
             foreach (var (at, info, currency) in TempleDevices.Plan(level))
                 if (!player.Instance.ChestOpened(at.X, at.Y)) await Present(player, state, new(at, info, currency));
         }
@@ -122,6 +125,11 @@ static class TempleRewards
         try
         {
             if (player.Closed || player.LeavingArea || player.Instance != instance || player.PlayerLife == 0) return true;
+            if (cache.Kind == "Sacrifice")
+            {
+                await TempleSacrifice.Open(player, use.TargetId, at, cache.Chest.Size);
+                return true;
+            }
             if (cache.Kind is VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt)
             {
                 await TempleDevices.Open(player, use.TargetId, at, cache.Chest.Size, cache.Kind);

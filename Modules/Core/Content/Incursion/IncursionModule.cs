@@ -41,6 +41,7 @@ public sealed class IncursionModule : IModule
     {
         IncursionTables.LoadGameData();
         TempleRewards.LoadGameData();
+        TempleSacrifice.Load();
     }
 
     /// <inheritdoc/>
@@ -60,6 +61,7 @@ public sealed class IncursionModule : IModule
         GameEvents.BeforeEnterMessages.Add(id, encounter.EntryMessages);
         GameEvents.PlayerEntered.Add(id, encounter.Entered);
         TempleDevices.Register(id);
+        TempleSacrifice.Register(id);
         GameEvents.PlayerEntered.Add(id, Omnitect.Entered);
         GameEvents.AreaTick.Add(id, GameEvents.Always(Omnitect.Tick));
         GameEvents.PlayerEntered.Add(id, TempleRewards.Entered);
