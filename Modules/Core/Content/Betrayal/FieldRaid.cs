@@ -70,11 +70,9 @@ internal static partial class Safehouses
 
     internal static async Task EnterField(Player p)
     {
-        if (FieldOf(p) is { } field && Area(field.Raid.Job) is { } area)
-        {
-            await ClearSpent(p);
-            if (field.Gates.Length > 0) ListField(p, field, area.Hash16);
-        }
+        await ClearSpent(p);
+        if (FieldOf(p) is { } field && Area(field.Raid.Job) is { } area && field.Gates.Length > 0)
+            ListField(p, field, area.Hash16);
     }
 
     const string Spent = FieldKey + ".spent.";
@@ -95,7 +93,8 @@ internal static partial class Safehouses
         if (p.PlayerLife == 0 || p.LeavingArea || p.Closed || !TryBeginObjectWalk(p, requestedAt, gate.X, gate.Y,
             AreaTransitionObjectSize, out var walk)) return true;
         if (walk.Arrive > walk.Now) await AreaDelay(p, walk.Arrive - walk.Now);
-        if (!PlayerActionCurrent(p, walk.Action) || !PlayerWalk.InWalkUpRange(walk.Stop, (gate.X, gate.Y), AreaTransitionObjectSize))
+        if (!PlayerActionCurrent(p, walk.Action) || p.Closed || p.LeavingArea || p.PlayerLife == 0
+            || !PlayerWalk.InWalkUpRange(p.Walk.Position(AreaTime(p)), (gate.X, gate.Y), AreaTransitionObjectSize))
             return true;
         var instance = p.Instance;
         var state = instance.ContentState;
@@ -129,8 +128,9 @@ internal static partial class Safehouses
                     {
                         if (!response.Ok || response.Instance == 0 || response.Area != area.Hash16) return;
                         var remaining = current with { Instance = response.Instance, Gates = [.. current.Gates.Where(g => g != gate)] };
-                        state[FieldKey] = JsonSerializer.Serialize(remaining);
                         state[Spent + gate.Id] = "1";
+                        if (remaining.Gates.Length == 0) state.TryRemove(FieldKey, out _);
+                        else state[FieldKey] = JsonSerializer.Serialize(remaining);
                         if (LiveAreaPlayer(p, instance) is { } peer) _ = ClearSpent(peer);
                     }
                     finally { Release(); }

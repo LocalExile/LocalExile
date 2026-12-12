@@ -30,12 +30,19 @@ internal sealed partial class BetrayalBoard
     public Dictionary<Job, int> Leaders { get; init; } = [];
     public Dictionary<int, Relationship> Relationships { get; init; } = [];
     public int Revision { get; set; }
+    // Older boards have just one token. A field raid and a hideout raid of different divisions
+    // can coexist, while reopening the same division invalidates its previous claim.
     public Guid? RaidToken { get; set; }
+    public Dictionary<Job, Guid> RaidTokens { get; init; } = [];
+
+    public bool Owns(Safehouses.Raid raid) => RaidTokens.TryGetValue(raid.Job, out var token)
+        ? token == raid.Token : RaidToken == raid.Token;
 
     public bool Finish(Safehouses.Raid raid)
     {
-        if (RaidToken != raid.Token || !Free(raid.Leader) || Leaders.GetValueOrDefault(raid.Job) != raid.Leader
+        if (!Owns(raid) || !Free(raid.Leader) || Leaders.GetValueOrDefault(raid.Job) != raid.Leader
             || Intelligence.GetValueOrDefault(raid.Job) < 100) return false;
+        RaidTokens.Remove(raid.Job);
         RaidToken = null;
         Intelligence[raid.Job] = 0;
         foreach (var m in raid.Members)
@@ -73,6 +80,16 @@ internal sealed partial class BetrayalBoard
         var data = WorldOf(owner).CharacterData;
         string? saved = data.Get(SaveKey);
         return Read(saved, saved == null ? data.Get("Betrayal.ranks.v1") : null);
+    }
+
+    // A guest can be first to enter the map or trigger the fight while its opener is in town.
+    public static BetrayalBoard ForInstance(Player player)
+    {
+        var owner = MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner");
+        if (string.IsNullOrEmpty(owner) || string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            return Load(player);
+        string? saved = CharacterSaves.ModuleData(owner, SaveKey);
+        return Read(saved, saved == null ? CharacterSaves.ModuleData(owner, "Betrayal.ranks.v1") : null);
     }
 
     public static bool Change(Player owner, Func<BetrayalBoard, bool> apply)

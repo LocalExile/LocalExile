@@ -221,10 +221,9 @@ public sealed partial class BetrayalEncounter
         else if (!BetrayalPlan.Rolled(layout.Id, AreaLeagueStats(player), MapDevices.IsMapArea(layout.Hash), rng,
             LeagueFor(player).HardMode, BetrayalPlan.ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")))) return;
         if (Members.Count == 0) return;
-        var owner = Owner(player) ?? player;
-        var board = BetrayalBoard.Load(owner);
+        var board = BetrayalBoard.ForInstance(player);
         if (board.Roster.Count != BetrayalBoard.Slots) return;
-        instance.ContentState["Betrayal.owner"] = MapRunOf(player)?.Owner ?? CharacterName(owner);
+        instance.ContentState["Betrayal.owner"] = MapRunOf(player)?.Owner ?? CharacterName(player);
         instance.ContentState["Betrayal.interrogation.pending"] = JsonSerializer.Serialize(board.Prison.Select(p => p.Row).ToArray());
         if ((BetrayalPlan.Pick(board, rng, plannedJob) ?? BetrayalPlan.Pick(board, rng)) is not { } member) return;
         bool Floor(int x, int y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0);
@@ -482,8 +481,7 @@ public sealed partial class BetrayalEncounter
             var rng = new Random(AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed) ^ 0x5245494e);
             if (Reinforcements(MapModsOf(player)?.Get(Stat.MapBetrayalSecondaryTargetAmountPlusPct) ?? 0, rng))
             {
-                var owner = Owner(player) ?? player;
-                var board = BetrayalBoard.Load(owner);
+                var board = BetrayalBoard.ForInstance(player);
                 int leaderChance = MapModsOf(player)?.Get(Stat.MapBetrayalChanceForLeaderToIntervenePlusPct) ?? 0;
                 // Weighted sampling without replacement. Effective Leadership scales the leader's existing weight.
                 double Weight(Member m)
@@ -762,7 +760,7 @@ public sealed partial class BetrayalEncounter
             var remaining = all.Where(l => l.Run.Current == BetrayalRun.Stage.Defeated).Select(l => l.Run.Plan.Member.Row);
             int row = run.Plan.Member.Row;
             var offer = run.Plan.Raid is { } raid
-                ? board.RaidToken == raid.Token && raid.Leader == row
+                ? board.Owns(raid) && raid.Leader == row
                     ? new BetrayalBoard.Offer(board.Revision, row, raid.Job, Choice.ExecuteSafehouse) : null
                 : board.Propose(row, run.Plan.Job, remaining, new Random(unchecked((int)player.Seed ^ row * 7919)),
                     MapModsOf(player)?.Get(Stat.MapBetrayalItemRewardOptionChancePlusPct) ?? 0);

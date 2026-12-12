@@ -88,7 +88,7 @@ internal static partial class Safehouses
         if (!BetrayalBoard.Change(player, b =>
         {
             if (b.Revision != board.Revision) return false;
-            b.RaidToken = raid.Token;
+            b.RaidTokens[raid.Job] = raid.Token;
             return true;
         })) return await Reply(Access.Insufficient);
         var data = new Dictionary<string, string> { [Key] = JsonSerializer.Serialize(raid) };
@@ -98,8 +98,9 @@ internal static partial class Safehouses
         {
             BetrayalBoard.Change(player, b =>
             {
-                if (b.RaidToken != raid.Token) return false;
-                b.RaidToken = board.RaidToken;
+                if (!b.Owns(raid)) return false;
+                if (board.RaidTokens.TryGetValue(raid.Job, out var prior)) b.RaidTokens[raid.Job] = prior;
+                else b.RaidTokens.Remove(raid.Job);
                 return true;
             });
             return await Reply(Access.NoRoom);
