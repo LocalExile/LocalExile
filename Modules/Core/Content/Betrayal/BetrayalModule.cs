@@ -56,7 +56,8 @@ public sealed class BetrayalModule : IModule
         GameEvents.ObjectUse.Add(id, Safehouses.UseField);
         GameEvents.ObjectUse.Add(id, encounter.Use);
         GameEvents.Kill.Add(id, encounter.Killed);
-        module.Lifetime.Own(new Cleanup(Unveiling.Clear));
+        GameEvents.InventoryChanged.Add(id, Unveiling.Changed);
+        GameEvents.PlayerLeaving.Add(id, (player, _) => Unveiling.Forget(player));
         GameEvents.ItemCurrencyEffect.Add(id, VeiledOrbs.Effect);
         GameEvents.NpcOption.Add(id, Unveiling.OnNpcOption);
         GameEvents.NpcOption.Add(id, Investigation.OnNpcOption);
@@ -72,6 +73,8 @@ public sealed class BetrayalModule : IModule
         GameEvents.Packet(Investigation.ChooseId).Add(id, encounter.Reply);
         GameEvents.MapCompleted.Add(id, Investigation.OnMapCompleted);
         GameEvents.Packet(Safehouses.OpenId).Add(id, Safehouses.Open);
+        GameEvents.InventoryRefusal.Add(id, Unveiling.Refusal);
+        GameEvents.Packet(Unveiling.MoveId).Add(id, Unveiling.Move);
         GameEvents.Packet(InstanceUnveiling.RequestId).Add(id, (player, _) => Unveiling.Request(player));
         GameEvents.Packet(InstanceUnveiling.ChooseId).Add(id, (player, bytes) =>
             bytes.Length >= 3 ? Unveiling.Choose(player, bytes[2]) : Task.FromResult(false));

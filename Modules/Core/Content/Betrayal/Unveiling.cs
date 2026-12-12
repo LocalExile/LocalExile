@@ -1,12 +1,12 @@
-using System.Runtime.CompilerServices;
+using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Betrayal;
 
 /// <summary>
-/// Jun's Unveiling window (S→C 0x7b kind 0x21, <c>UnveilingWindow</c>), opened from her "Unveil Items" option (NPCTalk
-/// <c>triggerer.SendOpenScreen(UnveilingWindow)</c>). While it is open, Unveil (C→S 0x0243) on an item in the slot with a
+/// Jun's Unveiling window (S→C 0x7b kind 0x21, <c>UnveilingWindow</c>), opened by right-clicking a veiled item
+/// or from her "Unveil Items" option. While it is open, Unveil (C→S 0x0243) on an item in the slot with a
 /// still-veiled affix (Mods domain 26) offers three unveiled modifiers of its side (Mods domain 28,
 /// <c>JunMasterVeiled…</c>) by their spawn weights for the item's tags and the Syndicate member's tag the veiled affix
 /// names (<c>LeoVeiledPrefix</c> opens <c>leo_veiled_prefix</c>), in S→C 0x0244. The picks and their values come from the
@@ -17,36 +17,86 @@ static class Unveiling
 {
     /// <summary>The client's BetrayalUnveiling inventory row.</summary>
     public const byte Slot = 33;
-    const string Window = "unveiling";
+    public const ushort MoveId = 0x00f2;
+    const string Window = "unveiling", Choosing = "unveiling-choice";
     const int UnveiledDomain = 28, OptionCount = 3;
 
     /// <summary>The offer shown for one item: its id, the veiled affix (index and the whole mod, seed included) and the
     /// options in the order shown.</summary>
     sealed record Offer(uint ItemId, int ModIndex, ItemMod Veiled, IReadOnlyList<ItemMod> Options);
 
-    static readonly ConditionalWeakTable<Player, Offer> Offers = new();
+    // Keep only this character's displayed offer, and only for the current area. Rebuilding a module between
+    // the request and the click must not lose the choice or reroll an option.
+    static readonly JsonSerializerOptions Json = new();
+    static string Key(Player player) => "Betrayal.unveiling." + CharacterName(player);
 
-    public static void Clear() => Offers.Clear();
+    public static Task Forget(Player player)
+    {
+        player.Instance.ContentState.TryRemove(Key(player), out _);
+        return Task.CompletedTask;
+    }
+
+    public static async Task Changed(Player player, byte row)
+    {
+        if (row != Slot) return;
+        bool hadOffer = player.Instance.ContentState.TryRemove(Key(player), out _);
+        if (player.ModuleWindow != Choosing) return;
+        // Until a choice is confirmed the panel stays in selection mode, even with an empty slot.
+        // Repopulate it on a replacement rather than leaving a disabled Confirm button.
+        if (ItemsOf(player).Items(Slot).Count != 0) await Request(player);
+        else if (hadOffer) await Send(player, InstanceUnveiling.Options([]), "0x0244 unveil options cleared on slot change");
+    }
 
     /// <summary>Jun's "Unveil Items": close her dialogue and open the window.</summary>
     public static async Task<bool> OnNpcOption(NpcOption talk)
     {
         if (!talk.Script.Contains("UnveilingWindow", StringComparison.Ordinal)) return false;
-        Offers.Remove(talk.Player);
+        await Forget(talk.Player);
         var world = WorldOf(talk.Player);
         await world.NpcClose("0x0084 close NPC dialogue for UnveilingWindow");
         await world.OpenWindow(Window, InstanceUnveiling.WindowUi, "0x007b open UnveilingWindow");
         return true;
     }
 
-    static bool Open(Player player) => WorldOf(player).OpenWindowOwner == Window
-        && !player.Closed && !player.LeavingArea && player.PlayerLife > 0;
+    static bool Active(Player player) => player.Connection.PlayerSent && !player.Closed && !player.LeavingArea && player.PlayerLife > 0;
 
-    /// <summary>C→S 0x0243: the options for the item in the slot. False when Jun's window is not open.</summary>
+    public static string? Refusal(Player player, byte row, Item item)
+    {
+        if (row != Slot) return null;
+        if (item.Corrupted || item.Mirrored) return "Corrupted or mirrored items cannot be unveiled";
+        return VeiledIndex(ItemsFor(player), item) < 0 ? "Item has no veiled mods" : null;
+    }
+
+    // Right-click opens the panel locally and sends the same move as Ctrl + click. There is no Jun conversation.
+    public static async Task<bool> Move(Player player, byte[] bytes)
+    {
+        if (!Active(player) || bytes.Length != InstanceItems.LeagueWindowMoveLength) return false;
+        var move = InstanceItems.ReadLeagueWindowMove(bytes);
+        var items = ItemsOf(player);
+        if (move.Into)
+        {
+            byte source = move.FromExpanded ? PlayerInventories.ExpandedInventory : PlayerInventories.MainInventory;
+            if (items.Items(source).FirstOrDefault(i => i.Id == move.ItemId) is not { } input) return true;
+            if (GameEvents.FirstInventoryRefusal(player, Slot, input.Item) is { } reason)
+            {
+                await PlayerOf(player).Tell(reason);
+                return true;
+            }
+        }
+        if (ItemMoves.MoveToSlot(items, Slot, move.ItemId, move.Into, ShapeOf) is not { } moved) return true;
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(moved.From),
+            items.NextRevision(moved.From), [move.ItemId], []), $"0x00f2 unveil item {move.ItemId} leaves row {moved.From}");
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(moved.To),
+            items.NextRevision(moved.To), [], [moved.Placed]), $"0x00f2 unveil item {move.ItemId} into row {moved.To}");
+        await GameEvents.RunInventoryChanged(player, Slot);
+        return true;
+    }
+
+    /// <summary>C→S 0x0243: Unveil pressed in the locally opened panel or Jun's window.</summary>
     public static async Task<bool> Request(Player player)
     {
-        if (!Open(player)) return false;
-        Offers.Remove(player);
+        if (!Active(player)) return false;
+        await Forget(player);
         if (ItemsOf(player).Items(Slot) is not [var slotted])
         {
             await Send(player, InstanceUnveiling.Options([]), "0x0244 unveil options: no item in the slot");
@@ -65,19 +115,29 @@ static class Unveiling
             await PlayerOf(player).Tell("Corrupted or mirrored items cannot be unveiled");
             return true;
         }
-        Offers.AddOrUpdate(player, offer);
+        // Manually placing an item can skip 0x00f2 altogether. The options request unambiguously identifies
+        // this panel before the choice (0x0245), which is also used by the Divine Font.
+        player.ModuleWindow = Choosing;
+        var here = player.Walk.Position(AreaTime(player));
+        player.ModuleWindowAnchor = (Choosing, here.X, here.Y);
+        player.Instance.ContentState[Key(player)] = JsonSerializer.Serialize(offer, Json);
         await Send(player, InstanceUnveiling.Options(offer.Options),
             $"0x0244 unveil options for item {offer.ItemId}: {string.Join(", ", offer.Options.Select(o => ItemsFor(player).Mods.ByHash(o.Hash)?.Id))}");
         return true;
     }
 
+    static int VeiledIndex(ItemCatalog catalog, Item item)
+    {
+        for (int i = 0; i < item.Mods.Count; i++)
+            if (item.Mods[i].Section == ModSection.Explicit && catalog.Mods.ByHash(item.Mods[i].Hash) is { Domain: VeiledOrbs.VeiledDomain })
+                return i;
+        return -1;
+    }
+
     /// <summary>The offer for an item, rolled from its veiled affix's seed; null without a veiled affix or a fitting option.</summary>
     static Offer? OfferFor(ItemCatalog catalog, ItemRolls rolls, uint itemId, Item item)
     {
-        int index = -1;
-        for (int i = 0; i < item.Mods.Count && index < 0; i++)
-            if (item.Mods[i].Section == ModSection.Explicit && catalog.Mods.ByHash(item.Mods[i].Hash) is { Domain: VeiledOrbs.VeiledDomain })
-                index = i;
+        int index = VeiledIndex(catalog, item);
         if (index < 0 || catalog.ByHash(item.TypeHash) is not { } type) return null;
         var veiled = item.Mods[index];
         var definition = catalog.Mods.ByHash(veiled.Hash)!;
@@ -107,8 +167,9 @@ static class Unveiling
     /// offered (the Divine Font shares the id).</summary>
     public static async Task<bool> Choose(Player player, byte index)
     {
-        if (!Open(player) || !Offers.TryGetValue(player, out var offer)) return false;
-        Offers.Remove(player);
+        if (!Active(player) || player.ModuleWindow != Choosing
+            || !player.Instance.ContentState.TryRemove(Key(player), out string? saved)
+            || JsonSerializer.Deserialize<Offer>(saved, Json) is not { } offer) return false;
         var items = ItemsOf(player);
         // The slotted item must still be the one that produced the offer: same id, same veiled affix in the same place.
         if (items.Items(Slot) is not [var slotted] || slotted.Id != offer.ItemId || index >= offer.Options.Count
@@ -119,6 +180,8 @@ static class Unveiling
             await Send(player, InstanceUnveiling.Options([]), $"0x0245 unveil option {index}: refused (the item changed)");
             return true;
         }
+        player.ModuleWindow = Window;
+        player.ModuleWindowAnchor = null;
         var chosen = offer.Options[index];
         var changed = items.Change(Slot, slotted.Id, item =>
             item with { Mods = [.. item.Mods.Select((m, i) => i == offer.ModIndex ? chosen : m)] });
