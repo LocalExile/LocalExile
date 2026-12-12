@@ -166,7 +166,7 @@ public static partial class Game
         && !SkillsFor(player).IsAttack(gem.Effect) && IsTriggerableByData(gem.Effect)
         && (!SkillsFor(player).IsTravel(gem.Effect)
             || IsRegularLightningWarp(SkillsFor(player).EffectId(gem.Effect))
-            || SkillsFor(player).EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect
+            || SkillsFor(player).EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect or "FrostblinkAltX"
             || IsSocketedFlameDashPayload(gem)
             || FocusTriggerSupport(gem) is not null && CooldownTriggerSelfBuff(SkillsFor(player).EffectId(gem.Effect)))
         && !SkillsFor(player).IsRetaliation(gem.Effect)

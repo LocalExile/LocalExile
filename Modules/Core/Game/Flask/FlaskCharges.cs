@@ -357,7 +357,8 @@ public static partial class Game
         int ryslatha = !player.RecentEvents.Happened(StatConditions.UsedLifeFlask, AreaTime(player))
             ? character.GetValueOrDefault(Stat.LifeFlasksGainXChargesEvery3SecondsIfYouHaveNotUsedALifeFlaskRecently) : 0;
         int Get(uint key) => character.GetValueOrDefault(key) + (key == Stat.LifeFlaskChargesRecoveredPer3Seconds ? alchemist + ryslatha : 0);
-        bool lowLife = FlaskRecovery.LowLife(player.PlayerLife, player.PlayerMaxLife);
+        // The periodic life-flask modifier also applies when a character counts as Low Life.
+        bool lowLife = Get(Stat.LifeFlaskChargesRecoveredPer3SecondsOnLowLife) != 0 && PlayerIsLowLife(player);
         int inactiveGain = Math.Max(0, Get(Stat.FlasksGainXChargesWhileInactiveEvery3Seconds));
         var catalog = ItemsFor(player);
         IReadOnlyList<InventoryItem> permanent = inactiveGain > 0

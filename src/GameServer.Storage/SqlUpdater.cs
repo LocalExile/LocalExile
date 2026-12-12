@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Unicode;
 using Microsoft.Data.Sqlite;
 
 namespace GameServer.Storage;
@@ -72,23 +74,121 @@ public static class SqlUpdater
             : [];
     }
 
+    const int DefaultBusyTimeoutMs = 10_000;
+    const int UpdateBusyTimeoutMs = 600_000;
+
     /// <summary>The text a file's hash and run use: line ends as LF, so a checkout with CRLF hashes the same.</summary>
     public static string Text(string path) => File.ReadAllText(path, Encoding.UTF8).Replace("\r\n", "\n");
 
     public static string Hash(string text) => Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(text)));
 
+    // Streams UTF-8 SQL directly into SHA-1 while normalizing CRLF -> LF (matching Hash(Text(path))) without
+    // allocating ~1.6 GiB of UTF-16 strings across 2,000+ client SQL files on every startup.
+    static string HashFile(string path, IncrementalHash sha1, byte[] buffer)
+    {
+        Span<byte> digest = stackalloc byte[SHA1.HashSizeInBytes];
+        using var stream = File.OpenRead(path);
+        int carry = 0;
+        bool firstChunk = true;
+        bool pendingCr = false;
+        while (true)
+        {
+            int read = stream.Read(buffer, carry, buffer.Length - carry);
+            int total = carry + read;
+            bool eof = read == 0;
+            // On the first read, fill at least 3 bytes (until EOF) so a BOM is never split across reads.
+            while (firstChunk && total < 3 && !eof)
+            {
+                int more = stream.Read(buffer, total, buffer.Length - total);
+                if (more == 0) { eof = true; break; }
+                total += more;
+            }
+            if (total == 0) break;
+
+            int start = 0;
+            if (firstChunk)
+            {
+                firstChunk = false;
+                if (total >= 2 && ((buffer[0] == 0xFF && buffer[1] == 0xFE) || (buffer[0] == 0xFE && buffer[1] == 0xFF)))
+                {
+                    sha1.GetHashAndReset(digest);
+                    return Hash(Text(path));
+                }
+                if (total >= 3 && buffer[0] == 0xEF && buffer[1] == 0xBB && buffer[2] == 0xBF) start = 3;
+            }
+
+            var span = buffer.AsSpan(start, total - start);
+            carry = 0;
+            if (!span.IsEmpty && !Ascii.IsValid(span))
+            {
+                if (!eof)
+                {
+                    int tail = span.Length - 1;
+                    int back = 0;
+                    while (tail > 0 && back < 3 && (span[tail] & 0xC0) == 0x80) { tail--; back++; }
+                    if (Rune.DecodeFromUtf8(span[tail..], out _, out _) == OperationStatus.NeedMoreData)
+                    {
+                        carry = span.Length - tail;
+                        span = span[..tail];
+                    }
+                }
+                if (!Utf8.IsValid(span))
+                {
+                    sha1.GetHashAndReset(digest);
+                    return Hash(Text(path));
+                }
+            }
+
+            if (!span.IsEmpty)
+            {
+                if (pendingCr)
+                {
+                    if (span[0] != (byte)'\n') sha1.AppendData("\r"u8);
+                    pendingCr = false;
+                }
+                var rest = span;
+                while (true)
+                {
+                    int cr = rest.IndexOf((byte)'\r');
+                    if (cr < 0) { sha1.AppendData(rest); break; }
+                    if (cr > 0) sha1.AppendData(rest[..cr]);
+                    if (cr + 1 < rest.Length)
+                    {
+                        if (rest[cr + 1] != (byte)'\n') sha1.AppendData(rest.Slice(cr, 1));
+                        rest = rest[(cr + 1)..];
+                    }
+                    else
+                    {
+                        pendingCr = true;
+                        break;
+                    }
+                }
+            }
+
+            if (carry > 0) Buffer.BlockCopy(buffer, total - carry, buffer, 0, carry);
+            if (eof) break;
+        }
+
+        if (pendingCr) sha1.AppendData("\r"u8);
+        sha1.GetHashAndReset(digest);
+        return Convert.ToHexStringLower(digest);
+    }
+
     /// <summary>Opens <paramref name="path"/> (creating it), the way every database here is opened: write-ahead log,
     /// synchronous=FULL, a busy timeout, and no pooling (closing lets go of the file).</summary>
-    public static SqliteConnection Open(string path)
+    public static SqliteConnection Open(string path) => Open(path, DefaultBusyTimeoutMs);
+
+    static SqliteConnection Open(string path, int busyTimeoutMs)
     {
         if (System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path)) is { Length: > 0 } folder) Directory.CreateDirectory(folder);
         var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
         db.Open();
         try
         {
+            // Set busy_timeout before journal_mode=WAL so concurrent fresh-DB openers wait instead of failing SQLITE_BUSY.
+            Execute(db, $"PRAGMA busy_timeout={busyTimeoutMs}");
             if (Scalar(db, "PRAGMA journal_mode=WAL") is not "wal") throw new IOException($"{path}: SQLite's write-ahead log is not available here");
             Execute(db, "PRAGMA synchronous=FULL");
-            Execute(db, "PRAGMA busy_timeout=10000");
         }
         catch
         {
@@ -101,7 +201,7 @@ public static class SqlUpdater
     /// <summary>Brings the database at <paramref name="path"/> up to date (<see cref="Update(SqliteConnection, string, string?, Action{string}?, IEnumerable{string}?)"/>).</summary>
     public static int Update(string path, string database, string? root = null, Action<string>? log = null)
     {
-        using var db = Open(path);
+        using var db = Open(path, UpdateBusyTimeoutMs);
         return Update(db, database, root, log);
     }
 
@@ -112,35 +212,51 @@ public static class SqlUpdater
         IEnumerable<string>? mods = null)
     {
         log ??= Console.WriteLine;
-        Execute(db, """
-            CREATE TABLE IF NOT EXISTS updates (
-                name TEXT PRIMARY KEY,
-                hash TEXT NOT NULL,
-                state TEXT NOT NULL CHECK (state IN ('BASE', 'UPDATE', 'PENDING')),
-                applied_utc TEXT NOT NULL,
-                speed_ms INTEGER NOT NULL
-            ) STRICT
-            """);
         root ??= Root;
-        // The hashes only: a file's text is read again when it has to run (the client database's files are 300 MB).
-        var scripts = Scripts(database, root).Select(s => (Script: s, Hash: Hash(Text(s.Path)))).ToList();
-        // A mod's file with the text of a file already here (the repository's own first) is that file, not a second
-        // one: while a file moves between the two, a server may see both.
+        var baseScripts = Scripts(database, root);
+        var modScripts = ModUpdates(database, mods ?? []);
+        var scripts = new List<(Script Script, string Hash)>(baseScripts.Count + modScripts.Count);
         var texts = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (script, hash) in scripts) if (!script.Base) texts.TryAdd(hash, script.Name);
-        foreach (var script in ModUpdates(database, mods ?? []))
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
+        try
         {
-            string hash = Hash(Text(script.Path));
-            if (texts.TryAdd(hash, script.Name)) scripts.Add((script, hash));
-            else log($"[sql] {database}: {script.Name} has the text of {texts[hash]}: not run beside it");
+            using var sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+            // The hashes only: a file's text is read again when it has to run (the client database's files are 300 MB).
+            foreach (var script in baseScripts)
+            {
+                string hash = HashFile(script.Path, sha1, buffer);
+                scripts.Add((script, hash));
+                if (!script.Base) texts.TryAdd(hash, script.Name);
+            }
+            // A mod's file with the text of a file already here (the repository's own first) is that file, not a second
+            // one: while a file moves between the two, a server may see both.
+            foreach (var script in modScripts)
+            {
+                string hash = HashFile(script.Path, sha1, buffer);
+                if (texts.TryAdd(hash, script.Name)) scripts.Add((script, hash));
+                else log($"[sql] {database}: {script.Name} has the text of {texts[hash]}: not run beside it");
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
         var present = scripts.Select(s => s.Script.Name).ToHashSet(StringComparer.Ordinal);
-        var recorded = Recorded(db);
-        // A large update may hold the write lock a while; another process waits for it.
-        Execute(db, "PRAGMA busy_timeout=600000");
+        // A large update may hold the write lock a while; raise busy_timeout before DDL/reads so another process waits.
+        Execute(db, $"PRAGMA busy_timeout={UpdateBusyTimeoutMs}");
         int ran = 0;
         try
         {
+            Execute(db, """
+                CREATE TABLE IF NOT EXISTS updates (
+                    name TEXT PRIMARY KEY,
+                    hash TEXT NOT NULL,
+                    state TEXT NOT NULL CHECK (state IN ('BASE', 'UPDATE', 'PENDING')),
+                    applied_utc TEXT NOT NULL,
+                    speed_ms INTEGER NOT NULL
+                ) STRICT
+                """);
+            var recorded = Recorded(db);
             foreach (var (script, hash) in scripts)
             {
                 if (recorded.TryGetValue(script.Name, out string? had))
@@ -155,7 +271,7 @@ public static class SqlUpdater
         }
         finally
         {
-            Execute(db, "PRAGMA busy_timeout=10000");
+            Execute(db, $"PRAGMA busy_timeout={DefaultBusyTimeoutMs}");
         }
         if (ran > 0) log($"[sql] {database}: {ran} file(s) applied");
         return ran;

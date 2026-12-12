@@ -21,6 +21,7 @@ public sealed class PlayerHitRecovery
         public uint MaximumMana { get; init; }
         public int AttackerStunThresholdReductionPct { get; init; }
         public int ExtraAvoidStunPct { get; init; }
+        public bool HitRecently { get; init; }
 
         public static readonly HitContext Default = new(Melee: true, PhysicalShare: 1.0);
         public HitContext() : this(Melee: true, PhysicalShare: 1.0) { }
@@ -47,6 +48,7 @@ public sealed class PlayerHitRecovery
     {
         if ((damage <= 0 && !hit.AlwaysStun)
             || get(Stat.CannotBeStunned) != 0 || get(Stat.BaseCannotBeStunned) != 0
+            || !hit.HitRecently && get(Stat.CannotBeStunnedIfHaveNotBeenHitRecently) != 0
             || hit.Attack && get(Stat.CannotBeStunnedByAttacks) != 0
             || hit.Spell && get(Stat.CannotBeStunnedBySpells) != 0
             || hit.Suppressed && get(Stat.CannotBeStunnedBySuppressedSpellDamage) != 0

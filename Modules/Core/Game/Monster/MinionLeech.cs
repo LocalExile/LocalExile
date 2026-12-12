@@ -60,7 +60,7 @@ public static partial class Game
         return redirected;
     }
 
-    static void GrantMinionLifeLeech(GolemState.Golem minion, SpawnedMonster target, DamagePacket coefficients,
+    static void GrantMinionLifeLeech(Player player, GolemState.Golem minion, SpawnedMonster target, DamagePacket coefficients,
         DamagePacket mitigated, int damage, double now, int extraPermyriad)
     {
         var monster = minion.Monster;
@@ -69,7 +69,7 @@ public static partial class Game
         double amount = MinionLeechAmount(coefficients, mitigated, damage) + damage * (extraPermyriad / 10_000d);
         if (amount <= 0) return;
         var leech = MinionLifeLeeches.GetOrCreateValue(minion);
-        leech.Timed.Configure(now, new(1, monster.MaxLife * LeechLimits.BaseLifeManaRatePercentPerMinute / 6000d, 1));
+        leech.Timed.Configure(now, new(1, MinionLifeLeechCap(player, minion, now), 1));
         leech.Timed.Grant(now, amount, monster.MaxLife, monster.MaxLife * LeechLimits.BaseInstancePercent / 100d);
     }
 
@@ -109,7 +109,15 @@ public static partial class Game
         if (shield.Full || shield.Maximum == 0 || leech.Count == 0) MinionShieldLeeches.Remove(minion);
     }
 
-    static int TakeMinionLifeLeech(GolemState.Golem minion, double now, double recoveryRate)
+    static double MinionLifeLeechCap(Player player, GolemState.Golem minion, double now)
+    {
+        foreach (var link in player.Links.All)
+            if (link.Target == minion.Id && ReferenceEquals(VampiricMinionAt(player, link, now), minion.Monster))
+                return LeechOf(player).Life.MaximumPerSecond;
+        return minion.Monster.MaxLife * LeechLimits.BaseLifeManaRatePercentPerMinute / 6000d;
+    }
+
+    static int TakeMinionLifeLeech(Player player, GolemState.Golem minion, double now, double recoveryRate)
     {
         if (!MinionLifeLeeches.TryGetValue(minion, out var leech)) return 0;
         if (minion.Monster.Life >= minion.Monster.MaxLife)
@@ -117,6 +125,8 @@ public static partial class Game
             MinionLifeLeeches.Remove(minion);
             return 0;
         }
+        double cap = MinionLifeLeechCap(player, minion, now);
+        if (cap != leech.Timed.MaximumPerSecond) leech.Timed.Configure(now, new(1, cap, 1));
         double total = leech.Carry + leech.Timed.TakeRecovery(now) * recoveryRate;
         int heal = (int)Math.Min(int.MaxValue, total);
         leech.Carry = total - heal;

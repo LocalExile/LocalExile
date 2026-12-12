@@ -550,10 +550,14 @@ public static class ItemMoves
 
     /// <summary>All currencies and the crafted item commit together, including multi-currency flask crafts.</summary>
     public static BenchResult? CraftAtBench(PlayerInventories items, AccountStash stash, BenchCrafting bench,
-        int recipe, Random random) => Saves.Atomically<BenchResult?>(() =>
+        int recipe, Random random) => CraftAtBench(items, stash, bench, recipe, random, chanceUnique: null);
+
+    /// <summary>All currencies and the crafted item commit together, with an optional chance-to-unique hook for bench Action 7.</summary>
+    public static BenchResult? CraftAtBench(PlayerInventories items, AccountStash stash, BenchCrafting bench,
+        int recipe, Random random, Func<Item, Random, Item?>? chanceUnique) => Saves.Atomically<BenchResult?>(() =>
     {
         var targets = items.Items(PlayerInventories.CraftingBench);
-        if (targets.Count != 1 || bench.Apply(recipe, targets[0].Item, random) is not { } craft) return null;
+        if (targets.Count != 1 || bench.Apply(recipe, targets[0].Item, random, chanceUnique) is not { } craft) return null;
         foreach (var (currency, amount) in craft.Costs)
             if (amount < 0 || (long)items.Count(Main, currency) + stash.CountOf(currency) < amount) return null;
         var payments = new List<Price>();

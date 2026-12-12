@@ -250,7 +250,11 @@ public sealed class HeistCacheEncounter
             box.Stage = "open";
             opened = state.Boxes.Count(b => b.Stage == "open");
             Save(player, state);
-            await SendWorldRecord(player, box.Id, InstanceEntities.HideMinimapIcon(box.Id, 6), null);
+            // The icon's index in the type's component list (6 is InteractionAction: the client crashed with a
+            // Buffer Underflow on the click).
+            int miIdx = QuestObjectTypes.Find(HeistCacheTables.Path)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
+            if (miIdx >= 0)
+                await SendWorldRecord(player, box.Id, InstanceEntities.HideMinimapIcon(box.Id, (byte)miIdx), null);
             await ChestAnimations.Open(player, box.Id);
         }
         finally { state.Gate.Release(); }

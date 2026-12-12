@@ -333,6 +333,11 @@ public static partial class MapStrongboxes
             var created = new List<Box>(requests.Count);
             foreach (var req in requests)
             {
+                // Enter and the last kill can both restore a hall's cache. An opened cache still owns its marker.
+                if (player.Layout.Id == HallOfGrandmasters.Area
+                    && StrongboxCatalog.IsUniqueMapObjectiveChest(player.Layout.Id, req.Unique)
+                    && boxes.Any(b => b.X == req.X && b.Y == req.Y && StrongboxCatalog.IsUniqueMapObjectiveChest(player.Layout.Id, b.Unique)))
+                    continue;
                 int level = Math.Clamp(req.Level, 1, 100);
                 var mods = req.Mods;
                 bool corrupted = mods.Get(Stat.MapStrongboxesAreCorrupted) != 0;
@@ -554,7 +559,8 @@ public static partial class MapStrongboxes
         IReadOnlyList<string> desiredIds = areaId switch
         {
             // Oba's Cursed Trove: UniqueMapFloors places his three boxes and the two rare Ornate ones in the treasure room.
-            "MapWorldsPromenadeUnique" => PickGrandmasterCaches(player.Seed),
+            // Only layouts without native end markers need the old placement fallback.
+            HallOfGrandmasters.Area when !HallOfGrandmasters.HasCacheMarkers(player) => PickGrandmasterCaches(player.Seed),
             _ => [],
         };
         if (desiredIds.Count == 0 || player.Layout.Walkable is not { } walk) return false;

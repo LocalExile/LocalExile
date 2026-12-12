@@ -585,7 +585,7 @@ public static partial class Game
         MinionShieldLeeches.Remove(g);
         GolemSaneRegeneration.Remove(g);
         GolemBlocks.Remove(g);
-        ClearSpectreArcaneSurgeLocked(player, g);
+        ClearAllyArcaneSurgeLocked(player, g.Monster, g.Id);
         ClearMinionSoulEaterLocked(player, g);
         MinionFortification.Remove(g);
         ClearAscendedDominanceSunderLocked(g);
