@@ -50,6 +50,7 @@ public static partial class Game
     static double MonsterDamageTaken(SpawnedMonster m, bool spell, double now, bool elemental, bool hit,
         bool chaos, double increasedPct, bool overTime = false, int? maimTaken = null, int? mineAuraTaken = null) =>
         m.Effects.DamageTaken(spell, increasedPct + m.Ailments.Magnitude(Kind.Shock, now) + m.Ailments.ChillDamageTakenPct(now)
+            + m.Ailments.FrozenDamageTakenPct(now)
             + m.TakenFromPlayer.All + (elemental ? m.TakenFromPlayer.Elemental + m.Effects[Stat.ElementalDamageTakenPlusPct] : 0)
             + (overTime ? m.Effects[Stat.DegenEffectPlusPct] : 0) + (hit ? HitDebuffTaken(m, spell, now) : 0)
             + GlacialCageTakenPct(m, now) + MistyReflectionDamageTaken(m, now) + (mineAuraTaken ?? StormblastDamageTaken(m, now))
@@ -73,7 +74,11 @@ public static partial class Game
     {
         bool buildup = get(Stat.HoarfrostOnNonFreezingFreezingHit) != 0;
         return new(MonsterShockRules(get), new(buildup ? 20 : 0, buildup ? 10 : 0,
-            get(Stat.EnemiesChillAsUnfrozen) != 0 ? 30 : 0));
+            get(Stat.EnemiesChillAsUnfrozen) != 0 ? 30 : 0)
+        {
+            DamageTakenPct = (int)Math.Clamp((long)get(Stat.FrozenMonstersTakePctIncreasedDamage)
+                + (get(Stat.FrozenMonstersTakeIncreasedDamage) != 0 ? 20 : 0), 0, int.MaxValue),
+        });
     }
 
     static int MaledictionPct(SpawnedMonster monster, double now) =>
@@ -225,9 +230,6 @@ public static partial class Game
             m.SetSourceValue(player.Id, PoisonedChaosResistance,
                 playerStats?.GetValueOrDefault(Stat.EnemiesPoisonedByYouChaosResistancePlusPct)
                     ?? PlayerStat(player, Stat.EnemiesPoisonedByYouChaosResistancePlusPct));
-            m.SetSourceValue(player.Id, PoisonedCannotRegenLife,
-                (playerStats?.GetValueOrDefault(Stat.EnemiesPoisonedByYouCannotRegenLife)
-                    ?? PlayerStat(player, Stat.EnemiesPoisonedByYouCannotRegenLife)) != 0 ? 1 : 0);
         }
         if (!countAsInflicted || !m.Hostile) return;
         bool rules = EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Inflict);
@@ -251,8 +253,6 @@ public static partial class Game
     static readonly string[] InflictNames = ["ignite", "chill", "freeze", "shock", "bleed", "poison"];
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, double[]>> InflictRaised = new();
 
-    const string PoisonedCannotRegenLife = "poisoned_cannot_regen_life";
-
     static int PoisonedChaosResistancePct(SpawnedMonster target, double now)
     {
         if (!target.HasSourceValues || target.Poisons.Stacks(now) == 0) return 0;
@@ -261,15 +261,6 @@ public static partial class Game
             if (target.SourceMarked(source, InflictedKeys[(int)AilmentType.Poison], now))
                 weakestResistance = Math.Min(weakestResistance, value);
         return weakestResistance;
-    }
-
-    internal static bool MonsterCannotRegenLifeFromPoison(SpawnedMonster target, double now)
-    {
-        if (!target.HasSourceValues || target.Poisons.Stacks(now) == 0) return false;
-        foreach (var (source, value) in target.SourceValues(PoisonedCannotRegenLife))
-            if (value != 0 && target.SourceMarked(source, InflictedKeys[(int)AilmentType.Poison], now))
-                return true;
-        return false;
     }
 
     /// <summary><see cref="InflictedLocked(Player, SpawnedMonster, AilmentType, double)"/> for a chill, freeze or
@@ -458,6 +449,15 @@ public static partial class Game
         IgniteOnKillProliferateLocked(player, m, playerStats, now);
     }
 
+    static IEnumerable<SpawnedMonster> BlockAilmentTargets(Player player, double now, double radius)
+    {
+        var here = player.Walk.Position(now);
+        foreach (var (_, target) in player.Area.MonstersNear(here, radius))
+            if (target is { Hostile: true, Life: > 0, Dead: false, EntranceGrace: false, Invulnerable: false }
+                && Dist(target.Walk.Position(now), here) <= radius)
+                yield return target;
+    }
+
     /// <summary>The chills and shocks without damage (MonsterElementalAilments.WithoutDamage) a monster hit that lands on
     /// the player puts on its monster: "Chill Enemy for X seconds when Hit, reducing their Action Speed by 30%" (The
     /// Pandemonius) on every one, blocked too, as Brine Bound's freeze, and "X% chance to Chill/Shock Attackers for 4
@@ -482,6 +482,15 @@ public static partial class Game
             m.IntimidatedUntil = double.PositiveInfinity;
             m.PresentationChanged?.Invoke();
         }
+        if (!ItemEffectRules.Enabled && playerStats(Stat.NearbyEnemiesChilledOnBlock) != 0)
+            foreach (var target in BlockAilmentTargets(player, now, Slayer.NearbyRadius))
+                InflictedLocked(player, target, target.Ailments.WithoutDamage(Kind.Chill, 4, now, playerStats,
+                    name => target.Effects[name], area));
+        if (playerStats(Stat.ScorchEnemiesInCloseRangeOnBlock) != 0)
+            foreach (var target in BlockAilmentTargets(player, now, TargetAccuracy.CloseRangeCells))
+                if (AlternateAilmentWithoutHit(target.RuleAilments, AlternateKind.Scorch, now, playerStats,
+                    name => target.Effects[name]) is not null)
+                    GainHeraldHivePressureLocked(player);
         AlternateAilmentsOnBlockLocked(player, m, playerStats, now);
         if (RandomRolls.Chance(playerStats(Stat.ChillAttackersFor4SecondsOnBlockPctChance), 100, random))
             InflictedLocked(player, m, m.Ailments.WithoutDamage(Kind.Chill, 4, now, playerStats, Target, area));
@@ -1056,6 +1065,8 @@ public static partial class Game
                     ApplyPolaricFrostOnFreezeLocked(player, m, now);
                     GainFromAttackAilmentLocked(player, attackGains.FreezeEndurance,
                         ChargeType.Endurance, EnduranceOnAttackFreeze);
+                    if (RandomRolls.Chance(Player(Stat.ChilledGroundOnFreezePctChanceFor3Seconds), 100, random))
+                        CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ChilledGround, now, playerStats);
                 }
             }
             else if (effect.Kind == Kind.Shock)
@@ -1097,11 +1108,17 @@ public static partial class Game
                     && m.Poisons.Stacks(now) > 0
                 || (ownHit ?? playerHit) && Player(Stat.ChillsFromYourHitsCauseShattering) != 0
                     && m.SourceMarked(player.Id, "shatter_from_hit_chill", now) && m.Ailments.Magnitude(Kind.Chill, now) > 0;
+            bool canGainShatterSoul = (ownHit ?? playerHit) && !m.Ailments.Shattered;
             if (m.Rarity != MonsterRarity.Unique && (m.Ailments.Magnitude(Kind.Freeze, now) > 0 || shatterByState))
             {
+                bool newlyShattered = !m.Ailments.Shattered;
                 m.Ailments.Shatter();
+                if (canGainShatterSoul) CollectVaalSoulOnShatterLocked(player, targetId, m, now, playerStats, random);
                 m.RuleAilments.Clear();
                 player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
+                if (newlyShattered && owned && m.Hostile
+                    && RandomRolls.Chance(Player(Stat.ConsecrateGroundOnShatterPctChanceFor3Seconds), 100, random))
+                    CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ConsecratedGround, now, playerStats);
             }
             else ShockOnKillLocked(player, m, playerStats, now);
             return froze;
@@ -1138,7 +1155,8 @@ public static partial class Game
             if (blind == default) blind = BlindHitInput.Capture(playerStats, skill);
             blind = blind with { GlobalChance = blind.GlobalChance + blindChilled };
         }
-        InflictMonsterBlind(player, targetId, m, now, blind, spell, critical, random);
+        InflictMonsterBlind(player, targetId, m, now, blind, spell, critical, random,
+            ownerStats: owned && playerAilmentOwned ? playerStats : null);
         int ExposureChance(uint name) => ActorScale.Saturate((long)Player(name) + Skill(name));
         var skillExposure = (Fire: ExposureChance(Stat.FireSkillChanceToInflictFireExposurePct),
             Cold: ExposureChance(Stat.ColdSkillChanceToInflictColdExposurePct),

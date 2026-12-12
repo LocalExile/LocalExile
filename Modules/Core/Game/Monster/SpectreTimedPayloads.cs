@@ -12,6 +12,7 @@ public static partial class Game
 
     sealed record SpectreTimedPayload(uint Id, int Effect, int Group, (int X, int Y) At, double Arm, double Until)
     {
+        public GolemState.Ability? EchoImpact;
         public double ChainAt = double.PositiveInfinity;
     }
     sealed class SpectrePayloadSet
@@ -29,7 +30,7 @@ public static partial class Game
             int impactEffect = effect == AstralProjectileCast ? AstralProjectileImpact : DruidicFlaskImpact;
             if (spectre.Abilities.FirstOrDefault(a => a.Effect == impactEffect) is { } impact
                 && action.Ability.Projectile is { } flight)
-                GolemLaunch(player, spectre, impact with { Projectile = flight }, action.Aim, now);
+                GolemLaunch(player, spectre, MinionEchoImpact(spectre, action, impact with { Projectile = flight }), action.Aim, now);
             return true;
         }
         if (effect is not (AstralMineCast or PustuleCast)) return false;
@@ -62,7 +63,10 @@ public static partial class Game
             player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(id,
                 InstanceEntities.ObjectTypeHash(EffectObject.TypePath), visual.Blob()), null, WorldId: id, CreatesObject: true));
             player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(id), null, WorldId: id));
-            markers.Active.Add(new(id, impact, group, cell, now + arm, now + MarkerLifetime));
+            var marker = new SpectreTimedPayload(id, impact, group, cell, now + arm, now + MarkerLifetime);
+            if (action.RepeatCriticalRoll.HasValue && spectre.Abilities.FirstOrDefault(a => a.Effect == impact) is { } hit)
+                marker.EchoImpact = MinionEchoImpact(spectre, action, hit);
+            markers.Active.Add(marker);
         }
     }
 
@@ -77,6 +81,7 @@ public static partial class Game
                 continue;
             }
             if (now < marker.Arm || spectre.Abilities.FirstOrDefault(a => a.Effect == marker.Effect) is not { } impact) continue;
+            impact = marker.EchoImpact ?? impact;
             var victims = player.Area.MonstersNear(marker.At, impact.Radius + 8)
                 .Where(pair => pair.Value is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
                     && Dist(pair.Value.Walk.Position(now), marker.At) <= impact.Radius + LivingCollision.Size(pair.Value)).ToArray();

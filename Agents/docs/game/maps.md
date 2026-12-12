@@ -142,7 +142,7 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
   tier 16 in a quadrant with a socketed Voidstone, saying *"Map Item tier is too low ... at least tier N"*
   ([PoEwiki Map Device](https://www.poewiki.net/wiki/Map_Device)); the check runs before Twist of Fate. A map below the
   node's natural tier gives no bonus objective (3.26.0). Standard catch-up (3.28.0): on permanent leagues, once the
-  account has acquired a Voidstone (flag in its Standard stash), completing a node completes every normal and unique map
+  account has acquired a Voidstone (recorded in its Standard stash on pickup or socketing), completing a node completes every normal and unique map
   node of the same or lower tier (not the Synthesis memory nodes). A run that met its own bonus objective also
   completes the normal nodes' bonus objectives and grants their points; unique maps are only completed. As in retail
   3.30 (capture 204225), each node gets its own 0x1a4, after a 0x0018 and the active preset's 0x3d when it brought a
@@ -169,16 +169,19 @@ cloud reveals the same boss once the reinforcements are gone.
 Facts from poewiki (Atlas anomaly, Nameless Seer, Ipaatiki, Ventor's Strongbox); marked items are local policy.
 - Completing a T16+ map on a normal map node (also Nightmare, Guardian, Vaal Temple) in a quadrant elevated by a
   socketed Voidstone can manifest only that quadrant's anomalies. Each rolls an independent 5% (local policy, the
-  source is unknown): about 23/23/10/10% for at least one per quadrant. Mansion and the Caravan Syndicate Hideout are
-  left out (their areas are not server-generated and the client cannot build them).
+  source is unknown): about 23/23/10/10% for at least one per quadrant. Mansion has no walkable layout.
+  The Caravan Syndicate Hideout uses seed 980030625 in place of seed 1 (overlap failure); the usual server-level
+  retry handles other failed random seeds.
 - An anomaly opens with no item at area level 83 with the T16 tier block (`MapArea.TierStats`), without the Atlas
   tree, fragments or scarabs. Content anomalies are combat only.
-- Entering a normal anomaly removes it for the run owner. River's End (Nameless Seer: one free unique of 3), Forgotten
-  Shrine (Ipaatiki: one free twice-corrupted unique of 3) and Gambling District stay until their reward is taken.
-- Gambling District (Ventor's Strongbox): 250 Gold for the first open, x6 to x12 for each next, 5 opens; rewards are
-  Ventor's Gamble, a unique, a thread, 20 threads or an exceptional support gem. Lockpick consumes all remaining opens without charging Gold,
-  even if it yields nothing. Only the run owner can abandon the box (local policy). The 50% success chance is
-  estimated. A success draws once from the same reward pool as a paid open.
+- Entering a normal anomaly removes it for the run owner. River's End (Nameless Seer: one free unique of 3) and Forgotten
+  Shrine (Ipaatiki: one free twice-corrupted unique of 3) stay until their reward is taken.
+- Gambling District stays open until Ventor's Strongbox is spent. The box uses its unique model and modifiers.
+  Its label shows the owner's saved price and remaining reopens after each payment, even when a guest enters first.
+  The first of five opens costs 250 Gold. Each subsequent open costs 6 to 12 times as much as the last.
+  Rewards include Ventor's Gamble, a unique, a thread, 20 threads or an exceptional support gem.
+  Only the run owner can use Lockpick (local policy). It spends all remaining opens without charging Gold, even
+  on failure. A success (estimated 50% chance) draws once from the paid reward pool.
 - Rewards need the run owner online with the anomaly open. Manor Foyer, Court of Chaos and Lake Islet keep the old
   simple reward.
 
@@ -206,8 +209,12 @@ Client tables behind the Nightmare-only mods (column meanings estimated where no
   distance and count per player, found by the row's Stat column; the flight, zone and life values are estimated.
 - `SummonedSpecificMonstersOnDeath` row 21 (UberElderNova, daemon 6390, skill 9069) is the Elder nova; it is rolled
   only for Unstable Tentacle Fiends (estimated), radius 11, one cast.
-- `MonsterPacks` 3146 (UberMapModLabyrinthTotems) lists totems 4781, 4782, 4786 and the shield twins 4793, 4794, 4798
-  (twins not spawned); mod 33251 sets the Final Gasp ghost window (5 s, buff 1053).
+- `MonsterPacks` 3146 lists totems 4781, 4782, 4786 and shield variants 4793, 4794, 4798. Mod 7565 links the
+  variants to daemon 2950 and GE 2838, an indefinite proximity shield. The radius follows ordinary cast shields.
+- Mod 33251 sets the Final Gasp ghost window (5 s, buff 1053).
 - Hidden stats with no 3.29 text are left unapplied: `map_rare_monsters_have_nemesis_mod`, `map_magic_pack_mod_rules`,
   `map_ignore_rogue_exile_rarity_bias`, `map_extra_content_weighting`.
-- Not implemented: Runes of the Searing Exarch (no table data), Shaper-Touched rares (Pantheon god-daemon AI missing).
+- Mod 6168 sets `map_exarch_traps`. Daemon 10308 has no attack or ambush table row. Placement, duration and damage
+  follow the boss estimates. Overlapping runes share one exposure and one recovery penalty per player.
+- Mod 6160 gives rares monster mod 6105. Spawner 10306 has GE 3604 for a single apparition (10307), with GE 6094,
+  6107 and 6091. Order, cadence, reach and the projectile's constant travel speed are estimates.

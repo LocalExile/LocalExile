@@ -9,8 +9,8 @@ using static Program;
 /// Act 3 — The Upper Sceptre of God (<c>1_3_18_2</c>) Dominus &amp; Scion Cage controller:
 /// <list type="bullet">
 /// <item><b>Phase 1 (<c>Pope</c>, High Templar Dominus)</b>: Augments <c>Act3.cs</c>'s Legionnaire → Miscreation → Dominus →
-/// <c>Dominusdemon</c> chain with safe Chilling Bond totems (ground cold beam degen without invoking the crashing native
-/// bond packet), Lightning Souls waves, and telegraphed Touch of God slams (<c>NoRewards</c> on P1).</item>
+/// <c>Dominusdemon</c> chain with Chilling Bond (a formation of linked totems for the skill's duration; a player on a beam
+/// between two of them holds the Cold Beam debuff, without invoking the crashing native bond packet), Lightning Souls waves, and telegraphed Touch of God slams (<c>NoRewards</c> on P1).</item>
 /// <item><b>Phase 2 (<c>Dominusdemon</c>, Dominus, Ascendant)</b>: Periodic Blood Rain phase where Dominus raises his
 /// Proximity Shield safe bubble (<c>SetEncounterProximityShield</c> + buff 227, without Temporal Bubble slow) while
 /// players outside the bubble take escalating Blood Rain Corrupted Blood physical DoT (buff 238, cleared on Blood Rain
@@ -111,11 +111,14 @@ public static class DominusEncounter
         finally { fight.Gate.Release(); }
     }
 
-    public static Task Leaving(Player player)
+    public static async Task Leaving(Player player)
     {
-        if (player.Layout.Id != Area) return Task.CompletedTask;
+        if (player.Layout.Id != Area) return;
         ClearBloodRain(player);
-        return Task.CompletedTask;
+        if (!Fights.TryGetValue(player.Instance, out var fight)) return;
+        await fight.Gate.WaitAsync();
+        try { await fight.ReleaseColdBeam(player); }
+        finally { fight.Gate.Release(); }
     }
 
     internal static int BloodRainStacks(Player player)
@@ -149,7 +152,7 @@ public static class DominusEncounter
     {
         public void Dispose()
         {
-            foreach (var pair in Fights) pair.Value.StopAndClear();
+            foreach (var (instance, fight) in Fights) fight.StopAndClear(instance.World);
             foreach (var pair in BloodExposures) ClearBloodRain(pair.Key);
         }
     }
@@ -163,6 +166,7 @@ public static class DominusEncounter
         readonly List<TimedEffect> effects = [];
         readonly List<DelayedHit> hits = [];
         readonly HashSet<uint> totems = [];
+        readonly HashSet<Player> beamFailed = []; // logged once until an update succeeds
         readonly HashSet<uint> p2Adds = [];
         readonly (int X, int Y, float Rotation)? cagePlacement;
         readonly List<(int X, int Y)> towerLoopSpawners;
@@ -174,12 +178,15 @@ public static class DominusEncounter
 
         bool p1Initialized, p1Cleaned;
         uint p1BossId;
-        double nextTotemAt, nextSoulsAt, nextTouchAt;
+        double nextTotemAt, totemsEndAt, nextSoulsAt, nextTouchAt;
+        readonly object beamHolder = new();
+        readonly HashSet<Player> beamed = [];
+        IReadOnlyDictionary<uint, int> beamStats = new Dictionary<uint, int>();
 
         bool p2Initialized, p2Cleaned, bloodRainActive;
         uint p2BossId;
         double nextBloodRainAt, bloodRainEndsAt, nextSplashAt, nextAddAt;
-        bool stopped;
+        volatile bool stopped; // set by the module unload, off the gate
 
         public Fight(GameArea area, uint seed)
         {
@@ -230,15 +237,35 @@ public static class DominusEncounter
                 : WalkableNear(player, (player.Layout.SpawnX + 12, player.Layout.SpawnY + 8));
         }
 
-        public void StopAndClear()
+        public void StopAndClear(InstanceWorld world)
         {
             stopped = true;
-            if (bloodRainActive && p2BossId != 0 && area.Monsters.TryGetValue(p2BossId, out var b))
+            // The unload runs off the gate, so a tick may be changing the set.
+            Player[] held;
+            lock (beamed) { held = [.. beamed]; beamed.Clear(); beamFailed.Clear(); }
+            // Each release on the player's frame, as the tick's: never beside a hold changing its debuff list.
+            foreach (var p in held) _ = p.Frames.Run(() => ReleaseOnUnload(p));
+            // The instance and its replay records survive a reload. Retire this cast on the area's frame,
+            // where an in-flight spawn has either registered its id or seen stopped at admission.
+            if (area.Driven && !area.Owned) area.Defer(Retire);
+            else Retire(area);
+
+            void Retire(GameArea current)
             {
+                RetireMonsters(current, world, totems);
+                totems.Clear();
+                if (!bloodRainActive || p2BossId == 0 || !current.Monsters.TryGetValue(p2BossId, out var b)) return;
                 bloodRainActive = false;
-                SetEncounterProximityShield(area, b, 0);
-                area.Buffs.Clear(p2BossId, ProximityShieldBuffRow, p2BossId);
+                SetEncounterProximityShield(current, b, 0);
+                current.Buffs.Clear(p2BossId, ProximityShieldBuffRow, p2BossId);
             }
+        }
+
+        // Nobody awaits the unload's release: a failure is logged here, not left unobserved.
+        internal async Task ReleaseOnUnload(Player p)
+        {
+            try { await ReleasePlayerDebuff(p, beamHolder); }
+            catch (Exception ex) { Console.WriteLine($"[gateway] Dominus: Cold Beam release on unload failed: {ex.Message}"); }
         }
 
         public async Task EnsureScionCageCreated(Player player)
@@ -323,7 +350,31 @@ public static class DominusEncounter
             p1BossId = bossId;
             boss.NoRewards = true;
             var pos = boss.Walk.Position(now);
+            // Expiry and the beams run before the target check, so totems expire and the debuff ends with nobody in range.
+            if (totems.Count > 0 && now >= totemsEndAt)
+            {
+                await RetireMonsters(runner, totems);
+                totems.Clear();
+                Console.WriteLine($"[gateway] Dominus 0x{bossId:x}: Chilling Bond totems expire");
+            }
+
+            // The beams link the totems to each other, not to Dominus (poewiki Cold Beam). A player on one holds the
+            // Cold Beam debuff (BuffDefinitions chilling_bond_in_beam): its slow, cold degeneration and stun recovery.
+            var living = totems
+                .Select(id => runner.Area.Monsters.TryGetValue(id, out var t) && Alive(t) ? ((int X, int Y)?)t.Walk.Position(now) : null)
+                .OfType<(int X, int Y)>().ToArray();
+            var listed = ActivePlayers(runner);
+            foreach (var p in listed)
+            {
+                var at = p.Walk.Position(now);
+                // No pause test: a stopped clock returns above; nobody pauses with another player here (SetPaused).
+                // Grace: a player back through a portal onto a standing beam is not hit, like Blood Rain and the hits.
+                await UpdateColdBeam(p, p.PlayerLife > 0 && !InGracePeriod(p) && OnBeam(at, living), bossId);
+            }
+            await ReleaseUnlisted(listed, bossId);
+            // The target after the awaits above, so the ring is not raised around a player who left or died meanwhile.
             var target = NearestLivingTarget(runner, pos, now, maxRange: 115, awakeId: bossId);
+
             if (target is null) return;
 
             if (!p1Initialized)
@@ -335,42 +386,25 @@ public static class DominusEncounter
                 Console.WriteLine($"[gateway] Dominus P1 controller active for 0x{bossId:x}");
             }
 
-            if (now >= nextTotemAt)
+            if (now >= nextTotemAt && totems.Count == 0)
             {
-                nextTotemAt = now + 11;
-                int livingTotems = totems.Count(id => runner.Area.Monsters.TryGetValue(id, out var t) && Alive(t));
-                if (livingTotems < 3)
+                // Chilling Bond (GrantedEffects DominusChillingBond): number_of_totems_summoned_in_formation linked totems
+                // at once for base_totem_duration. shortcut: the 16 s recast and the ring around the target are ESTIMATED
+                // (no source gives Dominus's cast rate or the formation's shape); replace when a retail trace shows them.
+                var bond = ChillingBond(SkillsFor(runner), boss.Level);
+                nextTotemAt = now + 16;
+                if (bond.Count > 0) // no skill row: no cast
                 {
-                    var rng = AreaRng(runner);
-                    var spot = RingSpot(runner, target.Walk.Position(now), rng.NextDouble() * Math.Tau, 14);
-                    await SpawnAdd(runner, ChillingBondTotem, boss.Level, spot, bossId, totems,
-                        ownedCurrent: () => !stopped && !p1Cleaned);
+                    totemsEndAt = now + bond.Seconds;
+                    var center = target.Walk.Position(now);
+                    double start = AreaRng(runner).NextDouble() * Math.Tau;
+                    for (int i = 0; i < bond.Count; i++)
+                        await SpawnAdd(runner, ChillingBondTotem, boss.Level,
+                            RingSpot(runner, center, start + i * Math.Tau / bond.Count, 14), bossId, totems,
+                            ownedCurrent: () => !stopped && !p1Cleaned && Alive(boss));
+                    beamStats = bond.BeamStats;
+                    Console.WriteLine($"[gateway] Dominus 0x{bossId:x}: Chilling Bond raises {totems.Count}/{bond.Count} totems for {bond.Seconds:0.#} s");
                 }
-            }
-
-            var totemPositions = totems
-                .Select(id => runner.Area.Monsters.TryGetValue(id, out var t) && Alive(t) ? ((int X, int Y)?)t.Walk.Position(now) : null)
-                .OfType<(int X, int Y)>().ToArray();
-            var players = ActivePlayers(runner);
-            if (totemPositions.Length > 0)
-            {
-                var (min, max) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (20, 30);
-                double beamDps = (min + max) * 0.45;
-                foreach (var p in players)
-                {
-                    var exp = BloodExposures.GetValue(p, _ => new());
-                    await ArenaHazards.Ground(p, exp.Ground, now, (at, _) =>
-                        totemPositions.Any(tp => DistanceToSegment(at, pos, tp) <= 6.0)
-                            ? DamagePacket.Of(DamageType.Cold, beamDps, beamDps)
-                            : DamagePacket.Empty,
-                        () => !stopped && Alive(boss));
-                }
-            }
-            else
-            {
-                foreach (var p in players)
-                    if (BloodExposures.TryGetValue(p, out var exp))
-                        exp.Ground.Last = double.NaN;
             }
 
             if (now >= nextSoulsAt)
@@ -395,12 +429,62 @@ public static class DominusEncounter
             }
         }
 
+        public Task ReleaseColdBeam(Player p)
+        {
+            bool was;
+            lock (beamed) { was = beamed.Remove(p); beamFailed.Remove(p); }
+            return was ? ReleasePlayerDebuff(p, beamHolder) : Task.CompletedTask;
+        }
+
+        // One player's send failing must not stop the beam for the others or the rest of the tick.
+        // A held player missing from the tick's list (resync, leaving) is released too, so the debuff ends with the totems.
+        internal async Task ReleaseUnlisted(IEnumerable<Player> listed, uint bossId)
+        {
+            Player[] unlisted;
+            var keep = listed.ToHashSet();
+            lock (beamed) unlisted = [.. beamed.Except(keep)];
+            foreach (var p in unlisted) await UpdateColdBeam(p, false, bossId);
+            // A failed player who is gone (no longer listed, nothing held) is forgotten, not kept until the fight ends.
+            lock (beamed) beamFailed.RemoveWhere(p => !keep.Contains(p) && !beamed.Contains(p));
+        }
+
+        // An unload during a hold already emptied beamed: release the holder here, nobody else would.
+        internal async Task ReleaseIfStopped(Player p)
+        {
+            if (!stopped) return;
+            lock (beamed) beamed.Remove(p);
+            await ReleasePlayerDebuff(p, beamHolder);
+        }
+
+        // A stopped fight (module unload mid-tick) only releases: its holder would never be released again.
+        internal async Task UpdateColdBeam(Player p, bool inBeam, uint bossId)
+        {
+            try
+            {
+                if (inBeam && !stopped && !p.Closed && !p.LeavingArea)
+                {
+                    lock (beamed) beamed.Add(p);
+                    await HoldPlayerDebuff(p, beamHolder, ColdBeamBuffRow, bossId, beamStats);
+                    await ReleaseIfStopped(p);
+                }
+                else await ReleaseColdBeam(p);
+                lock (beamed) beamFailed.Remove(p);
+            }
+            catch (Exception ex)
+            {
+                bool first;
+                lock (beamed) first = beamFailed.Add(p);
+                if (first) Console.WriteLine($"[gateway] Dominus 0x{bossId:x}: Cold Beam update failed: {ex.Message}");
+            }
+        }
+
         async Task CleanupPhase1(Player runner)
         {
             p1Cleaned = true;
-            foreach (var p in ActivePlayers(runner))
-                if (BloodExposures.TryGetValue(p, out var exp))
-                    exp.Ground.Last = double.NaN;
+            // Everyone held, not just who is listed now; one failing release must not leave the totems standing.
+            Player[] held;
+            lock (beamed) held = [.. beamed];
+            foreach (var p in held) await UpdateColdBeam(p, false, p1BossId);
             await RetireMonsters(runner, totems);
             totems.Clear();
             hits.RemoveAll(h => h.SourceId == p1BossId);
@@ -577,16 +661,53 @@ public static class DominusEncounter
                     await ArenaHazards.Hit(p, h.SourceId, h.Source, atk, at => Distance(at, h.Spot) <= h.Radius, () => !stopped);
             }
         }
+    }
 
-        static double DistanceToSegment((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)
-        {
-            double vx = b.X - a.X, vy = b.Y - a.Y;
-            double len2 = vx * vx + vy * vy;
-            if (len2 <= 1e-6) return Distance(p, a);
-            double t = Math.Clamp(((p.X - a.X) * vx + (p.Y - a.Y) * vy) / len2, 0, 1);
-            double px = a.X + t * vx, py = a.Y + t * vy;
-            double dx = p.X - px, dy = p.Y - py;
-            return Math.Sqrt(dx * dx + dy * dy);
-        }
+    const ushort ColdBeamBuffRow = 223; // BuffDefinitions chilling_bond_in_beam, "Cold Beam"
+    // shortcut: ESTIMATED beam half-width in cells (no source gives the beam's width); replace from a retail trace.
+    const double BeamHalfWidth = 6.0;
+
+    /// <summary>The bond one cast raises: how many totems, for how long (seconds), and the Cold Beam stats.</summary>
+    internal sealed record Bond(int Count, double Seconds, IReadOnlyDictionary<uint, int> BeamStats);
+
+    /// <summary>Dominus's Chilling Bond at his level (GrantedEffects DominusChillingBond):
+    /// <c>number_of_totems_summoned_in_formation</c> totems for <c>base_totem_duration</c>, the beam giving
+    /// chilling_bond_in_beam's stats from the skill's (its cold degeneration from
+    /// <c>base_cold_damage_to_deal_per_minute</c>). A missing stat: poewiki's 3 totems for 10 s; values kept to
+    /// 2-8 totems and 1-60 s (data from overlays or mods). Without the skill row no totems: a beam without its stats
+    /// would neither slow nor hurt.</summary>
+    internal static Bond ChillingBond(SkillCatalog catalog, int monsterLevel)
+    {
+        int effect = catalog.EffectRow("DominusChillingBond");
+        if (effect < 0) return new(0, 0, new Dictionary<uint, int>());
+        var stats = new Dictionary<uint, int>();
+        foreach (var (id, value) in catalog.EffectStats(effect, catalog.MonsterEffectLevel(effect, monsterLevel)))
+            stats[id] = value;
+        var (count, seconds) = BondSize(stats.GetValueOrDefault(Stat.NumberOfTotemsSummonedInFormation, 3),
+            stats.GetValueOrDefault(Stat.BaseTotemDuration, 10000));
+        return new(count, seconds, ActionClasses.BuffStats(ColdBeamBuffRow, id => stats.GetValueOrDefault(id)));
+    }
+
+    internal static (int Count, double Seconds) BondSize(int count, int ms) =>
+        (Math.Clamp(count, 2, 8), Math.Clamp(ms, 1000, 60000) / 1000d);
+
+    /// <summary>Whether a spot is on a beam between any two of the totems.</summary>
+    internal static bool OnBeam((int X, int Y) at, IReadOnlyList<(int X, int Y)> totems)
+    {
+        for (int i = 0; i < totems.Count; i++)
+            for (int j = i + 1; j < totems.Count; j++)
+                if (DistanceToSegment(at, totems[i], totems[j]) <= BeamHalfWidth) return true;
+        return false;
+    }
+
+    static double DistanceToSegment((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)
+    {
+        double vx = b.X - a.X, vy = b.Y - a.Y;
+        double len2 = vx * vx + vy * vy;
+        if (len2 <= 1e-6) return Distance(p, a);
+        double t = Math.Clamp(((p.X - a.X) * vx + (p.Y - a.Y) * vy) / len2, 0, 1);
+        double px = a.X + t * vx, py = a.Y + t * vy;
+        double dx = p.X - px, dy = p.Y - py;
+        return Math.Sqrt(dx * dx + dy * dy);
     }
 }

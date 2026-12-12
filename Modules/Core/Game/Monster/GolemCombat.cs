@@ -16,6 +16,7 @@ public static partial class Game
         public IReadOnlyDictionary<uint, int>? ChillStats;
     }
     static readonly RuleTable<GolemState.Golem, GolemActionClock> GolemActionClocks = new();
+    static readonly RuleTable<GolemState.Hazard, GolemState.Ability> LightningOrbEchoes = new();
     const int CycloneIceRadius = 4;
     static readonly RuleTable<GolemState.Golem, TimedLifeRecovery> GolemSaneRegeneration = new();
 
@@ -110,7 +111,7 @@ public static partial class Game
         if (g.Definition.Kind == "Spectre") recovery += SpectreLifeRecoveryLocked(player, g, elapsed, now);
         g.Regeneration += recovery * recoveryRate;
         int heal = (int)Math.Min(int.MaxValue, g.Regeneration); g.Regeneration -= heal;
-        heal = ActorScale.Saturate((long)heal + TakeMinionLifeLeech(g, now, recoveryRate));
+        heal = ActorScale.Saturate((long)heal + TakeMinionLifeLeech(player, g, now, recoveryRate));
         if (heal > 0 && m.Life < m.MaxLife)
         {
             m.Life = (uint)Math.Min(m.MaxLife, (long)m.Life + heal);
@@ -156,7 +157,9 @@ public static partial class Game
         GolemPulsesLocked(player, g, now);
         if (g.Pending is { } pending)
         {
-            if (pending.Generation != m.ActionGeneration)
+            if (pending.Generation != m.ActionGeneration
+                || pending.Started && now >= pending.At && pending.RepeatCriticalRoll.HasValue
+                    && !MinionDamageScalings.TryGetValue(pending.Ability, out _))
             {
                 g.Pending = null;
                 if (double.IsPositiveInfinity(m.BusyUntil)) m.BusyUntil = now;
@@ -381,7 +384,7 @@ public static partial class Game
         double now = LockstepOrderStart(player, AreaTime(player));
         if (!MinionPowered(player, g, now)) return null;
         double rate = MonsterActionFactor(g.Monster, now);
-        if (rate == 0)
+        if (rate == 0 || !MinionEchoCurrent(player, g, pending))
         {
             g.Pending = null;
             g.Monster.BusyUntil = now;
@@ -781,7 +784,10 @@ public static partial class Game
             var orb = new EffectObject(action.Aim.X, action.Aim.Y, "Metadata/Effects/Spells/monsters_effects/lightning_elemental/orb/orb.ao");
             player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(obj, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), orb.Blob()), "lightning golem orb", WorldId: obj, CreatesObject: true));
             player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(obj), null, WorldId: obj));
-            g.Hazards.Add(new(a.Effect, action.Aim, now + 8, 40, 0, DamageType.Lightning) { LastAt = now, Object = obj }); return;
+            var discharge = new GolemState.Hazard(a.Effect, action.Aim, now + 8, 40, 0, DamageType.Lightning) { LastAt = now, Object = obj };
+            if (a.RepeatCriticalRoll.HasValue) LightningOrbEchoes.Add(discharge, a);
+            g.Hazards.Add(discharge);
+            return;
         }
         if (a.Effect == 9511)
         {
@@ -966,7 +972,11 @@ public static partial class Game
             && baseProfile.AgainstIgnited is { } againstIgnited && target.Ignites.IgnitedAt(now))
             current = againstIgnited;
         a = CurrentMinionHit(a, current);
-        if (target.HasCurses) target.Curses.Expire(now);
+        if (target.HasCurses)
+        {
+            target.Curses.Expire(now, rewardSouls: target is { Hostile: true, Dead: false, Life: > 0 });
+            GrantHexSoulsLocked(player, target, now);
+        }
         // Retail PoE 3.29: minion and golem attacks always hit and ignore evasion.
         var effects = g.Monster.Mods.Effects;
         blocked = MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now, supported.Stats);
@@ -1031,7 +1041,7 @@ public static partial class Game
                 + (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeMultiplierPlusVsFocusedTarget) : 0)) / 100.0;
         }
         int extraDoubleDamage = ActorScale.Saturate((long)MinionDoubleDamageChanceLocked(player, g, fullLife, now)
-            + HighImpactDoubleDamage(target, now));
+            + HighImpactDoubleDamage(target, now) + a.RepeatDoubleDamageChance);
         MinionHitProfiles.TryGetValue(a, out var profile);
         var hitPacket = MinionHitAgainst(a, profile, target, now);
         var rolled = GolemRollHit(hitPacket.Scale(factor), effects, a.Attack.Spell, AreaRng(player),
@@ -1120,7 +1130,7 @@ public static partial class Game
             int markLeech = attackHit && effects[Stat.CannotLeech] == 0 && effects[Stat.BaseCannotLeech] == 0
                 && effects[Stat.CannotLeechLife] == 0 && effects[Stat.BaseCannotLeechLife] == 0
                 ? target.Curses[Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad] : 0;
-            GrantMinionLifeLeech(g, target, profile?.LifeLeech ?? DamagePacket.Empty, mitigated, damage, now, markLeech);
+            GrantMinionLifeLeech(player, g, target, profile?.LifeLeech ?? DamagePacket.Empty, mitigated, damage, now, markLeech);
             if (profile is not null) GrantMinionShieldLeech(g, target, profile.ShieldLeech, mitigated, damage, now);
         }
         if (!target.Dead && damage > 0) MinionExposureOnHitLocked(g.Own, target, mitigated, now, AreaRng(player));
@@ -1203,7 +1213,7 @@ public static partial class Game
                 target.PresentationChanged?.Invoke();
             }
             InflictMonsterBlind(player, id, target, now, BlindHitInput.Capture(Golem), a.Attack.Spell, critical,
-                AreaRng(player));
+                AreaRng(player), ownerStats: null);
             MinionAilmentsLocked(player, g, a, supported.Stats, id, target, critical, now, ailmentFactor,
                 controlledBlaze, recentIgnites);
             ApplyMinionDecayLocked(player, g, a, id, target, now);
@@ -1499,7 +1509,7 @@ public static partial class Game
                     if (now < hazard.Until && now >= hazard.NextDischarge
                         && g.Abilities.FirstOrDefault(a => a.Effect == 5908) is { } orb)
                     {
-                        GolemHitLocked(player, g, orb, id, m, now);
+                        GolemHitLocked(player, g, LightningOrbEchoes.TryGetValue(hazard, out var echo) ? echo : orb, id, m, now);
                         hazard.NextDischarge = now + 1;
                     }
                     continue;

@@ -80,7 +80,13 @@ public static partial class Game
             int radius = SkillRadius(player, 24, fireStats, spell: false, source.Effect, playerStats);
             session.Runtime.Impact(followup, origin, new("WildStrikeFire", radius));
         }
-        else ReleaseWildStrikeArc(session, followup, primary, source.Stats.GetValueOrDefault(Stat.AdditionalBeamOnlyChains));
+        else
+        {
+            int chainRangeIncrease = ActorScale.Add(Stat.ChainingRangePlusPct,
+                playerStats.GetValueOrDefault(Stat.ChainingRangePlusPct), source.Stats.GetValueOrDefault(Stat.ChainingRangePlusPct));
+            ReleaseWildStrikeArc(session, followup, primary, source.Stats.GetValueOrDefault(Stat.AdditionalBeamOnlyChains),
+                45 * Math.Max(0, 1 + chainRangeIncrease / 100d));
+        }
     }
 
     static SupportedGem WildStrikeDamageSource(SupportedGem source, DamageType element, bool followup)
@@ -113,9 +119,9 @@ public static partial class Game
         return element;
     }
 
-    static void ReleaseWildStrikeArc(ProjectileSession session, ProjectileUse use, ProjectileActorKey primary, int beamChains)
+    static void ReleaseWildStrikeArc(ProjectileSession session, ProjectileUse use, ProjectileActorKey primary, int beamChains,
+        double chainRange)
     {
-        const double chainRange = 45;
         var seen = new HashSet<ProjectileActorKey> { primary };
         var centre = use.Origin;
         long now = session.Runtime.Now;

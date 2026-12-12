@@ -287,7 +287,8 @@ public static partial class Game
             + Player(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
             + Player(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct)) : 0;
         double shock = effects[Stat.UnaffectedByShock] == 0 ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0;
-        double increasedTaken = shock + reflectedTaken + m.Ailments.ChillDamageTakenPct(now) + HitDebuffTaken(m, spellHit, now);
+        double increasedTaken = shock + reflectedTaken + m.Ailments.ChillDamageTakenPct(now)
+            + m.Ailments.FrozenDamageTakenPct(now) + HitDebuffTaken(m, spellHit, now);
         double taken = MinionFortificationHitFactor(player, g, now)
             * CompanionshipDamageTaken(player, g, now) * HallowedMonarchDamageTaken(link, currentPlayer) * MinionSoulEaterDamageTaken(g, now);
         double generalTaken = effects.DamageTaken(spellHit, increasedTaken);
@@ -585,7 +586,7 @@ public static partial class Game
         MinionShieldLeeches.Remove(g);
         GolemSaneRegeneration.Remove(g);
         GolemBlocks.Remove(g);
-        ClearSpectreArcaneSurgeLocked(player, g);
+        ClearAllyArcaneSurgeLocked(player, g.Monster, g.Id);
         ClearMinionSoulEaterLocked(player, g);
         MinionFortification.Remove(g);
         ClearAscendedDominanceSunderLocked(g);

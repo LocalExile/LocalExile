@@ -14,6 +14,7 @@ public sealed class MonsterElementalAilments
         // / ..._deal_damage_lessened_by_chill_effect, as the player had them when it landed.
         public bool MoreTaken { get; init; }
         public bool ColdTaken { get; init; }
+        public int FreezeDamageTakenPct { get; init; }
         public bool LessDealt { get; init; }
         public bool StartsChill { get; init; }
         public int CastSpeedPct { get; init; }
@@ -37,7 +38,10 @@ public sealed class MonsterElementalAilments
         internal double ClampMagnitude(double value) => MagnitudeLimit > 0 ? Math.Min(MagnitudeLimit, value) : value;
     }
 
-    public readonly record struct FreezeRules(int BuildupDurationIncrease, double BuildupSeconds, int ThawChillMagnitude);
+    public readonly record struct FreezeRules(int BuildupDurationIncrease, double BuildupSeconds, int ThawChillMagnitude)
+    {
+        public int DamageTakenPct { get; init; }
+    }
 
     public readonly record struct HitRules(ShockRules Shock, FreezeRules Freeze);
     readonly List<Effect> effects = [];
@@ -97,6 +101,21 @@ public sealed class MonsterElementalAilments
     readonly Dictionary<Kind, int> shown = [];
     public int SentActionSpeed;
     public double WalkFactor = 1;
+
+    /// <summary>The next start or scheduled expiry of a timed elemental ailment after this time.</summary>
+    public double NextChangeAt(double now)
+    {
+        double next = double.PositiveInfinity;
+        foreach (var effect in effects) Check(effect);
+        foreach (var effect in spread.Values) Check(effect);
+        return next;
+
+        void Check(Effect effect)
+        {
+            if (effect.From > now) next = Math.Min(next, effect.From);
+            else if (effect.Until > now) next = Math.Min(next, effect.Until);
+        }
+    }
 
     /// <summary>Moves the active elemental ailments without carrying their old presentation identities.</summary>
     public void MoveTo(MonsterElementalAilments target)
@@ -248,6 +267,18 @@ public sealed class MonsterElementalAilments
     /// <summary>Glacial Wave: while a chill from such a hit lasts, the monster takes increased damage by its strongest
     /// chill's effect (from any source, wiki Glacial Wave; PoB CalcPerform DamageTaken INC).</summary>
     public double ChillDamageTakenPct(double now) => Active(Kind.Chill, now).Any(e => e.MoreTaken) ? Magnitude(Kind.Chill, now) : 0;
+
+    public int FrozenDamageTakenPct(double now)
+    {
+        int strongest = 0;
+        foreach (var effect in effects)
+            if (effect.Kind == Kind.Freeze && effect.FreezeDamageTakenPct > strongest
+                && effect.From <= now && !Expired(effect, now))
+                strongest = effect.FreezeDamageTakenPct;
+        if (spread.TryGetValue(Kind.Freeze, out var copy) && copy.From <= now && !Expired(copy, now))
+            strongest = Math.Max(strongest, copy.FreezeDamageTakenPct);
+        return strongest;
+    }
 
     public double ColdDamageTakenFromChillPct(double now)
     {
@@ -779,6 +810,7 @@ public sealed class MonsterElementalAilments
             // The minimum applies to the successful freeze's final duration, after consuming every stack.
             (freezeBuildupStacks, freezeBuildupUntil) = (0, 0);
             seconds = Math.Max(seconds, attacker(Stat.FreezeMinimumDurationXMs) / 1000.0);
+            effect = effect with { FreezeDamageTakenPct = rules.Freeze.DamageTakenPct };
             if (rules.Freeze.ThawChillMagnitude > 0 && !CannotInflict("chill", attacker) && !Immune(Kind.Chill, target))
             {
                 int chillInc = attacker(Stat.VirtualChillDurationPlusPct), chillSelf = target(Stat.BaseSelfChillDurationMinusPct);
@@ -809,6 +841,7 @@ public sealed class MonsterElementalAilments
         if (kind == Kind.Chill)
             effect = effect with { StartsChill = Magnitude(Kind.Chill, now) <= 0 };
         effects.RemoveAll(e => e.ShockStackLimit == 0 && effect.ShockStackLimit == 0
+            && e.FreezeDamageTakenPct == effect.FreezeDamageTakenPct
             && e.Kind == kind && e.Magnitude <= effect.Magnitude && e.Until <= effect.Until
             && e.ColdTaken == effect.ColdTaken
             && (e.MoreTaken, e.LessDealt, e.Spread) == (effect.MoreTaken, effect.LessDealt, effect.Spread)

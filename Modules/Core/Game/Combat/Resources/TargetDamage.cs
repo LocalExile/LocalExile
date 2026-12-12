@@ -238,8 +238,7 @@ public static partial class Game
                 DamageType.Fire when AilmentOn(target, AilmentType.Ignite, now) => 1,
                 DamageType.Cold when AilmentOn(target, AilmentType.Chill, now) || AilmentOn(target, AilmentType.Freeze, now) => 1,
                 DamageType.Lightning when AilmentOn(target, AilmentType.Shock, now) => 1,
-                DamageType.Chaos when target.HasCurses => target.Curses.All.Values.Where(curse => curse.Until > now)
-                    .Select(curse => curse.Effect).Distinct(StringComparer.Ordinal).Count(),
+                DamageType.Chaos when target.HasCurses => target.Curses.CountActive(now),
                 _ => 0,
             };
             if (count > 0) flat = (flat ?? DamagePacket.Empty).Add(type, range.Scale(count));

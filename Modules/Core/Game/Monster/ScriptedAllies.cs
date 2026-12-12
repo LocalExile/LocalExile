@@ -91,7 +91,7 @@ public static partial class Game
         string curseEffect, double now)
     {
         if (!target.HasCurses || !target.Curses.All.ContainsKey((casterId, curseEffect))) return;
-        target.Curses.Remove(casterId, curseEffect);
+        target.Curses.Remove(casterId, curseEffect, now);
         bool activeTarget = ReferenceEquals(player.Area.Monsters.GetValueOrDefault(target.ObjectId), target);
         if (target.Curses.Presented.Remove((casterId, curseEffect), out var old) && activeTarget)
             player.Area.Buffs.Clear(target.ObjectId, old.Row, old.BuffCaster, tag: old.Buff);

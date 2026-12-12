@@ -397,6 +397,26 @@ public static class GameEvents
     /// a league encounter's monsters and objects here (<see cref="LeagueChances"/> rolls how many).</summary>
     public static readonly GameEvent<Func<AreaPopulated, Task>> AreaPopulated = new();
 
+    /// <summary>A new instance's packs, before its share of the shared map pool is drawn: return them changed (another
+    /// Scattered list, an empty Pool, <see cref="PackCatalog.AreaPacks.MapRarity"/>) or as they came. Everything that
+    /// picks from the instance's packs (the population, strongbox guards) sees the answer.</summary>
+    public static readonly GameEvent<Func<Player, PackCatalog.AreaPacks, PackCatalog.AreaPacks>> InstancePacks = new();
+
+    public static PackCatalog.AreaPacks RunInstancePacks(Player player, PackCatalog.AreaPacks area)
+    {
+        if (!InstancePacks.Any) return area;
+        foreach (var (owner, run) in InstancePacks.Subscribers(player))
+        {
+            GameEventOwners.Guard(owner, nameof(InstancePacks), () =>
+            {
+                var next = run(player, area);
+                if (next is { Scattered: not null, Named: not null, Bosses: not null, Pool: not null,
+                    Absent: not null, AllWorldBosses: not null }) area = next;
+            });
+        }
+        return area;
+    }
+
     /// <summary>The player has used an area transition to another room of this instance.</summary>
     public static readonly GameEvent<Func<Player, Task>> LocalGateUsed = new();
 
@@ -1216,6 +1236,10 @@ public static class GameEvents
     /// <summary>A currency orb is about to craft a target item: return a replacement crafted item to override the default roll,
     /// or null to leave the default crafting roll unchanged.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, Random, Task<Item?>>> CurrencyCrafting = new();
+    /// <summary>A replacement craft that also costs one item from a carried stack. The optional instance key
+    /// limits its use to once per instance. Send notifications only after the inventory transaction commits.</summary>
+    public sealed record PaidCurrencyCraft(Item Result, byte Row, InventoryItem Cost, string? InstanceKey, Func<Task> AfterCommit);
+    public static readonly GameEvent<Func<Player, Item, uint, Random, PaidCurrencyCraft?>> CurrencyCraftingWithCost = new();
     /// <summary>Finds a module's item currency effect. The returned calculation must be free of side effects so preview and use agree.</summary>
     public static readonly GameEvent<Func<Player, ItemCatalog.BaseType, Func<Item, Random, Item?>?>> ItemCurrencyEffect = new();
     /// <summary>A currency item applied to (or previewed via Hinekora's Lock on) a target item, carrying the full

@@ -116,54 +116,62 @@ public static class RitualOmens
         return false;
     }
 
-    // ---- 1. Crafting Omens (GameEvents.CurrencyCrafting) ---------------------------------------------------------------
+    // ---- 1. Crafting Omens --------------------------------------------------------------------------------------------
 
     public static async Task<Item?> OnCurrencyCrafting(Player player, Item target, uint currencyTypeHash, Random random)
     {
-        var catalog = ItemsFor(player);
-        var curr = catalog.ByHash(currencyTypeHash);
-        var targetType = catalog.ByHash(target.TypeHash);
-        if (curr is null || targetType is null || target.Corrupted || target.Mirrored || target.Vestigial) return null;
+        // Compatibility for callers of the standalone hook. Ordinary currency use commits the cost with the orb.
+        if (PrepareCraft(player, target, currencyTypeHash, random) is not { } craft
+            || ItemsFor(player).ByHash(craft.Cost.Item.TypeHash) is not { } omen) return null;
+        return await TryConsumeOmen(player, omen.Id) ? craft.Result : null;
+    }
 
-        // Omen of Fortune: Orb of Chance -> guaranteed chanceable Unique of that base type (excludes EncounterOnly,
-        // Corrupted, Mirrored, and Replica uniques; weighted by UniqueWeight when available; creates before consuming).
-        if (curr.Id == CurrencyEffects.OrbOfChance && target.Rarity == ItemRarity.Normal && HasOmen(player, Fortune))
+    internal static GameEvents.PaidCurrencyCraft? PrepareCraft(Player player, Item target, uint currencyTypeHash, Random random)
+    {
+        var catalog = ItemsFor(player);
+        string? id = catalog.ByHash(currencyTypeHash)?.Id switch
         {
-            var drops = DropsFor(player);
-            var candidates = new List<(UniqueCatalog.Definition Def, double Weight)>();
-            double totalWeight = 0;
-            foreach (var u in UniquesFor(player).All)
+            CurrencyEffects.OrbOfChance => Fortune,
+            CurrencyEffects.JewellersOrb => Jeweller,
+            CurrencyEffects.OrbOfFusing => Connections,
+            CurrencyEffects.ChromaticOrb => Trichromatism,
+            _ => null,
+        };
+        if (id is null || target.Corrupted || target.Mirrored || target.Vestigial
+            || catalog.Find(id) is not { } omen || catalog.ByHash(target.TypeHash) is not { } targetType) return null;
+        var items = ItemsOf(player);
+        foreach (byte row in BagRows)
+        {
+            var found = items.Items(row).FirstOrDefault(i => i.Item.TypeHash == omen.Hash && !items.IsOffered(i.Id));
+            if (found is null || row == PlayerInventories.ExpandedInventory && !ExpandedInventoryGranted(player)) continue;
+            bool limited = IsCombatArea(player);
+            string? key = limited ? $"Ritual/omen/{CharacterName(player)}" : null;
+            if (key is not null && (StateOf(player).ConsumedInArea || player.Instance.ContentState.ContainsKey(key))) return null;
+            if (Craft(player, target, targetType, id, random) is not { } result) return null;
+            return new(result, row, found, key, () =>
             {
-                if (u.EncounterOnly || u.Corrupted || u.Mirrored
-                    || u.Name.StartsWith("Replica ", StringComparison.Ordinal)
-                    || !u.BaseTypeId.Equals(targetType.Id, StringComparison.OrdinalIgnoreCase)) continue;
-                double w = drops.UniqueWeight(u.Name);
-                candidates.Add((u, w));
-                if (w > 0) totalWeight += w;
-            }
-            if (candidates.Count > 0)
-            {
-                UniqueCatalog.Definition? def = null;
-                if (totalWeight > 0)
-                {
-                    double pick = random.NextDouble() * totalWeight;
-                    foreach (var (u, w) in candidates)
-                    {
-                        if (w <= 0) continue;
-                        def = u;
-                        if (pick < w) break;
-                        pick -= w;
-                    }
-                }
-                def ??= candidates[random.Next(candidates.Count)].Def;
-                if (UniquesFor(player).Create(def, random) is { } created
-                    && await TryConsumeOmen(player, Fortune))
-                    return created with { ItemLevel = target.ItemLevel, Quality = target.Quality, Sockets = target.Sockets, Links = target.Links };
-            }
+                if (limited) StateOf(player).ConsumedInArea = true;
+                return Send(player, InstanceChat.ChatLine($"Your {omen.Name} has been consumed."),
+                    $"0x0017 Omen consumed chat ({omen.Name})");
+            });
         }
+        return null;
+    }
+
+    static Item? Craft(Player player, Item target, ItemCatalog.BaseType targetType, string omen, Random random)
+    {
+        var catalog = ItemsFor(player);
+        // Omen of Fortune: Orb of Chance -> guaranteed chanceable Unique of that base type via the shared
+        // OrbOfChanceUnique pipeline (excludes Synthesised/Fractured/Eldritch/EncounterOnly/Corrupted/Mirrored/Replica/
+        // Foulborn/zero-weight uniques, weights by UniqueWeight, preserves influences/implicits/enchants/fixed sockets,
+        // and creates before consuming the Omen).
+        if (omen == Fortune && target.Rarity == ItemRarity.Normal
+            && !RollsFor(player).HasEldritchImplicit(target)
+            && OrbOfChanceUnique.TryRollUnique(catalog, UniquesFor(player), DropsFor(player), target, random, guaranteed: true) is { } created)
+            return created;
 
         // Omen of the Jeweller: Jeweller's Orb -> maximum possible sockets (preserving any Abyssal sockets).
-        if (curr.Id == CurrencyEffects.JewellersOrb)
+        if (omen == Jeweller)
         {
             int maxSockets = CurrencyEffects.MaximumSockets(target, targetType);
             int capacity = CurrencyEffects.SocketCapacity(target, targetType);
@@ -171,8 +179,7 @@ public static class RitualOmens
             bool blockedByAbyssOnly = abyss.Length > 0
                 && ItemModStats.Local(target, catalog.Mods).ContainsKey(Stat.LocalCannotHaveNonAbyssalSockets);
             if (!blockedByAbyssOnly && maxSockets > 0 && target.Sockets.Count < Math.Min(maxSockets, capacity)
-                && target.Sockets.All(s => s.Gem is null)
-                && await TryConsumeOmen(player, Jeweller))
+                && target.Sockets.All(s => s.Gem is null))
             {
                 var req = catalog.Requirements(targetType);
                 int ordinaryCount = Math.Max(0, maxSockets - abyss.Length);
@@ -186,22 +193,22 @@ public static class RitualOmens
         }
 
         // Omen of Connections: Orb of Fusing -> all linkable (non-Abyssal) sockets linked.
-        if (curr.Id == CurrencyEffects.OrbOfFusing && target.Sockets.Count >= 2
+        if (omen == Connections && target.Sockets.Count >= 2
             && target.Sockets.Count <= CurrencyEffects.SocketCapacity(target, targetType))
         {
             var fullLinks = MaxLinkLayout(target.Sockets);
             bool alreadyFull = target.Links is { } curLinks && curLinks.SequenceEqual(fullLinks);
             bool hasLinkablePair = fullLinks.Any(g => g >= 2);
-            if (hasLinkablePair && !alreadyFull && await TryConsumeOmen(player, Connections))
+            if (hasLinkablePair && !alreadyFull)
                 return target with { Links = fullLinks };
         }
 
-        if (curr.Id == CurrencyEffects.ChromaticOrb)
+        if (omen == Trichromatism)
         {
             var sockets = target.Sockets.ToArray();
             var ordinary = Enumerable.Range(0, sockets.Length)
                 .Where(i => sockets[i].Colour is SocketColour.Red or SocketColour.Green or SocketColour.Blue or SocketColour.White).ToArray();
-            if (ordinary.Length >= 3 && await TryConsumeOmen(player, Trichromatism))
+            if (ordinary.Length >= 3)
             {
                 random.Shuffle(ordinary);
                 var req = catalog.Requirements(targetType);

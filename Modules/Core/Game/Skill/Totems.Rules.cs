@@ -720,7 +720,7 @@ public static partial class Game
                     player.Area.Buffs.Clear(old.Id, TrarthanRuin, old.Id);
                 }
                 PresentNearby(player);
-                TotemsDiedLocked(player, now, playerStats);
+                TotemsDiedLocked(player, now, playerStats, replaced.Count);
             }
             // A player totem blocks enemy monsters while players pass through it (Positioned +0x1e0 bit 15).
             if (bodySize >= 0 && !walkingCrab)
@@ -967,10 +967,14 @@ public static partial class Game
 
     // Totems died: with a living Unique enemy within the player's presence, Spirit of Kaom triggers (its node's
     // has_trigger_on_totem_death_in_presence_of_unique; the shared Spirit cooldown decides).
-    static void TotemsDiedLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    static void TotemsDiedLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats, int count = 1)
     {
-        if (player.PlayerLife == 0 || !UniqueInPresenceLocked(player, now)) return;
-        TriggerSpiritChieftainLocked(player, TotemDeathInPresenceOfUniqueTrigger, stats);
+        if (player.PlayerLife == 0) return;
+        int hexLevel = stats.GetValueOrDefault(Stat.RandomlyCursedWhenTotemsDieCurseLevel);
+        for (int i = 0; hexLevel > 0 && i < count; i++)
+            InflictTotemDeathHexLocked(player, hexLevel, stats);
+        if (UniqueInPresenceLocked(player, now))
+            TriggerSpiritChieftainLocked(player, TotemDeathInPresenceOfUniqueTrigger, stats);
     }
 
     // The zones of the totems' auras (one per totem, at it) reaching the player; the strongest covering him applies.
@@ -1017,7 +1021,7 @@ public static partial class Game
         {
             foreach (var t in expired) player.RemoveBlocker(t.Id);
             PresentNearby(player);
-            TotemsDiedLocked(player, now, CharacterPlayerStats(player));
+            TotemsDiedLocked(player, now, CharacterPlayerStats(player), expired.Count);
         }
         TickTotemRegenLocked(player, now);
         foreach (var t in totems.All)
@@ -1181,7 +1185,7 @@ public static partial class Game
         double range = TotemTargetRange(player, totem.SkillId);
         var target = PickSpellTotemTarget(player, totem, range, now, preferSight: false);
         if (target.Monster is null) return;
-        if (TotemCastSeconds(player, totem.SkillId) is not double seconds) return;
+        if (TotemCastSeconds(player, totem, now) is not double seconds) return;
         var session = ProjectilesFor(player);
         bool ownerCentred = SkillsFor(player).EffectId(totem.EffectRow) == "ShockwaveTotemAltX";
         // nova_spells_cast_at_target_location (Astral Projector): the nova goes off on the nearest hostile in range, as a
@@ -1246,7 +1250,7 @@ public static partial class Game
             bytes.Presentation(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, at.X, at.Y,
                 totem.GrantedId, ++totem.Sequence, 0x0408));
         if (!corpse.CreatedAsCorpse) bytes.Remove(corpseId);
-        devour.NextUse = now + (TotemCastSeconds(player, totem.SkillId) ?? 1);
+        devour.NextUse = now + (TotemCastSeconds(player, totem, now) ?? 1);
         Console.WriteLine($"[gateway] totem 0x{totem.Id:x} devours corpse 0x{corpseId:x} at ({at.X}, {at.Y}): "
             + $"leech {(life ? devour.Life : 0)} life, {(mana ? devour.Mana : 0)} mana");
     }
@@ -1439,7 +1443,7 @@ public static partial class Game
             if (hex is not null && id == hexblastTarget)
             {
                 splash = true;
-                TryConsumeHexblastHex(player, id, m, hex, skill.Stats.GetValueOrDefault(Stat.HexblastPctChanceToNotConsumeHex));
+                TryConsumeHexblastHex(player, id, m, hex, caster, skill.Stats, now);
             }
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);
             byte hitCode = HitCode(mitigated, damage, m.MaxLife, crit || accepted.Life == 0);

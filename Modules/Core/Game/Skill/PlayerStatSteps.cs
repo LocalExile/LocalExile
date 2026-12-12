@@ -88,7 +88,8 @@ public static partial class Game
             nodes = [.. player.Character.Passives];
             var sources = CharacterStatSources(player, nodes).Stats;
             outputs.Sources = sources;
-            foreach (var (k, v) in sources) stats[k] = v;
+            foreach (var (k, v) in sources)
+                stats[k] = v;
             var altQuality = EquippedAltQuality(player);
             if (altQuality.AnyGlobal)
             {
@@ -206,12 +207,20 @@ public static partial class Game
             if (GetIn(stats, Stat.EsRegenerationPerMinutePctWhileStationary) is int stationaryRegen and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, stationaryRegen);
+            if (WeaponCriticalShieldRegeneration(player, now) is > 0 and var weaponCriticalRegen)
+                AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, weaponCriticalRegen);
             if (GetIn(stats, Stat.EnergyShieldRegenerationPctPerMinuteIfEnemyCursedRecently) is int cursedRegen and not 0
                 && player.RecentEvents.Happened(CursedEnemyRecently, now))
                 AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, cursedRegen);
             if (GetIn(stats, Stat.EssenceDisplayElementalDamageTakenWhileNotMovingPlusPct) is int stationaryElemental and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.ElementalDamageTakenPlusPct, stationaryElemental);
+            int kalisaArea = GetIn(stats, Stat.GainAreaOfEffectPlusPctFor2SecondsWhenYouSpend800Mana);
+            if (ReplicaKalisaRemaining(player, kalisaArea) is > 0 and var remainingKalisa)
+            {
+                AddTo(stats, SkillArea.BaseIncreased, kalisaArea);
+                StatsChangeAt(ResourceEffectsTime(player) + remainingKalisa, () => ResourceEffectsTime(player));
+            }
             if (GetIn(stats, Stat.AreaOfEffectPlusPctForYouAndMinionsIfConsumedCorpseRecently) is int corpseArea and not 0
                 && player.RecentEvents.Happened(StatConditions.ConsumedCorpse, now))
                 AddTo(stats, SkillArea.BaseIncreased, corpseArea);
@@ -557,6 +566,8 @@ public static partial class Game
         {
             var selfVulnerability = AddSelfVulnerabilityStats(player, stats);
             AddMapHexStats(player, MapModsOf(player), stats, existingVulnerability: selfVulnerability);
+            if (GetIn(stats, Stat.DamagePlusPctPerActiveCurseOnSelf) is var damagePerCurse and not 0)
+                AddTo(stats, Stat.DamagePlusPct, (long)damagePerCurse * CountActivePlayerCurses(player, stats));
             const uint conditional = Stat.DamageTakenPlusPctIfNotHitRecentlyFinal;
             if (stats.GetValueOrDefault(conditional) == 0 ||
                 player.RecentEvents.LastWindow(StatConditions.BeenHit) is not { } hit || hit.Until <= AreaTime(player)) return;
@@ -586,6 +597,14 @@ public static partial class Game
             double statsAt = AreaTime(player);
             if (Get(Stat.ManaRegenerationRatePlusPctPer1PctSpellBlockChance) is int regenPerBlock and not 0)
                 AddTo(stats, Stat.ManaRegenerationRatePlusPct, (long)regenPerBlock * player.Pools.SpellBlockChance);
+            int lifeRegenWhileIgnited = Get(Stat.LifeRegenerationPerMinuteWhileIgnited);
+            if (lifeRegenWhileIgnited != 0)
+            {
+                if (player.ElementalAilments.Snapshot(statsAt).Ignite)
+                    AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, lifeRegenWhileIgnited);
+                if (player.ElementalAilments.NextChangeAt(statsAt) is double change)
+                    StatsChangeIn(change - statsAt);
+            }
             if (Get(Stat.LifeAndEnergyShieldRecoveryRatePlusPct) is int sharedRecovery and not 0)
             {
                 AddTo(stats, Stat.LifeRecoveryRatePlusPct, sharedRecovery);
