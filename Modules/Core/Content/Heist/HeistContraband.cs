@@ -20,9 +20,13 @@ static class HeistContraband
             item.Stolen && !Bags.Contains(row) ? "Contraband must remain in your inventory." : null);
 
         // An escape route and the main staircase both lead out of the wing. A boss gate stays in it.
-        GameEvents.LocalGateUsed.Add(id, p => p.PlayerLife > 0 && !p.Closed && !p.LeavingArea
-            && HeistTrip.Current(p) is not null && HeistTrip.WingAt(p) is null
-                ? Settle(p, escape: true) : Task.CompletedTask);
+        GameEvents.LocalGateUsed.Add(id, p =>
+        {
+            if (p.PlayerLife == 0 || p.Closed || p.LeavingArea || HeistTrip.Current(p) is not { } run
+                || HeistTrip.WingAt(p) is not null) return Task.CompletedTask;
+            HeistExtraction.SecureTargets(p, run);
+            return Settle(p, escape: true);
+        });
         GameEvents.PlayerDied.Add(id, (p, _) => Lose(p));
         GameEvents.PlayerLeaving.Add(id, (p, why) => why == "disconnected" ? Lose(p) : Task.CompletedTask);
         GameEvents.TransferResolved.Add(id, (p, _, result) =>

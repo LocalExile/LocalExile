@@ -98,6 +98,19 @@ static class HeistExtraction
     static Item? Reward(Player p, HeistContractPlan plan, int index) =>
         index < 0 ? HeistRewards.ContractTarget(p, plan) : HeistWingEncounter.Target(p, plan, index);
 
+    static bool CanCollect(Player p, HeistContractPlan plan) =>
+        p.Instance.ContentState.ContainsKey(Choice(plan)) && !p.Instance.HasState(Lost(plan))
+            && p.Instance.HasState(Member(plan, p));
+
+    // Reaching the gate secures the target, even if the connection drops while
+    // sending inventory or crew updates before the extraction save.
+    public static void SecureTargets(Player p, HeistContractPlan run)
+    {
+        if (!HeistTrip.IsOwner(p)) return;
+        foreach (var plan in run.Wings)
+            if (CanCollect(p, plan)) p.Instance.SetState(Secured(plan));
+    }
+
     // A save can fail between reaching safety and releasing the reservation. If the leader
     // disconnects then, leave the already secured choice claimable after removing the bag copy.
     public static void RestoreSecuredChoice(Player p, string reservation)
@@ -154,8 +167,7 @@ static class HeistExtraction
         foreach (var plan in run.Wings)
         {
             var instance = p.Instance;
-            if (!instance.ContentState.ContainsKey(Choice(plan)) || instance.HasState(Lost(plan))
-                || !instance.HasState(Member(plan, p))) continue;
+            if (!CanCollect(p, plan)) continue;
             bool owner = HeistTrip.IsOwner(p);
             if (owner) instance.SetState(Secured(plan));
             string claim = owner ? Paid(plan) : Paid(plan) + "." + CharacterName(p);
