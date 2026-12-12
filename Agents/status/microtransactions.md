@@ -58,6 +58,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Finishers (`OnKillEffect`): worn cosmetics emit native `S→C 0x0230` (`MicrotransactionOnKillEffect`, carrying
   `MicrotransactionOnKillEffects.HASH32` and the victim id) for `ObjectEffect1`/`ObjectEffect2`,
   `OnKillBeam`, effect packs and corpse scripts directly (live recheck pending).
+- Currency Orb Charge Effect: every orb is offered (Player +0x1e8 bits via `0x2bc` flag 0x200) and the picked orb
+  sends `mtx_currency_charges_active_tier`. The server keeps no record of currency use.
 - Offline local MTX shop & mystery/salvage boxes (`0x12c`–`0x139`, `0x204`–`0x206`, `0x26e`, `0x282`): offline ok.
 - Cosmetics skill target lifetime and request validation (issue [#306](https://github.com/Wrathen/LocalExile/issues/306)).
   Key reuse across gem replacements and acceptance of stale/incompatible picks are reproduced in Gateway tests.

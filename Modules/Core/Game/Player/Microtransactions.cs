@@ -109,6 +109,12 @@ public sealed class CosmeticEffects(string folder = "data")
         /// <summary>Maximum tier count from <c>TieredMicrotransactions.TierCount</c> (0 for non-tiered cosmetics).</summary>
         public byte TierCount { get; init; }
 
+        /// <summary>The stat that carries the picked tier (Stats row + 1, 0 for none): <c>TieredMicrotransactions</c>
+        /// <c>__col11</c> where <c>__col10</c> is 1. Only the Currency Orb Charge Effect has one,
+        /// <c>mtx_currency_charges_active_tier</c>; its tiers are the <c>TieredMicrotransactionsVisuals</c> rows, so its
+        /// <see cref="TierCount"/> is 0.</summary>
+        public uint ActiveTierStat { get; init; }
+
         readonly (uint Stat, int Value)[][] _statsByTier = [];
 
         /// <summary>The stats a tier gives (<c>TieredMicrotransactions</c> <c>__col6</c> Stats, <c>__col7</c> values,
@@ -221,6 +227,16 @@ public sealed class CosmeticEffects(string folder = "data")
     /// <summary>The Cosmetics tab slot with this MicrotransactionSlot Id, or null.</summary>
     public Slot? SlotOf(byte id) => _data.Slots.GetValueOrDefault(id);
 
+    /// <summary>Every currency bit a <c>TieredMicrotransactionsVisuals</c> row names (<c>__col4</c> below 66), set: the
+    /// Player component's +0x1e8, which the Cosmetics tab reads to offer a Currency Orb Charge Effect tier.</summary>
+    public static byte[] CurrencyUseBits()
+    {
+        var bits = new byte[9];
+        foreach (var row in Rows("TieredMicrotransactionsVisuals"))
+            if (Int(row, "__col4") is int bit and >= 0 and < 66) bits[bit >> 3] |= (byte)(1 << (bit & 7));
+        return bits;
+    }
+
     static (Dictionary<uint, Effect>, Dictionary<byte, Slot>) Load(string folder)
     {
         var effects = new Dictionary<uint, Effect>();
@@ -295,6 +311,10 @@ public sealed class CosmeticEffects(string folder = "data")
                 }
                 effects[hash] = current with { Stats = baseStats, TierCount = (byte)count, TierStats = tierStats };
             }
+        foreach (var row in Rows("TieredMicrotransactions"))
+            if (Int(row, "MTX") is int mtx && mtx >= 0 && mtx < gameSpecific.Count && gameSpecific[mtx] is uint hash
+                && Int(row, "__col10") == 1 && Int(row, "__col11") is int activeStat and >= 0)
+                effects[hash] = (effects.GetValueOrDefault(hash) ?? new Effect(0, 0, [])) with { ActiveTierStat = (uint)activeStat + 1 };
         foreach (var row in Rows("MicrotransactionSlot"))
             if (Int(row, "Id") is int id and > 0 and < InstanceMicrotransactions.SlotCount)
                 slots[(byte)id] = new Slot(row.TextOrNull("Name") ?? "",

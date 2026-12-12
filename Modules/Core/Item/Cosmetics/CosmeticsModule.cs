@@ -18,6 +18,8 @@ public sealed class CosmeticsModule : IModule
         {
             return CosmeticsFeature.SpawnPets(player);
         });
+        // Every Currency Orb Charge Effect tier offered (CosmeticCurrencyOrbs.cs).
+        GameEvents.PlayerEntered.Add(module.Manifest.Id, CosmeticCurrencyOrbs.Send);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) =>
         {
             // A transfer request can fail. Remove the old area's pets once the connection actually closes.
