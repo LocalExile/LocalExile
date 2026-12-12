@@ -1439,7 +1439,7 @@ public static partial class Game
             if (hex is not null && id == hexblastTarget)
             {
                 splash = true;
-                TryConsumeHexblastHex(player, id, m, hex, skill.Stats.GetValueOrDefault(Stat.HexblastPctChanceToNotConsumeHex));
+                TryConsumeHexblastHex(player, id, m, hex, caster, skill.Stats, now);
             }
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);
             byte hitCode = HitCode(mitigated, damage, m.MaxLife, crit || accepted.Life == 0);

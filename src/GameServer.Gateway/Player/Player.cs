@@ -909,6 +909,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool CursedAtDeath;
     public bool? ShockedAtDeath, FrozenAtDeath;
     public IReadOnlyList<uint>? BleedSourcesAtDeath;
+    public IReadOnlyDictionary<uint, int>? CurseStatsAtDeath;
     public IReadOnlySet<uint>? MarkCastersAtDeath;
     public bool TauntedAtDeath;
     public int WitherStacksAtDeath;

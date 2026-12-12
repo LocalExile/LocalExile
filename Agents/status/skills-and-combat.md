@@ -239,6 +239,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Energy Shield and Mana-before-Life rules, including Eldritch Battery, Divine Flesh and Lightning-specific mana
   mitigation. Legacy chaos ground uses the chaos resource path.
 
+- Limit-exempt hexes keep their own expiry and source when the same caster applies a regular hex.
 - Cursed and ignited kill effects use the accepted hit and corpse state. Retained hexes support Asenath's corpse effects.
   Witchbane grants its timed immunity on player kills, and minion curse explosions use the killing minion's damage.
 - Hit-kill corpse destruction (`enemies_explode_on_kill` from Axe Mastery / Kitava's Feast, Unhinged, and ignited corpse

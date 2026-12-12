@@ -136,14 +136,8 @@ public readonly record struct TargetStateSnapshot(
         };
     }
 
-    internal static int CountActiveCurses(SpawnedMonster target, double now)
-    {
-        if (!target.HasCurses) return 0;
-        int count = 0;
-        foreach (var curse in target.Curses.All.Values)
-            if (curse.Until > now) count++;
-        return count;
-    }
+    internal static int CountActiveCurses(SpawnedMonster target, double now) =>
+        target.HasCurses ? target.Curses.CountActive(now) : 0;
 
     static bool HasAnyMark(MonsterCurses curses, double now)
     {

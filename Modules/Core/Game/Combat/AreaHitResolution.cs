@@ -1007,7 +1007,7 @@ public static partial class Game
                 if (victim == 0 && hex is not null)
                 {
                     state.HexblastExpanded = true;
-                    TryConsumeHexblastHex(player, id, m, hex, state.SkillStat(global::Stat.HexblastPctChanceToNotConsumeHex));
+                    TryConsumeHexblastHex(player, id, m, hex, playerStats, skillStats, at);
                 }
             }
             if (applied is { StageStarts: true } staged)

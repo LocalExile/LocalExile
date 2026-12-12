@@ -880,6 +880,7 @@ public static partial class Game
         if (m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null || m.Life == 0 || m.Life >= m.MaxLife)
         {
             if (MonsterLifeLeeches.TryGetValue(m, out _)) MonsterLifeLeeches.Remove(m);
+            if (m.HasCurses) m.Curses.ForgetRegenerationThrough(now);
             m.Regen = 0;
             hinder?.ForgetEnded(now);
             return;
@@ -900,11 +901,11 @@ public static partial class Game
             if (leech.Count == 0) MonsterLifeLeeches.Remove(m);
         }
         double perSecond = 0;
+        int regenerationIncrease = effects[Stat.LifeRegenerationRatePlusPct];
         if (!PanelStats.ZealotsOath(key => effects[key]))
         {
-            perSecond = effects.LifeRegenPerSecond(m.MaxLife);
-            if (MonsterOnLowLife(m))
-                perSecond += m.MaxLife * (double)effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] / 6000d;
+            perSecond = m.MaxLife / 6000d * ((long)effects[Stat.LifeRegenerationRatePerMinutePct]
+                + (MonsterOnLowLife(m) ? effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] : 0));
         }
         var rejuvenation = MonsterAuraStates.TryGetValue(m, out var aura) ? aura.Rejuvenation : null;
         if (rejuvenation is { } expired && expired.End <= now - seconds)
@@ -933,7 +934,6 @@ public static partial class Game
                     Math.Max(0, Math.Min(last, pulse.End) - Math.Max(first, pulse.Start)));
             if (m.PeriodicLifeRegenStarted is double start)
                 periodicRecovery = (double)m.MaxLife * periodic / 6000
-                    * Math.Max(0, 1 + m.Effects[Stat.LifeRegenerationRatePlusPct] / 100.0)
                     * Integrate((first, last) => last > first
                         ? PeriodicRegenSeconds(last - start) - PeriodicRegenSeconds(first - start) : 0);
 
@@ -959,9 +959,12 @@ public static partial class Game
                         elapsed -= baseElapsed * blightReduction;
                     return Math.Max(0, elapsed);
                 }
-                return Enervations.TryGetValue(m, out var enervation) && enervation.Started < now && enervation.Until > from
-                    ? RecoveryBetween(from, enervation.Started) + RecoveryBetween(enervation.Until, now)
-                    : RecoveryBetween(from, now);
+                double AfterEnervation(double first, double last) =>
+                    Enervations.TryGetValue(m, out var enervation) && enervation.Started < last && enervation.Until > first
+                        ? RecoveryBetween(first, enervation.Started) + RecoveryBetween(enervation.Until, last)
+                        : RecoveryBetween(first, last);
+                return m.HasCurses ? m.Curses.LifeRegenerationTime(from, now, regenerationIncrease, AfterEnervation)
+                    : AfterEnervation(from, now) * Math.Max(0, 1 + regenerationIncrease / 100d);
             }
         }
         hinder?.ForgetEnded(now);
@@ -970,8 +973,9 @@ public static partial class Game
             windows.RemoveAll(window => window.Until <= now);
             if (windows.Count == 0) EnemyRegenWindows.Remove(m);
         }
+        if (m.HasCurses) m.Curses.ForgetRegenerationThrough(now);
         if (recovery <= 0 && spreadRecovery <= 0 && periodicRecovery <= 0 && leechRecovery <= 0) return;
-        double total = m.Regen + recovery + spreadRecovery + periodicRecovery + leechRecovery;
+        double total = m.Regen + recovery + periodicRecovery + spreadRecovery + leechRecovery;
         uint whole = (uint)Math.Truncate(total);
         m.Regen = total - whole;
         if (whole == 0) return;
