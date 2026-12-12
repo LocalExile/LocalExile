@@ -1015,6 +1015,7 @@ static partial class QuestobjectsRules
         List<SpikeTrap> traps)
     {
         const int Wave = 0, Block = 1, Unblock = 2, Fired = 3;
+        bool temple = player.Layout.Id.StartsWith("Incursion_Temple", StringComparison.Ordinal);
         // A chain's wave takes its step when it starts (so /trial_spike_step applies to whole waves).
         var due = new PriorityQueue<(SpikeTrap Trap, int Stage), double>();
         var chains = traps.Where(t => t.Chain >= 0).GroupBy(t => t.Chain).ToDictionary(g => g.Key, g => g.ToList());
@@ -1022,10 +1023,13 @@ static partial class QuestobjectsRules
         foreach (var chain in chains.Values) due.Enqueue((chain[0], Wave), start + (chain[0].Trigger?.Delay ?? 0));
         async Task Fire(SpikeTrap t, double at)
         {
-            (t.Fired, t.HasHit, t.Stepped) = (at, false, false);
+            var playerAt = player.Walk.Position(at);
+            // The Temple can raise over a hundred spikes in distant rooms at once. Skip the
+            // animation and both collision rebuilds there. The clock and any pending unblock remain.
+            t.Stepped = false;
+            if (temple && (Math.Abs(playerAt.X - t.Trap.X) > 192 || Math.Abs(playerAt.Y - t.Trap.Y) > 192)) return;
+            (t.Fired, t.HasHit) = (at, false);
             t.MonstersHit.Clear();
-            (int X, int Y) playerAt;
-            playerAt = player.Walk.Position(at);
             // Logged only near the player (about two tiles), to line a hit up with the spikes the client shows.
             string? log = !t.Near(playerAt) ? null : $"trial spike trap 0x{t.Id:x} at ({t.Trap.X}, {t.Trap.Y}) fires (chain {t.Chain} #{t.Order}), player at ({playerAt.X}, {playerAt.Y})";
             await global::Game.SendWorldRecord(player, t.Id, InstanceProtocol.ActorAnimation(t.Id, (float)LabyrinthTrials.SpikeAnimationSeconds, LabyrinthTrials.EmergeAnimation),
@@ -1552,7 +1556,8 @@ static partial class QuestobjectsRules
         }
         var timed = traps.Select(t => (t.Id, t.Trap, Volley: LabyrinthTrials.Volley(t.Trap.Type))).Where(t => t.Volley is not null).ToList();
         var triggered = traps.Where(t => t.Trap.Type == LabyrinthTrials.TriggeredArrowTrap).ToList();
-        var rooms = ServerLevels.For(player.Layout.Id, player.Seed)?.Rooms ?? [];
+        var rooms = triggered.Count == 0 ? [] : (player.Layout.Level ?? ServerLevels.For(player.Layout.Id, player.Seed))?.Rooms ?? [];
+        bool temple = player.Layout.Id.StartsWith("Incursion_Temple", StringComparison.Ordinal);
         int RoomOf(int x, int y) => rooms.ToList().FindLastIndex(r =>
             x >= r.X && y >= r.Y && x < r.X + (r.Code % 2 == 1 ? r.Height : r.Width) && y < r.Y + (r.Code % 2 == 1 ? r.Width : r.Height));
         var plates = new Dictionary<uint, (bool Down, double At, bool Left)>();
@@ -1567,6 +1572,14 @@ static partial class QuestobjectsRules
                 {
                     if (now < next[i]) continue;
                     next[i] = Math.Max(next[i] + timed[i].Volley!.Period, now);
+                    // An open tier-III Temple has 104 wall darts firing simultaneously. Keep every
+                    // volley on its clock but simulate only within projectile range (150) plus a
+                    // screen of approach, as each player's private trial view handles its own hits.
+                    if (temple)
+                    {
+                        var at = player.Walk.Position(now);
+                        if (Math.Abs(timed[i].Trap.X - at.X) > 256 || Math.Abs(timed[i].Trap.Y - at.Y) > 256) continue;
+                    }
                     await Fire(timed[i].Id, timed[i].Trap, timed[i].Volley!.Shots);
                 }
                 if (triggered.Count > 0)
