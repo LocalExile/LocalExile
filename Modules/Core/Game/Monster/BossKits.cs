@@ -1587,6 +1587,8 @@ public static class BossKits
             var entry = monster.Kit[i];
             if (entry.Attack.SkillId == attack.SkillId)
             {
+                // A stance change can retire the selected slot during a walk-up.
+                if (entry.ContinuationOnly) return false;
                 if (entry.CooldownSeconds <= 0) return true;
                 if (monster.KitReadyAt.GetValueOrDefault(entry.Effect) > now) return false;
                 if (entry.CooldownGroup > 0 && monster.KitCooldownGroupReadyAt is { } grp
@@ -1812,7 +1814,7 @@ public static class BossKits
         // in its reach (respecting MinRange so it is not consumed while out of range or point-blank).
         MonsterKitSkill? opener = null;
         for (int i = 0; i < count; i++)
-            if (kit[i].IsTeleport) { opener = kit[i]; break; }
+            if (kit[i] is { IsTeleport: true, ContinuationOnly: false }) { opener = kit[i]; break; }
         if (opener is null)
         {
             state.OpenWithTeleport = false;
@@ -1843,7 +1845,7 @@ public static class BossKits
 
         // A ranged default attack comes in a burst (Merveil, the Siren's Ice Spears follow one another): once begun it
         // is used again until the burst is full, then the list takes its turns.
-        if (kit[0] is { CooldownSeconds: 0, IsBarrage: false, Attack: { Ranged: true, Use: null, Summon: null } first }
+        if (kit[0] is { ContinuationOnly: false, CooldownSeconds: 0, IsBarrage: false, Attack: { Ranged: true, Use: null, Summon: null } first }
             && !IsBlockedRanged(first, context.RangedBlocked)
             && first.Range >= context.Distance
             && context.Distance >= kit[0].MinRange
@@ -1978,7 +1980,7 @@ public static class BossKits
         for (int i = 0; i < monster.Kit.Count; i++)
         {
             var k = monster.Kit[i];
-            if (!k.Attack.Ranged && !k.Attack.Spell && k.CooldownSeconds == 0 && !k.Attack.Damage.IsZero
+            if (!k.ContinuationOnly && !k.Attack.Ranged && !k.Attack.Spell && k.CooldownSeconds == 0 && !k.Attack.Damage.IsZero
                 && k.Attack.Use is null && k.Attack.Summon is null)
             {
                 melee = k;
@@ -1993,7 +1995,7 @@ public static class BossKits
         for (int i = 0; i < monster.Kit.Count; i++)
         {
             var k = monster.Kit[i];
-            if (!ReferenceEquals(k, melee) && k.Attack.Range >= distance && k.Attack.Use is null)
+            if (!k.ContinuationOnly && !ReferenceEquals(k, melee) && k.Attack.Range >= distance && k.Attack.Use is null)
             {
                 hasOtherInReach = true;
                 break;
@@ -2073,7 +2075,7 @@ public static class BossKits
             }
             anyAllowed ??= atk;
         }
-        return anyNoCooldown ?? anyMelee ?? anyBlockedNoCooldown ?? anyMinRangeOkSoonest ?? anySoonest ?? anyAllowed ?? kit[0].Attack;
+        return anyNoCooldown ?? anyMelee ?? anyBlockedNoCooldown ?? anyMinRangeOkSoonest ?? anySoonest ?? anyAllowed;
     }
 
     /// <summary>Records the swing just ordered: the skill it used goes on cooldown, and even one without a cooldown
