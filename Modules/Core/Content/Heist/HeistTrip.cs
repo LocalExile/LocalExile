@@ -22,8 +22,9 @@ static class HeistTrip
     const string LaunchType = "Metadata/Terrain/Leagues/Heist/Objects/MissionEntryPortal", LaunchFlag = "HeistMissionPortalOpen";
     static readonly uint LaunchTypeHash = InstanceEntities.ObjectTypeHash(LaunchType);
     const int LaunchX = 92 + 152, LaunchY = 92 + 289;
-    // Positioned rotation turns counter-clockwise on screen (live: +45° turned the portal left), so a right turn is negative.
-    const float LaunchRotation = -45 * MathF.PI / 180;
+    // Added to the placed doodad's rotation. Live probe in the harbour: -45° still faces slightly left,
+    // -90° faces right on screen.
+    const float LaunchRotation = -90 * MathF.PI / 180;
     sealed record Launch(uint Id, int X, int Y, ushort Area, uint Seed, MapDevice.Run Run, byte Machine, StateMachineData States, GameArea World);
     static readonly ConditionalWeakTable<Player, Launch> Launches = new();
 
