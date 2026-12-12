@@ -350,10 +350,19 @@ public static partial class Game
             : WasItemisedCorpse(saved) ? PlaceItemisedCorpse(player, variety, (saved.X, saved.Y), saved.Level, saved.Mods)
             : SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 friendly: !saved.Hostile, log: false, damagedLife: saved.Life, mods: saved.Mods,
-                unrisen: saved.Unrisen, placement: MonsterPlacement.Established, bulk: bulk,
+                unrisen: saved.Unrisen, rotation: saved.Rotation, placement: MonsterPlacement.Established, bulk: bulk,
                 scripted: saved.Scripted, ownedLooks: saved.Equipped, dropsAreaCard: saved.DropsAreaCard,
-                owned: saved.NoRewards ? (_, m) => m.NoRewards = true : null,
-                shape: o => o with { StateMachine = saved.States ?? o.StateMachine, CurrentAction = saved.CurrentAction, MercenaryBuild = saved.ActorBuild },
+                owned: saved.NoRewards || saved.ExcludedFromRemaining || saved.RestoreAtEntry ? (_, m) =>
+                {
+                    m.NoRewards |= saved.NoRewards;
+                    m.ExcludedFromRemaining |= saved.ExcludedFromRemaining;
+                    m.RestoreAtEntry = saved.RestoreAtEntry;
+                } : null,
+                shape: o => o with
+                {
+                    StateMachine = saved.States ?? o.StateMachine, CurrentAction = saved.CurrentAction,
+                    MercenaryBuild = saved.ActorBuild, TerrainBlocked = saved.TerrainBlocked,
+                },
                 ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? BossKits.KitFromEffects(player, variety, saved.Level, effects) : null);
 
     // An area's monsters are all placed at its first entry (14-monster-packs.md §2). One placed far from the player is
@@ -1275,7 +1284,7 @@ public static partial class Game
             var arrival = player.Walk.Position(AreaTime(player));
             foreach (var s in saved)
                 if (Monsters.Find(s.Variety.ToString()) is not { } kept) continue;
-                else if (HeldBackAt(kept, s.Rarity, s.Hostile, (s.X, s.Y), arrival))
+                else if (!s.RestoreAtEntry && !s.TerrainBlocked && HeldBackAt(kept, s.Rarity, s.Hostile, (s.X, s.Y), arrival))
                     player.Instance.World.HeldBackMonsters.Add(s);
                 else await RestoreMonster(player, kept, s);
             Console.WriteLine($"[gateway] {player.Connection.Remote} area {layout.Id} monsters: {saved.Count} kept from the instance");

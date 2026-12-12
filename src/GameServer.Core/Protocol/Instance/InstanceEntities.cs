@@ -1191,6 +1191,9 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     public float Rotation { get; init; }
     public float Scale { get; init; } = 1;
 
+    /// <summary>Activate the model's TriggerableBlockage hull while the actor is alive.</summary>
+    public bool TerrainBlocked { get; init; }
+
     /// <summary>The action the client creates the monster running (Actor f0 0x04, <see cref="ActorAction"/>), from its first
     /// frame; null: none. Kept on the instance's record, so a client that joins later is created with it too.</summary>
     public ActorAction? CurrentAction { get; init; }
@@ -1354,9 +1357,11 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
                 // type); per define_shared_state a compact int value + u8 flags (0x02 keeps the sent value), per
                 // define_shared_timer a u32 + u8. The .ot defaults are sent.
                 case "StateMachine": StateMachine!.Write(w); break;
-                // 0x141e47880: u8 blocked (then, only while blocked, a u8 count of sections). A monster is created
-                // unblocked: its own body is what stands in the way.
-                case "TriggerableBlockage": w.U8(0); break;
+                // 0x141e47880: u8 blocked, then only while blocked a u8 count of sections.
+                case "TriggerableBlockage":
+                    if (TerrainBlocked && Life > 0) w.U8(1).U8(0);
+                    else w.U8(0);
+                    break;
                 // ControlZone (slot 17 at 0x1400f1180: ret 0 in 3.29.3c) and BaseEvents, Pathfinding, Monster, Preload,
                 // Functions, PlayerClass, DiesAfterTime, Timer, LimitedLifespan, BlightTower, SectorEvents: no data.
             }

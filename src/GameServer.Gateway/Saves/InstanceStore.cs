@@ -763,6 +763,10 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
     public bool DropsAreaCard { get; init; }
     public bool Scripted { get; init; }
     public bool NoRewards { get; init; }
+    public bool ExcludedFromRemaining { get; init; }
+    public bool RestoreAtEntry { get; init; }
+    public bool TerrainBlocked { get; init; }
+    public float Rotation { get; init; }
     [System.Text.Json.Serialization.JsonConverter(typeof(StateMachineSnapshotConverter))]
     public StateMachineData? States { get; init; }
     public ActorAction? CurrentAction { get; init; }
@@ -803,6 +807,8 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
             {
                 Mods = m.Mods, PackId = m.PackId, DropsAreaCard = m.DropsAreaCard,
                 Scripted = m.Scripted, NoRewards = m.NoRewards, States = m.States,
+                ExcludedFromRemaining = m.ExcludedFromRemaining, RestoreAtEntry = m.RestoreAtEntry,
+                TerrainBlocked = shown?.TerrainBlocked ?? false, Rotation = shown?.Rotation ?? 0,
                 CurrentAction = m.Scripted ? shown?.CurrentAction : null, Equipped = shown?.Equipped, ActorBuild = shown?.MercenaryBuild ?? 0,
                 OwnedSkillEffects = m.OwnedSkillEffects?.ToArray(),
             };
