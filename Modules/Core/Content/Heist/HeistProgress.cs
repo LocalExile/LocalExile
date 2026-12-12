@@ -88,15 +88,12 @@ public static class HeistProgress
             await SetLeagueQuestFlags(player, missing);
     }
 
-    /// <summary>Computes a rogue's effective level for <paramref name="jobRow"/>: base level from XP + Ally Equipment job bonuses.</summary>
+    /// <summary>The native 3.29 contract picker allows Karst to take Lockpicking 5 immediately,
+    /// even below the XP threshold for tier 2. XP remains part of the saved state and 0x27c.</summary>
     public static int EffectiveJobLevel(Player player, ProgressData progress, byte rogueRow, byte jobRow)
     {
-        if (!HeistTables.TryFindRogueJobSlot(rogueRow, jobRow, out int slot, out byte maxLevel))
-            return 0;
-        uint xp = progress.JobXp[rogueRow * InstanceHeist.JobSlotsPerRogue + slot];
-        int level = HeistTables.JobLevelFromXp(jobRow, xp, maxLevel);
-        level += EquippedJobLevelBonus(player, rogueRow, jobRow);
-        return Math.Clamp(level, 1, 6);
+        if (!HeistTables.TryFindRogueJobSlot(rogueRow, jobRow, out _, out byte skill)) return 0;
+        return Math.Clamp(skill + EquippedJobLevelBonus(player, rogueRow, jobRow), 1, 6);
     }
 
     /// <summary>Stat id for the job-specific +job-level bonus (<c>HeistJobs</c> rows 0..8).</summary>
