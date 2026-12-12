@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using GameServer.Modules.Shrines;
@@ -76,6 +77,8 @@ public sealed partial class DelveModule
 
     static async Task ReleaseSpirits(Player player, SulphiteEncounter encounter, Deposit deposit)
     {
+        var instance = player.Instance;
+        if (instance is null) return;
         var rng = AreaRng(player);
         var result = RollSurprise(encounter.Mods, rng);
         if (result == Surprise.None) return;
@@ -86,6 +89,38 @@ public sealed partial class DelveModule
         int radius = rng.Next(8, 16);
         var at = player.Layout.Near((deposit.X + (int)Math.Round(radius * Math.Cos(angle)),
             deposit.Y + (int)Math.Round(radius * Math.Sin(angle))));
+
+        // Projectiles row 626. A non-damaging mortar uses the same area clock as the reward.
+        const string art = "Metadata/Projectiles/DelveSurpriseMortarProjectile";
+        var from = ProjectileSession.Vector((deposit.X, deposit.Y));
+        var to = ProjectileSession.Vector(at);
+        double distance = (to - from).Length;
+        if (distance > 0)
+        {
+            double speed = ProjectileSpeed.CellsPerSecond(750, _ => 0, _ => 0);
+            double flight = distance / speed;
+            var owner = new ProjectileActorKey(deposit.Id);
+            var profile = new ProjectileProfile(art)
+            {
+                Speed = speed, Radius = 2, Count = 1, Lobbed = true, Range = distance, DirectDamage = false,
+            };
+            var payload = new ObjectProjectileOffense("sulphite surprise", (_, _) => ProjectileHitResult.Miss)
+            {
+                Presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(art), flight),
+            };
+            var session = ProjectilesFor(player);
+            session.Advance();
+            session.Schedule(ProjectileRuntime.Time(AreaTime(player)),
+                () => player.Instance == instance && !player.Closed && !player.LeavingArea,
+                () => new(profile, owner, owner, 2, from, to) { Payload = payload });
+            await AreaDelay(player, flight);
+            if (!CurrentGameWork) return;
+            if (player.Instance != instance || player.Closed || player.LeavingArea)
+            {
+                if (instance.PlayersExcept(player.Id).FirstOrDefault(p => !p.Closed && !p.LeavingArea) is not { } peer) return;
+                player = peer;
+            }
+        }
         switch (result)
         {
             case Surprise.Spirit:
