@@ -657,8 +657,9 @@ public static partial class Game
         }
         bool cryExerted;
         NotePlayerAttack(player);
+        using var celestialAttack = PlayerActionCurrent(player, action) ? BeginCelestialAttack(player, use.SkillId) : null;
         var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
-            still: () => PlayerActionCurrent(player, action));
+            still: () => PlayerActionCurrent(player, action), attack: true);
         RecordUsedSkillLocked(player, begun);
         player.RecentEvents.Record("attacked", begun);
         RecordFanaticismAttack(player, begun);
@@ -794,8 +795,11 @@ public static partial class Game
                     with { Rating = HandAccuracy(player, hand, playerStats, defaultExertedAccuracy) };
                 long defaultExertedIncreased = ExertedAttackIncreasedDamage(playerStats, ownPenetration, defaultTotalWarcries,
                     ancestralExerted: ancestralTargets > 0);
-                var defaultDamageStats = defaultExertedIncreased == 0 && distiller.PhysicalAsChaosPct == 0 ? playerStats
-                    : WithDefaultAttackDamageBonuses(playerStats, defaultExertedIncreased, distiller.PhysicalAsChaosPct);
+                int celestialCold = CelestialAttackCold(player, use.SkillId);
+                var defaultDamageStats = defaultExertedIncreased == 0 && distiller.PhysicalAsChaosPct == 0
+                    && celestialCold == 0 && distiller.AilmentDotMultiplierPlus == 0 ? playerStats
+                    : WithDefaultAttackDamageBonuses(playerStats, defaultExertedIncreased, distiller.PhysicalAsChaosPct,
+                        celestialCold, distiller.AilmentDotMultiplierPlus);
                 IEnumerable<(uint, int)> conversionStats = ownPenetration is null ? [] :
                     ownPenetration.Select(pair => (pair.Key, pair.Value));
                 var conversion = SupportedAttackDamage.WithWeaponGains(
@@ -2668,7 +2672,7 @@ public static partial class Game
                 _ = RunShieldChargeHits(player, token, charged, skillId, sequence, chargeAction, cooldownUse, cryExerted, criticalRoll, rallyingDamage);
             }
             if (onShieldChargeReady is null) StartCharge();
-            else onShieldChargeReady(StartCharge);
+            else onShieldChargeReady(WrapCelestialAttackScheduled(StartCharge));
             return Task.CompletedTask;
         }
         if (IsWhirlingBlades(effectId))
@@ -4595,6 +4599,7 @@ public static partial class Game
             MaximumEnergyShield = player.EnergyShield.Maximum,
             MaximumMana = player.Pools.Mana,
             ExtraAvoidStunPct = extraAvoidStun,
+            HitRecently = player.RecentEvents.Happened(StatConditions.BeenHit, now),
         };
         double chance = PlayerHitRecovery.Chance(damage, player.Pools.LifeBasedHitThreshold, Get, hit);
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;

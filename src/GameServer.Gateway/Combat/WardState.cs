@@ -65,6 +65,15 @@ public sealed class WardState
         return true;
     }
 
+    public bool TryBreak(double now, Func<uint, int> get)
+    {
+        if (Current == 0 || get(Stat.WardDoesNotBreak) != 0) return false;
+        Broken = true;
+        RestoresAt = now + Delay(get);
+        Changed?.Invoke();
+        return true;
+    }
+
     public int Damage(int amount, double now, Func<uint, int> get)
     {
         Advance(now);
@@ -77,12 +86,7 @@ public sealed class WardState
         if (Quantities.HasOverrides)
             absorbed = (int)Math.Clamp(Quantities.Of("ward_absorbed_hit", absorbed, AbsorbedInputs, [Maximum, amount, bypass]),
                 0, Math.Max(0, amount - bypass));
-        if (absorbed > 0 && get(Stat.WardDoesNotBreak) == 0)
-        {
-            Broken = true;
-            RestoresAt = now + Delay(get);
-            Changed?.Invoke();
-        }
+        if (absorbed > 0) TryBreak(now, get);
         return amount - absorbed;
     }
 }

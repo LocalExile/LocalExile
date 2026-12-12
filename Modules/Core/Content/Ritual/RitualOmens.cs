@@ -125,42 +125,15 @@ public static class RitualOmens
         var targetType = catalog.ByHash(target.TypeHash);
         if (curr is null || targetType is null || target.Corrupted || target.Mirrored || target.Vestigial) return null;
 
-        // Omen of Fortune: Orb of Chance -> guaranteed chanceable Unique of that base type (excludes EncounterOnly,
-        // Corrupted, Mirrored, and Replica uniques; weighted by UniqueWeight when available; creates before consuming).
-        if (curr.Id == CurrencyEffects.OrbOfChance && target.Rarity == ItemRarity.Normal && HasOmen(player, Fortune))
-        {
-            var drops = DropsFor(player);
-            var candidates = new List<(UniqueCatalog.Definition Def, double Weight)>();
-            double totalWeight = 0;
-            foreach (var u in UniquesFor(player).All)
-            {
-                if (u.EncounterOnly || u.Corrupted || u.Mirrored
-                    || u.Name.StartsWith("Replica ", StringComparison.Ordinal)
-                    || !u.BaseTypeId.Equals(targetType.Id, StringComparison.OrdinalIgnoreCase)) continue;
-                double w = drops.UniqueWeight(u.Name);
-                candidates.Add((u, w));
-                if (w > 0) totalWeight += w;
-            }
-            if (candidates.Count > 0)
-            {
-                UniqueCatalog.Definition? def = null;
-                if (totalWeight > 0)
-                {
-                    double pick = random.NextDouble() * totalWeight;
-                    foreach (var (u, w) in candidates)
-                    {
-                        if (w <= 0) continue;
-                        def = u;
-                        if (pick < w) break;
-                        pick -= w;
-                    }
-                }
-                def ??= candidates[random.Next(candidates.Count)].Def;
-                if (UniquesFor(player).Create(def, random) is { } created
-                    && await TryConsumeOmen(player, Fortune))
-                    return created with { ItemLevel = target.ItemLevel, Quality = target.Quality, Sockets = target.Sockets, Links = target.Links };
-            }
-        }
+        // Omen of Fortune: Orb of Chance -> guaranteed chanceable Unique of that base type via the shared
+        // OrbOfChanceUnique pipeline (excludes Synthesised/Fractured/Eldritch/EncounterOnly/Corrupted/Mirrored/Replica/
+        // Foulborn/zero-weight uniques, weights by UniqueWeight, preserves influences/implicits/enchants/fixed sockets,
+        // and creates before consuming the Omen).
+        if (curr.Id == CurrencyEffects.OrbOfChance && target.Rarity == ItemRarity.Normal && HasOmen(player, Fortune)
+            && !RollsFor(player).HasEldritchImplicit(target)
+            && OrbOfChanceUnique.TryRollUnique(catalog, UniquesFor(player), DropsFor(player), target, random, guaranteed: true) is { } created
+            && await TryConsumeOmen(player, Fortune))
+            return created;
 
         // Omen of the Jeweller: Jeweller's Orb -> maximum possible sockets (preserving any Abyssal sockets).
         if (curr.Id == CurrencyEffects.JewellersOrb)

@@ -22,13 +22,14 @@ public static partial class Game
             bool spell) => Of(player, skill, critical, spell, weaponHit: !spell);
 
         internal static Cull Of(IReadOnlyDictionary<uint, int>? player, IReadOnlyDictionary<uint, int>? skill, bool critical,
-            bool spell, bool weaponHit)
+            bool spell, bool weaponHit, bool bowAttack = false)
         {
             int Get(uint k) => (player?.GetValueOrDefault(k) ?? 0) + (skill?.GetValueOrDefault(k) ?? 0);
             int threshold = Get(Stat.KillEnemyOnHitIfUnder20PctLife) > 0 ? 20
                 : Get(Stat.KillEnemyOnHitIfUnder15PctLife) > 0 ? 15
                 : Get(Stat.KillEnemyOnHitIfUnder10PctLife) > 0 || critical && Get(Stat.CritsHaveCullingStrike) > 0
                     || spell && Get(Stat.SpellsHaveCullingStrike) > 0
+                    || bowAttack && Get(Stat.BowAttacksHaveCullingStrike) > 0
                     || weaponHit && Get(Stat.CullingStrikeWithTincturedWeapons) > 0 && Get(Stat.TinctureApplied) > 0 ? 10 : 0;
             // "Kill Normal or Magic Enemies that have X% Life or lower when Hit by Supported Skills" (Cull the Weak).
             int normalMagic = Math.Clamp(Get(Stat.KillNormalOrMagicEnemyOnHitIfUnderXPctLife), 0, 100);

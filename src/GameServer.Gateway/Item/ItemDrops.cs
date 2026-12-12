@@ -60,7 +60,8 @@ public sealed class ItemDrops
             catalog.Revision,
             uniques?.Revision ?? UniqueCatalog.OverlayRevision,
             _uniqueWeightProvider.Revision,
-            GemSources.Revision);
+            GemSources.Revision,
+            SystemSettings.Default.UniqueWeightRevision);
     }
 
     readonly UniqueWeightProvider _uniqueWeightProvider;
@@ -262,6 +263,7 @@ public sealed class ItemDrops
         long UniqueCatalogRevision,
         long UniqueWeightRevision,
         long GemPoolRevision,
+        long WeightSettingsRevision,
         Pools Pools,
         List<ItemCatalog.BaseType> Cards,
         List<ItemCatalog.BaseType> GenericCards,
@@ -294,13 +296,15 @@ public sealed class ItemDrops
         long uniqueRev = uniques?.Revision ?? UniqueCatalog.OverlayRevision;
         long uniqueWeightRev = _uniqueWeightProvider.Revision;
         long gemRev = GemSources.Revision;
+        long settingsRev = SystemSettings.Default.UniqueWeightRevision;
         var current = Volatile.Read(ref _state);
         if (ReferenceEquals(current.DropData, dropData)
             && current.DropOverlayRevision == dropOverlayRev
             && current.ItemCatalogRevision == itemRev
             && current.UniqueCatalogRevision == uniqueRev
             && current.UniqueWeightRevision == uniqueWeightRev
-            && current.GemPoolRevision == gemRev)
+            && current.GemPoolRevision == gemRev
+            && current.WeightSettingsRevision == settingsRev)
             return current;
         lock (_rebuildLock)
         {
@@ -310,15 +314,17 @@ public sealed class ItemDrops
             uniqueRev = uniques?.Revision ?? UniqueCatalog.OverlayRevision;
             uniqueWeightRev = _uniqueWeightProvider.Revision;
             gemRev = GemSources.Revision;
+            settingsRev = SystemSettings.Default.UniqueWeightRevision;
             current = _state;
             if (ReferenceEquals(current.DropData, dropData)
                 && current.DropOverlayRevision == dropOverlayRev
                 && current.ItemCatalogRevision == itemRev
                 && current.UniqueCatalogRevision == uniqueRev
                 && current.UniqueWeightRevision == uniqueWeightRev
-                && current.GemPoolRevision == gemRev)
+                && current.GemPoolRevision == gemRev
+                && current.WeightSettingsRevision == settingsRev)
                 return current;
-            var rebuilt = BuildState(dropData, dropOverlayRev, itemRev, uniqueRev, uniqueWeightRev, gemRev);
+            var rebuilt = BuildState(dropData, dropOverlayRev, itemRev, uniqueRev, uniqueWeightRev, gemRev, settingsRev);
             Volatile.Write(ref _state, rebuilt);
             return rebuilt;
         }
@@ -330,7 +336,8 @@ public sealed class ItemDrops
         long itemRev,
         long uniqueRev,
         long uniqueWeightRev,
-        long gemRev)
+        long gemRev,
+        long settingsRev)
     {
         var pools = Build(catalog, folder, hardMode, league, dropData);
         var disabledCards = DisabledCardRows();
@@ -420,7 +427,7 @@ public sealed class ItemDrops
         long stamp = Interlocked.Increment(ref _stateBuildCount);
         AuditDropData(dropData);
         return new PoolState(
-            stamp, dropData, dropOverlayRev, itemRev, uniqueRev, uniqueWeightRev, gemRev,
+            stamp, dropData, dropOverlayRev, itemRev, uniqueRev, uniqueWeightRev, gemRev, settingsRev,
             pools, cards, genericCards, cardWeights, disabledCardIds, scarabs, scarabWeights, uniqueIndex,
             currencyOverlays, equipmentOverlays, flaskOverlays, tinctureOverlays, gemOverlays,
             cardOverlays, scarabOverlays, uniqueOverlays, bossOverlays, generalOverlays, uniqueOverlaysByName,
@@ -2804,12 +2811,12 @@ public sealed class ItemDrops
     }
 
     /// <summary>Returns the tier label (<c>T0</c>..<c>T5</c>, <c>TF</c>, <c>boss</c>) of <paramref name="name"/> from
-    /// <c>unique_drop_levels</c>, or derives it from <see cref="UniqueWeight"/> when the table is absent.</summary>
+    /// <c>unique_drop_levels</c>, or derives it from the unscaled stock weight when the table is absent.</summary>
     public string UniqueTierOf(string name)
     {
         if (_dropDataProvider.Current.UniqueDropLevelsOrEmpty.TryGetValue(name, out var row))
             return row.Tier;
-        double w = UniqueWeight(name);
+        double w = StockUniqueWeight(name);
         if (w <= 0.002) return "T0";
         if (w <= 0.006) return "T1";
         if (w <= 0.025) return "T2";
@@ -2925,7 +2932,39 @@ public sealed class ItemDrops
         return dropLevel;
     }
 
+    /// <summary>Default unique pool weight cap (~2900/3000 of T5 = 0.42, matching poewiki's gold-gambling and
+    /// Orb of Chance pool-weight model): a single T5 unique (0.42) reaches the cap.</summary>
+    public const double DefaultUniquePoolWeightCap = 0.406;
+
     static readonly LootConstant CoreUniqueMapDefaultWeight = new("drop_engine.core_unique_map.default_weight", 0.20);
+
+    /// <summary>Active unique pool weight cap from <c>loot_constants</c> (<c>drop_engine.unique_pool_weight_cap</c>),
+    /// for Orb of Chance, Crafting Bench Action 7 and gold gambling. World and encounter rolls keep their 1.0 cap.</summary>
+    public double EffectiveUniquePoolWeightCap() => EffectiveUniquePoolWeightCap(CurrentState().DropData);
+
+    static double EffectiveUniquePoolWeightCap(DropDataProvider.Snapshot dropData) =>
+        dropData.LootConstantsOrEmpty.TryGetValue("drop_engine.unique_pool_weight_cap", out var row)
+        && double.IsFinite(row.Value) && row.Value > 0
+            ? row.Value
+            : DefaultUniquePoolWeightCap;
+
+    bool IsTierZero(DropDataProvider.Snapshot dropData, string name)
+    {
+        if (dropData.UniqueDropLevelsOrEmpty.TryGetValue(name, out var row))
+            return row.Tier.Equals("T0", StringComparison.OrdinalIgnoreCase);
+        return TierZeroUniques.Contains(name)
+            || ((_uniqueWeightProvider.HasTable || _uniqueWeightsFile.Count > 0)
+                && StockUniqueWeight(name) is > 0 and <= 0.002);
+    }
+
+    double ScaledStockUniqueWeight(DropDataProvider.Snapshot dropData, string name)
+    {
+        double w = StockUniqueWeight(name);
+        if (w <= 0) return 0;
+        if (!IsTierZero(dropData, name)) return w;
+        double mult = SystemSettings.Default.UniqueT0WeightMultiplier;
+        return double.IsFinite(mult) && mult >= 0 ? w * mult : w;
+    }
 
     UniqueIndex? BuildUniqueIndex(DropDataProvider.Snapshot dropData,
         Dictionary<string, List<ResolvedOverlayEntry>> uniqueOverlaysByName, DropDataDiagnostics diag)
@@ -2951,7 +2990,7 @@ public sealed class ItemDrops
                 ? 0
                 : uniques.OverlayWeight(definition.Name, hardMode) is double ow
                     ? Math.Max(0, ow)
-                    : StockUniqueWeight(definition.Name);
+                    : ScaledStockUniqueWeight(dropData, definition.Name);
             bool isAtlas = baseType.Tags.Contains("atlas_base_type");
             var entry = new UniqueEntry(definition, baseType, dropLevel, isAtlas, weight, hasOverlay);
             if (!byBase.TryGetValue(definition.BaseTypeId, out var list)) byBase[definition.BaseTypeId] = list = [];
@@ -3114,7 +3153,7 @@ public sealed class ItemDrops
             return Math.Max(0, overlayWeight);
         if (anyWeightedOverlay && uniques is not null && !uniques.HasStockDefinition(name))
             return 0;
-        return StockUniqueWeight(name);
+        return ScaledStockUniqueWeight(state.DropData, name);
     }
 
     private readonly Dictionary<string, double> _uniqueWeightsFile;

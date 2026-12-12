@@ -1075,6 +1075,8 @@ public static partial class Game
                     ApplyPolaricFrostOnFreezeLocked(player, m, now);
                     GainFromAttackAilmentLocked(player, attackGains.FreezeEndurance,
                         ChargeType.Endurance, EnduranceOnAttackFreeze);
+                    if (RandomRolls.Chance(Player(Stat.ChilledGroundOnFreezePctChanceFor3Seconds), 100, random))
+                        CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ChilledGround, now, playerStats);
                 }
             }
             else if (effect.Kind == Kind.Shock)
@@ -1119,10 +1121,14 @@ public static partial class Game
             bool canGainShatterSoul = (ownHit ?? playerHit) && !m.Ailments.Shattered;
             if (m.Rarity != MonsterRarity.Unique && (m.Ailments.Magnitude(Kind.Freeze, now) > 0 || shatterByState))
             {
+                bool newlyShattered = !m.Ailments.Shattered;
                 m.Ailments.Shatter();
                 if (canGainShatterSoul) CollectVaalSoulOnShatterLocked(player, targetId, m, now, playerStats, random);
                 m.RuleAilments.Clear();
                 player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
+                if (newlyShattered && owned && m.Hostile
+                    && RandomRolls.Chance(Player(Stat.ConsecrateGroundOnShatterPctChanceFor3Seconds), 100, random))
+                    CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ConsecratedGround, now, playerStats);
             }
             else ShockOnKillLocked(player, m, playerStats, now);
             return froze;
