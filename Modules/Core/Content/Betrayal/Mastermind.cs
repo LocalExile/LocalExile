@@ -55,6 +55,9 @@ public sealed partial class BetrayalEncounter
         bool channeling = run.Plan.MastermindStage == 2 && run.Current == Stage.Fight && Channeling(player);
         if (channeling) body.LifePhases.Begin(0, body.MaxLife);
         body.NoRewards = run.Plan.MastermindStage == 1;
+        // BetrayalCatarinaFinal.ot keeps the loot off screen during the death sequence.
+        if (run.Plan.MastermindStage == 2)
+            body.SetTemporaryStats(FinalForm, new Dictionary<uint, int> { [Stat.MonsterDelayItemDropsMillis] = 13000 });
         body.ScriptHeld = waiting || channeling;
         body.DamageImmune = waiting;
         body.TemporaryAllyUntil = waiting ? double.PositiveInfinity : 0;
