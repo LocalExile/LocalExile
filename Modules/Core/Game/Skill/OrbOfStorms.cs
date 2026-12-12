@@ -4,7 +4,7 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    const int BeardedSkycallerOrbOfStorms = 5387;
+    internal const int BeardedSkycallerOrbOfStorms = 5387;
     static bool OrbOfStormsEffect(string? effect) => effect is "OrbOfStorms" or "OrbOfStormsAltX";
 
     public sealed partial class ProjectileSession
@@ -15,12 +15,12 @@ public static partial class Game
         const int StormOrbBeamRow = 29;
 
         sealed class StormOrb(uint caster, uint id, uint areaId, (int X, int Y) at, int radius, int splitRadius,
-            int splits, int remaining, long channelInterval, bool squalls, Func<bool> current,
+            int splits, int chains, int chainRadius, int remaining, long channelInterval, bool squalls, Func<bool> current,
             Action<(int X, int Y), int, uint[], Action<uint>> hit)
         {
             public readonly uint Caster = caster, Id = id, AreaId = areaId;
             public (int X, int Y) At = at;
-            public readonly int Radius = radius, SplitRadius = splitRadius, Splits = splits;
+            public readonly int Radius = radius, SplitRadius = splitRadius, Splits = splits, Chains = chains, ChainRadius = chainRadius;
             public readonly long ChannelInterval = channelInterval;
             public int Remaining = remaining;
             public readonly bool Squalls = squalls;
@@ -169,16 +169,18 @@ public static partial class Game
             if (stormOrbs.TryGetValue(caster, out var previous)) RemoveStormOrb(previous);
             bool squalls = SkillsFor(Player).EffectId(effect) == "OrbOfStormsAltX";
             int radius = SkillRadius(Player, own, spell: true, effect);
-            int splitRadius = SkillRadius(Player, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), own, spell: true, effect);
+            var stats = PlayerStatValues(Player);
+            int splitRadius = SkillRadius(Player, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), own, spell: true, effect, stats);
             int splits = Math.Max(0, Own(Stat.ProjectileNumberToSplit));
+            var (chains, chainRadius) = SpellChains(own, stats, splitRadius);
             int channelMs = Own(Stat.OrbOfStormsBaseChannellingBoltFrequencyMs);
             double rate = 1 + (Own(Stat.OrbOfStormStrikeRateWhileChannellingPlusPct)
-                + (double)PlayerStat(Player, Stat.OrbOfStormStrikeRateWhileChannellingPlusPct)) / 100;
+                + (double)stats.GetValueOrDefault(Stat.OrbOfStormStrikeRateWhileChannellingPlusPct)) / 100;
             long channelInterval = channelMs <= 0 ? 0
                 : ProjectileRuntime.Time(Math.Max(TickSeconds, channelMs / (1000 * Math.Max(.01, rate))));
             uint id = Player.TakeObjectId();
             uint areaId = Player.TakeObjectId();
-            var orb = new StormOrb(caster, id, areaId, at, radius, splitRadius, splits, budget, channelInterval,
+            var orb = new StormOrb(caster, id, areaId, at, radius, splitRadius, splits, chains, chainRadius, budget, channelInterval,
                 squalls, current, hit);
             stormOrbs[caster] = orb;
             ShowStormOrbObjects(id, areaId, at, radius);
@@ -247,8 +249,33 @@ public static partial class Game
             ShowStormOrbBeam(orb.At, orb.Id, primary.At, primary.Id);
             foreach (var secondary in split)
                 ShowStormOrbBeam(primary.At, primary.Id, secondary.At, secondary.Id);
+            int reach = orb.Radius + orb.SplitRadius;
+            uint[] pulseTargets;
+            if (orb.Chains > 0 && orb.ChainRadius > 0)
+            {
+                List<uint> chainedTargets = [primary.Id, .. split.Select(t => t.Id)];
+                var seen = new HashSet<uint>(chainedTargets);
+                if (split.Length == 0) ChainFrom(primary);
+                else foreach (var secondary in split) ChainFrom(secondary);
+                pulseTargets = [.. chainedTargets];
+
+                void ChainFrom((uint Id, (int X, int Y) At) origin)
+                {
+                    for (int hop = 0; hop < orb.Chains; hop++)
+                    {
+                        var next = Targets(origin.At, orb.ChainRadius).FirstOrDefault(t => !seen.Contains(t.Id));
+                        if (next.Id == 0) return;
+                        seen.Add(next.Id);
+                        chainedTargets.Add(next.Id);
+                        reach = Math.Max(reach, (int)Math.Ceiling(Dist(orb.At, next.At)));
+                        ShowStormOrbBeam(origin.At, origin.Id, next.At, next.Id);
+                        origin = next;
+                    }
+                }
+            }
+            else pulseTargets = [primary.Id, .. split.Select(t => t.Id)];
             var struck = new List<uint>();
-            orb.Hit(orb.At, orb.Radius + orb.SplitRadius, [primary.Id, .. split.Select(t => t.Id)], struck.Add);
+            orb.Hit(orb.At, reach, pulseTargets, struck.Add);
             if (--orb.Remaining == 0) { RemoveStormOrb(orb); return; }
             if (orb.Squalls && struck.Count != 0 && stormOrbs.GetValueOrDefault(orb.Caster) == orb
                 && Player.Area.Monsters.GetValueOrDefault(struck[AreaRng(Player).Next(struck.Count)]) is { } target)

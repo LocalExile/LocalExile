@@ -53,6 +53,9 @@ Mods/Binaries/<id>/
   a module becomes a mod with its sources unchanged. Its user's settings move once, from `data/modules/<Id>.json` to
   `data/mods/<id>.json`. A mod with the id of a module, in any case, does not load (the module runs), nor does one
   named exactly as a league's folder (name a mod in lower case).
+- Three optional `LeagueRules` settings support custom campaigns. `GemVendorsFollowLevel` limits progression tabs to
+  gems usable at the current level on each shop open. `QuestRewardsAtAnyNpc` lets any NPC deliver a reward window
+  opened by a module. `AscendancyChoiceInHideout` allows a first choice in a hideout after earning ascendancy points.
 - `conflicts` and `only` are a module's [limits](modules.md), for what a league lists.
 - A mod's leagues join the repository's when a server starts, and are [leagues](modules.md) in every way. A name is
   one league: the repository's own comes first, and a second is a log line.
@@ -234,6 +237,7 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `MonsterDamageOverTime` | a typed damage-over-time tick is applied to a monster (under the combat lock), with mitigated `Damage`, actual `LifeLost`/`ShieldLost`, `Type`, and `KillingBlow` | |
 | `Drops` | its drops, before they roll | `Quantity`, `Rarity`, `Gold`, `MapRelated` (multipliers, on top of the league's), `Weights` (factors on the server's own kill roll: the kinds, a map's base card and scarab chances and its extra card, scarab and currency drops, and single currency, card and scarab types), `Cancel`, `Items` (extra items, named as `/item` takes them), `Stacks` (stackable items with a count, split at the item's stack size), `Made` (extra items, already made and rolled), `AddTransform` (a change to the rolled drops), `AddPlacing` (the finished drops just before they are placed; it may take some out) |
 | `ChestDrops` | a chest, strongbox, or corrupted strongbox finishes rolling drops, before stacking and ground publication | add, edit, or remove `ItemDrops.Drop` entries in the list |
+| `InstancePacks` | before the instance draws its map pool | return changed packs, including for empty combat areas |
 | `Gambles` | a gamble window as it opens (an NPC whose shop is the black market, window kind 10), with `CharacterLevel` and `PriceLevel` | `Offers` (add, remove or reprice offers) |
 | `FeatureFilled` | asked with an `ExtraTerrainFeatures` row's Id when a map links that row's sub-area to it (the Sacred Grove) | `true`: this owner fills it; without one the gates into it are not shown |
 | `InventorySlot` | each of the player's inventories as it is registered with the client on entering an area (S→C 0xc0) | another kind or flags for the row; the first answer wins |
@@ -283,6 +287,12 @@ re-skin's Id is rejected, and so is a `TimingFrom` on an Id another re-skin alre
 spawned keep the copy but lose the borrowed timing when the mod unloads. Clips registered with
 `SkillCatalog.RegisterMonsterClips` stay on the variety Id they name: register them under the re-skin's own Id for it
 to use them. LECE's `examples/MonsterReskin.CheckerCorpse` (LECE after 1.6.11) has both halves.
+
+The first player to request an instance's packs supplies the input to `InstancePacks`. Each handler receives the
+previous result and can replace the `Scattered`, `Bosses` or `Pool` lists. An empty `Pool` skips the draw.
+`MapRarity` selects map (`true`) or campaign (`false`) magic and rare chances. Its default (`null`) follows the area.
+The population and later encounters share the draw. Changing subscriptions invalidates cached draws and pending plans.
+Towns and hideouts skip the hook.
 
 A connection (`Player`) is one player in one area; `Program.PlayerOf(conn)` is its `IPlayer` and `Program.WorldOf(conn)`
 its `IPlayerWorld`, both the Gateway's (character, account,

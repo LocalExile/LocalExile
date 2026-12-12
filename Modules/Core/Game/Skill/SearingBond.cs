@@ -143,7 +143,7 @@ public static partial class Game
         }
         player.Totems.Changed?.Invoke();
         PresentNearby(player);
-        TotemsDiedLocked(player, now, ownerStats);
+        TotemsDiedLocked(player, now, ownerStats, detonating.Count);
     }
 
     static void ApplySearingBondDamage(Player player, uint id, SpawnedMonster monster, double now,

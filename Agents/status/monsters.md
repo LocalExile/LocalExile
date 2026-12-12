@@ -281,6 +281,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   A duel won in the campaign recruits for that area and the next two (the map only in maps). A hired Mercenary is the
   owner's minion of kind `0x49` under the default attack, which shows its portrait and life bar top-left.
   Mercenaries keep their build's armour art and speak during encounters, combat and roster changes.
+  Party members can walk through hired followers while enemies still collide with them (not checked live).
   A temporary recruit replaces the permanent follower until dismissal or expiry. Followers can be at most
   20 levels above their owner.
   A surviving follower returns when its owner resurrects at a checkpoint in the same instance.
@@ -398,6 +399,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   rings (16 cells of area, a 0.15 s delay), his chain hook casts from 30 to 80 cells and drags a target that does not
   step off its line, and his ground slam casts from range.
   Boss kits also cover teleports, movement moves, family summons, barrages, geyser hazards and second-form transitions.
+  Hostile uniques use ordinary caster reach for direct spells without a separate delivery mechanic.
   Grand Arena Gladiator Trio skills and monster ChargedBlast charging and explosion visuals are verified live.
   Code: `BossKits`, `BossMoves`, `BossSummons`, `BossForms`, `MonsterKitSkill`, `Monsters.PlanMonsterAi`.
 - The campaign Trinity has native attacks and two scorpion phases; organ portals use their native domain labels,

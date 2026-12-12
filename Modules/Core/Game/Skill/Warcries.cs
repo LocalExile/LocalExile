@@ -95,7 +95,10 @@ public static partial class Game
         return values;
     }
 
-    sealed record WarcryGrant(GameArea Area, ushort Row, uint Source, double Until, (uint Key, int Value)[] Values, long Strength = 0);
+    sealed record WarcryGrant(GameArea Area, ushort Row, uint Source, double Until, (uint Key, int Value)[] Values, long Strength = 0)
+    {
+        public double ContinuousSince { get; init; }
+    }
     static readonly Store<Player, List<WarcryGrant>> WarcryGrants = new();
     static readonly RuleTable<SpawnedMonster, List<WarcryGrant>> MinionWarcryGrants = new();
 
@@ -121,6 +124,7 @@ public static partial class Game
         foreach (var grant in grants)
             if (grant.Row is VengefulCryBuffRow or EnduringCryBuffRow && grant.Area == area && grant.Until > now)
                 StatsChangeIn(grant.Until - now);
+        AddEscalation(grants, area, now, stats);
     }
 
     static int ScaleReceivedBuff(int value, int effect) =>
@@ -154,8 +158,12 @@ public static partial class Game
 
     static void ReceiveWarcry(GameArea area, uint entity, List<WarcryGrant> grants, WarcryGrant gift, double now)
     {
+        double since = now;
+        foreach (var grant in grants)
+            if (grant.Area == area && grant.Until > now)
+                since = Math.Min(since, grant.ContinuousSince);
         grants.RemoveAll(g => g.Until <= now || g.Row == gift.Row && g.Source == gift.Source);
-        grants.Add(gift);
+        grants.Add(gift with { ContinuousSince = since });
         double seconds = gift.Until - now;
         if (gift.Row == VengefulCryBuffRow)
         {
@@ -174,14 +182,15 @@ public static partial class Game
             : null;
 
     // The caster retains their own Enduring Cry through a transfer. A nearby ally's buff belongs to the area.
-    static (double Remaining, int Regeneration) CarryEnduringCry(Player player, double now) =>
-        ActiveSelfEnduringCry(player, now) is { } grant ? (grant.Until - now, grant.Values[0].Value) : default;
+    static (double Remaining, int Regeneration, double Elapsed) CarryEnduringCry(Player player, double now) =>
+        ActiveSelfEnduringCry(player, now) is { } grant
+            ? (grant.Until - now, grant.Values[0].Value, Math.Clamp(now - grant.ContinuousSince, 0, 60)) : default;
 
-    static void RestoreEnduringCry(Player player, double now, (double Remaining, int Regeneration) carry)
+    static void RestoreEnduringCry(Player player, double now, (double Remaining, int Regeneration, double Elapsed) carry)
     {
-        if (carry.Remaining <= 0 || carry.Regeneration <= 0) return;
+        if (carry.Remaining <= 0) return;
         var gift = new WarcryGrant(player.Area, EnduringCryBuffRow, player.Id, now + carry.Remaining,
-            [(Stat.LifeRegenerationRatePerMinutePct, carry.Regeneration)]);
+            [(Stat.LifeRegenerationRatePerMinutePct, carry.Regeneration)]) { ContinuousSince = now - carry.Elapsed };
         WarcryGrants.GetOrCreateValue(player).Add(gift);
         MarkPlayerStats(player, PlayerStatStep.Sources);
     }
@@ -250,6 +259,28 @@ public static partial class Game
             if (MinionWarcryGrants.TryGetValue(monster, out var grants) && RemoveOutgoing(id, grants)
                 && grants.Count == 0)
                 MinionWarcryGrants.Remove(monster);
+    }
+
+    static void AddEscalation(List<WarcryGrant> grants, GameArea area, double now, Dictionary<uint, int> stats)
+    {
+        int perSecond = stats.GetValueOrDefault(Stat.MeleeDamagePlusPctPerSecondOfWarcryAffectingYou);
+        if (perSecond <= 0) return;
+        double since = now, until = now;
+        foreach (var grant in grants)
+        {
+            if (grant.Area != area || grant.Until <= now) continue;
+            since = Math.Min(since, grant.ContinuousSince);
+            until = Math.Max(until, grant.Until);
+        }
+        if (until <= now) return;
+
+        double elapsed = Math.Clamp(now - since, 0, 60);
+        int seconds = (int)elapsed;
+        int bonus = (int)Math.Min(60L, (long)perSecond * seconds);
+        const uint meleeDamage = Stat.MeleeDamagePlusPct;
+        if (bonus > 0)
+            stats[meleeDamage] = ActorScale.Add(meleeDamage, stats.GetValueOrDefault(meleeDamage), bonus);
+        StatsChangeIn(bonus < 60 ? Math.Min(until - now, seconds + 1 - elapsed) : until - now);
     }
 
     public static void ApplyWarcryBuffLocked(Player player, string effectId, IReadOnlyDictionary<uint, int> own,
@@ -384,7 +415,7 @@ public static partial class Game
         WarcryReleased(player, at, radius, epoch, "");
 
     static async Task WarcryReleased(Player player,
-        (int X, int Y) at, int radius, int epoch, string effectId)
+        (int X, int Y) at, int radius, int epoch, string effectId, IReadOnlyDictionary<uint, int>? own = null)
     {
         List<Player>? onslaught = null;
         Dictionary<uint, int> stats;
@@ -438,6 +469,9 @@ public static partial class Game
                     UpdateWarcryStats(player);
                 }
             }
+            if (stats.GetValueOrDefault(Stat.ArcaneSurgeToYouAndAlliesOnWarcryWithEffectPlusPctPer5PowerUpTo50Pct)
+                is > 0 and var surgePerPower)
+                GrantWarcryArcaneSurgeLocked(player, at, radius, now, effectId, stats, own, surgePerPower);
             bool givesAlliesOnslaught = stats.GetValueOrDefault(Stat.YouAndNearbyAllysGainOnslaughtFor4SecondsOnWarcry) != 0;
             const double nearbyOnslaught = 4;
             double personalOnslaught = Math.Max(givesAlliesOnslaught ? nearbyOnslaught : 0,
@@ -480,6 +514,31 @@ public static partial class Game
         if (current && Get(OpenChestsStat) != 0) await OpenChestsInRadius(player, at, radius);
         if (current && Get(CorpseLootStat) is int lootChance and > 0)
             await DropCorpseLoot(player, at, radius, epoch, lootChance);
+    }
+
+    static void GrantWarcryArcaneSurgeLocked(Player player, (int X, int Y) at, int radius, double now, string effectId,
+        IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? own, int effectPerPower)
+    {
+        var owners = AreaPlayers(player).Where(ally => ally.Area == player.Area
+            && !ally.Closed && !ally.LeavingArea && ally.PlayerLife > 0).ToArray();
+        int allies = owners.Count(ally => !ReferenceEquals(ally, player) && Dist(ally.Walk.Position(now), at) <= radius);
+        int totems = effectId == "RallyingCry" ? NearbyRallyingTotems(player, at, radius) : 0;
+        int power = WarcryPowerAt(player, at, radius, now, effectId, stats, allies, totems, own);
+        int effect = 100 + (int)Math.Min(50L, (long)(power / 5) * effectPerPower);
+        int castSpeed = ArcaneSurgeCastSpeed * effect / 100;
+        int manaRegen = ArcaneSurgeManaRegen * effect / 100;
+        foreach (var owner in owners)
+        {
+            if (ReferenceEquals(owner, player) || Dist(owner.Walk.Position(now), at) <= radius)
+                GainArcaneSurgeLocked(owner, now, ArcaneSurgeDurationMs, castSpeed, manaRegen);
+            foreach (var totem in owner.Totems.All)
+                if (totem.Alive(now) && Dist(totem.At, at) <= radius)
+                    GrantAllyArcaneSurgeLocked(player, totem, totem.Id, now, castSpeed, manaRegen, owner);
+        }
+        foreach (var (id, ally) in player.Area.MonstersNear(at, radius))
+            if (!ally.Hostile && !ally.Dead && ally.Life > 0 && !ally.WorldHidden && !RallyingCryMirage(ally)
+                && Dist(ally.Walk.Position(now), at) <= radius)
+                GrantAllyArcaneSurgeLocked(player, ally, id, now, castSpeed, manaRegen);
     }
 
     // Howl of the Wolf: each corpse within the warcry's radius drops its loot again with that chance. The corpse stays

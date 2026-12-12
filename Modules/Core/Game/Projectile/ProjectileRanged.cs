@@ -75,6 +75,9 @@ public static partial class Game
         // the server sends the object.
         bool clientDrawn = player.Connection.ClientDrawnShot == projectileId;
         var character = CharacterPlayerStats(player);
+        int celestialCold = CelestialAttackCold(player, SkillCatalog.FirstSkillId);
+        if (celestialCold > 0 || distiller.AilmentDotMultiplierPlus != 0)
+            character = WithDefaultAttackDamageBonuses(character, 0, 0, celestialCold, distiller.AilmentDotMultiplierPlus);
         int Get(uint key) => character.GetValueOrDefault(key);
         int RawCritical(uint name) => IsCriticalProhibition(name) ? 0 : Get(name);
         int effect = SkillEffectId(player, SkillCatalog.FirstSkillId) is { } id ? SkillsFor(player).EffectRow(id) : -1;
@@ -135,11 +138,13 @@ public static partial class Game
         int damagePerChain = Get(Stat.ProjectileDamagePlusPctPerChain);
         int damagePerPierce = Get(Stat.ProjectileDamagePlusPctPerPiercedEnemy);
         int damagePerRemainingChain = Get(Stat.ProjectileDamagePlusPctPerRemainingChain);
+        var distanceDamage = ProjectileDistanceDamage.Capture(Get, !wand);
         var shot = new ProjectileOffense(captured.Hit, false, captured.Accuracy, captured.CriticalChance,
             captured.CriticalMultiplier, wand ? "ordinary wand" : "ordinary bow")
         {
             DistanceCritical = distanceCritical,
             WeaponAttack = true,
+            CloseArrowHitMorePct = wand ? 0 : Get(Stat.UniqueChinSolCloseRangeBowDamagePlusPctFinal),
             WeaponClass = sourceWeapon.ItemClass,
             BowKillTrigger = CaptureBowKillTrigger(player, sourceWeapon, character),
             DirectAttackContact = true,
@@ -148,6 +153,7 @@ public static partial class Game
             TinctureKill = TinctureKillBonusFor(player, character, hand),
             NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(character),
             TargetCritical = TargetCriticalBonuses.From(character, null),
+            DistanceDamage = distanceDamage,
             DamageIncreasePerChain = damagePerChain,
             DamageIncreasePerRemainingChain = damagePerRemainingChain,
             DamageIncreasePerPierce = damagePerPierce,
@@ -159,6 +165,7 @@ public static partial class Game
             {
                 Armed = WeaponAttributeDamage.Armed(sourceWeapon), OffHand = hand == AttackHand.Off,
                 HasTargetConditions = conversion.HasRandomElementGain || damagePerChain != 0 || damagePerPierce != 0
+                    || distanceDamage.HasIncrease
                     || HasSpiderDamage(Get) || HasLowLifeDamage(Get) || HasTypedTargetDamage(Get)
                     || HasContactDamage(Get) || HasLocalTargetDamage(sourceWeapon.LocalSources)
                     || Get(Stat.AttackDamagePlusPctVsMaimedEnemies) != 0

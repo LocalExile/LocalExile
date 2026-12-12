@@ -94,7 +94,7 @@ public static partial class Game
             uint lifeBefore = player.PlayerLife;
             int lifeDamage = DamagePlayerHitFrom(player, physicalDealt, Math.Max(0, dealt - physicalDealt - chaosDealt), chaosDealt,
                 now, stats, recouped, attacker: 0, enemyHit: true, reportHit: source is not null && GameEvents.MonsterHitTaken.Any,
-                out var report);
+                out var report, recoupSuppressed: suppressed, blocked: blocked);
             player.PlayerLife = (uint)Math.Max(0, (long)lifeBefore - lifeDamage);
             if (player.PlayerLife > 0 && report.LifeLeech > 0)
                 ApplyOwnedLeechLocked(player, LeechOf(player), report.LifeLeech, 0, now);

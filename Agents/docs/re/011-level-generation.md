@@ -159,8 +159,9 @@ after its Vaal side area pick, so a VaalSideArea row added there is shared too) 
 (§3c2 "Mission rooms"); `0x141d8e950` removes a row (and counts the share down). In a `.tgr` subgraph
 (`0x1420460e0`) the share is spread after the preparation and only the area unique rooms take rows (`0x14211bc90`,
 parent record 0 only, the share as given; the special nodes take none; the shrines `0x14211c5c0` go by +0x148 for any
-record); after the layout a VaalSideArea row that graph added leaves uncounted, and +0xa is cleared when that row is
-among the placed rooms (+0x60).
+record). Both graph types remove the temporary VaalSideArea row without counting it after layout
+(`0x1420441c9`, `0x142046d66`) and clear +0xa if that row is among the placed rooms (+0x60).
+Direct replacements record the row at `0x142109c7e` and mission tiles at `0x1420f69b9`, when the room is tilised.
 
 ## 3c. Fixed layouts: one room (`LevelGenerator.cs`, `DungeonTiler`)
 
