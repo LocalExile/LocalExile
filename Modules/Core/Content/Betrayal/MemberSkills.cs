@@ -92,6 +92,15 @@ internal static class MemberSkills
                     AreaHitsAllPlayers = true,
                 };
             }
+            // LunarisGlaiveProjectile reads skill_art_variation (0x141cb50a0 →
+            // 0x141cb5d70), not the behaviour id. Vagan's two swords use 7 and 8.
+            if (attack.Projectile is { } glaive && SkillCatalog.ActionTypeId(effect) == "LunarisGlaiveProjectile"
+                && catalog.ArtVariation(effect) is var side && side is 7 or 8
+                && catalog.Projectile("Metadata/Projectiles/BetrayalVaganCleaveProjectile" + (side == 7 ? "Left" : "Right")) is { } blade)
+                return attack with
+                {
+                    Projectile = glaive with { Metadata = blade.Id, Speed = blade.Speed, CollisionRadius = catalog.ProjectileContactCells(blade.Id) ?? 2 },
+                };
             if (effect == 6281 && catalog.Projectile("Metadata/Projectiles/ShieldThrowBetrayalGrenn") is { } shield)
             {
                 var shot = new SkillCatalog.MonsterProjectileInfo(shield.Id, shield.Speed, false,
