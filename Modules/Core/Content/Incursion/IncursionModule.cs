@@ -41,6 +41,7 @@ public sealed class IncursionModule : IModule
     {
         IncursionTables.LoadGameData();
         TempleRewards.LoadGameData();
+        TemplePlants.Load();
         TempleSacrifice.Load();
     }
 
@@ -64,6 +65,8 @@ public sealed class IncursionModule : IModule
         GameEvents.PlayerEntered.Add(id, Omnitect.Entered);
         GameEvents.AreaTick.Add(id, GameEvents.Always(Omnitect.Tick));
         GameEvents.PlayerEntered.Add(id, TempleRewards.Entered);
+        GameEvents.AreaTick.Add(id, TemplePlants.ForArea);
+        GameEvents.BreakablesHit.Add(id, TemplePlants.Hit);
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
         GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.Leaving(player));
         GameEvents.PlayerDeath.Add(id, encounter.OnDeath);
