@@ -51,10 +51,24 @@ public sealed class TimedBlind
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.Of("blind_applied_rating", code, BlindRatingInputs, [rating, less]), 0, int.MaxValue);
     }
-    internal bool ActiveAt(double at) => effects.Any(e => e.From <= at && at < e.Until)
+    Dictionary<object, double>? areas;
+
+    internal void AreaChanged(object source, bool inside, double now)
+    {
+        if (inside) (areas ??= []).TryAdd(source, now);
+        else if (areas is not null && areas.Remove(source, out double start) && now > start)
+            history?.Add((start, now, 1));
+    }
+
+    internal bool AreaAt(double at) => areas is not null && areas.Values.Any(start => start <= at);
+
+    internal bool ActiveAt(double at) => AreaAt(at) || effects.Any(e => e.From <= at && at < e.Until)
         || history?.Any(e => e.From <= at && at < e.Until) == true;
     internal IEnumerable<double> Boundaries(double from, double until)
     {
+        if (areas is not null)
+            foreach (double start in areas.Values)
+                if (from < start && start < until) yield return start;
         foreach (var effect in effects.Select(e => (e.From, e.Until, e.Less)).Concat(history ?? []))
         {
             if (from < effect.From && effect.From < until) yield return effect.From;
@@ -74,7 +88,7 @@ public sealed class TimedBlind
     }
 
     internal void ForgetHistory(double through) => history?.RemoveAll(e => e.Until <= through);
-    public void Clear() { effects.Clear(); history?.Clear(); }
+    public void Clear() { effects.Clear(); history?.Clear(); areas?.Clear(); }
     public (double Seconds, int Less)[] Capture(double now)
     { Read(now); return effects.Where(e => e.From <= now).Select(e => (e.Until - now, e.Less)).ToArray(); }
     public (double Seconds, int Less)[] Carry(double now)

@@ -1328,6 +1328,8 @@ public static partial class Game
         }
         foreach (var (id, _, blinded) in player.BlindAura.Reconcile(blindedByAura, player.Area.Monsters.ContainsKey, () => 1))
         {
+            if (player.Area.Monsters.TryGetValue(id, out var blindTarget))
+                RecordAreaBlind(player, blindTarget, player.BlindAura, blinded, now);
             if (blinded) player.Area.Buffs.Set(id, new(FlaskGrounds.BlindedBuffRow, player.Id, Tag: (ushort)BuffTag.BlindAura));
             else player.Area.Buffs.Clear(id, FlaskGrounds.BlindedBuffRow, player.Id, tag: (ushort)BuffTag.BlindAura);
             counts[blinded ? 0 : 1]++;
@@ -1337,6 +1339,8 @@ public static partial class Game
         var aegis = PhysicalAegisStatus(player, now);
         foreach (var (id, _, blinded) in aegis.Blind.Reconcile(Inside(AegisBlindZone), player.Area.Monsters.ContainsKey, () => 1))
         {
+            if (player.Area.Monsters.TryGetValue(id, out var blindTarget))
+                RecordAreaBlind(player, blindTarget, aegis.Blind, blinded, now);
             if (blinded) player.Area.Buffs.Set(id, new(FlaskGrounds.BlindedBuffRow, player.Id, Tag: (ushort)BuffTag.AegisBlind));
             else player.Area.Buffs.Clear(id, FlaskGrounds.BlindedBuffRow, player.Id, tag: (ushort)BuffTag.AegisBlind);
             counts[blinded ? 0 : 1]++;

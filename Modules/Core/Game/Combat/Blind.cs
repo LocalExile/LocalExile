@@ -162,6 +162,13 @@ public static partial class Game
     }
     static int BlindEffectLess(IReadOnlyDictionary<uint, int> stats) =>
         (int)Math.Clamp(20L * Math.Max(0L, 100L + (Stat.BlindEffectPlusPct is var key ? stats.GetValueOrDefault(key) : 0)), 0, 10000) / 100;
+    static void RecordAreaBlind(Player player, SpawnedMonster monster, object source, bool inside, double now)
+    {
+        var state = ResourceEffectsOf(player);
+        if (ResourceEffectsCurrent(player, state))
+            state.TargetBlind(monster.ObjectId, monster).AreaChanged(source, inside, now);
+    }
+
     static bool HasAreaBlind(Player player, uint id) =>
         player.FlaskGrounds.Blinded(id) || player.BlindAura.Blinded(id) || PhysicalAegisBlinds(player, id);
 
@@ -374,10 +381,7 @@ public static partial class Game
         source.Mods.Effects[Stat.CannotBeBlinded] == 0
         && (BlindSourceDeathTime(source) is not double death || at < death)
         && (source.RampageBlindFrom <= at && at < source.RampageBlindUntil
-            || TimedBlindsFromArea(viewer, source).Any(blind => blind.ActiveAt(at))
-            || !source.Dead && (SandstormBlindLess(source) > 0 || AreaPlayers(viewer).Any(owner =>
-                ReferenceEquals(owner.Area, viewer.Area) && !owner.Closed && !owner.LeavingArea && owner.PlayerLife > 0
-                && HasAreaBlind(owner, source.ObjectId) && BlindEffectLess(PlayerStatValues(owner)) > 0)));
+            || TimedBlindsFromArea(viewer, source).Any(blind => blind.ActiveAt(at)));
 
     static double? BlindSourceDeathTime(SpawnedMonster source) =>
         source.Dead || source.Life == 0 ? source.LastLifeEndedAt : null;
@@ -415,7 +419,7 @@ public static partial class Game
                     && world.Blinds.TryGetValue(id, out var rampage) && rampage.Until > now
                 || owner.ResourceEffectsState is ResourceEffectsState state && ResourceEffectsCurrent(owner, state)
                     && state.Targets.TryGetValue(id, out var held) && ReferenceEquals(held.Target, target)
-                    && held.Blind.OwnedAt(now);
+                    && (held.Blind.OwnedAt(now) || held.Blind.AreaAt(now));
             return ownBlind ? PlayerStat(owner, stat) : 0;
         }
     }
