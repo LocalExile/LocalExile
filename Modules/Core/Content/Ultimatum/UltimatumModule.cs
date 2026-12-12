@@ -835,7 +835,7 @@ public sealed partial class UltimatumModule : IModule
 
     static Item? Reward(Player p, byte level, int round, Random rng, bool mapOwner = true) => RollReward(p, level, round, rng, mapOwner);
 
-    // The three bytes before stop-time are party size (0x140694860), zero-based round and limit
+    // The three bytes before the boss flag are party size (0x140694860), zero-based round and limit
     // (0x14068d2b0, UltimatumWindowRound). The round label adds one even during the last decision.
     static byte[] Choices(Live live, uint stage, byte selected = 255)
     {
@@ -844,7 +844,7 @@ public sealed partial class UltimatumModule : IModule
         float remaining = choosing && players > 1 ? (float)live.Decision.Remaining : Remaining(live);
         return InstanceUltimatum.Choices(stage, remaining, players,
             (byte)Math.Min(live.Run.Completed, live.Run.Limit - 1), (byte)live.Run.Limit,
-            choosing && players > 0, stage == DecisionStage && live.Run.Offered.Count == 1 ? (byte)0 : selected,
+            live.Run.BossRound, stage == DecisionStage && live.Run.Offered.Count == 1 ? (byte)0 : selected,
             UltimatumTables.WireRows(live.Run.Active),
             stage == DecisionStage ? UltimatumTables.WireRows(live.Run.Offered) : []);
     }
