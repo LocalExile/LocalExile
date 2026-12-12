@@ -351,9 +351,8 @@ exchanges) enforce level 35+, persist stock across restarts, and apply Runic Ast
 3.29 reward-pool parity (excluding retired Incubators, Timeless Splinters, and Abyss Jewels).
 
 The four Incursion inputs force eligible Alva missions, add the table's 12-16 map packs, increase room population and
-roll the Champions minimum rarity once per incursion. Timelines copies the final incursion's architect outcome once
-per map.
-Timelines randomizes the copy's tiers independently of the plan.
+roll the Champions minimum rarity once per incursion. Killing an architect in the final room with Timelines
+gives one Chronicle when the room ends. It randomizes the copy’s tiers independently of the saved plan.
 Treasure Hunt enables cursed treasures. Each costs eight seconds to open.
 The additional rare rewards for killing architects guarantee one Temple modifier per item.
 The Omnitect rolls the four room bonuses for those rares independently.
@@ -365,6 +364,7 @@ This happens once, before saving the finished rooms or making a Chronicle.
 
 After 12 incursions Alva offers Enter Temple and Take Temple Chronicle.
 The first option opens six portals at a free map device in the player's hideout or the Karui Shores.
+Use a hideout to share these portals with a party. Each player sees only their own portals in Karui Shores.
 Elsewhere and when another map has portals left, Alva takes the player straight in once.
 At the map device, select the Temple of Atzoatl node next to Cage to open a Chronicle.
 The single-item recipe uses Atlas node `0x329b` and grants six portals.
@@ -372,8 +372,12 @@ It uses the same level, room mods and connections.
 The panel, the Chronicle and the terrain plugin share the client's room and passage order.
 The panel reads 26 open passage bits starting at byte 29 of the plan.
 Character saves retain the original graph order and store closed passages.
-The map owner starts the room and commits progress at timeout. If the owner leaves early,
-party members return to Alva and the room stays available for another attempt.
+
+The map owner starts the room. Anyone inside can kill an architect or open a passage for that plan.
+The owner’s plan saves at timeout. Monster loot and cursed treasure fall beside Alva on return.
+Stones of Passage drop inside the room and expire with it (ClientStrings 4002–4003).
+If the owner leaves early, party members return to Alva and the room resets without paying out.
+On 3.29.3d, sending `0x7b` kind `0x18` with value 0 reopens the panel. Use only `0x223` to clear the active room.
 
 Armour and weapon caches can be tile markers. Other caches and strongboxes use the room's markers.
 The client supplies chest weights, Ruthless pools and implicit modifiers, including +350% quantity
@@ -417,7 +421,8 @@ Unused inputs return to the backpack on leaving when space permits.
 
 Explosives rooms place one Flashpowder Cache per tier.
 The Temple needs `IncursionTempleRules` on entry for Place Explosives to appear while carrying a keg.
-Each wall or Sealed Coffer costs one keg. Leaving drops unused kegs in the Temple.
+Party members can open caches and spend one keg per wall or Sealed Coffer. Leaving drops unused kegs in the Temple.
+Only the owner can spend a charge at the corruption, gem or sacrifice altars.
 
 The four Betrayal inputs use the supported Transportation and Intervention encounters. Available unassigned targets
 can join either supported mission; all writable Syndicate targets can reinforce it. Each member owns its kneel and
