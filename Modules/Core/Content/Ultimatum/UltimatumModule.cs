@@ -931,8 +931,9 @@ public sealed partial class UltimatumModule : IModule
             _ => ClosedStage,
         };
         await channel.Send(Choices(live, active ? stage : ClosedStage, member?.Vote ?? 255));
-        await channel.Send(InstanceUltimatum.Votes([.. Challengers(p, live).Select(peer =>
-            (peer.Id, live.Party.Find(CharacterName(peer))?.Vote ?? (byte)255))]));
+        if (active && stage == DecisionStage)
+            await channel.Send(InstanceUltimatum.Votes([.. live.Party.Active.Where(m => m.Vote.HasValue)
+                .Select(m => ((uint)m.Vote!.Value, m.Confirmed ? (byte)1 : (byte)0))]));
         await Progress(p, live);
         // 0x142169dd0 kind 0x3a opens the panel via +0x5578 and 0x140d8b660. It selects the middle
         // offer, so vote and timer updates must only refresh the existing panel.
