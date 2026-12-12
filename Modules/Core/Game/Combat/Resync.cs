@@ -16,16 +16,27 @@ public static partial class Game
     // A lockstep client gets none. GGG's resync is S→C 0x128, which that client skips (07 §6), and its monsters already
     // stand where the orders put them. A teleport there zeroes each walker's step accumulator (0x141e34b40) while the
     // server's walk keeps its fraction of a step, so every later order of those walks found the client a cell behind.
-    public static byte[] ResyncPacketLocked(Player player, double now)
+    public static byte[] ResyncPacketLocked(Player player, double now) => ResyncPacketLocked(player, now, false);
+
+    static byte[] ResyncPacketLocked(Player player, double now, bool landing)
     {
         if (player.Connection.LockstepClient) return [];
         var playerAt = player.Walk.Position(now);
         var bytes = new List<byte>();
-        foreach (var (id, m) in player.Area.Monsters)
+        var candidates = landing ? player.Area.MonstersNear(playerAt, ResyncRadius) : player.Area.Monsters;
+        foreach (var (id, m) in candidates)
         {
             if (m.Dead || m.Life <= 0 || m.Asleep) continue;
             var at = m.Walk.Position(now);
-            if (Dist(at, playerAt) <= ResyncRadius) bytes.AddRange(InstanceProtocol.Teleport(id, at.X, at.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ));
+            if (Dist(at, playerAt) > ResyncRadius) continue;
+            if (landing)
+            {
+                if (!m.Hostile || m.WorldHidden || LivingCollision.PlayerPassesThrough(m) || m.Walk.Slides || m.Walk.ChargesThrough) continue;
+                // A Positioned correction clears the client's current walk and partial step.
+                // Keep the estimate on that same cell until the next monster order.
+                m.Walk.Teleport(at.X, at.Y, now);
+            }
+            bytes.AddRange(InstanceProtocol.Teleport(id, at.X, at.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ));
         }
         return [.. bytes];
     }
@@ -335,6 +346,19 @@ public static partial class Game
             await AreaDelay(player, seconds);
             try { await send(); }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+        });
+
+    // On the first move out of a pack, a blocker a cell away from its predicted position
+    // can send the two path searches around opposite sides. Never restart shared walks
+    // for one observer, or include the player in this correction.
+    static Task SyncBlinkBlockers(Player player, int epoch) =>
+        Send(player, [], "Frostblink landing blockers", atGate: () =>
+        {
+            if (!player.ProjectileActive(epoch) || player.Connection.LockstepClient
+                || player.Instance?.PlayersSnapshot.Length > 1) return null;
+            double now = AreaTime(player);
+            StepWalkers(player, now);
+            return ResyncPacketLocked(player, now, landing: true);
         });
 
     public static Task SendResync(Player player, string why) =>

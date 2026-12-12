@@ -527,6 +527,10 @@ and omits the player, to avoid correcting the player to an inaccurate server est
 resync callers use that substitution. It can move monsters that the native thresholded snapshot would leave alone;
 restoring player-first snapshots requires validating the server's player estimate as well.
 
+After a solo Predictive Frostblink, the Gateway also aligns nearby hostile blockers with 0x1b7. It ends their
+server walks on the transmitted cells because the client clears its partial steps there. Otherwise even a one-cell
+difference can send the next walk around opposite sides of the pack. Shared instances and Lockstep skip this.
+
 The reviewed retail behavior does not establish a periodic 0x128 policy. A distance above the threshold alone does not
 imply that a correction is sent; the threshold governs what the client does when a snapshot arrives.
 
