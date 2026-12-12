@@ -20,10 +20,33 @@ static partial class Sirus
         return packet.Scale(penalty);
     }
 
-    /// <summary>`BuffDefinitions` 1449 `atlas_orion_meteor_ground` — "Desolation of the Awakener". The client
-    /// draws `GroundEffects` 159 (`meteor_ground.ao`, `loop`) from this buff, and its granted stats are the
-    /// reduced maximum fire/chaos/lightning resistance plus "cannot Recover Life".</summary>
+    // BuffDefinitions 1449 lists the recovery locks and three maximum resistances.
+    // GrantedEffects 10940 supplies the resistance penalty. Ground applies the actual damage separately.
     const ushort MeteorGroundBuff = 1449;
+    static readonly Dictionary<uint, int> DesolationStats = new()
+    {
+        [global::Stat.BaseMaximumFireDamageResistancePct] = -10,
+        [global::Stat.BaseMaximumChaosDamageResistancePct] = -10,
+        [global::Stat.BaseMaximumLightningDamageResistancePct] = -10,
+        [global::Stat.CannotRecoverLife] = 1,
+        [global::Stat.NoEnergyShieldRecovery] = 1,
+    };
+    static void SetDesolation(Player p, Exposure e, bool active)
+    {
+        if (e.Desolated == active) return;
+        e.Desolated = active;
+        if (active)
+        {
+            const uint penalty = unchecked((uint)-10);
+            p.Area.SetStatBuff(new(p.Id), e, DesolationStats);
+            p.Area.Buffs.Set(p.Id, new(MeteorGroundBuff, p.Id, Values: [0, 0, 0, 0, penalty, penalty, penalty, 1, 1]));
+        }
+        else
+        {
+            p.Area.RemoveStatBuff(new(p.Id), e);
+            p.Area.Buffs.Clear(p.Id, MeteorGroundBuff, p.Id);
+        }
+    }
 
     internal sealed partial class Fight
     {
@@ -55,9 +78,7 @@ static partial class Sirus
                 var raw = p.PlayerLife == 0 || p.Immune || Get(global::Stat.BaseCannotBeDamaged) > 0 || InGracePeriod(p)
                     ? DamagePacket.Empty
                     : PlayerDamageTaken.ShiftOverTime(Ground(p, p.Walk.Position(now), false, now), Get);
-                if (p.PlayerLife > 0 && !InGracePeriod(p) && patches.Any(g => g.Covers(p.Walk.Position(now), now)))
-                    p.Area.Buffs.Set(p.Id, new(MeteorGroundBuff, p.Id, U68: Buff.Seconds(1)));
-                else p.Area.Buffs.Clear(p.Id, MeteorGroundBuff, p.Id);
+                SetDesolation(p, e, p.PlayerLife > 0 && !InGracePeriod(p) && patches.Any(g => g.Covers(p.Walk.Position(now), now)));
                 var immune = PlayerImmunities(p);
                 double shieldBefore = p.EnergyShield.Current;
                 uint lifeBefore = p.PlayerLife;
@@ -145,7 +166,11 @@ static partial class Sirus
             });
             if (shieldChanged) await SendPlayerEnergyShield(p);
             if (manaChanged) await SendPlayerMana(p, "[Sirus] ground mana");
-            if (died) await PlayerDied(p, "[Sirus] ground damage", deathKind: InstanceProtocol.DeathKindDegen);
+            if (died)
+            {
+                await RemoveExposure(p);
+                await PlayerDied(p, "[Sirus] ground damage", deathKind: InstanceProtocol.DeathKindDegen);
+            }
         }
     }
 }

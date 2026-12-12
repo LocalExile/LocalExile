@@ -317,7 +317,7 @@ static class AtlasBosses
     internal const string ZanaBubbleArt = "Metadata/Effects/Spells/masters/strdexint/zanasupershield.ao";
     internal const string ZanaElderChannelArt = "Metadata/Effects/Environment/AOW/Elder/ZanaChannel/rig.ao";
 
-    const string SirusArt = "Metadata/Effects/Spells/monsters_effects/atlasexiles/orion/";
+    const string SirusArt = "Metadata/Effects/Spells/monsters_effects/AtlasExiles/Orion/";
     internal const string SirusBeamBlastArt = SirusArt + "spam_beam.ao";
     internal const string SirusCorridorArt = SirusArt + "corridor_nuke.ao";
     internal const string SirusNukeBeamArt = SirusArt + "nuke_beam_blast.ao";
@@ -326,9 +326,6 @@ static class AtlasBosses
     // (capital T and B); the GGPK lookup is exact, so the old lower-case `triplebeam/` never resolved.
     internal const string SirusTripleBeamArt = SirusArt + "TripleBeam/triple_beam_01.ao";
     internal const string SirusTripleBeam2Art = SirusArt + "TripleBeam/triple_beam_02.ao";
-    internal const string SirusTripleBeam3Art = SirusArt + "TripleBeam/triple_beam_03.ao";
-    internal const string SirusCloneTrapBeamArt = SirusArt + "clone_trap_beam.ao";
-    internal const string SirusSpamBeamFinalArt = SirusArt + "spam_beam_final.ao";
     internal const string SirusMeteorArt = SirusArt + "meteor/meteor_150.ao";
     internal const string SirusMeteorImpactArt = SirusArt + "destruction_assets/meteors/impact_medium.ao";
     internal const string SirusMeteorGroundArt = SirusArt + "destruction_assets/meteors/meteor_ground.ao";
@@ -336,9 +333,9 @@ static class AtlasBosses
     internal const string SirusShieldOffArt = SirusArt + "warp_down.ao";
     /// <summary>The arena band (`Orion_Arena.ao`, an infinite point emitter of `arenaedge.fmt` on the `line` bone group at
     /// scale 1214.29): the fight's safe zone, drawn round him in every phase but the last.</summary>
-    internal const string SirusArenaArt = SirusArt + "orion_arena.ao";
+    internal const string SirusArenaArt = SirusArt + "Orion_Arena.ao";
     /// <summary>The maze's exit flare (`MiscAnimated` 3733 `AtlasExileOrionCircleMazeGateway`, `ExitHere.ao`).</summary>
-    internal const string SirusMazeExitArt = SirusArt + "exithere.ao";
+    internal const string SirusMazeExitArt = SirusArt + "ExitHere.ao";
     internal const string SirusTeleportArt = SirusArt + "teleporting/orion_teleport.ao";
     internal const string SirusDoomGeyserArt = SirusArt + "doom_geyser.ao";
 
@@ -533,13 +530,10 @@ static class AtlasBosses
         FragDreadDelayedBlastEffect, FragDreadDivineChargeEffect, FragDreadBallLightningEffect, FragDreadOffsetProjEffect,
         FragDreadDivineCallEffect, FragDreadDivineBeamEffect, FragDreadKillZoneEffect];
 
-    /// <summary>The kit one Sirus row plays. The body and the Gauntlet twin grant the whole list; the two standalone rows
-    /// grant it minus the base meteor maze (they carry the 2/3-circle rows only) and append two effects of their own, so
-    /// the kit has to be the row's own granted effects in the list's order rather than the list itself. The throne grants
-    /// nothing and plays the controller's kit, which is why it keeps the whole list instead of an empty one.</summary>
+    // Standalone rows drop teleport and two utility skills and append the death barrage and projectile.
     static int[] SirusKit(MonsterCatalog.Variety variety) =>
-        IsSirusSeated(variety) ? SirusEffects
-        : [.. SirusEffects.Where(effect => variety.GrantedEffects?.Contains(effect) == true)];
+        variety.Id is SirusStandalone or SirusStandaloneMirage && variety.GrantedEffects is { } effects
+            ? [.. effects] : SirusEffects;
 
     internal static int[] EffectsFor(MonsterCatalog.Variety variety) =>
         IsSirus(variety) ? SirusKit(variety)
