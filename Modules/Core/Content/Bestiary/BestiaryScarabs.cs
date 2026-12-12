@@ -20,9 +20,19 @@ public static partial class BestiaryTables
     public static RedKind? BlackMorrigan { get; private set; }
     public static CaptureDefinition? CaptureOf(ushort variety) => captures.GetValueOrDefault(variety);
 
+    static IReadOnlyDictionary<string, int[]> familyMods = new Dictionary<string, int[]>();
+    static IReadOnlyDictionary<int, int> groupSizes = new Dictionary<int, int>();
+    public static IReadOnlyList<int> FamilyMods(string family) => familyMods.GetValueOrDefault(family) ?? [];
+
     static void LoadScarabData()
     {
         var families = ClientTables.TableOrEmpty("BestiaryFamilies");
+        var tags = ClientTables.TableOrEmpty("Tags");
+        var mods = ClientTables.TableOrEmpty("Mods").Where(m =>
+            m.TextOrNull("Id")?.StartsWith("BestiaryMod", StringComparison.Ordinal) == true).ToArray();
+        familyMods = families.Where(f => f.IntOrNull("TagsKey") is int t && t >= 0 && t < tags.Count)
+            .ToDictionary(f => f.Text("Id") ?? "", f => mods.Where(m => m.Ints("SpawnWeight_TagsKeys").FirstOrDefault(-1) == f.Int("TagsKey")
+                && m.Ints("SpawnWeight_Values").FirstOrDefault() > 0).Select(m => m.Index).ToArray());
         var groups = ClientTables.TableOrEmpty("BestiaryGroups");
         var found = new Dictionary<ushort, CaptureDefinition>();
         foreach (var row in ClientTables.TableOrEmpty("BestiaryCapturableMonsters"))
@@ -36,6 +46,8 @@ public static partial class BestiaryTables
         }
         captures = found;
         redPool = [.. redPool.Select(WithCapture)];
+        groupSizes = redPool.Where(k => found.ContainsKey(k.Row)).GroupBy(k => found[k.Row].Group)
+            .ToDictionary(g => g.Key, g => g.Count());
         lurePools = Lures.ToDictionary(l => l.Family, l => redPool.Where(k => k.Family == l.Family).ToArray());
         var special = ClientTables.TableOrEmpty("BestiaryEncounters").FirstOrDefault(r => r.TextOrNull("Id") == "AtlasMorriganBeast");
         BlackMorrigan = special.Table is not null && special.IntOrNull("MonsterVarietiesKey") is int key && key >= 0 && key < Monsters.All.Count

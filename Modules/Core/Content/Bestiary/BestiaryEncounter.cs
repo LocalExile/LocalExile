@@ -239,9 +239,11 @@ public sealed partial class BestiaryEncounter
         var run = new BestiaryRun { MissionId = plan.Mission.Id, Level = area.Level };
         var live = new Live(run, rng) { StayAfterMission = stats.GetValueOrDefault(Stat.MapEinharIgnoresMissionCompletion) > 0 };
         // A real map's saved area stats already include the opener's Atlas bonuses.
-        var rageSources = MapRunOf(player) is not null && instance.KeptAreaStats is { Count: > 0 } mapStats
+        var mapSources = MapRunOf(player) is not null && instance.KeptAreaStats is { Count: > 0 } mapStats
             ? mapStats : stats;
-        int rageStacks = Math.Clamp(rageSources.GetValueOrDefault(Stat.MapBestiaryBeastHasXBestialRage), 0, 100);
+        int additional = mapSources.GetValueOrDefault(Stat.MapBestiaryBeastsXAdditionalModifiers);
+        int preserve = mapSources.GetValueOrDefault(Stat.MapBeastPctChanceToNotBeConsumed);
+        int rageStacks = Math.Clamp(mapSources.GetValueOrDefault(Stat.MapBestiaryBeastHasXBestialRage), 0, 100);
         MonsterModSet? rageMods = rageStacks == 0 ? null : new([], [], new MonsterModEffects(new Dictionary<uint, int>
         {
             [Stat.BaseActorScalePlusPct] = 10 * rageStacks,
@@ -249,10 +251,33 @@ public sealed partial class BestiaryEncounter
             [Stat.AttackSpeedPlusPct] = 10 * rageStacks,
             [Stat.DamagePlusPct] = 20 * rageStacks,
         }));
+        MonsterModSet? RedMods(MonsterCatalog.Variety variety, MonsterRarity rarity, string family)
+        {
+            if (additional <= 0 && preserve <= 0) return null;
+            var catalog = ItemsFor(player).Mods;
+            var extra = new List<ModCatalog.Mod>();
+            // Each family tag has six equally weighted Bestiary modifiers. Roll without replacement.
+            if (additional > 0)
+            {
+                var pool = BestiaryTables.FamilyMods(family).Select(catalog.Row).OfType<ModCatalog.Mod>()
+                    .Where(m => m.Level <= area.Level).ToArray();
+                rng.Shuffle(pool);
+                extra.AddRange(pool.Take(additional));
+            }
+            // The Atlas stat grants the modifier. Its own value determines the altar roll.
+            // The client lists four fixed tiers but no tier weights [ESTIMATE].
+            if (preserve > 0 && rng.Next(100) < preserve
+                && catalog.ById($"BeastChanceToNotBeConsumed{rng.Next(1, 5)}") is { } mod) extra.Add(mod);
+            if (extra.Count == 0) return null;
+            var rolled = MonsterModsFor(player, variety, area.Level, rarity, null, alone: true);
+            return MonsterModRolls.Create([.. rolled.Mods, .. extra.Select(m => m.Roll(ModSection.Explicit, rng))],
+                rolled.NameWords, rarity, area.Level);
+        }
         async Task Spawn(ushort row, MonsterRarity rarity, (int X, int Y) at, bool red)
         {
             if (Monsters.All[row] is not { Supported: true } variety) return;
-            uint id = await SpawnMonster(player, variety, area.Level, rarity, at.X, at.Y, bulk: true, extraMods: rageMods,
+            var mods = red && BestiaryTables.CaptureOf(row) is { } capture ? RedMods(variety, rarity, capture.Family) : null;
+            uint id = await SpawnMonster(player, variety, area.Level, rarity, at.X, at.Y, bulk: true, mods: mods, extraMods: rageMods,
                 extraStats: [(Stat.MonsterMinimapIcon, red ? RedBeastIcon : YellowBeastIcon)]);
             if (id != 0 && (player.Area.Monsters.TryGetValue(id, out var body)
                 || player.Area.DormantMonsters.TryGetValue(id, out body)))
