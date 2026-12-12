@@ -303,12 +303,8 @@ public static partial class Game
         || ailments.Magnitude((int)AlternateKind.Brittle, now) > 0
         || ailments.Magnitude((int)AlternateKind.Sap, now) > 0;
 
-    static double NextAlternateElementalAilmentExpiry(RuleAilments ailments, double now, double limit)
-    {
-        limit = Math.Min(limit, ailments.NextExpiry((int)AlternateKind.Scorch, now) ?? limit);
-        limit = Math.Min(limit, ailments.NextExpiry((int)AlternateKind.Brittle, now) ?? limit);
-        return Math.Min(limit, ailments.NextExpiry((int)AlternateKind.Sap, now) ?? limit);
-    }
+    static bool IsAlternateElementalAilment(int kind) =>
+        (AlternateKind)kind is AlternateKind.Scorch or AlternateKind.Brittle or AlternateKind.Sap;
 
     static bool BleedCountsAsMoving(SpawnedMonster monster, double now)
     {
@@ -379,7 +375,7 @@ public static partial class Game
             for (double at = target.Bleeds.AccruedThrough; at < now;)
             {
                 double next = Math.Min(target.Ignites.NextChangeAt(at), target.Ailments.NextChangeAt(at));
-                next = NextAlternateElementalAilmentExpiry(target.RuleAilments, at, next);
+                next = Math.Min(next, target.RuleAilments.NextChangeAt(at, IsAlternateElementalAilment));
                 if (next >= now) break;
                 SettleBleedingUntil(target, next);
                 at = next;

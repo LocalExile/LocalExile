@@ -429,14 +429,14 @@ public sealed class PlayerElementalAilments
     }
 
     void AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
-        uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null, int additionalDurationPct = 0)
+        uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null)
     {
         if (now < protectedUntil[(int)kind]
             || kind == Kind.Shock && now < latestShockStart + RecentEvents.WindowSeconds
                 && get(Stat.CannotBeShockedIfYouHaveBeenShockedRecently) != 0) return;
         if (canInflict is not null && !canInflict(kind)) return;
         if (AdmissionGate is { } gate && !gate(kind)) return;
-        int reducedPct = ActorScale.Saturate((long)get(KindStats[(int)kind].SelfDuration) - additionalDurationPct);
+        int reducedPct = get(KindStats[(int)kind].SelfDuration);
         // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
         if (get(Stat.KeystoneSolipsism) != 0)
         {

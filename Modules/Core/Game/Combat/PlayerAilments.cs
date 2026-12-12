@@ -264,8 +264,7 @@ public static partial class Game
         {
             var periods = new List<(double From, double Until)>();
             player.ElementalAilments.CollectPeriods(from, until, periods);
-            player.RuleAilments.CollectPeriods(from, until, periods,
-                static kind => (AlternateKind)kind is AlternateKind.Scorch or AlternateKind.Brittle or AlternateKind.Sap);
+            player.RuleAilments.CollectPeriods(from, until, periods, IsAlternateElementalAilment);
             periods.Sort();
             movingSeconds = (start, end) =>
             {
