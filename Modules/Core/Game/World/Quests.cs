@@ -476,6 +476,7 @@ public static partial class Game
         if (transition.Feature is { } feature && !GameEvents.FillsFeature(player, feature)) return false;
         if (Sirus.GateShown(player, transition) is bool sirusShown) return sirusShown;
         if (UniqueMapFloors.GateShown(player, id) is bool floorShown) return floorShown;
+        if (TwilightTemple.GateShown(player, transition) is bool twilightShown) return twilightShown;
         if (DepravedTrinity.GateShown(player, id, transition) is bool shown) return shown;
         if (KitavaActFive.GateShown(player, transition) is bool kitavaShown) return kitavaShown;
         if (KitavaActTen.GateShown(player, transition) is bool finalKitavaShown) return finalKitavaShown;

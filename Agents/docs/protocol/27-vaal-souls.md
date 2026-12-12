@@ -66,6 +66,8 @@ Cooldown-only, Rage and Fortification refreshes can keep their empty soul lists 
 `0x140ad0900` computes icon uses and fractional fill from capacity/current divided by required souls.
 Its divisions and modulus are guarded by `required != 0`.
 Zero required souls pass the resource comparison; they still do not enable an unsupported server executor.
+In the signed 3.29.3d client, the soul-budget branch at `0x140ad0b07` sends that use count and fractional fill to
+`0x140ae3520`. The Vaal icon's count and fill have no input from the soul gain prevention deadline.
 
 ## Catalog and effective cost
 
@@ -203,4 +205,4 @@ Check native Life, mana, manager balances and action logs, rather than treating 
 Duplicates, last-source removal, cooldown refresh, death/relog/transfer and held notifications have automated coverage.
 Their native lifecycle acceptance, Vaal Haste/Grace aura-cost composition and held-equipment interleavings remain open.
 No HUD animation, SGP countdown, native death/transfer session or complete Vaal parity is claimed by these 42 checks.
-Official distribution, all Vaal modifiers, SGP countdown ownership, refunds and executors remain separate work.
+Official distribution, all Vaal modifiers, refunds and executors remain separate work.

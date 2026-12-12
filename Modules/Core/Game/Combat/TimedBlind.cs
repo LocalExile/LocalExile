@@ -16,12 +16,32 @@ public sealed class TimedBlind
         return true;
     }
     /// <summary>When the first effect ends; null without one.</summary>
-    public double? NextEnd => effects.Count == 0 ? null : effects.Min(e => e.Until);
+    public double? NextEnd
+    {
+        get
+        {
+            if (effects.Count == 0) return null;
+            double next = effects[0].Until;
+            for (int i = 1; i < effects.Count; i++) next = Math.Min(next, effects[i].Until);
+            return next;
+        }
+    }
     public (int Less, double Until) Read(double now, bool immune = false)
     {
-        effects.RemoveAll(e => immune || e.Until <= now);
-        int less = effects.Select(e => e.Less).DefaultIfEmpty().Max();
-        return (less, effects.Where(e => e.Less == less).Select(e => e.Until).DefaultIfEmpty().Max());
+        if (immune) { Clear(); return default; }
+        (int Less, double Until) best = default;
+        int kept = 0;
+        for (int i = 0; i < effects.Count; i++)
+        {
+            var effect = effects[i];
+            if (effect.Until <= now) continue;
+            if (kept != i) effects[kept] = effect;
+            kept++;
+            if (effect.Less > best.Less || effect.Less == best.Less && effect.Until > best.Until)
+                best = (effect.Less, effect.Until);
+        }
+        if (kept != effects.Count) effects.RemoveRange(kept, effects.Count - kept);
+        return best;
     }
     public int Apply(int rating, double now, bool immune = false) => Apply(rating, Read(now, immune).Less);
     public static int Apply(int rating, int less)

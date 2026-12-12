@@ -66,7 +66,9 @@ public static class QuestObjectTypes
         // Belly of the Beast side doors and the wall to The Harvest: client on_transition PlayAnimationByIndex(2) / (0).
         // Not BellyArenaDoor: its oneWayDoor model looked the same after its one animation, so it would stay drawn when open.
         or "Metadata/Terrain/Mountain/Belly/Objects/BellyArseDoor"
-        or "Metadata/Terrain/Mountain/Belly/Objects/BellyHarvestBlocker";
+        or "Metadata/Terrain/Mountain/Belly/Objects/BellyHarvestBlocker"
+        or "Metadata/Terrain/EndGame/MapWolf/Objects/Gate_Boss1"
+        or "Metadata/Terrain/EndGame/MapWolf/Objects/Gate_Boss2";
 
     static Dictionary<string, Info> Catalog = default!;
 
