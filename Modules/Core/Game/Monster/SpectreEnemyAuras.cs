@@ -3,11 +3,13 @@ public static partial class Game
     const int BloodDemonPrideEffect = 10687, DarkReaperAuraRadius = 60;
     const ushort DarkReaperRegenerationBuff = 2083;
 
-    sealed class SpectreEnemyAura(Player owner, GolemState.Golem source, ushort row, int min, int max)
+    sealed class SpectreEnemyAura(Player owner, uint id, SpawnedMonster monster, GolemState.Golem? fighter, ushort row, int min, int max)
     {
-        public Player Owner { get; } = owner;
+        public Player Owner { get; set; } = owner;
         public GameArea Area { get; } = owner.Area;
-        public GolemState.Golem Source { get; } = source;
+        public uint Id { get; } = id;
+        public SpawnedMonster Monster { get; } = monster;
+        public GolemState.Golem? Fighter { get; } = fighter;
         public ushort Row { get; } = row;
         public int Min { get; } = min;
         public int Max { get; } = max;
@@ -15,6 +17,7 @@ public static partial class Game
     }
 
     static readonly RuleTable<GolemState.Golem, SpectreEnemyAura> SpectreEnemyEmitters = new();
+    static readonly RuleTable<SpawnedMonster, SpectreEnemyAura> AllyPrideEmitters = new();
     static readonly RuleTable<SpawnedMonster, Dictionary<SpectreEnemyAura, double>> SpectreEnemyRecipients = new();
 
     static bool TryReserveSpectrePrideLocked(Player player, GolemState.Golem fighter, (int X, int Y) at, double now)
@@ -59,23 +62,53 @@ public static partial class Game
         if (owner.Frames.Area is null || owner.PlayerLife == 0 || owner.Closed || owner.LeavingArea || InTown(owner)
             || source.Monster.Dead || source.Monster.Life == 0 || !GolemCurrent(owner, source)
             || SpectreEnemyEmitters.TryGetValue(source, out _)) return;
-        int areaPct = source.Monster.Effects[Stat.BaseSkillAreaOfEffectPlusPct] + source.Monster.Effects[Stat.BaseAuraAreaOfEffectPlusPct];
-        radius = (int)Math.Round(radius * Math.Sqrt(Math.Max(0, 1 + areaPct / 100d)));
-        var aura = new SpectreEnemyAura(owner, source, row, min, max);
+        var aura = new SpectreEnemyAura(owner, source.Id, source.Monster, source, row, min, max);
         SpectreEnemyEmitters.Add(source, aura);
-        if (row == AuraCatalog.PrideBuffRow)
-            owner.Area.Buffs.Set(source.Id, new(row, source.Id, AuraSource: true));
-        SyncZones(owner, source.Id, ZoneKind.MinionEnemyAura, [(row, radius, source.Monster.Walk.Position(now))],
-            new(ReachesHostileMonsters(owner, body: false), new(source.Id), id =>
+        PublishEnemyAura(aura, radius, now);
+    }
+
+    // Instance allies have no player-owned golem. Keep the same hostile zone,
+    // strongest-source rule and per-recipient ramp while the area's runner changes.
+    public static void SyncAllyNpcPride(Player owner, uint id, SpawnedMonster monster, int radius, int min, int max, double now)
+    {
+        if (owner.Frames.Area is null || owner.Closed || owner.LeavingArea || InTown(owner)) return;
+        if (AllyPrideEmitters.TryGetValue(monster, out var old))
+        {
+            if (old.Area == owner.Area && old.Id == id && old.Min == min && old.Max == max)
             {
-                if (InZone(owner, source.Id, ZoneKind.MinionEnemyAura, row, id.Value)
-                    && owner.Area.Monsters.TryGetValue(id.Value, out var target) && SpectreEnemyAuraActive(aura))
+                old.Owner = owner;
+                if (SpectreEnemyAuraActive(old)) return;
+            }
+            AllyPrideEmitters.Remove(monster);
+            ClearEnemyAura(owner, old);
+        }
+        if (min <= 0 || monster.Dead || monster.Life == 0 || monster.Hostile
+            || owner.Area.Monsters.GetValueOrDefault(id) != monster) return;
+        var aura = new SpectreEnemyAura(owner, id, monster, null, AuraCatalog.PrideBuffRow, min, Math.Max(min, max));
+        AllyPrideEmitters.Add(monster, aura);
+        PublishEnemyAura(aura, radius, now);
+    }
+
+    static void PublishEnemyAura(SpectreEnemyAura aura, int radius, double now)
+    {
+        var owner = aura.Owner;
+        ushort row = aura.Row;
+        int min = aura.Min, max = aura.Max;
+        int areaPct = aura.Monster.Effects[Stat.BaseSkillAreaOfEffectPlusPct] + aura.Monster.Effects[Stat.BaseAuraAreaOfEffectPlusPct];
+        radius = (int)Math.Round(radius * Math.Sqrt(Math.Max(0, 1 + areaPct / 100d)));
+        if (row == AuraCatalog.PrideBuffRow)
+            owner.Area.Buffs.Set(aura.Id, new(row, aura.Id, AuraSource: true));
+        SyncZones(owner, aura.Id, ZoneKind.MinionEnemyAura, [(row, radius, aura.Monster.Walk.Position(now))],
+            new(entity => aura.Area.Monsters.GetValueOrDefault(entity.Value) is { Dead: false, Life: > 0, Hostile: true } ? 0 : null, new(aura.Id), id =>
+            {
+                if (InZone(aura.Owner, aura.Id, ZoneKind.MinionEnemyAura, row, id.Value)
+                    && aura.Area.Monsters.TryGetValue(id.Value, out var target) && SpectreEnemyAuraActive(aura))
                 {
                     aura.Recipients.Add(id.Value);
-                    SpectreEnemyRecipients.GetOrCreateValue(target).TryAdd(aura, AreaTime(owner));
-                    owner.Area.Buffs.Set(id.Value, row == AuraCatalog.PrideBuffRow
-                        ? new(row, source.Id, List: [(uint)Math.Max(0, min), (uint)Math.Max(0, max)])
-                        : new(row, source.Id, Values: [unchecked((uint)min)]));
+                    SpectreEnemyRecipients.GetOrCreateValue(target).TryAdd(aura, AreaTime(aura.Owner));
+                    aura.Area.Buffs.Set(id.Value, row == AuraCatalog.PrideBuffRow
+                        ? new(row, aura.Id, List: [(uint)Math.Max(0, min), (uint)Math.Max(0, max)])
+                        : new(row, aura.Id, Values: [unchecked((uint)min)]));
                 }
                 else ClearSpectreEnemyRecipient(aura, id.Value);
             }));
@@ -84,7 +117,7 @@ public static partial class Game
     static void ClearSpectreEnemyRecipient(SpectreEnemyAura aura, uint id)
     {
         aura.Recipients.Remove(id);
-        aura.Area.Buffs.Clear(id, aura.Row, aura.Source.Id);
+        aura.Area.Buffs.Clear(id, aura.Row, aura.Id);
         if (aura.Area.Monsters.TryGetValue(id, out var target)
             && SpectreEnemyRecipients.TryGetValue(target, out var auras) && auras.Remove(aura) && auras.Count == 0)
             SpectreEnemyRecipients.Remove(target);
@@ -94,10 +127,15 @@ public static partial class Game
     {
         if (!SpectreEnemyEmitters.TryGetValue(fighter, out var aura)) return;
         SpectreEnemyEmitters.Remove(fighter);
+        ClearEnemyAura(player, aura);
+    }
+
+    static void ClearEnemyAura(Player player, SpectreEnemyAura aura)
+    {
         foreach (uint target in aura.Recipients.ToArray()) ClearSpectreEnemyRecipient(aura, target);
-        DropZones(player, fighter.Id, ZoneKind.MinionEnemyAura);
+        DropZones(player, aura.Id, ZoneKind.MinionEnemyAura);
         if (aura.Row == AuraCatalog.PrideBuffRow)
-            aura.Area.Buffs.Clear(fighter.Id, aura.Row, fighter.Id, auraSource: true);
+            aura.Area.Buffs.Clear(aura.Id, aura.Row, aura.Id, auraSource: true);
     }
 
     static void ClearSpectreSpecialAuras(Player player, GolemState.Golem fighter)
@@ -109,12 +147,12 @@ public static partial class Game
 
     internal static void RetireSpectreSpecialAuras()
     {
-        foreach (var (fighter, aura) in SpectreEnemyEmitters)
+        foreach (var aura in SpectreEnemyEmitters.Select(e => e.Value).Concat(AllyPrideEmitters.Select(e => e.Value)))
             InArea(aura.Area, () =>
             {
-                foreach (uint target in aura.Recipients) aura.Area.Buffs.Clear(target, aura.Row, fighter.Id);
+                foreach (uint target in aura.Recipients) aura.Area.Buffs.Clear(target, aura.Row, aura.Id);
                 if (aura.Row == AuraCatalog.PrideBuffRow)
-                    aura.Area.Buffs.Clear(fighter.Id, aura.Row, fighter.Id, auraSource: true);
+                    aura.Area.Buffs.Clear(aura.Id, aura.Row, aura.Id, auraSource: true);
             });
         foreach (var (area, emitters) in SharedMinionAuraEmitters)
             InArea(area, () =>
@@ -133,8 +171,9 @@ public static partial class Game
     }
 
     static bool SpectreEnemyAuraActive(SpectreEnemyAura aura) =>
-        aura.Owner.PlayerLife > 0 && !aura.Owner.Closed && !aura.Owner.LeavingArea
-        && !aura.Source.Monster.Dead && aura.Source.Monster.Life > 0 && GolemCurrent(aura.Owner, aura.Source);
+        !aura.Owner.Closed && !aura.Owner.LeavingArea && !aura.Monster.Dead && aura.Monster.Life > 0
+        && (aura.Fighter is { } fighter ? aura.Owner.PlayerLife > 0 && GolemCurrent(aura.Owner, fighter)
+            : aura.Owner.Area == aura.Area && aura.Area.Monsters.GetValueOrDefault(aura.Id) == aura.Monster);
 
     static double SpectrePrideTaken(SpawnedMonster monster, double now, double strongest)
     {
