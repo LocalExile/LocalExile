@@ -93,6 +93,7 @@ public sealed partial class UltimatumModule : IModule
         UltimatumTables.LoadData();
         LoadScarabs();
         LoadObjectives();
+        module.Lifetime.Own(MonsterKitHooks.AddContactOwner(OwnTendrils));
         string id = module.Manifest.Id;
         bossPause = $"Ultimatum/Trialmaster/{module.Lifetime.Generation}";
         module.Lifetime.Own(new Cleanup(() =>
@@ -551,12 +552,9 @@ public sealed partial class UltimatumModule : IModule
             ? ScaledPopulation(24, Stats(p).GetValueOrDefault(Stat.MapUltimatumExterminateEncounterMonstersRequiredPlusPct)) : 24;
         int count = live.Run.BossRound ? 1 : WavePopulation(p);
         if (replenish) count = Math.Max(0, count - live.Run.Living.Count);
-        // Ordinary monster kits filter some special attacks. Keep only guards whose native hit can apply Ruin.
         var ruin = !live.Run.BossRound && Stats(p).GetValueOrDefault(Stat.MapUltimatumAlwaysRuinMonsters) > 0
-            ? UltimatumTables.RuinGuards.Select(guard => (Guard: guard, Kit: BossKits.KitFromEffects(p, guard,
-                live.Level, guard.GrantedEffects ?? [], mods.Effects)))
-                .Where(pair => pair.Kit.Any(s => s.Attack.Ailments.SourceStats?.Invoke(Stat.ApplyUltimatumRuinOnHit) > 0))
-                .ToArray() : [];
+            ? UltimatumTables.RuinGuards.Select(guard => (Guard: guard, Kit: GuardKit(p, guard, live.Level, mods.Effects)))
+                .Where(pair => pair.Kit.Any(s => AppliesRuin(s.Attack))).ToArray() : [];
         for (int i = 0; i < count && !stopped; i++)
         {
             var special = ruin.Length > 0 ? ruin[rng.Next(ruin.Length)] : default;
@@ -572,7 +570,7 @@ public sealed partial class UltimatumModule : IModule
                 ? LethalRareModifiers(variety, live.Level, rng.Next(), S(p, "map_rare_monster_num_additional_modifiers")) : null;
             var controlledKit = live.Run.BossRound ? TrialmasterKit(p, variety, live.Level)
                 : special.Kit ?? (kind == UltimatumObjective.Kind.Defense
-                    ? BossKits.KitFromEffects(p, variety, live.Level, variety.GrantedEffects ?? [], mods.Effects) : null);
+                    ? GuardKit(p, variety, live.Level, mods.Effects) : null);
             uint id = await SpawnMonster(p, variety, live.Level, rarity,
                 at.Item1, at.Item2, mods: rareMods, extraMods: mods, instanceOwned: true,
                 scripted: live.Run.BossRound || kind == UltimatumObjective.Kind.Defense, extraKit: controlledKit,

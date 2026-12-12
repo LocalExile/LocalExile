@@ -49,9 +49,15 @@ public sealed partial class UltimatumModule
             if (now < totem.Next || UltimatumTables.Totem(totem.Hash) is not { } config
                 || !p.Area.Monsters.TryGetValue(totem.Id, out var body) || body.Dead) continue;
             var grant = totem.Enemies ? config.Enemies : config.Allies;
+            var attack = body.Kit.FirstOrDefault(a => a.Effect == grant.Effect)?.Attack;
+            if (attack is null) throw new InvalidDataException("Ultimatum totem has no native cast");
             if (totem.Casting)
             {
                 var at = body.Walk.Position(now);
+                // BuffTotemDaemon.act only has idle, run, emerge, taunt and death. The nova is
+                // ExecuteGEAL art on a triggered pulse, never a SpellAreaOfEffect swing.
+                await SendWorldRecord(p, totem.Id, InstanceProtocol.InstantAction(totem.Id,
+                    attack.SkillId, at.X, at.Y, sequence: body.NextSequence(), triggered: true), "Ultimatum totem pulse");
                 var targets = totem.Enemies
                     ? Challengers(p, live).SelectMany(peer => new[] { (peer.Id, At: peer.Walk.Position(now)) }
                         .Concat(Minions(peer).Select(g => (g.Id, At: g.Monster.Walk.Position(now)))))
@@ -68,12 +74,9 @@ public sealed partial class UltimatumModule
                 live.Totems[i] = totem with { Casting = false, Enemies = !totem.Enemies, Next = now };
                 continue;
             }
-            var attack = body.Kit.FirstOrDefault(a => a.Effect == grant.Effect)?.Attack;
-            if (attack is null) throw new InvalidDataException("Ultimatum totem has no native cast");
-            int generation = ++body.ActionGeneration;
+            body.ActionGeneration++;
             body.BusyUntil = now + attack.Seconds;
             live.Totems[i] = totem with { Casting = true, Next = body.BusyUntil };
-            _ = MonsterSwing(p, totem.Id, body, generation, use: attack);
         }
     }
 

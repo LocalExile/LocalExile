@@ -249,7 +249,7 @@ public sealed partial class UltimatumModule
                 || Distance(here, target.Walk.Position(now)) < Distance(here, altar));
             var aim = playerTarget ? target!.Walk.Position(now) : altar;
             var attack = BossKits.Choose(m, now, Distance(here, aim), a => playerTarget
-                || a.Use is null && a.Summon is null && a.Trap is null && a.Storm is null && a.Strike is null) ?? m.Attack;
+                || a.ComboSteps is null && a.Use is null && a.Summon is null && a.Trap is null && a.Storm is null && a.Strike is null) ?? m.Attack;
             if (Distance(here, aim) > attack.Range + (playerTarget ? 0 : 3))
             {
                 if (m.Walk.MovementBlocked(now) || now < m.Walk.ArrivesAt && m.LastTarget == aim) continue;
