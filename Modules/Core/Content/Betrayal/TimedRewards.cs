@@ -16,7 +16,6 @@ public sealed partial class BetrayalEncounter
     internal sealed record TimedReward(int Rank, int? Spree, string[] Currency)
     {
         public int EssenceTier { get; init; }
-        public bool JewelCraft { get; init; }
         public uint Duration => (uint)(5000 + Rank * 5000);
         public byte[] Window(uint id) => Spree is int row
             ? InstanceWaypoints.OpenUi(0x24, id, (uint)row + 1, PlayerInventories.InventoryId(CraftSlot), Duration)
@@ -24,11 +23,18 @@ public sealed partial class BetrayalEncounter
 
         // CraftingSpreeType's prompts pair Normal/Magic/Rare with masks 1/2/4. Apply the
         // restrictions only at admission. The currencies can then change the item's rarity.
-        public bool Accepts(ItemCatalog items, Item item)
+        public bool Accepts(ItemCatalog items, Item item) => Accepts(Spree, items, item);
+
+        public static bool Accepts(int? spree, ItemCatalog items, Item item)
         {
-            if (Spree is not int row || ClientTables.TableOrEmpty("CraftingSpreeType").Row(row) is not { } recipe
+            if (spree is not int row || ClientTables.TableOrEmpty("CraftingSpreeType").Row(row) is not { } recipe
                 || items.ByHash(item.TypeHash) is not { } type) return false;
-            if (JewelCraft && (JewelKind(type) == null || item.Rarity > ItemRarity.Rare)) return false;
+            string id = recipe.Text("Id")!;
+            if (id.StartsWith("GemReroll", StringComparison.Ordinal)
+                && (items.Gem(type) is not { } gem || id.EndsWith("Support", StringComparison.Ordinal) != gem.IsSupport)) return false;
+            if (id.StartsWith("Jewel", StringComparison.Ordinal) || id.StartsWith("AbyssJewel", StringComparison.Ordinal)
+                || id.StartsWith("DeliriumJewel", StringComparison.Ordinal))
+                return item.Rarity <= ItemRarity.Rare && JewelKind(type) is { } kind && id.StartsWith(kind, StringComparison.Ordinal);
             int mask = recipe.Int("__col6");
             if (mask != 0 && (mask & (1 << (int)item.Rarity)) == 0) return false;
             int[] classes = recipe.Ints("ItemClass");
@@ -85,8 +91,7 @@ public sealed partial class BetrayalEncounter
         {
             (Job.Research, "Cameria") => Craft(JewelKind(input) ?? "Jewel", CurrencyEffects.OrbOfTransmutation,
                 CurrencyEffects.OrbOfAlteration, CurrencyEffects.OrbOfAugmentation, CurrencyEffects.RegalOrb,
-                CurrencyEffects.OrbOfScouring, CurrencyEffects.OrbOfAlchemy, CurrencyEffects.ChaosOrb) is { } jewels
-                ? jewels with { JewelCraft = true } : null,
+                CurrencyEffects.OrbOfScouring, CurrencyEffects.OrbOfAlchemy, CurrencyEffects.ChaosOrb),
             (Job.Research, "Vorici") => Craft("ChanceScour", CurrencyEffects.OrbOfChance, CurrencyEffects.OrbOfScouring),
             (Job.Research, "Korell") => Craft("Essences") is { } spree ? spree with { EssenceTier = rank + 4 } : null,
             (Job.Research, "Elreon") => Craft("TaintedCurrency", CurrencyEffects.TaintedChaosOrb,
@@ -132,16 +137,17 @@ public sealed partial class BetrayalEncounter
     };
 
     // A temporary manager-0 view. Never insert these stacks in PlayerInventories, where
-    // they could be taken, saved or spent on something other than the submitted item.
+    // they could be taken, saved or spent outside the crafting window.
     const uint RewardInventory = 0x7b24;
     sealed record SavedStack(uint Id, byte X, byte Y, CharacterSaves.SavedItem Item);
-    sealed record SavedTimer(uint Station, uint Input, double End, int X, int Y, uint Revision, SavedStack[] Stock);
+    sealed record SavedTimer(uint Station, uint Input, double End, int X, int Y, uint Revision, SavedStack[] Stock, int? Spree = null);
 
-    sealed class TimedWindow(InstanceState instance, uint station, uint input, double end, (int X, int Y) at, InventoryItem[] offers)
+    sealed class TimedWindow(InstanceState instance, uint station, uint input, double end, (int X, int Y) at, InventoryItem[] offers, int? spree = null)
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public readonly string Panel = CraftWindow + station;
-        public readonly uint Input = input;
+        public uint Input = input;
+        public readonly int? Spree = spree;
         public readonly List<InventoryItem> Stock = [.. offers];
         public uint Revision;
         public bool Active(Player player) => player.Instance == instance && Current(player) && player.PlayerLife > 0
@@ -153,7 +159,7 @@ public sealed partial class BetrayalEncounter
         public void Save(ItemCatalog catalog)
         {
             var saved = new SavedTimer(station, Input, end, at.X, at.Y, Revision, [.. Stock.Select(i =>
-                new SavedStack(i.Id, i.X, i.Y, CharacterSaves.ToSaved(i.Item, catalog.Mods)))]);
+                new SavedStack(i.Id, i.X, i.Y, CharacterSaves.ToSaved(i.Item, catalog.Mods)))], Spree);
             instance.ContentState[Panel] = JsonSerializer.Serialize(saved, Json);
         }
 
@@ -171,7 +177,7 @@ public sealed partial class BetrayalEncounter
         var catalog = ItemsFor(player);
         return Windows.GetValue(player, _ => new TimedWindow(player.Instance, state.Station, state.Input, state.End,
             (state.X, state.Y), [.. state.Stock.Select(i => new InventoryItem(i.Id, i.X, i.Y,
-                CharacterSaves.FromSaved(i.Item, catalog)))]) { Revision = state.Revision });
+                CharacterSaves.FromSaved(i.Item, catalog)))], state.Spree) { Revision = state.Revision });
     }
 
     internal static void RegisterTimedRewards(string id)
@@ -308,7 +314,7 @@ public sealed partial class BetrayalEncounter
         var grid = new InstanceInventories.Slot(26, 0x12, craft ? (byte)2 : (byte)12, craft ? (byte)4 : (byte)5);
         var supply = InstanceInventories.AddInventory(RewardInventory, grid, 0, stock,
             flags: InstanceInventories.FlagNotWritable | InstanceInventories.FlagSkipScans);
-        var session = new TimedWindow(player.Instance, id, input, AreaTime(player) + reward.Duration / 1000d, at, stock);
+        var session = new TimedWindow(player.Instance, id, input, AreaTime(player) + reward.Duration / 1000d, at, stock, reward.Spree);
         if (Windows.GetValue(player, _ => session) != session) return;
         run.Cache = 0;
         Persist(player, live);
@@ -348,13 +354,31 @@ public sealed partial class BetrayalEncounter
         try
         {
             if (!Windows.TryGetValue(player, out var current) || current != active || !active.Active(player)
-                || active.Input == 0 || use.TargetInventoryId != PlayerInventories.InventoryId(CraftSlot) || use.TargetId != active.Input
+                || active.Input == 0 || use.TargetInventoryId != PlayerInventories.InventoryId(CraftSlot)
                 || Owner(player) != player || !GameEvents.AllowsLoot(player)) return true;
             var items = ItemsOf(player);
             int index = active.Stock.FindIndex(i => repeat != null ? i.Item.TypeHash == repeat : i.Id == use.ItemId);
-            if (index < 0 || items.Items(CraftSlot) is not [var slot] || slot.Id != active.Input) return true;
+            if (index < 0 || items.Items(CraftSlot) is not [var slot] || slot.Id != use.TargetId) return true;
             var orb = active.Stock[index];
-            if (Roll(player, slot.Item, orb.Item, AreaRng(player), out var reflected) is not { } result) return true;
+            // ClientStrings 4462: craft as much as you can. The client can swap the bench item
+            // during the countdown. Reapply admission to each replacement, not to a continued
+            // craft whose earlier currency changed its rarity (e.g. Chance followed by Scouring).
+            if (slot.Id != active.Input && !TimedReward.Accepts(active.Spree, ItemsFor(player), slot.Item)
+                || Roll(player, slot.Item, orb.Item, AreaRng(player), out var reflected) is not { } result)
+            {
+                ushort error = RefusedByState(player, orb.Item, slot.Item) ?? (slot.Item switch
+                {
+                    { Identified: false } => 1212, // ItemErrorTargetNotIdentified
+                    _ when slot.Item.Sockets.Any(s => s.Gem != null) => 1230, // ItemErrorSocketsNotEmpty
+                    _ when ItemsFor(player).ByHash(orb.Item.TypeHash)?.Id == CurrencyEffects.FracturingOrb
+                        && (slot.Item.FracturedCount > 0 || slot.Item.Influences != ItemInfluence.None) => 4565,
+                    _ => 5262, // ItemErrorCraftingGenericFailure
+                });
+                await Send(player, InstanceProtocol.FailedToApplyCurrencyMessage(error), "0x0018 safehouse currency refused");
+                await Send(player, InstanceItems.ItemUsed(orb.Item.TypeHash, RewardInventory, orb.Id, result: error),
+                    "0x0263 safehouse currency refused");
+                return true;
+            }
             const byte cursor = PlayerInventories.Cursor;
             InventoryItem? copy = null;
             var changed = Saves.Atomically(() =>
@@ -366,6 +390,7 @@ public sealed partial class BetrayalEncounter
                 return placed;
             });
             if (changed == null) return true;
+            active.Input = slot.Id;
             InventoryItem[] update = [];
             if (orb.Item.StackSize == 1) active.Stock.RemoveAt(index);
             else
