@@ -1931,11 +1931,12 @@ public static partial class Game
         SupportedCriticalChanceFor(player, skillId, release, extraIncrease, weaponCritical, extraBaseCrit: 0);
 
     internal static int SupportedCriticalChanceFor(Player player, ushort skillId, bool release, long extraIncrease,
-        int? weaponCritical, int extraBaseCrit) => SupportedCriticalChanceFor(player, SupportedSkill(player, skillId),
-            release, extraIncrease, weaponCritical, extraBaseCrit, null);
+        int? weaponCritical, int extraBaseCrit, bool projectileContact = false) =>
+        SupportedCriticalChanceFor(player, SupportedSkill(player, skillId), release, extraIncrease, weaponCritical,
+            extraBaseCrit, null, projectileContact);
 
     static int SupportedCriticalChanceFor(Player player, SupportedGem gem, bool release, long extraIncrease,
-        int? weaponCritical, int extraBaseCrit, IReadOnlyDictionary<uint, int>? caster,
+        int? weaponCritical, int extraBaseCrit, IReadOnlyDictionary<uint, int>? caster, bool projectileContact = false,
         Action<Func<long, int>>? captureAttackChance = null)
     {
         var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
@@ -2008,7 +2009,7 @@ public static partial class Game
             if (skills.IsProjectile(gem.Effect))
                 increased += (long)Player(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct)
                     + Own(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct);
-            int meleeMore = SecondSightCriticalMore(player, playerStats, skills.IsMelee(gem.Effect));
+            int meleeMore = SecondSightCriticalMore(player, playerStats, !projectileContact && skills.IsMelee(gem.Effect));
             if (captureAttackChance is not null)
             {
                 int siphonPerCharge = Own(Stat.CriticalStrikeChancePlusPctFinalPerPowerChargeFromPowerSiphon);

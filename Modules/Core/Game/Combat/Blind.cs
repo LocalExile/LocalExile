@@ -680,9 +680,9 @@ public static partial class Game
         SupportedCriticalChanceVsBlinded(player, skillId, release, weaponCritical, 0, extraBaseCrit: 0);
 
     static int? SupportedCriticalChanceVsBlinded(Player player, ushort skillId, bool release,
-        int? weaponCritical, long extraIncrease, int extraBaseCrit = 0) =>
+        int? weaponCritical, long extraIncrease, int extraBaseCrit = 0, bool projectileContact = false) =>
         player.Pools.VsBlindedCriticalPct is not 0 and var extra
-            ? SupportedCriticalChanceFor(player, skillId, release, extra + extraIncrease, weaponCritical, extraBaseCrit) : null;
+            ? SupportedCriticalChanceFor(player, skillId, release, extra + extraIncrease, weaponCritical, extraBaseCrit, projectileContact) : null;
 
     // A passive-granted spell's chances against a target on the player's grounds, from its own chance function.
     public static GroundCritical SpellCriticalChanceVsGround(Player player, Func<long, int> with) =>
@@ -696,12 +696,13 @@ public static partial class Game
         SupportedCriticalChanceVsGround(player, skillId, release, weaponCritical, 0, extraBaseCrit: 0);
 
     static GroundCritical SupportedCriticalChanceVsGround(Player player, ushort skillId, bool release,
-        int? weaponCritical, long extraIncrease, int extraBaseCrit = 0, IReadOnlyDictionary<uint, int>? stats = null)
+        int? weaponCritical, long extraIncrease, int extraBaseCrit = 0, IReadOnlyDictionary<uint, int>? stats = null,
+        bool projectileContact = false)
     {
         var gem = SupportedSkill(player, skillId);
         var caster = stats ?? CharacterPlayerStats(player);
         return GroundCriticalWith(player, extra => SupportedCriticalChanceFor(player, gem, release,
-            extra + extraIncrease, weaponCritical, extraBaseCrit, caster),
+            extra + extraIncrease, weaponCritical, extraBaseCrit, caster, projectileContact: projectileContact),
             player.Pools.VsBlindedCriticalPct, player.Pools.VsPoisonedCriticalPct, caster);
     }
 
