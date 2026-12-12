@@ -59,6 +59,7 @@ public sealed class IncursionEncounter
         public bool Opened;
     }
 
+    const int DoorSize = 4;
     internal sealed record PassageDoor(string Direction, (int X, int Y) Cell);
 
     /// <summary>The instance's incursions with what they need to run: Alva and her portal, the run's room and who is in it.</summary>
@@ -688,7 +689,7 @@ public sealed class IncursionEncounter
         if (live.Treasures.TryGetValue(use.TargetId, out var treasure))
             return await Interact(player, live, use, requestedAt, treasure.Cell, 4, () => OpenTreasure(player, live, use.TargetId));
         if (live.Doors.TryGetValue(use.TargetId, out var door))
-            return await Interact(player, live, use, requestedAt, door.Cell, 4, () => OpenPassage(player, live, use.TargetId));
+            return await Interact(player, live, use, requestedAt, door.Cell, DoorSize, () => OpenPassage(player, live, use.TargetId));
         return false;
     }
 
@@ -978,13 +979,24 @@ public sealed class IncursionEncounter
             live.RoomObjects.Add(id);
             live.Treasures[id] = new Treasure { Cell = cell };
         }
+        // The native anchor lies six cells behind the last walkable tile of a door_closed_past arm.
+        // Use the same walk-up test as the interaction. A doorway omitted by the slot has no such approach.
+        bool HasApproach((int X, int Y) door)
+        {
+            const int range = 2 * DoorSize + 3;
+            for (int y = door.Y - range; y <= door.Y + range; y++)
+                for (int x = door.X - range; x <= door.X + range; x++)
+                    if (PlayerWalk.InWalkUpRange((x, y), door, DoorSize) && Reaches((x, y))) return true;
+            return false;
+        }
+
         // The slot's closed doors, at the room centre plus the measured offsets [capture 107/107].
         if (pick is not null && temple is not null)
             foreach (string direction in temple.DoorsFor(pick.Slot))
             {
                 var (offset, rotation) = IncursionTables.DoorSpots[direction];
                 var cell = (X: centre.X + offset.X, Y: centre.Y + offset.Y);
-                if (!OnFloor(layout, cell)) continue;
+                if (!HasApproach(cell)) continue;
                 uint id = player.TakeObjectId();
                 await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(IncursionWire.DoorType),
                     IncursionWire.DoorBody(cell, rotation)), $"ClosedDoorPast 0x{id:x} at ({cell.X}, {cell.Y})", awaitBirth: false);
