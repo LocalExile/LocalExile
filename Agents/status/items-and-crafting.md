@@ -162,13 +162,13 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Blacksmith's Whetstone** (live 2026-12-10: as Armourer's Scrap).
   Docs: [13](../docs/protocol/13-items.md), "Blacksmith's Whetstone".
 - **Gemcutter's Prism** (live 2026-12-11). Docs: [13](../docs/protocol/13-items.md), "Gemcutter's Prism".
-- **Gemcutters Lens** (input rule from the client's target check; output pool local).
+- **Gemcutters Lens** (input rule from the client's target check; output pool local, follows the league's gem limits).
   Docs: [13](../docs/protocol/13-items.md), "Gemcutters Lens".
 - **Veiled Scarab** (live 2026-12-08: right-click from the inventory and a stash tab, cursor busy, last of a stack;
   Ctrl / Shift + right-click act as a plain right-click, the client sends no flag for a Veiled Scarab; kept here
   because the reveal weights are unknown). A vendor gives one random scarab for each Veiled Scarab sold (live
-  2026-12-08: 5 sold to Nessa); the offer shows one "A random Scarab" per scarab and the scarab is drawn on accept
-  (live 2026-12-09).
+  2026-12-08: 5 sold to Nessa), from the character's league drops (`DropsFor`), as the three-scarab recipe; the offer
+  shows one "A random Scarab" per scarab and the scarab is drawn on accept (live 2026-12-09).
   Docs: [13](../docs/protocol/13-items.md), "Veiled Scarab".
 - **Orb of Chance** (estimated 3.29 model): upgrades Normal bases into chanceable Uniques using
   `chance_orb_base_unique_chance_pct` (0.4% default, scaled by `min(1, TotalWeight / cap)` at cap 0.406) and calibrated
