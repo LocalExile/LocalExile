@@ -373,7 +373,12 @@ public sealed partial class UltimatumModule : IModule
             await RestoreTrialmaster(p, live.Fight);
             if (live.Fight.Boss is { FreezeSeconds: > 0 } frozen)
                 await PresentTimeStopMarkers(p, frozen.Casts ?? []);
-            if (live.Run.Current == UltimatumRun.Stage.Waiting && Owner(p, live)) await Preview(p, view, live);
+            if (live.Run.Current == UltimatumRun.Stage.Waiting)
+            {
+                if (Owner(p, live)) await Preview(p, view, live);
+                // The altar defaults to an empty Begin panel until it receives a stage.
+                else await PlayerOf(p).Send(Choices(live, ClosedStage));
+            }
             if (live.Run.Current == UltimatumRun.Stage.Failed) await EndFight(p, live);
             if (live.Run.Current is UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Building
                 or UltimatumRun.Stage.Fighting or UltimatumRun.Stage.Complete or UltimatumRun.Stage.Claimed) await Present(p, live);
@@ -981,6 +986,9 @@ public sealed partial class UltimatumModule : IModule
     // (0x14068d2b0, UltimatumWindowRound). The round label adds one even during the last decision.
     static byte[] Choices(Live live, uint stage)
     {
+        // A spectator must not inherit an active player's countdown or modifiers.
+        if (stage == ClosedStage)
+            return InstanceUltimatum.Choices(stage, 0, 0, 0, (byte)live.Run.Limit, false, byte.MaxValue, [], []);
         byte players = (byte)live.Party.Active.Count();
         bool choosing = live.Run.Current == UltimatumRun.Stage.Choosing;
         float remaining = choosing && players > 1 ? (float)live.Decision.Remaining : Remaining(live);
