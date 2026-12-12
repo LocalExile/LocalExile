@@ -625,6 +625,7 @@ public static class MonsterKits
                     Count = Math.Clamp(Math.Max(proj.Count, count), 1, 16),
                     SpreadRadians = isNova ? Math.Tau : (proj.SpreadRadians > 0 ? proj.SpreadRadians : Math.PI / 4),
                     Variation = 0, // Detached server-created projectiles must be drawn by the server (HideVisual = false).
+                    SpellMortarRow = 0,
                 };
                 if (attack.Damage.IsZero)
                 {

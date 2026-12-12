@@ -200,6 +200,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Chain Hook pulls and hits at beam contact at range, and uses the weapon stance's swing at close range.
 - Chain Hook of Trarthus attaches, grants Rage on attack hits and deals area damage when a chain breaks.
 - Bladefall of Trarthus volleys at its mana frequency; blades strike with their burst; mana cost modifiers apply.
+- Flask and leech recovery fill the globes smoothly: their rate joins `life/mana_recovery_per_minute` (seen live).
+- Skill tooltips show Reservation: each gem skill sends `mana/life_reservation(_permyriad)` (seen live 2026-12-11).
+- Worn skill effects count from the skill's own art variation (Arc 10, Ice Spear 3): Arc's no longer crash the client.
 
 ## Partly working
 

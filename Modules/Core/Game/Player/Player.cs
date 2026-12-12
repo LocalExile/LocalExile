@@ -552,6 +552,8 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || player.RageRetired) return null;
             uint key = Stat.LifeRecoveryPerMinute;
             int value = blocked ? 0 : CharacterPlayerStats(player).GetValueOrDefault(key);
+            // Flask recovery passes Low Life under Petrified Blood: its predicted share stays (PredictedRecovery.cs).
+            if (!ClientLifeRecoveryZeroed(player)) value = ActorScale.Saturate((long)value + PredictedRecovery(player).Life);
             SetStats(player, player.Id, [(key, value)]);
             return null;
         });
@@ -1623,7 +1625,7 @@ public static partial class Game
             List<Flasks.Effect> ended;
             double now;
             int? ailmentDeathEpoch = null;
-            bool pbDeath = false, pbRateChanged = false, pbRateBlocked = false;
+            bool pbDeath = false, pbRateChanged = false, pbRateBlocked = false, predictedRecoveryChanged = false;
             // What moved Life this step: a source or a loss the client does not predict, new rates, and whether anything else
             // already marked the life this frame (a hit before the step).
             bool lifeUnpredicted = false, lifeLost = false, ratesRead = false, lifeMarkedBefore = false;
@@ -2036,6 +2038,11 @@ public static partial class Game
                     if (RecoveryStat(Stat.CannotRecoverLife) != 0) { nonFlaskLife = 0; life = 0; }
                     else if (vaalPact) { nonFlaskLife = leeched.Life; life = 0; }
                     nonFlaskLife += zerphiLife;
+                    // The flask and leech recovery of this step, for the client to step between updates (PredictedRecovery.cs).
+                    // A step in which a flask ended may carry its recovery at the end: the next step gives the rate.
+                    if (ended.Count == 0 && seconds > 0)
+                        predictedRecoveryChanged = UpdatePredictedRecovery(player, (life + leeched.Life) / seconds,
+                            (mana + leeched.Mana) / seconds);
                     double elementalHealing = healsElemental && !player.Immune && !LifeRecovery.NonLeechBlocked(RecoveryStat)
                         ? burnWhole + elementalGroundDamage * trapTakenFactor : 0;
                     elementalHealingCarry = elementalHealing > 0 ? elementalHealingCarry + elementalHealing : 0;
@@ -2232,6 +2239,12 @@ public static partial class Game
             if (pbRateChanged && !dead)
             {
                 await SendPetrifiedBloodRecoveryRate(player, pbRateBlocked);
+                if (!PlayerUpdatesCurrent(player, updates)) return;
+            }
+            if (dead) predictedRecoveryChanged = UpdatePredictedRecovery(player, 0, 0);
+            if (predictedRecoveryChanged)
+            {
+                await SendPredictedRecovery(player);
                 if (!PlayerUpdatesCurrent(player, updates)) return;
             }
             if (ailmentDeathEpoch is int lethalEpoch)

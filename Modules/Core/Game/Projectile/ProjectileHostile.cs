@@ -349,7 +349,7 @@ public static partial class Game
         EndArea = projectile.Lobbed ? new ProjectileAreaRecipe("monster mortar", projectile.AreaRadius > 0 ? projectile.AreaRadius : MonsterMortarRadius()) : null,
         EndAreaReasons = projectile.Lobbed
             ? new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain } : null,
-        HideVisual = projectile.Variation > 0,
+        HideVisual = projectile.Variation > 0 || projectile.SpellMortarRow > 0,
     };
 
     /// <summary>A monster's Tornado Shot (ExileTornadoShot): each arrow pierces to the aimed cell and bursts there into
