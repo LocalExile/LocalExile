@@ -10,7 +10,12 @@ public static partial class Game
     public const int BowClassRow = 13;
 
     public static bool ArrowsFor(Player player, int effect) =>
-        SkillsFor(player).IsAttack(effect) && WeaponProfileFor(player, activeSet: true).Bow;
+        ActiveMainHand(player)?.Type?.Class == "Bow" && SkillsFor(player).IsAttack(effect)
+            && SkillsFor(player).EffectStats(effect, 1).Any(s => s.Item1 == Stat.SkillCanFireArrows && s.Item2 != 0);
+
+    // The resolved snapshot already contains the qualified active hand and the supported skill's flags.
+    static bool FiresArrows(int effect, int mainHandType, int capability) =>
+        mainHandType == WeaponTypeStats.Bow && capability != 0 && Skills.IsAttack(effect);
 
     public static bool ArrowsForSkill(int effect) =>
         Skills.IsAttack(effect) && Skills.WeaponRestrictions(effect).Contains(BowClassRow);
@@ -108,7 +113,7 @@ public static partial class Game
                 throw new InvalidOperationException("no supported projectile damage plan");
             var resolved = MergeSkillStats(CharacterPlayerStats(player), SupportedSkill(player, skillId).Stats);
             int Get(uint key) => resolved.GetValueOrDefault(key);
-            _ = definition.Parameters.Resolve(Get, 1, ArrowsFor(player, effect));
+            _ = definition.Parameters.Resolve(Get, 1, FiresArrows(effect, Get(Stat.MainHandWeaponType), Get(Stat.SkillCanFireArrows)));
             var at = player.Walk.Position(AreaTime(player));
             if (definition.RequiresTerrain && ProjectileGrid.Blocks(player.Layout.Id, player.Seed, at.X, at.Y) is null)
                 throw new InvalidOperationException("Projectile recipe requires a projectile terrain mask");
@@ -406,7 +411,8 @@ public static partial class Game
         if (own.GetValueOrDefault(Stat.ProjectilesBarrage) == 0 || ResolveProjectileDefinition(effect) is not { } definition)
             return 0;
         var stats = MergeSkillStats(CharacterPlayerStats(player), own);
-        var profile = definition.Parameters.Resolve(stats.GetValueOrDefault, 1, ArrowsFor(player, effect));
+        var profile = definition.Parameters.Resolve(stats.GetValueOrDefault, 1,
+            FiresArrows(effect, stats.GetValueOrDefault(Stat.MainHandWeaponType), stats.GetValueOrDefault(Stat.SkillCanFireArrows)));
         return profile.CountConsumer == ProjectileCountConsumer.Primary ? profile.Count : 0;
     }
 
@@ -640,7 +646,8 @@ public static partial class Game
             speed *= ProjectileSpeed.FrostboltFinalMultiplier(frostboltSpeedFinal);
         if (!double.IsFinite(speed) || speed <= 0)
             throw new InvalidOperationException("Projectile release requires a finite positive speed.");
-        var profile = definition.Parameters.Resolve(Get, speed, ArrowsFor(player, gem.Effect));
+        bool firesArrows = FiresArrows(gem.Effect, Get(Stat.MainHandWeaponType), Get(Stat.SkillCanFireArrows));
+        var profile = definition.Parameters.Resolve(Get, speed, firesArrows);
         var concoction = IsConcoction(effect) && totem is null && from is null && !fromMirage
             ? SpendConcoctionFlasks(session, effect!, profile.Count, Get)
             : default;
@@ -736,7 +743,7 @@ public static partial class Game
         int damagePerPreviousHit = SkillsFor(player).EffectId(gem.Effect) is "SpectralThrow" or "SpectralThrowAltX" or "SpectralThrowAltY"
             ? Get(Stat.SpectralThrowDamageForEachEnemyHitWithSpectralWeaponPlusPct) : 0;
         var distanceDamage = projectileDamage
-            ? ProjectileDistanceDamage.Capture(Get, ArrowsFor(player, gem.Effect)
+            ? ProjectileDistanceDamage.Capture(Get, firesArrows
                 && hitInputs is { WieldingBow: true, Attack: true, Secondary: false })
             : default;
         bool trackTrajectoryDamage = damagePerChain != 0 || damagePerPierce != 0 || damagePerRemainingChain != 0
@@ -750,7 +757,7 @@ public static partial class Game
         var criticalImpale = spell && (Player(Stat.SpellImpaleOnCritPctChance) != 0 || Own(Stat.SpellImpaleOnCritPctChance) != 0)
             ? WeaponImpaleSettings(playerStats, Stats, attack: false, own, attackSource, critical: true)
             : impale.Base;
-        int arrowDistanceCrit = projectileAttack && ArrowsFor(player, gem.Effect)
+        int arrowDistanceCrit = projectileAttack && firesArrows
             ? Get(Stat.ArrowCriticalStrikeChancePlusPctMaxAsDistanceTravelledIncreases) : 0;
         ArrowDistanceCritical? distanceCritical = null;
         int chance = arrowDistanceCrit <= 0
@@ -766,7 +773,7 @@ public static partial class Game
         {
             DistanceCritical = distanceCritical,
             WeaponAttack = weaponAttack,
-            CloseArrowHitMorePct = projectileAttack && ArrowsFor(player, gem.Effect)
+            CloseArrowHitMorePct = projectileAttack && firesArrows
                 && hitInputs is { WieldingBow: true, Secondary: false }
                 ? Get(Stat.UniqueChinSolCloseRangeBowDamagePlusPctFinal) : 0,
             FinalSpellRepeat = spell && repeat > 0 && repeatsLeft == 0,
@@ -974,7 +981,7 @@ public static partial class Game
             ? Player(Stat.SteelAmmoConsumedPerUseWithAttacksThatFireProjectiles) : 0;
         int spent = SpendProjectileSteelShards(player, session, steelCost, extraSteelCost,
             Player(Stat.SkillsFireXAdditionalProjectilesFor4SecondsAfterConsuming8SteelAmmo));
-        int singleArrowArea = ArrowsFor(player, gem.Effect) && profile.Count == 1
+        int singleArrowArea = firesArrows && profile.Count == 1
             && profile.CountConsumer == ProjectileCountConsumer.Primary && SkillsFor(player).EffectId(gem.Effect) != "GalvanicArrowAltX"
             ? Get(Stat.AreaOfEffectPlusPctFinalForBowAttacksFiringSingleProjectile) : 0;
         var context = new ProjectileReleaseContext(player, session, skillId, gem, variation, Get, Player, Own)

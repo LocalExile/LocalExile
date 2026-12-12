@@ -10,7 +10,8 @@ public static partial class Game
         if (ResolveProjectileDefinition(effect) is not { } definition) return;
         var stats = MergeSkillStats(CharacterPlayerStats(player), SupportedSkill(player, skill).Stats);
         int Get(uint key) => stats.GetValueOrDefault(key);
-        int count = (int)Math.Clamp((long)definition.Parameters.Resolve(Get, 1, ArrowsFor(player, effect)).Count
+        int count = (int)Math.Clamp((long)definition.Parameters.Resolve(Get, 1,
+            FiresArrows(effect, Get(Stat.MainHandWeaponType), Get(Stat.SkillCanFireArrows))).Count
             + Get(Stat.BarrageNumOfAdditionalProjectiles), 1, 256);
         int extra = Math.Clamp(Get(Stat.BarrageFinalVolleyFiresXAdditionalProjectilesSimultaneously), 0, 255);
         bool spread = Get(Stat.NoBarrageProjectileSpread) == 0;

@@ -1377,7 +1377,13 @@ public static partial class Game
         };
         // The profile already contains the native skill's quantity; the minion's own modifiers add to it once,
         // including ProjectileNumberOfTargetsToPierce / ProjectileBaseNumberOfTargetsToPierce inside Resolve.
-        profile = GatewayProjectileModifiers.Resolve(profile, name => mods[name], attack: !a.Attack.Spell,
+        int Modifier(uint key) => key switch
+        {
+            Stat.MainHandWeaponType when g.Weapon is { Bow: true } => WeaponTypeStats.Bow,
+            Stat.SkillCanFireArrows => GolemStat(a.Stats, key),
+            _ => mods[key],
+        };
+        profile = GatewayProjectileModifiers.Resolve(profile, Modifier, attack: !a.Attack.Spell,
             arrows: g.Weapon is { Bow: true },
             skillPierce: Math.Max(GolemStat(a.Stats, Stat.ProjectileNumberOfTargetsToPierce),
                 GolemStat(a.Stats, Stat.ProjectileBaseNumberOfTargetsToPierce)));

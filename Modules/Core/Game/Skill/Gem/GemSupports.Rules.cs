@@ -1163,10 +1163,11 @@ public static partial class Game
     public static double SupportedOffHandAttackSeconds(Player player, ushort skillId, SkillCatalog.Unarmed offHand) =>
         SupportedAttackSecondsFor(player, skillId, offHand);
 
-    static int BarrageTimingProjectileCount(Player player, int effect, Func<uint, int> get)
+    static int BarrageTimingProjectileCount(int effect, Func<uint, int> get)
     {
         if (ResolveProjectilePanelParameters(effect) is not { } parameters) return 0;
-        var projectiles = parameters.Resolve(get, 1, ArrowsFor(player, effect));
+        var projectiles = parameters.Resolve(get, 1,
+            FiresArrows(effect, get(Stat.MainHandWeaponType), get(Stat.SkillCanFireArrows)));
         return get(Stat.ProjectilesRain) != 0 && projectiles.EndEmission is { } rain ? rain.Child.Count : projectiles.Count;
     }
 
@@ -1262,7 +1263,7 @@ public static partial class Game
         int barrageTime = Get(Stat.SupportBarrageAttackTimePlusPctPerProjectileFired);
         if (barrageTime > 0)
             // The native final-speed consumer divides by 1 + the per-projectile time penalty before rounding.
-            more /= 1 + (double)barrageTime * BarrageTimingProjectileCount(player, gem.Effect, Get) / 100;
+            more /= 1 + (double)barrageTime * BarrageTimingProjectileCount(gem.Effect, Get) / 100;
         // Rage Support: "19% increased Attack Speed with at least 10 Rage" (the rage stat set carries current_rage).
         if (Get(Stat.CurrentRage) >= 10 && Get(Stat.AttackSpeedPlusPctWithAtLeast10Rage) is int rageSpeed and > 0
             && Stat.MainHandAttackSpeedPlusPct is var rageBucket)
