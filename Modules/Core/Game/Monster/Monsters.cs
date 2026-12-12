@@ -4017,8 +4017,9 @@ public static partial class Game
         MonsterChargesOnHitDealtLocked(player, id, m, spellHit, blocked, now, player.IncomingHitRandom);
         MonsterHitRulesLocked(player, id, m, spellHit, monsterCritical, blocked, attackHit && !a.Ranged && !projectile, now);
         if (!blocked && a.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Frenzy, now);
-        if (!blocked) LeechFromMonsterHit(m, now, damage, attackHit ? physicalDamage : 0,
-            physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage));
+        if (!blocked && StatOf(Stat.CannotHaveLifeLeechedFrom) == 0)
+            LeechFromMonsterHit(m, now, damage, attackHit ? physicalDamage : 0,
+                physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage));
         foreach (var received in GameEvents.HitReceived.For(player)) received(player, m, a, blocked);
         RecordIncomingHitLocked(player, stats, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)),
