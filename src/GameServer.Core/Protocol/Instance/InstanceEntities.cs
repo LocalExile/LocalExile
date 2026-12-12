@@ -1053,6 +1053,9 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
     /// resolved by 0x1424fe990): a gate's "teleportN-&lt;key&gt;", e.g. BrutusAreaName "The Warden's Quarters".</summary>
     public uint? Label { get; init; }
 
+    /// <summary>For explicitly created exits whose object type ends in Transitionable.</summary>
+    public byte? TransitionState { get; init; }
+
     /// <summary>Optional trailing StateMachine component (reader 0x141e42430; 00 00 for zero shared states and timers).</summary>
     public StateMachineData? StateMachine { get; init; }
 
@@ -1118,6 +1121,7 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                 case "InteractionAction": w.U8(0); break;
             }
         }
+        if (TransitionState is byte state) w.U8((byte)(state & 0x7f));
         StateMachine?.Write(w);
         w.U8(0);            // tasks
         return w.ToArray();

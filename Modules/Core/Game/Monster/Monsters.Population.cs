@@ -438,6 +438,9 @@ public static partial class Game
             (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0));
         // Twinned doubles the area's own bosses, not the shrines' Atlas guards.
         spawns = WithTwinBosses(spawns, mapMods).ToList();
+        if (AreaTransitionCatalog.IsVaalSideArea(layout.Hash) && mapMods != null)
+            global::VaalSideAreas.Populate(spawns, mapMods, area.Bosses, MapRunOf(player)?.Area.Level ?? 1,
+                player.Seed, layout);
         if (isMapArea)
         {
             spawns = MapScarabBosses.ReplacePacks(spawns, mapMods, player.Seed,

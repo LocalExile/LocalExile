@@ -8,10 +8,12 @@ public static partial class VaalSideAreas
     // The layout is cached across runs. Only the parent instance owns an entrance's roll.
     sealed record Roll(ItemRarity Rarity, bool Corrupted, ItemMod[] Mods)
     {
+        public uint NameWord { get; init; }
+
         public byte[] Properties()
         {
             var w = new BlobWriter();
-            MagicProperties.Write(w, (byte)Rarity, true, Mods);
+            MagicProperties.Write(w, (byte)Rarity, true, Mods, nameWords: NameWord == 0 ? null : [NameWord]);
             return w.U8((byte)(Corrupted ? 1 : 0)).ToArray();
         }
     }
@@ -42,7 +44,8 @@ public static partial class VaalSideAreas
     {
         int level = Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } run
             ? run.Area.Level : ServerLevels.PlayedLevel(player.Layout.Id, player.Seed), 1, 100);
-        return MapDevices.IsMapArea(player.Layout.Hash) ? level : Math.Min(68, level + 1);
+        return MapDevices.IsMapArea(player.Layout.Hash) || AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash)
+            ? level : Math.Min(68, level + 1);
     }
 
     static Roll GateRoll(Player p, AreaTransitionObject gate, int level)
@@ -50,7 +53,16 @@ public static partial class VaalSideAreas
         var raw = p.Instance.ContentState.GetOrAdd(RollKey(gate), _ =>
         {
             var rng = new Random(HashCode.Combine(p.Seed, gate.GridX, gate.GridY, 0x5641414c));
-            return JsonSerializer.Serialize(Initial(ItemsFor(p).Mods, MapModsOf(p), level, rng));
+            var catalog = ItemsFor(p).Mods;
+            var parent = MapModsOf(p);
+            if (IsChain(gate))
+            {
+                // A continuation inherits the upgrade but rerolls its own random affixes.
+                ItemMod[] keep = parent?.Get(Stat.MapVaalVesselGivesMortalFragment) > 0
+                    && catalog.ById("UpgradedVaalSideArea") is { } upgrade ? [upgrade.Roll(ModSection.Implicit, rng)] : [];
+                if (Unique(catalog, keep, Nightmare, level, rng) is { } next) return JsonSerializer.Serialize(next);
+            }
+            return JsonSerializer.Serialize(Initial(catalog, parent, level, rng));
         });
         return JsonSerializer.Deserialize<Roll>(raw)!;
     }
@@ -178,8 +190,13 @@ public static partial class VaalSideAreas
             case CurrencyEffects.VaalOrb:
                 return old with { Corrupted = true };
             case CurrencyEffects.OrbOfChance when old.Rarity == ItemRarity.Normal:
-                // Estimated rare weight. Unique layouts need their own boss and vessel rules.
-                return More(rng.Next(5) == 0 ? ItemRarity.Rare : ItemRarity.Magic, true);
+                // Use the server's ordinary unique chance and magic/rare split. The client omits area weights.
+                if (rng.NextDouble() < OrbOfChanceUnique.ActiveBaseUniqueChance)
+                    return Unique(catalog, keep, rng.Next(3) switch
+                    {
+                        0 => "Grand Dreams", 1 => Nightmare, _ => "Bane of Chaos",
+                    }, level, rng);
+                return More(rng.Next(100) < 30 ? ItemRarity.Rare : ItemRarity.Magic, true);
             default:
                 return null;
         }

@@ -41,7 +41,9 @@ public static partial class MapTorment
                 if (TormentCatalog.ByVariety(variety) is { } spirit)
                     area.Spirits!.Add(new() { Index = area.Spirits.Count, Row = spirit.Row, X = cells[cell].X, Y = cells[cell].Y });
         int chance = AreaStat(player, Stat.MapRareMonstersPossessedWithTouchedMinionsChancePct);
-        int seance = chance > 0 && random.Next(100) < chance ? AreaStat(player, Stat.MapRareMonstersPossessedWithTouchedMinionsNum) : 0;
+        // Side-area possession explicitly names the boss and a fixed number of rares, without a chance stat.
+        bool sideArea = AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash) && AreaStat(player, Stat.MapBossIsPossessed) > 0;
+        int seance = sideArea || chance > 0 && random.Next(100) < chance ? AreaStat(player, Stat.MapRareMonstersPossessedWithTouchedMinionsNum) : 0;
         if (seance > 0) player.Instance.ContentState[SeanceKey] = seance.ToString();
     }
 
@@ -85,7 +87,8 @@ public static partial class MapTorment
             }
             else
             {
-                bool mapBoss = m.Variety is { } v && bosses.Contains(v.Row);
+                bool mapBoss = m.Variety is { } v && (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash)
+                    && MapModsOf(player) is { } mods ? VaalSideAreas.IsBoss(player.Layout.Id, v, mods) : bosses.Contains(v.Row));
                 if (mapBoss && boss) spirits++;
                 if (exileChance > 0 && IsMapRogueExile.For(player).Any(isExile => isExile(m))
                     && RandomRolls.Chance(exileChance, 100, random)) spirits++;

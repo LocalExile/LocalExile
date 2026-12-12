@@ -730,7 +730,7 @@ public static partial class Game
                     mapEffects = mapEffects.Combine(mapStats);
                 if (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash))
                     mapEffects = global::VaalSideAreas.MonsterEffects(mapEffects, mapMods, rarity == MonsterRarity.Unique
-                        && Packs.For(player.Layout.Id)?.Bosses.Contains(variety.Row) == true);
+                        && global::VaalSideAreas.IsBoss(player.Layout.Id, variety, mapMods));
                 // "Monsters are Immune to a random Status Ailment or Stun" (Maelstrom of Chaos): one each, picked at its spawn.
                 if (mapMods.Get(Stat.MapMonstersImmuneToARandomStatusAilmentOrStun) > 0)
                     mapEffects = mapEffects.Combine(RandomImmunityEffects[Random.Shared.Next(RandomImmunityEffects.Length)]);

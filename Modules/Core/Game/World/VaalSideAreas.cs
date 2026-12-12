@@ -173,6 +173,7 @@ public static partial class VaalSideAreas
                     state.Shown = true;
             }
             player.SetBlocker(state.Id, state.X, state.Y, 1);
+            if (opened) await EndPortal(player, state);
         }
         finally { state.Gate.Release(); }
     }
@@ -199,21 +200,20 @@ public static partial class VaalSideAreas
             SourceType = exit?.Type,
             StateMachine = sm,
         };
+        await ShowGate(player, gate);
+    }
+
+    static async Task ShowGate(Player player, AreaTransitionObject gate)
+    {
         uint id = player.TakeObjectId();
         player.AddAreaTransition(id, gate);
         // The entry's own transitions are recorded as shown when they are created (Player.SendPlayer): a gate that is
         // not would be created a second time by the next UpdateShownTransitions.
         lock (player.Connection.ShownTransitions) player.Connection.ShownTransitions.Add(id);
-        var previousView = Program.ViewOf.Value;
-        Program.ViewOf.Value = player;
-        try
-        {
-            await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
-                    InstanceEntities.ObjectTypeHash(gate.Type), gate.Blob()),
-                $"0x02bb Vaal side area return 0x{id:x} at ({at.X}, {at.Y}) → {AreaTransitionCatalog.IdOf(origin.Area)}",
-                wake: true, awaitBirth: false);
-        }
-        finally { Program.ViewOf.Value = previousView; }
+        await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
+                InstanceEntities.ObjectTypeHash(gate.Type), TransitionBlob(player, gate)),
+            $"0x02bb Vaal side area portal 0x{id:x} at ({gate.GridX}, {gate.GridY}) → {AreaTransitionCatalog.IdOf(gate.DestinationHash16)}",
+            wake: true, awaitBirth: false));
     }
 
     static async Task<bool> TryUseVessel(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -262,6 +262,8 @@ public static partial class VaalSideAreas
             await DropVesselLoot(player, state, def);
             if (def.Components.Contains("Animated"))
                 await ChestAnimations.PlayOpen(player, openedId, 0);
+            foreach (var member in instance.PlayersExcept(player.Id).Prepend(player))
+                if (member.Instance == instance) await EndPortal(member, state);
         }
         finally
         {
@@ -379,6 +381,8 @@ public static partial class VaalSideAreas
         effects = effects.Plus(Stat.UpgradedVaalSideAreaMonsterDamagePlusPctFinal,
             mods.Get(Stat.MapUpgradedVaalSideAreaMonsterDamagePlusPctFinal));
         if (!boss) return effects;
+        // A side area has no Atlas map tier. Apply its own Overlord's or unique boss stats here.
+        effects = effects.Combine(MapBossEffects(mods));
         return effects.Plus(Stat.VaalSideAreaBossMaximumLifePlusPctFinal, mods.Get(Stat.MapVaalSideAreaBossMaximumLifePlusPctFinal))
             .Plus(Stat.VaalSideAreaBossDamagePlusPctFinal, mods.Get(Stat.MapVaalSideAreaBossDamagePlusPctFinal));
     }
@@ -394,8 +398,8 @@ public static partial class VaalSideAreas
         var gate = player.Layout.AreaTransitions.FirstOrDefault(t => t.Id == use.TargetId).Transition;
         if (gate is null || gate.Kind is not (2 or 3)) return false;
         bool inSideArea = AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash);
-        // The entrance leads to a side area and stands in an area that is not one; the way back stands in a side area.
-        if (gate.Kind == 2 ? !AreaTransitionCatalog.IsVaalSideArea(gate.DestinationHash16) || inSideArea : !inSideArea) return false;
+        // Only an Endless Nightmare end portal can lead directly between two side areas.
+        if (gate.Kind == 2 ? !Entrance(gate) || inSideArea != IsChain(gate) : !inSideArea) return false;
         MapDevice.Origin? origin = gate.Kind == 3 ? MapRunOf(player)?.ReturnTo : null;
         // A way back whose origin is absent is the generic exit's to take.
         if (gate.Kind == 3 && origin is null) return false;
@@ -450,6 +454,12 @@ public static partial class VaalSideAreas
                 {
                     if (await AreaInstances.Gone(player, gate.DestinationHash16, sharedInstance))
                     {
+                        // Expiry must not refresh a chanced area's boss and vessel, or reopen it for currency.
+                        if (MapRunOf(player) != null)
+                        {
+                            await PlayerOf(player).Tell("This Vaal side area has expired.");
+                            return true;
+                        }
                         entranceState.Instances.TryRemove(new KeyValuePair<(int X, int Y), ulong>(entranceKey, sharedInstance));
                         parentInstance.ContentState.TryRemove(new KeyValuePair<string, string>(EntranceSaveKey(gate.GridX, gate.GridY), sharedInstance.ToString()));
                         sharedInstance = 0;
@@ -493,7 +503,8 @@ public static partial class VaalSideAreas
                 { Level = level };
                 var mods = Compose(ItemsFor(player).Mods, MapModsOf(player), GateRoll(player, gate, level));
                 var run = new MapDevice.Run(MapOwnerOf(player) ?? CharacterName(player), area, mods,
-                    ReturnTo: new(player.Layout.Hash, player.InstanceNumber, gate.GridX, gate.GridY)) { Atlas = false };
+                    ReturnTo: IsChain(gate) ? MapRunOf(player)?.ReturnTo
+                        : new(player.Layout.Hash, player.InstanceNumber, gate.GridX, gate.GridY)) { Atlas = false };
                 var transfer = new PendingTransfer(area.Hash16, 0, New: true, AtSpawn: true)
                 {
                     Map = run,

@@ -43,6 +43,7 @@ public static class MapStatMonsters
     [
         "map_contains_additional_reviving_packs", "map_contains_frogs", "map_contains_x_additional_sulphite_golem_packs",
         "map_contains_X_additional_untainted_packs", "map_supporter_all_influence_packs",
+        "map_contains_additional_packs_of_vaal_monsters",
     ];
 
     public static void LoadGameData()
