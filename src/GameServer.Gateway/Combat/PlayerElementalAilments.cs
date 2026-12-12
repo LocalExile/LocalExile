@@ -59,6 +59,9 @@ public sealed class PlayerElementalAilments
         }
         if (retimed) Changed?.Invoke();
     }
+    // Holds that stop every action as a freeze does without being a freeze (no immunity, no icon, no "been Frozen"),
+    // by holder, until when. The action-speed floor still lifts them.
+    readonly Dictionary<uint, double> actionStops = [];
     double actionFloor, actionCeiling = double.PositiveInfinity, freezeEffect = 1;
     bool chillReversed, unaffectedByChill, unaffectedByFreeze, unaffectedByShock, unaffectedByIgnite;
     readonly bool[] immune = new bool[4];
@@ -149,6 +152,8 @@ public sealed class PlayerElementalAilments
             carry = 0;
             latestIgniteStart = double.NegativeInfinity;
             latestShockStart = double.NegativeInfinity;
+            had |= actionStops.Count > 0;
+            actionStops.Clear();
         }
         if (had) Changed?.Invoke();
     }
@@ -230,6 +235,34 @@ public sealed class PlayerElementalAilments
         lock (effects) return unaffectedByFreeze ? now : FreezeStatusUntil(now);
     }
 
+    /// <summary>When the hold on every action ends: the freeze's, or a <see cref="HoldActionStop"/>'s if later;
+    /// <paramref name="now"/> without one.</summary>
+    public double ActionHeldUntil(double now)
+    {
+        lock (effects) return Math.Max(FreezeUntil(now), ActionStopUntilLocked(now));
+    }
+
+    double ActionStopUntilLocked(double now)
+    {
+        double until = now;
+        foreach (double end in actionStops.Values) until = Math.Max(until, end);
+        return until;
+    }
+
+    /// <summary>Stops every action until <paramref name="until"/> for <paramref name="holder"/>, as a freeze would
+    /// (action speed reduced by 100%), without being a freeze. An <paramref name="until"/> at or before
+    /// <paramref name="now"/> releases the holder.</summary>
+    public void HoldActionStop(uint holder, double until, double now)
+    {
+        lock (effects)
+        {
+            if (until <= now) { if (!actionStops.Remove(holder)) return; }
+            else if (actionStops.TryGetValue(holder, out double old) && old == until) return;
+            else actionStops[holder] = until;
+        }
+        Changed?.Invoke();
+    }
+
     // Unaffected suppresses its action hold, but the retained freeze still produces "been Frozen" history.
     public double FreezeStatusUntil(double now)
     {
@@ -255,7 +288,9 @@ public sealed class PlayerElementalAilments
 
     public double TotalActionFactor(double now, double statReduction, int groundChill)
     {
-        double freeze = unaffectedByFreeze ? 0 : Magnitude(Kind.Freeze, now) * freezeEffect,
+        double stop;
+        lock (effects) stop = ActionStopUntilLocked(now) > now ? 100 : 0;
+        double freeze = Math.Max(stop, unaffectedByFreeze ? 0 : Magnitude(Kind.Freeze, now) * freezeEffect),
             chill = unaffectedByChill || immune[(int)Kind.Chill] || IsProtected(Kind.Chill, now)
                 ? 0 : Math.Max(Math.Clamp(groundChill, 0, 30), Magnitude(Kind.Chill, now));
         double change = (chillReversed && freeze <= 0 ? chill : -Math.Max(freeze, chillReversed ? 0 : chill)) - statReduction;

@@ -416,6 +416,7 @@ public static partial class Game
             player.Phasing = UtilityFlasks.Phasing(UtilityStats(player, Get));
             SyncFlaskSelfShockLocked(player, AreaTime(player), Get);
             player.ElementalAilments.Reconcile(PlayerElementalDefencesAt(player, AreaTime(player), Get));
+            SyncFlaskPetrificationLocked(player, AreaTime(player));
             player.ApplyMovementSpeedAt(AreaTime(player));
             EffectRules.Configure(player, Get, RuleSources(player), SkillHasChanceStatFor(player));
         }
@@ -552,6 +553,7 @@ public static partial class Game
     static void QueueUtilityFlaskEnd(Player player, FlaskAutomationState state, UtilityFlasks.Active effect, string why)
     {
         UtilityFlasks.EndBuffs(effect, player);
+        EndFlaskPetrification(effect, player);
         Note($"player buff: {effect.Name} (flask {effect.Slot}) effect ends ({why})");
     }
 
@@ -587,7 +589,11 @@ public static partial class Game
                         bool live = player.PlayerLife > 0 && effect.Ends > now
                             && player.UtilityFlaskEffects.IsLatest(effect.ItemId, effect.Activation)
                             && ReferenceEquals(player.UtilityFlaskEffects.Of(effect.ItemId), effect);
-                        if (live) UtilityFlasks.ShowBuffs(effect with { Started = now }, player, FlaskEffectVisual(player, effect.Slot));
+                        if (live)
+                        {
+                            UtilityFlasks.ShowBuffs(effect with { Started = now }, player, FlaskEffectVisual(player, effect.Slot));
+                            ShowFlaskPetrification(effect with { Started = now }, player);
+                        }
                         packet = [prefix];
                     }
                     state.Packets.RemoveAt(0); sent = true; return packet;

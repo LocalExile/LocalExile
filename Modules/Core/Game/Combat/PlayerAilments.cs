@@ -182,7 +182,7 @@ public static partial class Game
     // stops the client's too); any change of action speed re-times the walk.
     public static void PlayerAilmentsChangedLocked(Player player, double previousAction, double now)
     {
-        double frozenUntil = player.ElementalAilments.FreezeUntil(now);
+        double frozenUntil = player.ElementalAilments.ActionHeldUntil(now);
         if (player.ElementalAilments.ActionFactor(now) == 0 && (previousAction != 0 || frozenUntil > player.FreezeHeldUntil))
         {
             player.FreezeGeneration++;
