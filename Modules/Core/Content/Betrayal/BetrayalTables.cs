@@ -97,7 +97,11 @@ public static class BetrayalTables
                 && (MonsterModCatalog.Modelled.Contains((uint)primary + 1) || (uint)primary + 1 is
                     Stat.CannotBeKnockedBack or Stat.BaseAvoidChillPct or Stat.GlobalMaimOnHit
                     or Stat.AddEnduranceChargeOnSkillHitPct or Stat.AdditionalBlockPct
-                    or Stat.LifeLeechFromPhysicalAttackDamagePermyriad or Stat.SpellsChanceToHinderOnHitPct)))];
+                    or Stat.LifeLeechFromPhysicalAttackDamagePermyriad or Stat.SpellsChanceToHinderOnHitPct
+                    or Stat.UniqueGainOnslaughtWhenHitDurationMs or Stat.BaseChanceToStunPct
+                    or Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange or Stat.KeystonePointBlank
+                    or Stat.ActiveSkillAttackDamagePlusPctFinal or Stat.ActiveSkillElementalDamagePlusPctFinal
+                    or Stat.ChanceToFortifyOnMeleeHitPlusPct or Stat.GainArcaneSurgeOnSpellHitByYouOrYourTotems)))];
         lifeScaling = ClientTables.TableOrEmpty("BetrayalTargetLifeScalingPerLevel")
             .Where(row => row.IntOrNull("Level") is > 0)
             .ToDictionary(row => row.Int("Level"), row => row.Int("MoreLife"));

@@ -352,7 +352,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and changes to division ranks and rivalries. All four safehouses have leader
   fights, member rewards and Ruthless variants. Jun opens raids from a hideout or a completed map mission.
   Research supports Cadiro deals. Rank-specific benches offer socket, card and talisman crafts.
-  Trapped caches can cast chest spells or summon guards. Members use 41 of 49 equipment upgrades.
+  Trapped caches can cast chest spells or summon guards. Members use all 49 equipment upgrades.
   The live Mastermind fight progressed through four runes to execution and a single payout.
 
 - Sacred Grove (Harvest): the map rolls it from the composed area stats (Atlas, scarabs, sextants, Idols), on `.dgr`

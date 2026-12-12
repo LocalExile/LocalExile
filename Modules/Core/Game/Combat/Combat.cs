@@ -4178,6 +4178,8 @@ public static partial class Game
         int chaosDamage, uint lifeBefore, uint shieldBefore, bool critical, bool directPlayerHit, bool reflected,
         double now, DamagePacket? breakdown = null, DamageType? singleType = null)
     {
+        if (damage > 0 && !reflected && m.Hostile && m.Mods.Effects[Stat.UniqueGainOnslaughtWhenHitDurationMs] is int ms and > 0)
+            GrantEnemyBuff(player.Area, targetId, m, EnemyOnslaughtRow, ms / 1000d);
         if (!GameEvents.MonsterHitDealt.Any) return;
         int lifeLost = (int)Math.Min(int.MaxValue, Math.Max(0L, (long)lifeBefore - m.Life));
         int shieldLost = shieldBefore > 0

@@ -390,6 +390,8 @@ quantities and reward weights are estimates. The reward descriptions identify tr
 the trap distribution. A cache triggers one division guard wave or one ordinary chest spell (Ice Nova,
 explosion, freeze or ignite). The statue uses the skill's four-second lifetime and three-second petrification
 with the player statue's estimated three half-second pulses. Ruthless uses the second reward column.
+In a live Fortification raid (seed 403595024) Vagan's statue petrified the player for three seconds.
+His stash froze the player and dropped three Enshrouded uniques. Leo's and Guff's stashes cast Ice Nova.
 
 A cleared safehouse awards a Syndicate Medallion. MapDeviceRecipes row 65 opens the Mastermind's Lair with one.
 QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution. Only execution rolls
