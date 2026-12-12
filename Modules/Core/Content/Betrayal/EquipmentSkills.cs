@@ -83,6 +83,20 @@ public sealed partial class BetrayalEncounter
         [Stat.IsPetrified] = 1, [Stat.ActionSpeedMinusPct] = 100,
     };
 
+    static Task Devour(Player player, uint id, SpawnedMonster body, int amount)
+    {
+        // Only the wearer heals. Never revive it or heal through the kneel gate if a hit won the race.
+        uint life;
+        using (ProjectileMutation(player))
+        {
+            if (body.Dead || body.Life == 0 || body.ScriptHeld || body.LifePhases?.Active == true
+                || amount <= 0 || body.Life >= body.MaxLife) return Task.CompletedTask;
+            life = body.Life = (uint)Math.Min(body.MaxLife, body.Life + (long)amount);
+        }
+        return SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, life), "Betrayal devour",
+            still: () => !body.Dead && body.Life == life);
+    }
+
     static async Task<GearCast> CastGear(Player player, BetrayalRun run, SpawnedMonster body, GearCast cast, double now)
     {
         var catalog = SkillsFor(player);
@@ -206,11 +220,7 @@ public sealed partial class BetrayalEncounter
                         using (ProjectileMutation(c)) AddHitGraspingVinesLocked(c, 3, now);
             }
             else if (skill == "BetrayalModUpgradeDevour")
-            {
-                using (ProjectileMutation(player))
-                    body.Life = (uint)Math.Min(body.MaxLife, body.Life + (long)Math.Max(0, Value(Stat.CorpseConsumptionLifeToGain)));
-                await SendWorldRecord(player, run.Member, InstanceProtocol.LifeUpdate(run.Member, body.Life), "Betrayal devour");
-            }
+                await Devour(player, run.Member, body, Value(Stat.CorpseConsumptionLifeToGain));
             else if (skill == "MonsterDetonateDeadBetrayalUpgrade")
             {
                 var hit = BossKits.AttackFor(player, body.Variety!, body.Level, effect, 0);
