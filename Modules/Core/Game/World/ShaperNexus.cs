@@ -1,5 +1,5 @@
+using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
-using GameServer.Core.World;
 using GameServer.Data.Terrain.Generation;
 using static Game;
 
@@ -10,11 +10,13 @@ using static Game;
 /// the server's packs leave that point unused (MonsterPacks.BossPoint), so the bosses are placed here.
 /// A boss arena's way back to the hub (teleport5-8) stands once its boss is dead, the hub's portal to the Shaper
 /// (teleport9, ShaperBossPortal) once all four are, and each death plays the Shaper's warning (NPCTextAudio 1177-1180,
-/// in kill order). Merveil and the Pope come back in their second form (Merveil, the Returned; The Hallowed Husk).
+/// in kill order). Merveil comes back as Merveil, the Returned.
 /// </summary>
 internal static class ShaperNexus
 {
     internal const string Area = "MapWorldsShapersRealm";
+    internal const string AtlasArea = "MapAtlasShapersRealm";
+    const string StateKey = "ShaperNexus.arenas";
     const string ShaperVariety = "Metadata/Monsters/AtlasBosses/TheShaperBoss";
     const ushort ShaperNpc = 181;
     const int FirstKillLine = 1177;        // ShaperMiniboss1Killed … ShaperMiniboss4Killed (1180)
@@ -61,11 +63,11 @@ internal static class ShaperNexus
         public (int X, int Y) Spot, Last;
         public int Exit;                    // the arena's way back to the hub (teleport5-8), 0 when not found
         public uint BossId;
-        public bool Spawned, Cleared;
+        public bool Cleared;
         public (int X, int Y)? ExitTo;      // where the arena's way back lands (the hub's telepad)
         public uint ReturnFx;               // live: a portal back opens where the boss died
         public (int X, int Y) ReturnAt;
-        public double FormAt, ReturnBusyUntil;
+        public double FormAt;
     }
 
     sealed class Plan
@@ -73,10 +75,18 @@ internal static class ShaperNexus
         public readonly SemaphoreSlim Gate = new(1, 1);
         public bool Built, Failed;
         public Arena[] Arenas = [];
-        public int Kills;
+        public bool Refresh;
+        public byte Level;
     }
 
     static readonly RuleTable<InstanceState, Plan> Plans = new();
+
+    // The instance keeps its monsters and shared effects across a rules reload. Keep their ids, the Sceptre
+    // replacement and any pending form change with them. Only encounter changes write a snapshot.
+    static readonly JsonSerializerOptions Snapshot = new() { IncludeFields = true };
+
+    static void Save(InstanceState instance, Plan plan) =>
+        instance.ContentState[StateKey] = JsonSerializer.Serialize(plan.Arenas, Snapshot);
 
     static Plan PlanOf(Player player)
     {
@@ -88,6 +98,13 @@ internal static class ShaperNexus
     /// <summary>The four boss arenas of the instance's layout, their bosses, spots and exits (no spawning).</summary>
     static void Build(Player player, Plan plan)
     {
+        if (player.Instance.ContentState.TryGetValue(StateKey, out var json)
+            && JsonSerializer.Deserialize<Arena[]>(json, Snapshot) is { Length: 4 } saved)
+        {
+            plan.Arenas = saved;
+            plan.Built = plan.Refresh = true;
+            return;
+        }
         if (player.Layout.Level is not { } level) return;     // not generated yet: planned on a later call
         plan.Built = true;
         var rooms = level.Records.SelectMany(r => r.Rooms)
@@ -129,149 +146,189 @@ internal static class ShaperNexus
             Console.WriteLine($"[gateway] [Shaper Nexus] arena {arena.Theme}: {held.Split('/')[^1]} held off, {arena.Variety.Split('/')[^1]} instead");
         }
         plan.Arenas = [.. arenas.OrderBy(a => a.Exit)];
-        plan.Failed = plan.Arenas.Length == 0;
-        if (plan.Arenas.Length != 4)
-            Console.WriteLine($"[gateway] [Shaper Nexus] {plan.Arenas.Length} boss arenas found ({rooms.Length} rooms)");
+        plan.Failed = plan.Arenas.Length != 4 || !plan.Arenas.Select(a => a.Exit).SequenceEqual([5, 6, 7, 8])
+            || plan.Arenas.Any(a => a.ExitTo is null);
+        if (!plan.Failed)
+        {
+            plan.Refresh = true;
+            Save(player.Instance, plan);
+        }
+        else
+            Console.WriteLine($"[gateway] [Shaper Nexus] incomplete layout, leaving exits open ({rooms.Length} rooms)");
     }
 
     /// <summary>Hides an arena's way back until its boss is dead, and the hub's portal to the Shaper until all four are.
     /// Null outside the realm, for other exits, or when the arenas could not be planned (nothing is locked then).</summary>
     internal static bool? GateShown(Player player, AreaTransitionObject transition)
     {
-        if (player.Layout.Id != Area || transition.TeleportNumber is not int n || n is < 5 or > CentralPortal) return null;
+        if (player.Layout.Id is not (Area or AtlasArea) || transition.TeleportNumber is not int n || n is < 5 or > CentralPortal) return null;
         var plan = PlanOf(player);
         if (plan.Failed || !plan.Built) return null;
         lock (plan)
         {
             if (n == CentralPortal) return plan.Arenas.All(a => a.Cleared);
-            return plan.Arenas.FirstOrDefault(a => a.Exit == n) is { } arena ? arena.Cleared : null;
+            return plan.Arenas[n - 5].Cleared;
         }
     }
 
     public static async Task Tick(Player player)
     {
         if (!CurrentGameWork || !player.Connection.PlayerSent || player.PlayerLife == 0 || player.Paused
-            || InGracePeriod(player)) return;
+            || player.Closed || player.LeavingArea || InGracePeriod(player)) return;
         var plan = PlanOf(player);
         if (!plan.Built || plan.Failed || !plan.Gate.Wait(0)) return;
         var instance = player.Instance;
-        bool Current() => ReferenceEquals(player.Instance, instance) && !player.Closed && !player.LeavingArea;
+        bool Current() => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);
         try
         {
-            byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(Area), 1, 100);
-            using (ProjectileMutation(player))
-                if (player.Area.Monsters.Values.FirstOrDefault(m => m.Variety?.Id == ShaperVariety) is { } shaper) level = shaper.Level;
-            bool placed = false;
+            var visit = Visits.GetOrCreateValue(player);
             foreach (var arena in plan.Arenas)
             {
                 if (!Current()) return;
-                if (arena.Cleared) { if (arena.ReturnFx != 0) ReturnTick(player, arena); continue; }
-                if (!arena.Spawned)
+                if (arena.Cleared)
                 {
-                    arena.Spawned = placed = true;
-                    arena.BossId = await Spawn(player, arena.Variety, level, arena.Spot, Current);
-                    if (arena.BossId == 0) await Clear(player, plan, arena, "could not be placed");
+                    if (arena.ReturnFx != 0) ReturnTick(player, arena, visit);
                     continue;
                 }
-                if (arena.Cleared) continue;
-                bool alive;
-                using (ProjectileMutation(player))
+                if (arena.BossId == 0)
                 {
-                    alive = player.Area.Monsters.TryGetValue(arena.BossId, out var m) && !m.Dead && m.Life > 0;
-                    if (alive) { var p = m!.Walk.Position(AreaTime(player)); arena.Last = ((int)p.X, (int)p.Y); }
+                    await Spawn(player, plan, arena, arena.Variety, arena.Spot, Current);
+                    continue;
                 }
-                if (alive) continue;
+                // AreaTick already owns this frame. Read the final walk position even on the death tick.
+                if (player.Area.Monsters.TryGetValue(arena.BossId, out var boss))
+                {
+                    arena.Last = boss.Walk.Position(AreaTime(player));
+                    if (!boss.Dead && boss.Life > 0) continue;
+                }
+                else if (player.Area.DormantMonsters.ContainsKey(arena.BossId)) continue;
                 if (NextForm.TryGetValue(arena.Variety, out var next))
                 {
-                    double t = AreaTime(player);
-                    if (arena.FormAt == 0) { arena.FormAt = t + FormDelay; continue; }
-                    if (t < arena.FormAt) continue;
-                    arena.FormAt = 0;
-                    arena.Variety = next;
-                    arena.BossId = await Spawn(player, next, level, arena.Last, Current);
-                    if (arena.BossId != 0)
+                    double now = AreaTime(player);
+                    if (arena.FormAt == 0)
                     {
-                        using (ProjectileMutation(player))
-                            if (player.Area.Monsters.TryGetValue(arena.BossId, out var formed))
-                                BossForms.BeginIntro(player, arena.BossId, formed, FormSeconds);
-                        continue;
+                        arena.FormAt = now + FormDelay;
+                        Save(instance, plan);
                     }
+                    else if (now >= arena.FormAt)
+                        await Spawn(player, plan, arena, next, arena.Last, Current);
+                    continue;
                 }
-                await Clear(player, plan, arena, "is dead");
+                await Clear(player, plan, arena, killed: true);
             }
-            // The exits closed while the arenas' bosses live (in case they were sent before the layout was planned).
-            if (placed)
+            if (plan.Refresh && Current())
+            {
+                foreach (var arena in plan.Arenas)
+                    if (arena.ReturnFx != 0 && !player.Area.Objects.Has(arena.ReturnFx)
+                        && !await OpenReturnPortal(player, arena, Current)) return;
                 foreach (var peer in CampaignBossHelpers.ActivePlayers(player))
-                    await UpdateShownTransitions(peer, "Shaper Nexus: bosses placed");
+                {
+                    if (!Current()) return;
+                    await UpdateShownTransitions(peer, "Shaper Nexus");
+                    Visits.GetOrCreateValue(peer).Synced = true;
+                }
+                if (Current()) plan.Refresh = false;
+            }
+            // A gate can open between a visitor's initial transition list and their first area frame.
+            if (!visit.Synced && Current())
+            {
+                await UpdateShownTransitions(player, "Shaper Nexus entry");
+                visit.Synced = true;
+            }
         }
         finally { plan.Gate.Release(); }
     }
 
-    static async Task<uint> Spawn(Player player, string varietyId, byte level, (int X, int Y) at, Func<bool> current)
+    static async Task Spawn(Player player, Plan plan, Arena arena, string varietyId, (int X, int Y) at, Func<bool> current)
     {
         if (Game.Monsters.Find(varietyId) is not { Supported: true } variety || variety.Id != varietyId)
         {
             Console.WriteLine($"[gateway] [Shaper Nexus] {varietyId} is not a supported monster");
-            return 0;
+            await Clear(player, plan, arena, killed: false);
+            return;
         }
-        var spot = player.Layout.Near(at);
-        uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique, spot.X, spot.Y, log: true,
-            placement: Game.MonsterPlacement.Established, ownedCurrent: current);
-        Console.WriteLine($"[gateway] [Shaper Nexus] {variety.Name} ({varietyId.Split('/')[^1]}) placed at ({spot.X}, {spot.Y}) level {level}: 0x{id:x}");
-        return id;
+        if (plan.Level == 0)
+        {
+            plan.Level = player.Area.Monsters.Values.FirstOrDefault(m => m.Variety?.Id == ShaperVariety)?.Level
+                ?? (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } run
+                    ? run.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        }
+        var spot = CampaignBossHelpers.WalkableNear(player, at);
+        // Commit at admission, before any awaited output. A departed runner must leave an unadmitted spawn
+        // pending for the next player, never count it as a kill.
+        await SpawnEncounterMonster(player, variety, plan.Level, MonsterRarity.Unique, spot.X, spot.Y,
+            MonsterModSet.None, current, id =>
+            {
+                bool second = arena.FormAt != 0;
+                arena.FormAt = 0;
+                arena.Variety = varietyId;
+                arena.BossId = id;
+                Save(player.Instance, plan);
+                if (second) BossForms.BeginIntro(player, id, player.Area.Monsters[id], FormSeconds);
+            });
     }
 
-    /// <summary>Walking into an arena's return portal fades the player back to the hub.</summary>
-    static void ReturnTick(Player player, Arena arena)
+    sealed class Visit
+    {
+        public readonly HashSet<uint> Outside = [];
+        public bool Busy, Synced;
+    }
+    static readonly Store<Player, Visit> Visits = new();
+
+    // AreaTick runs for each player. One player's fade must not transport or block another party member.
+    static void ReturnTick(Player player, Arena arena, Visit state)
     {
         if (arena.ExitTo is not { } to) return;
-        double now = AreaTime(player);
-        if (now < arena.ReturnBusyUntil) return;
-        foreach (var peer in CampaignBossHelpers.ActivePlayers(player))
+        var p = player.Walk.Position(AreaTime(player));
+        double dx = p.X - arena.ReturnAt.X, dy = p.Y - arena.ReturnAt.Y;
+        // The portal may open under a melee player. Require walking in, including after a cancelled fade.
+        if (dx * dx + dy * dy > 5 * 5) { state.Outside.Add(arena.ReturnFx); return; }
+        if (state.Busy || !state.Outside.Remove(arena.ReturnFx)) return;
+        state.Busy = true;
+        var instance = player.Instance;
+        int action = player.ActionCount, epoch = player.ProjectileEpoch;
+        bool Current() => CurrentGameWork && player.ProjectileActive(epoch) && PlayerActionCurrent(player, action)
+            && ReferenceEquals(player.Instance, instance) && !InGracePeriod(player);
+        _ = AreaFrames.Start(async () =>
         {
-            var p = peer.Walk.Position(now);
-            double dx = p.X - arena.ReturnAt.X, dy = p.Y - arena.ReturnAt.Y;
-            if (dx * dx + dy * dy > 5 * 5) continue;
-            arena.ReturnBusyUntil = now + 2;
-            var dest = peer.Layout.Near(to);
-            Console.WriteLine($"[gateway] [Shaper Nexus] {arena.Theme} return portal: back to the hub at {dest}");
-            _ = AreaFrames.Start(async () =>
+            try
             {
-                try { await FadeTeleportPlayer(peer, dest, "Shaper Nexus return portal"); }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
-            });
-        }
+                if (Current()) await FadeTeleportPlayer(player, player.Layout.Near(to), "Shaper Nexus return portal", Current);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
+            finally { state.Busy = false; }
+        });
     }
 
-    static async Task OpenReturnPortal(Player player, Arena arena)
+    // A single shared, awake create. Area.Objects replays it on entry, including after a rules reload.
+    static Task<bool> OpenReturnPortal(Player player, Arena arena, Func<bool> current)
     {
-        if (arena.ExitTo is null) return;
-        var at = player.Layout.Near(arena.Last);
-        uint fx = player.NextObjectId++;
-        var obj = new EffectObject(at.X, at.Y, ReturnPortalArt);
-        var create = InstanceEntities.CreateObject(fx, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob());
-        foreach (var peer in CampaignBossHelpers.ActivePlayers(player))
-        {
-            await Send(peer, [.. create], $"[Shaper Nexus] {arena.Theme} return portal 0x{fx:x}");
-            await Send(peer, InstanceProtocol.EnterWakeZone(fx), $"[Shaper Nexus] {arena.Theme} return portal wake");
-        }
-        arena.ReturnAt = at;
-        arena.ReturnFx = fx;
-        Console.WriteLine($"[gateway] [Shaper Nexus] {arena.Theme} return portal at {at} to {arena.ExitTo}");
+        var obj = new EffectObject(arena.ReturnAt.X, arena.ReturnAt.Y, ReturnPortalArt);
+        return SendWorldCreate(player, arena.ReturnFx,
+            () => InstanceEntities.CreateObject(arena.ReturnFx, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob()),
+            $"[Shaper Nexus] {arena.Theme} return portal 0x{arena.ReturnFx:x}", still: current, wake: true, awaitBirth: false);
     }
 
-    static async Task Clear(Player player, Plan plan, Arena arena, string why)
+    static async Task Clear(Player player, Plan plan, Arena arena, bool killed)
     {
-        int kill;
-        lock (plan) { arena.Cleared = true; kill = ++plan.Kills; }
-        Console.WriteLine($"[gateway] [Shaper Nexus] {arena.Theme} boss {why}: {kill}/{plan.Arenas.Length}, exit teleport{arena.Exit} opens"
-            + (kill == plan.Arenas.Length ? ", the portal to the Shaper opens" : ""));
-        int line = FirstKillLine + Math.Min(kill, 4) - 1;
+        if (!killed) arena.BossId = 0;
+        lock (plan) arena.Cleared = true;
+        if (killed && arena.ExitTo is not null)
+        {
+            arena.ReturnAt = CampaignBossHelpers.WalkableNear(player, arena.Last);
+            arena.ReturnFx = player.TakeObjectId();
+        }
+        plan.Refresh = true;
+        Save(player.Instance, plan);
+        if (!killed) return;
+        int kill = plan.Arenas.Count(a => a.Cleared && a.BossId != 0);
+        int line = FirstKillLine + kill - 1;
+        Console.WriteLine($"[gateway] [Shaper Nexus] {arena.Theme} boss is dead: {kill}/4, exit teleport{arena.Exit} opens");
         foreach (var peer in CampaignBossHelpers.ActivePlayers(player))
         {
-            await Send(peer, InstanceNpcs.TextAudio(0, ShaperNpc, (ushort)line), $"[Shaper Nexus] NPCTextAudio {line}");
-            await UpdateShownTransitions(peer, $"Shaper Nexus: {arena.Theme} boss {why}");
+            if (!CurrentGameWork) return;
+            try { await Send(peer, InstanceNpcs.TextAudio(0, ShaperNpc, (ushort)line), $"[Shaper Nexus] NPCTextAudio {line}"); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
         }
-        if (why == "is dead") await OpenReturnPortal(player, arena);
     }
 }
