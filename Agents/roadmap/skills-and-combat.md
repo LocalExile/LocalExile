@@ -28,7 +28,6 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   and .ao in `scripts/re/anim_contacts.py` instead of `SpectralThrowRelease`'s table.
   Done when: each hit lands as the drawn weapon reaches the monster, out and back, for every class and weapon.
 - Verify Ice Nova of Deep Freeze with repeat supports.
-- Verify Greater Spell Echo repeat area and Awakened Spell Echo final-repeat double damage on minion spells.
 - **Cyclone's area:** check the `/set_aoe` radius live.
 
 ### The player's real stats

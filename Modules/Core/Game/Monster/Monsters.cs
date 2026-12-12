@@ -1274,13 +1274,14 @@ public static partial class Game
         if (layout.Walkable is not { } walkable) { Abandon(); return; }
         player.MonstersPlaced = true;
         if (MapModsOf(player)?.Get(Stat.MapNukeEverything) > 0) { player.Instance.Monsters = []; Settled(); return; }
-        if (Packs.For(layout.Id) is not { } area || (area.Scattered.Count == 0 && area.Pool.Count == 0 && area.Bosses.Count == 0)) { Settled(); return; }
-        // Crux of Nothingness is the boss arena, not the maze: the area's `voodoo-king-maze1` pack belongs to the
-        // separate maze layout the fight does not build yet.
-        if (layout.Id == "AzmeriLeagueBoss") area = area with { Scattered = [], Pool = [] };
         if (Monsters.Error is { } error) { Console.WriteLine($"[gateway] {player.Connection.Remote} area monsters: {error}"); Abandon(); return; }
         var ahead = await PlannedPopulation(player, layout);
-        var plan = ahead ?? PlanPopulation(player, layout, area);
+        var plan = ahead;
+        if (plan is null)
+        {
+            if (PopulationPacks(player) is not { } area) { Settled(); return; }
+            plan = PlanPopulation(player, layout, area);
+        }
         string planned = $"planned {(ahead is null ? "on arrival" : "while the client generated the area")} in {plan.Milliseconds:0} ms";
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var spawns = plan.Spawns;

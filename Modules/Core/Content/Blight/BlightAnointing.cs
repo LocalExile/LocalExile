@@ -939,8 +939,8 @@ public static class BlightAnointing
                 var stacked = items.AddStacked(PlayerInventories.MainInventory, extracted, ShapeOf);
                 if (!stacked.Any || stacked.Left > 0)
                     throw new InvalidOperationException("No inventory space for extracted oil after validation");
-                foreach (var ch in stacked.Changed) { destRemoved.Add(ch.Id); destAdded.Add(ch); }
-                destAdded.AddRange(stacked.Added);
+                destRemoved.AddRange(stacked.RemovedIds);
+                destAdded.AddRange(stacked.AddedItems);
             }
             return (usedSpot, used, targetSpot, target, leftExtractor, oilDestRow, destRemoved, destAdded, extracted);
         });
