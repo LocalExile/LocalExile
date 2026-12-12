@@ -75,6 +75,42 @@ public sealed partial class DelveModule
         RandomRolls.Chance(mods.Get(Stat.MapSulphiteSurprise), 100, rng)
             ? (Surprise)rng.Next((int)Surprise.Strongbox, (int)Surprise.Shrine + 1) : Surprise.None;
 
+    // MMSDelveSpawnMortar is targeted 8..15 cells from the deposit. Near() would add another
+    // 6..20 cells, sometimes across a wall. Walk just the local component and prefer clearance
+    // for the reward object, keeping Niko's blocker out of its footprint.
+    static (int X, int Y) MortarCell(AreaLayout layout, (int X, int Y) origin, (int X, int Y)? niko, Random rng)
+    {
+        const int min = 8, max = 15;
+        double angle = rng.NextDouble() * Math.Tau;
+        int radius = rng.Next(min, max + 1);
+        double aimX = origin.X + radius * Math.Cos(angle), aimY = origin.Y + radius * Math.Sin(angle);
+        var queue = new Queue<(int X, int Y)>();
+        var visited = new HashSet<(int X, int Y)> { origin };
+        queue.Enqueue(origin);
+        var best = origin;
+        (bool TooClose, bool NearNiko, bool Narrow, double Distance) score = (true, true, true, double.PositiveInfinity);
+        while (queue.TryDequeue(out var cell))
+        {
+            var (x, y) = cell;
+            Visit(x + 1, y); Visit(x - 1, y); Visit(x, y + 1); Visit(x, y - 1);
+            // In a tiny pocket, stay on the player's side of the wall even below minimum range.
+            double distance = MapSulphite.Distance(cell, origin);
+            if (distance < 6) continue;
+            var rank = (distance < min, niko is { } npc && MapSulphite.Distance(cell, npc) <= 6,
+                !layout.WalkableFor(x, y, 4), double.Hypot(x - aimX, y - aimY));
+            if (rank.CompareTo(score) < 0) (best, score) = (cell, rank);
+        }
+        return best;
+
+        void Visit(int x, int y)
+        {
+            if ((uint)x >= (uint)layout.GridW || (uint)y >= (uint)layout.GridH
+                || (x - origin.X) * (x - origin.X) + (y - origin.Y) * (y - origin.Y) > max * max
+                || !visited.Add((x, y)) || layout.Walkable?.Invoke(x, y) == false) return;
+            queue.Enqueue((x, y));
+        }
+    }
+
     static async Task ReleaseSpirits(Player player, SulphiteEncounter encounter, Deposit deposit)
     {
         var instance = player.Instance;
@@ -85,10 +121,9 @@ public sealed partial class DelveModule
 
         // SulphiteProjectileDaemon grants MMSDelveSpawnMortar (one projectile, range
         // 8..15) and TriggeredSummonLesserShrine (10,000 ms). Resolve at the landing cell.
-        double angle = rng.NextDouble() * Math.Tau;
-        int radius = rng.Next(8, 16);
-        var at = player.Layout.Near((deposit.X + (int)Math.Round(radius * Math.Cos(angle)),
-            deposit.Y + (int)Math.Round(radius * Math.Sin(angle))));
+        var origin = (deposit.X, deposit.Y);
+        var niko = Volatile.Read(ref encounter.Niko);
+        var at = MortarCell(player.Layout, origin, niko is null ? null : (niko.X, niko.Y), rng);
 
         // Projectiles row 626. A non-damaging mortar uses the same area clock as the reward.
         const string art = "Metadata/Projectiles/DelveSurpriseMortarProjectile";
