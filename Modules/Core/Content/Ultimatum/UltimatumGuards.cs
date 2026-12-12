@@ -5,11 +5,27 @@ namespace GameServer.Modules.Ultimatum;
 
 public sealed partial class UltimatumModule
 {
+    // Only the Ruin variant grants the two named clone strikes. Infer a single base stack
+    // on their actual contacts from the special-ability description, never on the windup.
+    static int SkillRuin(MonsterAttack attack)
+    {
+        int stacks = attack.Ailments.SourceStats?.Invoke(Stat.ApplyUltimatumRuinOnHit) ?? 0;
+        return stacks == 0 && UltimatumTables.IsRuinStrike(attack.Effect) ? 1 : stacks;
+    }
+
     // The cold archer's barrage applies Ruin on its five projectile contacts. The combo
     // parent's damage is only a preview and must never count as another hit on the altar.
     static bool AppliesRuin(MonsterAttack attack) => attack.ComboSteps is { Count: > 0 } steps
         ? steps.Any(step => AppliesRuin(step.ChildAttack))
-        : !attack.Damage.IsZero && attack.Ailments.SourceStats?.Invoke(Stat.ApplyUltimatumRuinOnHit) > 0;
+        : !attack.Damage.IsZero && SkillRuin(attack) > 0;
+
+    static int[] RuinFamilies(int seed)
+    {
+        // Keep the first family when upgrading from one to two, across refills and reloads.
+        var rng = new Random(seed ^ 0x5255494e);
+        return UltimatumTables.RuinGuards.Select(g => g.MonsterType).Distinct()
+            .OrderBy(_ => rng.Next()).ToArray();
+    }
 
     static IReadOnlyList<MonsterKitSkill> GuardKit(Player p, MonsterCatalog.Variety guard, byte level, MonsterModEffects mods)
     {

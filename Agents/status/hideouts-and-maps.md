@@ -33,7 +33,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Atlas passives (3.29.3d) affect Abyss families, pit rewards, density, experience and Depths, Bestiary family rolls,
   modifiers and altar consumption, extra Heist caches, contract jobs and targets, and Ultimatum waves and rewards.
   Cache contracts and blueprints and Whakano’s stock use the client’s per-job minimum levels.
-  The Trialmaster base chance is estimated at 3% in level 81+ areas. Five guard variants have verified Ruin skills.
+  The Trialmaster base chance is estimated at 3% in level 81+ areas. All four Ruin tiers select guard families
+  by seed. Six guards use special attacks, with dagger stacks inferred from the two Ruin clone strikes.
 - Generic 3.29 maps, first slice (2026-10-27): `MapKeyTierN` items serialize their MapKey component and `/item Map
   (Tier N)` creates one; the map device accepts them and uses `MapKeys.dat` for the tier. The native hideout Atlas
   window (S→C 0x7b kind 0x2b) shows the four starting layouts; a node click (C→S 0x00e7) selects one and Activate opens

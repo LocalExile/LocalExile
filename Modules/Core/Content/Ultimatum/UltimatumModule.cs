@@ -38,6 +38,7 @@ public sealed partial class UltimatumModule : IModule
     {
         public readonly SemaphoreSlim Gate = new(1);
         public readonly UltimatumRun Run = run;
+        public readonly int[] RuinOrder = RuinFamilies(run.Seed);
         public readonly UltimatumParty Party = saved.Party is { } party ? UltimatumParty.Restore(party)!
             : LegacyParty(saved, run);
         public readonly Dictionary<string, double> Outside = new(StringComparer.Ordinal);
@@ -552,14 +553,21 @@ public sealed partial class UltimatumModule : IModule
             ? ScaledPopulation(24, Stats(p).GetValueOrDefault(Stat.MapUltimatumExterminateEncounterMonstersRequiredPlusPct)) : 24;
         int count = live.Run.BossRound ? 1 : WavePopulation(p);
         if (replenish) count = Math.Max(0, count - live.Run.Living.Count);
-        var ruin = !live.Run.BossRound && Stats(p).GetValueOrDefault(Stat.MapUltimatumAlwaysRuinMonsters) > 0
-            ? UltimatumTables.RuinGuards.Select(guard => (Guard: guard, Kit: GuardKit(p, guard, live.Level, mods.Effects)))
+        bool wager = Stats(p).GetValueOrDefault(Stat.MapUltimatumAlwaysRuinMonsters) > 0;
+        int types = UltimatumTables.RuinTier(live.Run.Active).Types;
+        var ruin = !live.Run.BossRound && (wager || types > 0)
+            ? UltimatumTables.RuinGuards.Where(g => wager || live.RuinOrder.AsSpan(0, types).Contains(g.MonsterType))
+                .Select(guard => (Guard: guard, Kit: GuardKit(p, guard, live.Level, mods.Effects)))
                 .Where(pair => pair.Kit.Any(s => AppliesRuin(s.Attack))).ToArray() : [];
+        var replacements = !wager && ruin.Length > 0
+            ? ruin.ToDictionary(pair => pair.Guard.Id.Replace("Ruin", "", StringComparison.Ordinal)) : null;
         for (int i = 0; i < count && !stopped; i++)
         {
-            var special = ruin.Length > 0 ? ruin[rng.Next(ruin.Length)] : default;
+            var special = wager && ruin.Length > 0 ? ruin[rng.Next(ruin.Length)] : default;
             var variety = live.Run.BossRound ? Monsters.Find(UltimatumTables.Boss)
                 : special.Guard ?? (UltimatumTables.Monsters is { Count: > 0 } pool ? pool[rng.Next(pool.Count)] : null);
+            if (variety is not null && replacements is not null && replacements.TryGetValue(variety.Id, out special))
+                variety = special.Guard;
             if (variety is not { Supported: true }) break;
             var proposed = (live.X + rng.Next(-30, 31), live.Y + rng.Next(-30, 31));
             var at = p.Layout.Near(proposed);
