@@ -14,7 +14,7 @@ public sealed partial class UltimatumModule : IModule
     const string StateKey = "Ultimatum/Trial";
     // ClientUltimatum (0x14175fb50, 0x14068db80) clears votes and closes the panel in stage 1.
     // Stage 2 retains the selection and locks the panel until the player decides.
-    const uint PreviewStage = 0, CombatStage = 1, DecisionStage = 2;
+    const uint PreviewStage = 0, CombatStage = 1, DecisionStage = 2, ClosedStage = 4;
     const uint PreviewInventory = 0x554c, BankInventory = 0x554d;
     static string PreviewKey(Player p) => $"Ultimatum/Preview/{p.Id}";
     readonly ConditionalWeakTable<InstanceState, Live> runs = new();
@@ -922,15 +922,15 @@ public sealed partial class UltimatumModule : IModule
         await PresentRewards(p, view, live, active ? member : null);
         uint npc;
         lock (p.Npcs) npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
-        if (live.Altar != 0) await channel.Send(InstanceRulesets.Event("altar_wake", live.Altar));
-        else if (npc != 0) await channel.Send(InstanceRulesets.Event("altar_wake", npc));
+        if (active && live.Altar != 0) await channel.Send(InstanceRulesets.Event("altar_wake", live.Altar));
+        else if (active && npc != 0) await channel.Send(InstanceRulesets.Event("altar_wake", npc));
         uint stage = live.Run.Current switch
         {
             UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Complete => DecisionStage,
             UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting => CombatStage,
-            _ => 0,
+            _ => ClosedStage,
         };
-        await channel.Send(Choices(live, active ? stage : 0, member?.Vote ?? 255));
+        await channel.Send(Choices(live, active ? stage : ClosedStage, member?.Vote ?? 255));
         await channel.Send(InstanceUltimatum.Votes([.. Challengers(p, live).Select(peer =>
             (peer.Id, live.Party.Find(CharacterName(peer))?.Vote ?? (byte)255))]));
         await Progress(p, live);
