@@ -49,6 +49,21 @@ public static class ArenaHazards
         return result.Scale(minion ? Math.Max(0, 1 + Stat(c, effect, level,
             global::Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d) : 1);
     }
+    internal static (int X, int Y) DodgeCell((int X, int Y) from, (int X, int Y) facing, int direction, double distance)
+    {
+        var delta = direction switch
+        {
+            0 => (facing.Y, -facing.X),
+            1 => (-facing.Y, facing.X),
+            2 => facing,
+            3 => (-facing.X, -facing.Y),
+            _ => (0, 0),
+        };
+        double magnitude = Math.Sqrt((double)delta.Item1 * delta.Item1 + (double)delta.Item2 * delta.Item2);
+        return magnitude == 0 ? from : (from.X + (int)Math.Round(delta.Item1 * distance / magnitude),
+            from.Y + (int)Math.Round(delta.Item2 * distance / magnitude));
+    }
+
     internal static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
     internal static (int X, int Y) Toward((int X, int Y) from, (int X, int Y) to, double distance)
     {

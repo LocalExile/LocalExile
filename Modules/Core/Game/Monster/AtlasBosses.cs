@@ -178,6 +178,10 @@ static class AtlasBosses
     internal const int NeglectSkyFallHitEffect = 7646;
     internal const int NeglectSkyFallUberEffect = 10367;
     internal const int NeglectSkyFallUberHitEffect = 7647;
+    internal const int NeglectDodgeForward = 4417;
+    internal const int NeglectDodgeBackward = 4418;
+    internal const int NeglectDodgeLeft = 4419;
+    internal const int NeglectDodgeRight = 4420;
 
     internal const int FearGroundSlamEffect = 7628;
     internal const int FearBurningSlamEffect = 7629;
@@ -481,7 +485,8 @@ static class AtlasBosses
         BrainSmallBarrageEffect, BrainDecelProjEffect];
     internal static readonly int[] NeglectEffects = [BossMeleeEffect, NeglectSpawnLasersEffect, NeglectAccelProjEffect,
         NeglectIceNovaSlamEffect, NeglectBigBlastEffect, NeglectBeamDamageEffect, NeglectLaserBeamEffect, NeglectLaserBeam2Effect,
-        NeglectSkyFallEffect, NeglectSkyFallHitEffect];
+        NeglectSkyFallEffect, NeglectSkyFallHitEffect, NeglectDodgeForward, NeglectDodgeBackward,
+        NeglectDodgeLeft, NeglectDodgeRight];
     internal static readonly int[] NeglectUberEffects = [.. NeglectEffects.Select(e => e switch
     {
         NeglectSkyFallEffect => NeglectSkyFallUberEffect,

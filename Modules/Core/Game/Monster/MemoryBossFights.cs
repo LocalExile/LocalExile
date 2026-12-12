@@ -32,6 +32,11 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
 
     double nextMelee, nextProj, nextNova, nextBigBlast, nextBeam, nextChase, nextSkyFall;
     readonly List<SkyFall> skyFalls = [];
+    double nextDodge;
+    int dodgeChoice;
+    (double Ends, (int X, int Y) Facing, (int X, int Y) End)? dodge;
+    static readonly int[] DodgeCycle = [AtlasBosses.NeglectDodgeBackward, AtlasBosses.NeglectDodgeLeft,
+        AtlasBosses.NeglectDodgeForward, AtlasBosses.NeglectDodgeRight];
     readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack, string ImpactArt)> pending = [];
     bool intermission;
     int waves;
@@ -66,6 +71,14 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
 
     protected override async Task Ticks(Player player, double now)
     {
+        if (dodge is { } slide && now >= slide.Ends)
+        {
+            dodge = null;
+            // Finish at the cell sent in the dodge order even if a previous walk stopped mid-slide.
+            boss.Walk.Teleport(slide.End.X, slide.End.Y, now);
+            boss.Walk.Face((0, 0), slide.Facing);
+        }
+
         for (int i = skyFalls.Count - 1; i >= 0; i--)
         {
             var fall = skyFalls[i];
@@ -137,6 +150,12 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
         var target = watchers.MinBy(p => Distance(pos, p.Walk.Position(now)))!;
         var playerAt = target.Walk.Position(now);
         double distance = Distance(pos, playerAt);
+
+        if (Variety.Row == 10401 && now >= nextDodge && distance <= 42)
+        {
+            nextDodge = now + 9;
+            if (await TryDodge(player, now, pos)) return;
+        }
 
         if (distance <= Variety.AttackRange + 1 && now >= nextMelee)
         {
@@ -234,6 +253,35 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
             await StartBeam(player, peer, now, (waves & 1) != 0, Stage(player));
         waveAt = now + 2.0;
         busyUntil = now + 1.6;
+    }
+
+    async Task<bool> TryDodge(Player player, double now, (int X, int Y) from)
+    {
+        const double seconds = .65;
+        int effect = DodgeCycle[dodgeChoice++ % DodgeCycle.Length];
+        var stats = GolemData.Skill(SkillsFor(player), effect, boss.Level).Stats;
+        int direction = stats.GetValueOrDefault(Stat.MonsterDodgeDirection);
+        int distance = Math.Max(0, stats.GetValueOrDefault(Stat.MonsterDodgeDistance));
+        var facing = boss.Walk.Facing(now);
+        if (facing == (0, 0)) facing = (0, -1);
+        var end = from;
+        for (int step = 1; step <= distance; step++)
+        {
+            var cell = ArenaHazards.DodgeCell(from, facing, direction, step);
+            if (!player.Layout.WalkableFor(cell.X, cell.Y, 0)) break;
+            end = cell;
+        }
+        if (end == from) return false;
+
+        ++boss.ActionGeneration;
+        boss.Walk.Slide(end.X, end.Y, seconds, now);
+        dodge = (now + seconds, facing, end);
+        busyUntil = now + seconds;
+        await All(InstanceProtocol.Orientation(id, MathF.Atan2(facing.X, -facing.Y), locked: false));
+        await All(InstanceProtocol.ActionStarted(id, from.X, from.Y, end.X, end.Y,
+            AtlasBosses.Skill(Variety, effect), player.Connection.LockstepClient ? boss.NextSequence() : player.NextActionSequence(),
+            player.MonsterOrderFlags));
+        return true;
     }
 
     internal static (int X, int Y) SkyFallCell((int X, int Y) around, int index, int count,
