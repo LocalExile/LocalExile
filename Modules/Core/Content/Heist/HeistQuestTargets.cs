@@ -232,6 +232,7 @@ static partial class HeistQuest
                 var (x, y, angle) = AreaObjects.Place(room, point.X, point.Y, point.Angle);
                 await SpawnMonster(p, type, plan.AreaLevel, MonsterRarity.Unique, x, y, unrisen: false,
                     rotation: angle, instanceOwned: true, ownedCurrent: () => p.Instance == instance,
+                    ownedKit: BossActions(p, type, plan.AreaLevel),
                     ownedAdmission: () => instance.SetState(slot),
                     owned: (id, _) => instance.ContentState[slot] = id.ToString());
                 break;
@@ -246,8 +247,9 @@ static partial class HeistQuest
             || HeistTrip.Current(p) is not { BossRecord: > 0, Quest: { } q } plan || HeistExtraction.Taken(p, plan)) return;
         var rows = Bosses(q);
         foreach (int row in rows)
-            if (ObjectId(p.Instance, Boss(row)) == kill.Monster.ObjectId)
-                p.Instance.SetState(Boss(row) + ".defeated");
+            if (ObjectId(p.Instance, Boss(row)) == kill.Monster.ObjectId
+                && p.Instance.SetState(Boss(row) + ".defeated") && row is Vic or Vinny)
+                MarkSurvivor(p, row, plan);
         if (!rows.All(row => p.Instance.HasState(Boss(row) + ".defeated"))) return;
         p.Instance.SetState(Defeated);
         var owner = HeistTrip.IsOwner(p) ? p : p.Frames.Players().FirstOrDefault(HeistTrip.IsOwner);

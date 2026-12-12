@@ -2,7 +2,6 @@ using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
-using GameServer.Modding;
 
 namespace GameServer.Modules.Heist;
 
@@ -22,12 +21,6 @@ static partial class HeistQuest
     }
 
     static readonly ConditionalWeakTable<InstanceState, Tarollo> Arenas = new();
-
-    public static void RegisterTarollo(IModuleContext module)
-    {
-        GameEvents.AreaTick.Add(module.Manifest.Id, start => HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash)
-            ? (p, _) => TarolloTick(p, module.Lifetime.Stopping) : null);
-    }
 
     static Tarollo Layout(Player p, HeistContractPlan plan)
     {
@@ -70,7 +63,7 @@ static partial class HeistQuest
             }
             foreach (var mark in arena.Spawners)
                 if (p.Area.Monsters.TryGetValue(ObjectId(instance, mark.Key), out var slave) && !slave.Dead)
-                    await RemoveThrall(p, slave);
+                    await RemoveSummon(p, slave);
             arena.Done = Current();
             return;
         }
@@ -204,11 +197,11 @@ static partial class HeistQuest
             await ArenaHazards.Hit(peer, slave.ObjectId, slave, hit, pos => Dist(pos, at) <= radius,
                 () => !slave.Dead && !boss.Dead && peer.Instance == instance);
         if (slave.Dead || p.Instance != instance || p.Closed || p.LeavingArea) return;
-        await RemoveThrall(p, slave);
+        await RemoveSummon(p, slave);
         if (!boss.Dead && p.Instance == instance) await Blood(p, boss.ObjectId, slave.Level, at, BoilingBlood);
     }
 
-    static async Task RemoveThrall(Player p, SpawnedMonster m)
+    static async Task RemoveSummon(Player p, SpawnedMonster m)
     {
         uint id = m.ObjectId;
         m.Dead = true;
@@ -217,6 +210,6 @@ static partial class HeistQuest
         p.Area.Monsters.Remove(id);
         p.Instance.World.MonsterOrigins.TryRemove(id, out _);
         p.Area.MonstersVersion++;
-        await SendWorldRemoval(p, id, "Heist Tarollo thrall expired");
+        await SendWorldRemoval(p, id, "Heist boss summon expired");
     }
 }

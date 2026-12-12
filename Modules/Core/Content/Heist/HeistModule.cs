@@ -263,7 +263,7 @@ public sealed partial class HeistModule : IModule
         });
 
         HeistQuest.Register(module, _missions);
-        HeistQuest.RegisterTarollo(module);
+        HeistQuest.RegisterArenas(module);
         GameEvents.Drops.Add(id, HeistRewards.MonsterLoot);
         HeistTrinket.Register(id);
         HeistAlertModifiers.Register(id);

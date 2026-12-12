@@ -345,6 +345,15 @@ static partial class HeistWingGuards
         Dictionary<uint, int> gear = plan.Wing.Crew.Contains(hired)
             ? HeistCrew.Combat(player, plan, escaping: false, hired) : [];
         var kit = CombatKit(player, type, level, gear);
+        // Kurai's finale is an Actor skill, never a selectable melee attack.
+        IReadOnlyList<GrantedSkill>? actor = null;
+        if (plan.Quest?.Index == 33 && hired == 10 && type.Row == 8776)
+        {
+            var skills = SkillsFor(player);
+            const int execute = HeistQuest.KuraiExecute;
+            if (skills.FindByRow((ushort)(0x4000 + kit.Length), execute, skills.MonsterEffectLevel(execute, level)) is { } finish)
+                actor = [.. BossKits.SkillsOf(player, type, level, kit), finish];
+        }
         var at = player.Layout.Near(player.Walk.Position(AreaTime(player)));
         await SpawnMonster(player, type, level, MonsterRarity.Normal, at.X, at.Y, friendly: true, unrisen: false,
             instanceOwned: true, nonBlocking: true, ownedCurrent: () => ReferenceEquals(instance, player.Instance),
@@ -360,7 +369,7 @@ static partial class HeistWingGuards
                 m.NoRewards = true;
                 instance.ContentState[slot] = id.ToString();
             },
-            ownedKit: kit);
+            ownedKit: kit, ownedSkills: actor);
     }
 
     // The introduction and the wing are disconnected. Use the same follow limits
