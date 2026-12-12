@@ -394,7 +394,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   rings (16 cells of area, a 0.15 s delay), his chain hook casts from 30 to 80 cells and drags a target that does not
   step off its line, and his ground slam casts from range.
   Boss kits also cover teleports, movement moves, family summons, barrages, geyser hazards and second-form transitions.
-  Unique direct-hit spells use ordinary spell engagement reach when they have no separate delivery.
+  Hostile uniques use ordinary caster reach for direct spells without a separate delivery mechanic.
   Grand Arena Gladiator Trio skills and monster ChargedBlast charging and explosion visuals are verified live.
   Code: `BossKits`, `BossMoves`, `BossSummons`, `BossForms`, `MonsterKitSkill`, `Monsters.PlanMonsterAi`.
 - The campaign Trinity has native attacks and two scorpion phases; organ portals use their native domain labels,

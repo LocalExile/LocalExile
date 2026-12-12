@@ -45,14 +45,17 @@ public static class BossKits
     /// <summary>Extracts data-driven minimum distance (<c>projectile_minimum_range</c>, <c>leap_slam_minimum_distance</c>)
     /// and shared <c>GrantedEffectsPerLevel.CooldownGroup</c> (normalizing the independent sentinel 36 to 0) for a kit skill.</summary>
     internal static (double MinRange, int CooldownGroup) KitSkillConstraints(
-        SkillCatalog catalog, int effect, byte level, double reach)
+        SkillCatalog catalog, int effect, byte level, double reach) =>
+        KitSkillConstraints(catalog, effect, level, reach, GolemData.Skill(catalog, effect, level).Stats);
+
+    static (double MinRange, int CooldownGroup) KitSkillConstraints(
+        SkillCatalog catalog, int effect, byte level, double reach, Dictionary<uint, int> stats)
     {
         int effectLevel = catalog.MaxLevelAt(effect, level);
         int rawGroup = catalog.CooldownGroup(effect, effectLevel);
         int group = rawGroup is > 0 and not 36 ? rawGroup : 0;
         if (group == 0 && SkillCatalog.ActionTypeId(effect) == "ChargedBlast")
             group = ChargedBlastSharedCooldownGroup;
-        var stats = GolemData.Skill(catalog, effect, level).Stats;
         uint projKey = ProjectileMinimumRangeStat != 0 ? ProjectileMinimumRangeStat : Stat.Of("projectile_minimum_range");
         uint leapKey = LeapSlamMinimumDistanceStat != 0 ? LeapSlamMinimumDistanceStat : Stat.Of("leap_slam_minimum_distance");
         int rawMin = Math.Max(stats.GetValueOrDefault(projKey), stats.GetValueOrDefault(leapKey));
@@ -625,27 +628,32 @@ public static class BossKits
                     else if (!kept && !(Acts(attack) && KeepsUnshaped(catalog, variety, effect))) continue;
                 }
             }
-            // A direct spell with no separate delivery can hit at contact. Use the ordinary caster's engagement
-            // distance instead of giving that hit the unique monster's full aggro distance.
-            if (unique && attack is { Spell: true, Ranged: true, AreaAtSelf: false, Projectile: null,
-                    Summon: null, Storm: null, Strike: null, Trap: null, Ground: null }
-                && !attack.Damage.IsZero && !MonsterDirectedAttacks.Handles(effect))
-            {
-                int distancePct = GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.SpellMaximumActionDistancePlusPct);
-                double reach = MonsterSpellReach(catalog, variety, effect, distancePct);
-                if (attack.Range > reach) attack = attack with { Range = reach };
-            }
-            else if (keepUnshaped && attack.Ranged && attack.Range < 45)
+            if (keepUnshaped && attack.Ranged && attack.Range < 45)
                 attack = attack with { Range = 45 };
             if (!Acts(attack) && !kept) continue;
             // A storm (Fire Fury's Firestorm) is not cast again while its last one still falls: its falls already run
             // the skill's whole duration, and back-to-back casts stacked three storms on the player at once.
             if (attack.Storm is { DurationMs: > 0 } storm) cooldown = Math.Max(cooldown, storm.DurationMs / 1000d);
             var scaled = Scaled(attack);
-            var (minRange, cdGroup) = KitSkillConstraints(catalog, effect, level, scaled.Range);
+            var stats = GolemData.Skill(catalog, effect, level).Stats;
+            var (minRange, cdGroup) = KitSkillConstraints(catalog, effect, level, scaled.Range, stats);
+            bool chargedBlast = SkillCatalog.ActionTypeId(effect) == "ChargedBlast";
+            // Only hostile direct spells use ordinary engagement distance. The sweep, orb and charged blast
+            // have their own delivery in Monsters even though they have no projectile or delayed strike here.
+            if (unique && !keepUnshaped && !chargedBlast
+                && scaled is { Spell: true, Ranged: true, AreaAtSelf: false, Projectile: null,
+                    Summon: null, Storm: null, Strike: null, Trap: null, Ground: null }
+                && !scaled.Damage.IsZero && !MonsterDirectedAttacks.Handles(effect)
+                && effect is not (PietyBeamEffect or BeardedSkycallerOrbOfStorms))
+            {
+                int distancePct = stats.GetValueOrDefault(Stat.SpellMaximumActionDistancePlusPct);
+                double reach = MonsterSpellReach(catalog, variety, effect, distancePct);
+                // Keep the native cast window if the cap would erase its minimum.
+                if (minRange < reach && reach < scaled.Range) scaled = scaled with { Range = reach };
+            }
             if (scaled.Summon is not null && cooldown <= 0)
                 cooldown = 3.0;
-            else if (SkillCatalog.ActionTypeId(effect) == "ChargedBlast" && cooldown <= 0)
+            else if (chargedBlast && cooldown <= 0)
                 cooldown = 3.0;
             kit.Add(new(effect, scaled, Math.Max(0, cooldown))
             {
