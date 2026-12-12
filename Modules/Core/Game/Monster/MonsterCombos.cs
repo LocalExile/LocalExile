@@ -254,7 +254,8 @@ public static class MonsterCombos
     /// <summary>True when <paramref name="parentEffect"/> is an <c>EmptyAction*</c> parent with at least one bound
     /// clip-event child trigger on <paramref name="variety"/>.</summary>
     public static bool HasCombo(SkillCatalog catalog, MonsterCatalog.Variety? variety, int parentEffect) =>
-        SkillCatalog.IsEmptyAction(parentEffect) && For(catalog, variety).Parents.ContainsKey(parentEffect);
+        (SkillCatalog.IsEmptyAction(parentEffect) || MonsterCandidateCues.IsDisgustVomit(variety, parentEffect))
+        && For(catalog, variety).Parents.ContainsKey(parentEffect);
 
     /// <summary>True when <paramref name="effect"/> is bound as a child of an active S3 combo parent on
     /// <paramref name="variety"/> and must stay out of top-level AI selection (while staying registered in <c>0x2bb</c>
@@ -331,7 +332,7 @@ public static class MonsterCombos
             string? at = SkillCatalog.ActionTypeId(effect);
             if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(at)) continue;
 
-            if (at.StartsWith("EmptyAction", StringComparison.Ordinal))
+            if (at.StartsWith("EmptyAction", StringComparison.Ordinal) || MonsterCandidateCues.IsDisgustVomit(variety, effect))
             {
                 parentEffects.Add((effect, id, at));
                 continue;
@@ -352,7 +353,8 @@ public static class MonsterCombos
             allCandidates.Add(new(effect, id, at, isNullAnim, StemTokens(id, varTokens), new HashSet<string>(SplitTokens(id), StringComparer.OrdinalIgnoreCase)));
         }
 
-        if (parentEffects.Count == 0 || (allCandidates.Count == 0 && !MonsterKitHooks.HasComboProviders))
+        if (parentEffects.Count == 0 || (allCandidates.Count == 0 && !MonsterKitHooks.HasComboProviders
+            && !parentEffects.Any(p => MonsterCandidateCues.ComboBindings(variety, p.Effect) is not null)))
             return VarietyCombos.Empty;
 
         // Prefer Animation=NULL candidates (matching client ExecuteTriggered +0x1e8=1 design); fall back to strict payload ActionTypes.
@@ -408,10 +410,12 @@ public static class MonsterCombos
                 list.Add(ev);
             }
 
-            // Tier-1 module overrides via MonsterKitHooks.AddComboBindings (zero-cost when empty).
-            if (MonsterKitHooks.HasComboProviders)
+            var nativeBindings = MonsterCandidateCues.ComboBindings(variety, pi.Effect);
+            // Module overrides retain priority over the native bindings.
+            if (MonsterKitHooks.HasComboProviders || nativeBindings is not null)
             {
                 var hookBindings = MonsterKitHooks.ExtraComboBindings(variety, pi.Effect);
+                if (hookBindings.Count == 0 && nativeBindings is not null) hookBindings = nativeBindings;
                 if (hookBindings.Count > 0)
                 {
                     var byEvent = new Dictionary<string, List<MonsterKitHooks.ComboEventBinding>>(StringComparer.Ordinal);
@@ -580,6 +584,10 @@ public static class MonsterCombos
                 }
             }
 
+            foreach (string cue in groups.Keys)
+                if (BetrayalCombatCues.ClipChild(variety, pi.Effect, cue) is int exact
+                    && allCandidates.Find(child => child.Effect == exact) is { } bound)
+                    bindings[cue] = [bound];
             if (bindings.Count == 0) continue;
 
             // Flatten into chronologically sorted ResolvedComboEvent list.
@@ -662,6 +670,7 @@ public static class MonsterCombos
             Effect = parentEffect,
             Spell = isSpell,
             Ranged = reach > variety.AttackRange + 4,
+            StationaryAttack = MonsterCandidateCues.IsDisgustVomit(variety, parentEffect),
             ComboSteps = steps,
             ComboControls = parent.Controls,
         };
@@ -707,11 +716,20 @@ public static class MonsterCombos
 
         if (dispatch == MonsterComboDispatch.Projectile)
         {
-            // No 0x1ce goes out for a projectile step, so the client draws nothing of its own: a variation shot (a mortar
-            // the client would draw from the action) must be the server's object (Variation 0), as in MonsterKits.
+            // Projectile steps draw on the server. Most use variation 0. The Vivid volley keeps its native
+            // straight-mortar targeting and publishes the projectile without starting the child on the client.
             var shaped = BossKits.Shaped(player, variety, level, childEffect, raw);
-            if (shaped is { Projectile: { } shapedShot }) return shaped with { Projectile = shapedShot with { Variation = 0 } };
-            if (raw.Projectile is { } rawShot) return raw with { Projectile = rawShot with { Variation = 0 } };
+            var projectileAttack = shaped is { Projectile: not null } ? shaped : raw;
+            if (MonsterCandidateCues.IsDisgustMortar(variety, childEffect))
+                return projectileAttack.Projectile is { } mortar
+                    ? projectileAttack with { Damage = DamagePacket.Empty, Projectile = mortar }
+                    : null;
+            if (MonsterCandidateCues.IsRikerJumpCarrier(variety, projectileAttack))
+                projectileAttack = projectileAttack with { Damage = DamagePacket.Empty };
+            if (projectileAttack.Projectile is { } nativeShot)
+                return MonsterCandidateCues.IsVividComboMortar(variety, projectileAttack, nativeShot)
+                    ? projectileAttack
+                    : projectileAttack with { Projectile = nativeShot with { Variation = 0 } };
             if (BossKits.ArtShot(catalog, childEffect, level) is { } shot)
                 return raw with { Projectile = shot with { Variation = 0 }, ReleaseEffect = childEffect };
             // Fallback: if a projectile child has damage but no resolved Projectile row, still fire as area/ranged hit.
@@ -1026,7 +1044,11 @@ public static class MonsterCombos
             {
                 // Authoritative S->C 0x2bb projectile spawn without duplicate 0x1ce.
                 if (child.Projectile is { } proj)
-                    LaunchMonsterProjectile(player, id, m, child, proj, action, orderedAim: stepAim, sequence: seq, releasedFrom: customOrigin);
+                {
+                    var aim = BetrayalCombatCues.ThaneMortarAim(SkillsFor(player), m.Variety, m.Level, id, seq,
+                        step, monsterPos, eventOrigin, stepAim) ?? stepAim;
+                    LaunchMonsterProjectile(player, id, m, child, proj, action, orderedAim: aim, sequence: seq, releasedFrom: customOrigin);
+                }
                 else if (child.AreaRadius > 0)
                     await MonsterAreaHit(player, id, m, child, action, customOrigin ?? stepAim, child.AreaRadius * m.Effects.AreaScaleFactor, seq);
                 break;
