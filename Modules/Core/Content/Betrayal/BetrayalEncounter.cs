@@ -214,6 +214,7 @@ public sealed partial class BetrayalEncounter
         var rng = new Random(area.Seed ^ 0x4a756e21);
         if (layout.Id == MastermindArea)
         {
+            await ReserveMastermindRooms(player);
             var fight = PlaceMastermind(area);
             instance.ContentState["Betrayal.owner"] = MapRunOf(player)?.Owner ?? CharacterName(player);
             lives.AddOrUpdate(instance, fight);
