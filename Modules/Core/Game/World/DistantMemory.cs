@@ -125,6 +125,7 @@ internal static class DistantMemory
         if (player.Layout.Id == SyntheteMark.Area)
         {
             await SyntheteMark.Tick(player);
+            await SyntheteVolatiles.Tick(player);
             return;
         }
         foreach (var (id, boss) in player.Area.Monsters.ToArray())

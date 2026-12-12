@@ -287,6 +287,8 @@ public static partial class MonsterSkills
         !ChimeraSmokeOwnsSkill(player, m, a.Effect)
         && (!a.IsDischarge || HasAnyMonsterCharge(m))
         && (a.Effect is not (6193 or 6824) || BuffRecipient(player, m, a.Effect.Value, now) is not null)
+        && (a.Effect is not int volatileEffect || !SyntheteVolatiles.Handles(m.Variety, volatileEffect)
+            || SyntheteVolatiles.CanUse(player, m, volatileEffect, now))
         && (!(a.Use?.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0)
             || MonsterEnergyShieldOf(m) is var shield && shield.Current < shield.Max)
         && (a.Use is not { OnCorpse: true } || a.Effect == ExileCorpseWarp || CorpseFor(player, m, a, now, cachedAreaLists) is not null)
@@ -745,6 +747,12 @@ public static partial class MonsterSkills
                 {
                     if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
                         await DistantMemory.BeginWave(player, id, m);
+                    return;
+                }
+                if (a.Effect is int volatileEffect && SyntheteVolatiles.Handles(m.Variety, volatileEffect))
+                {
+                    if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                        await SyntheteVolatiles.Execute(player, id, m, action, volatileEffect);
                     return;
                 }
                 if (recipient is { } selected)
