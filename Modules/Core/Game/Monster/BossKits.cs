@@ -625,7 +625,17 @@ public static class BossKits
                     else if (!kept && !(Acts(attack) && KeepsUnshaped(catalog, variety, effect))) continue;
                 }
             }
-            if (keepUnshaped && attack.Ranged && attack.Range < 45)
+            // A direct spell with no separate delivery can hit at contact. Use the ordinary caster's engagement
+            // distance instead of giving that hit the unique monster's full aggro distance.
+            if (unique && attack is { Spell: true, Ranged: true, AreaAtSelf: false, Projectile: null,
+                    Summon: null, Storm: null, Strike: null, Trap: null, Ground: null }
+                && !attack.Damage.IsZero && !MonsterDirectedAttacks.Handles(effect))
+            {
+                int distancePct = GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.SpellMaximumActionDistancePlusPct);
+                double reach = MonsterSpellReach(catalog, variety, effect, distancePct);
+                if (attack.Range > reach) attack = attack with { Range = reach };
+            }
+            else if (keepUnshaped && attack.Ranged && attack.Range < 45)
                 attack = attack with { Range = 45 };
             if (!Acts(attack) && !kept) continue;
             // A storm (Fire Fury's Firestorm) is not cast again while its last one still falls: its falls already run
