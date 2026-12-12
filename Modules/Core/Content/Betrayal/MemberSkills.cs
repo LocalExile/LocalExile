@@ -40,6 +40,9 @@ internal static class MemberSkills
         Bind("EmptyActionAttackThaneCombo2", [("combo2_cleaveright", "BetrayalThaneCombo2Punch1"),
             ("combo2_cleaveleft", "BetrayalThaneCombo2Punch2"), ("combo2_slam", "BetrayalThaneCombo2Backflip1"),
             .. Enumerable.Range(1, 12).Select(i => ("mortar" + i, "BetrayalThaneMortar"))]);
+        Bind("EmptyActionAttackToraFlip", ("contact", "BetrayalToraDashArrow"));
+        Bind("EmptyActionAttackToraSnipe", ("contact", "BetrayalToraScourgeArrow"));
+        Bind("EmptyActionAttackToraButterfly", ("contact", "DeceleratingProjectileTora"));
         Bind("EmptyActionAttackVaganCleave", ("contact1", "BetrayalVaganCleave1"), ("sword1", "BetrayalVaganCurvedSword1"),
             ("contact2", "BetrayalVaganCleave2"), ("sword2", "BetrayalVaganCurvedSword2"));
         Bind("EmptyActionAttackVoriciWhirl", ("whirlyaoe", "BetrayalVoriciWhirlyAoE"), ("cleave", "BetrayalVoriciWhirlyCleave"));
