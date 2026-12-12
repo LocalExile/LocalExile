@@ -71,6 +71,13 @@ public sealed class PlayerElementalAilments
         (Magnitude(Kind.Ignite, now) > 0, (int)Magnitude(Kind.Chill, now), Magnitude(Kind.Freeze, now) > 0,
             (int)Magnitude(Kind.Shock, now));
 
+    public void CollectPeriods(double from, double until, List<(double From, double Until)> periods)
+    {
+        lock (effects)
+            foreach (var e in effects)
+                if (e.Magnitude > 0 && e.From < until && e.Until > from) periods.Add((e.From, e.Until));
+    }
+
     public bool HasEffects { get { lock (effects) return effects.Count > 0; } }
     public double OldestIgniteStart
     {

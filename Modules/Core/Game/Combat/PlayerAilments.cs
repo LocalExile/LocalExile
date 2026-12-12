@@ -258,6 +258,30 @@ public static partial class Game
                 && markPeriods.Any(mark => mark.From <= at && at < mark.Until && !ReferenceEquals(mark.Target, attacker)
                     && Dist(attacker.Walk.Position(at), mark.Target.Walk.Position(at)) <= Slayer.NearbyRadius)
                 ? DamageFactor(focalPoint) : 1;
+        // Capture before ignite settlement prunes expired effects. Movement already covered by an ailment counts once.
+        Func<double, double, double> movingSeconds = player.Walk.MovingSeconds;
+        if (!player.IncomingAilments.Idle && Get(Stat.EnemiesInPresenceAndYouCountAsMovingWhenAffectedByElementalAilments) != 0)
+        {
+            var periods = new List<(double From, double Until)>();
+            player.ElementalAilments.CollectPeriods(from, until, periods);
+            player.RuleAilments.CollectPeriods(from, until, periods,
+                static kind => (AlternateKind)kind is AlternateKind.Scorch or AlternateKind.Brittle or AlternateKind.Sap);
+            periods.Sort();
+            movingSeconds = (start, end) =>
+            {
+                double moved = 0;
+                foreach (var period in periods)
+                {
+                    if (period.Until <= start) continue;
+                    if (period.From >= end) break;
+                    if (period.From > start) moved += player.Walk.MovingSeconds(start, period.From);
+                    moved += Math.Min(end, period.Until) - Math.Max(start, period.From);
+                    start = period.Until;
+                    if (start >= end) return moved;
+                }
+                return moved + player.Walk.MovingSeconds(start, end);
+            };
+        }
         if (player.ElementalAilments.HasEffects)
         {
             IEnumerable<double>? igniteBoundaries = markBoundaries;
@@ -371,7 +395,7 @@ public static partial class Game
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + player.IncomingAilments.Advance(from, until,
                 player.Pools, player.EnergyShield, ailmentGet, bleedRes, bleedMaxRes,
                 poisonRes, poisonMaxRes, cannotBeDamaged,
-                bleedImmune, poisonImmune, player.Walk.MovingSeconds,
+                bleedImmune, poisonImmune, movingSeconds,
                 ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry, GuardDamageOverTime(player, physical),
                 letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, player.InCausticCloud, observeBleed,
                 sourceFactor: sourceFactor, sourceBoundaries: sourceBoundaries,

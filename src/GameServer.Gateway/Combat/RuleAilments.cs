@@ -27,6 +27,19 @@ public sealed class RuleAilments
     public Action? Changed;
 
     /// <summary>Nothing runs and nothing is shown.</summary>
+    public void CollectPeriods(double from, double until, List<(double From, double Until)> periods, Func<int, bool> include)
+    {
+        void Add(Instance e)
+        {
+            if (include(e.Kind) && e.Magnitude > 0 && e.From < until && e.Until > from) periods.Add((e.From, e.Until));
+        }
+        lock (instances)
+        {
+            foreach (var e in instances) Add(e);
+            if (held is not null) foreach (var e in held.Values) Add(e);
+        }
+    }
+
     public bool Idle { get { lock (instances) return instances.Count == 0 && held is not { Count: > 0 } && shown.Count == 0; } }
 
     /// <summary>The strongest running magnitude of <paramref name="kind"/> at <paramref name="now"/> (0 without one, or
