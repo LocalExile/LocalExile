@@ -204,8 +204,12 @@ Client tables behind the Nightmare-only mods (column meanings estimated where no
   distance and count per player, found by the row's Stat column; the flight, zone and life values are estimated.
 - `SummonedSpecificMonstersOnDeath` row 21 (UberElderNova, daemon 6390, skill 9069) is the Elder nova; it is rolled
   only for Unstable Tentacle Fiends (estimated), radius 11, one cast.
-- `MonsterPacks` 3146 (UberMapModLabyrinthTotems) lists totems 4781, 4782, 4786 and the shield twins 4793, 4794, 4798
-  (twins not spawned); mod 33251 sets the Final Gasp ghost window (5 s, buff 1053).
+- `MonsterPacks` 3146 lists totems 4781, 4782, 4786 and shield variants 4793, 4794, 4798. Mod 7565 links the
+  variants to daemon 2950 and GE 2838, an indefinite proximity shield. The radius follows ordinary cast shields.
+- Mod 33251 sets the Final Gasp ghost window (5 s, buff 1053).
 - Hidden stats with no 3.29 text are left unapplied: `map_rare_monsters_have_nemesis_mod`, `map_magic_pack_mod_rules`,
   `map_ignore_rogue_exile_rarity_bias`, `map_extra_content_weighting`.
-- Not implemented: Runes of the Searing Exarch (no table data), Shaper-Touched rares (Pantheon god-daemon AI missing).
+- Mod 6168 sets `map_exarch_traps`. Daemon 10308 has no attack or ambush table row. Placement, duration and damage
+  follow the boss estimates. Overlapping runes share one exposure and one recovery penalty per player.
+- Mod 6160 gives rares monster mod 6105. Spawner 10306 has GE 3604 for a single apparition (10307), with GE 6094,
+  6107 and 6091. Order, cadence, reach and the projectile's constant travel speed are estimates.

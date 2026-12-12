@@ -709,6 +709,8 @@ public static partial class Game
         }
         if (!friendly) mods = MapWisps.Apply(player, variety, mods, packId, x, y, revivedFrom);
         if (!friendly) mods = MapInfluence.MonsterMods(variety, mods, MapModsOf(player));
+        if (!friendly && rarity == MonsterRarity.Rare && MapModsOf(player)?.Get(Stat.MapRareMonstersShaperTouched) > 0)
+            mods = MapAmbushes.ShaperTouched(mods);
         if (!friendly && rarity == MonsterRarity.Unique && mods.ShrineBuffRows is null
             && MapModsOf(player)?.Get(Stat.MapUniqueMonstersHaveXShrineEffects) is int shrineCount and > 0)
             mods = RollMonsterShrineBuffs(mods, shrineCount, AreaRng(player));
@@ -1187,7 +1189,7 @@ public static partial class Game
                     if (maximumEnergyShieldValue > 0) InitMonsterEnergyShield(player.Area, added, maximumEnergyShieldValue);
                     RegisterMonsterAuraCarrier(player.Area, added);
                     if (MapLabyrinthTotems.IsTotem(variety.Row))
-                        MapLabyrinthTotems.Register(player.Area, id, added, variety, variety.Row == MapLabyrinthTotems.EndlessHazard
+                        MapLabyrinthTotems.Register(player.Area, id, added, variety, MapLabyrinthTotems.BaseRow(variety.Row) == MapLabyrinthTotems.EndlessHazard
                             ? NativeMonsterSkillStats(SkillsFor(player), MapLabyrinthTotems.MovementEffect, level) : null);
                 }
                 if (added.Hostile)

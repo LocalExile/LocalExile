@@ -222,8 +222,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Grasping Vines, Drowning Orbs, Marked Ground, Final Gasp rares and Bloodstained Sawblades; sizes estimated
   ([maps](../docs/game/maps.md#nightmare-map-mechanics)).
 - Labyrinth Hazards: pop-up totems with Temporal Chains, +50% damage taken and movement-skill damage auras; they
-  revive after 6 s and give no rewards. The shield twins are not spawned.
-- Not done on Nightmare maps: Runes of the Searing Exarch, Shaper-Touched rares, Maven follower.
+  revive after 6 s and give no rewards. The three shield variants protect nearby monsters while alive.
+- Nightmare maps support Searing Runes and Shaper-Touched rares. The Maven follower remains open.
 - Nightmare maps take only Chaos, Vaal and Delirium Orbs, chisels and Wisdom scrolls; corrupted ones take none.
 - Unidentified non-unique maps: +30% item quantity, explicit mod lines hidden ([maps](../docs/game/maps.md)).
 - Map and Atlas modifiers govern scarab drops, monster combat and player recovery, skill area, defences, accuracy and aura effect.
