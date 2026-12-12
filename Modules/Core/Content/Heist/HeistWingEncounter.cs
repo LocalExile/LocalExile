@@ -168,17 +168,19 @@ sealed class HeistWingEncounter(HeistMissionController missions)
 
     // An admitted crew has already met this room's job requirement. The actual
     // opening action still checks that crew, the player's position and the alarm.
-    static StateMachineData ChestStates(Display display, int alarm, bool opened = false) =>
+    // While the rogue works a case it shows heist_locked 1 and being_opened 1 (HeistChestBase.ot shared states).
+    static StateMachineData ChestStates(Display display, int alarm, bool opened = false, bool picking = false) =>
         display.Machine.Set("heist_alert", alarm).Set("perception_hidden", 0)
-            .Set("heist_locked", alarm == 2 && !opened ? 2 : 0).Set("opened", opened ? 1 : 0);
+            .Set("heist_locked", picking ? 1 : alarm == 2 && !opened ? 2 : 0).Set("opened", opened ? 1 : 0)
+            .Set("being_opened", picking ? 1 : 0);
 
-    static async Task UpdateCase(Player player, Case box, int alarm, bool opened)
+    static async Task UpdateCase(Player player, Case box, int alarm, bool opened, bool picking = false)
     {
         var parts = box.Display.Components.ToList();
         int machine = parts.IndexOf("StateMachine");
         if (machine >= 0)
             await SendWorldRecord(player, box.Id, InstanceEntities.StateMachineUpdate(box.Id, (byte)machine,
-                ChestStates(box.Display, alarm, opened)), $"Heist case {box.Room} alert {alarm} opened {opened}");
+                ChestStates(box.Display, alarm, opened, picking)), $"Heist case {box.Room} alert {alarm} opened {opened} picking {picking}");
         if (opened) await UpdateDisplay(player, box, RewardDisplayData.Empty, "Heist emptied target display");
     }
 
@@ -212,23 +214,21 @@ sealed class HeistWingEncounter(HeistMissionController missions)
             await SendWorldRecord(p, p.Id, InstanceProtocol.ActionStarted(p.Id, here.X, here.Y, box.X, box.Y,
                 use.SkillId, use.Sequence, use.Flags, targetObjectId: box.Id), null, still: () => PlayerActionCurrent(p, action));
         if (arrive > now) await AreaDelay(p, arrive - now);
+        bool job = false;
         await state.Gate.WaitAsync();
         try
         {
             bool Ready() => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && p.Instance == instance
                 && PlayerActionCurrent(p, action) && PlayerWalk.InWalkUpRange(p.Walk.Position(AreaTime(p)), (box.X, box.Y), 3);
-            if (!Ready() || instance.HasState(Taken) || missions.For(p).LockdownFinished || instance.HasState(box.Key)) return true;
+            if (!Ready() || instance.HasState(box.Key)) return true;
+            // The target only before lockdown; every chest stays open to the crew after it.
+            if (box.Target is not null && (instance.HasState(Taken) || missions.For(p).LockdownFinished)) return true;
             // The player opens the target display and a loose chest; a reward room's case is the rogue's job.
             if (box.Target is null && !box.Loose)
             {
-                var job = plan.Wing.Jobs[0];
-                byte crew = plan.Wing.Crew[0];
-                if (HeistProgress.EffectiveJobLevel(p, HeistProgress.Load(p), crew, job.Row) < job.Level) return true;
-                // Guard the job with the same action as the walk. Moving or dying interrupts it.
-                await PlayerOf(p).Send(InstanceChat.ChatLine($"{ClientTables.Table("HeistNPCs")[crew].Text("Name")} is opening the display."), "Heist job");
-                await AreaDelay(p, Math.Clamp(1 + Bonus(p, plan, Stat.HeistContractObjectiveCompletionTimePlusPct) / 100.0, 0.1, 10));
+                job = true;
+                return true;
             }
-            if (!Ready() || missions.For(p).LockdownFinished) return true;
             // The target display takes two attempts (HeistRewardDisplay required_open_attempts = 2): the first cracks
             // its glass, the second smashes it open and the target falls out. Lockdown follows at once.
             if (box.Target is not null && instance.SetState(Cracked))
@@ -237,32 +237,85 @@ sealed class HeistWingEncounter(HeistMissionController missions)
                 return true;
             }
             if (!instance.SetState(box.Key)) return true;
-            await UpdateCase(p, box, missions.For(p).LockdownActive ? 1 : 0, true);
             if (box.Target is not null)
             {
+                await UpdateCase(p, box, Stage(p), true);
                 await ChestAnimations.Open(p, box.Id, openerId: p.Id);
                 await missions.Lockdown(p);
                 await Alarm(p, state, 2);
                 await DropTarget(p, plan, box);
                 await HeistWingGuards.Populate(p, plan, true);
             }
-            else
-            {
-                await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
-                // A loose chest raises the alert far less than a reward room's (both estimates).
-                float alert = (box.Loose ? 0.05f : 0.35f) * Math.Max(0, 100 + Bonus(p, plan, Stat.HeistContractAlertLevelPlusPct)
-                    + Bonus(p, plan, Stat.HeistContractAlertLevelFromChestsPlusPct)) / 100;
-                await missions.RaiseAlert(p, alert);
-                if (missions.For(p).LockdownActive) await Alarm(p, state, 1);
-                await Reward(p, plan, box);
-            }
+            else await Opened(p, plan, state, box);
         }
         finally
         {
             state.Gate.Release();
             await SendWorldRecord(p, p.Id, InstanceProtocol.ActionEnded(p.Id), null, still: () => PlayerActionCurrent(p, action));
         }
+        if (job) await RogueJob(p, plan, state, box);
         return true;
+    }
+
+    int Stage(Player p) => p.Instance.HasState(Taken) || missions.For(p).LockdownFinished ? 2 : missions.For(p).LockdownActive ? 1 : 0;
+
+    // Called under the gate once the case's key is set: the chest empties, the alert rises and its reward drops.
+    async Task Opened(Player p, HeistContractPlan plan, State state, Case box)
+    {
+        await UpdateCase(p, box, Stage(p), true);
+        await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
+        // A loose chest raises the alert far less than a reward room's (both estimates). No alert after lockdown.
+        float alert = (box.Loose ? 0.05f : 0.35f) * Math.Max(0, 100 + Bonus(p, plan, Stat.HeistContractAlertLevelPlusPct)
+            + Bonus(p, plan, Stat.HeistContractAlertLevelFromChestsPlusPct)) / 100;
+        await missions.RaiseAlert(p, alert);
+        if (missions.For(p).LockdownActive && !missions.For(p).LockdownFinished) await Alarm(p, state, 1);
+        await Reward(p, plan, box);
+    }
+
+    // The wing's rogue opens a reward room's case with the wing's job (HeistChestRewardRoom<Job>): it walks over and
+    // works the lock for the chest's heist_pick_time (HeistChestRewardRoomLocked.ot 5000 ms), scaled by the contract's
+    // objective completion time. The player may walk away meanwhile. A crew below the job's level cannot open it.
+    async Task RogueJob(Player p, HeistContractPlan plan, State state, Case box)
+    {
+        var instance = p.Instance;
+        var job = plan.Wing.Jobs[0];
+        byte crew = plan.Wing.Crew[0];
+        if (HeistProgress.EffectiveJobLevel(p, HeistProgress.Load(p), crew, job.Row) < job.Level)
+        {
+            await PlayerOf(p).Send(InstanceChat.ChatLine(JobRequirement(box, job.Row, job.Level)), "Heist job requirement");
+            return;
+        }
+        int ms = box.Display.Machine.TryGet("heist_pick_time", out int pick) && pick > 0 ? pick : 5000;
+        double seconds = Math.Clamp(ms / 1000.0 * Math.Max(0, 100 + Bonus(p, plan, Stat.HeistContractObjectiveCompletionTimePlusPct)) / 100,
+            0.1, 30);
+        bool picking = false;
+        var outcome = await HeistRogueJob.Run(p, job.Row, box.Id, (box.X, box.Y), 3, seconds,
+            still: () => !instance.HasState(box.Key),
+            begun: async () => { picking = true; await UpdateCase(p, box, Stage(p), false, picking: true); });
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (outcome != HeistRogueJob.Outcome.Done || !ReferenceEquals(p.Instance, instance) || !instance.SetState(box.Key))
+            {
+                if (picking && ReferenceEquals(p.Instance, instance) && !instance.HasState(box.Key))
+                    await UpdateCase(p, box, Stage(p), false);
+                return;
+            }
+            await Opened(p, plan, state, box);
+        }
+        finally { state.Gate.Release(); }
+    }
+
+    // HeistElementRequiresJob: "{0} Requires {1}" with the chest's name and ItemDisplayHeistJobRequirement "Level {0} in {1}".
+    static string JobRequirement(Case box, int job, int level)
+    {
+        string Text(string id, string fallback) => ClientTables.TableOrEmpty("ClientStrings")
+            .FirstOrDefault(r => r.Text("Id") == id) is { Table: not null } row && row.Text("Text") is { } text ? text : fallback;
+        string name = ClientTables.TableOrEmpty("Chests").FirstOrDefault(r => r.Text("Id") == box.Display.Type) is { Table: not null } chest
+            && chest.Text("Name") is { Length: > 0 } n ? n : "Chest";
+        string jobName = ClientTables.Table("HeistJobs")[job].Text("Name") ?? "";
+        string requirement = string.Format(Text("ItemDisplayHeistJobRequirement", "Level {0} in {1}"), level, jobName);
+        return string.Format(Text("HeistElementRequiresJob", "{0} Requires {1}"), name, requirement);
     }
 
     static Item RollReward(Player p, int level, string? kind, Random rng)
