@@ -87,7 +87,7 @@ public static class HeistTables
         foreach (var r in ClientTables.TableOrEmpty("HeistRevealingNPCs"))
         {
             int npcRow = r.IntOrNull("NPCsKey") ?? -1;
-            int discount = r.Index switch { 1 => 40, 2 => 10, _ => 0 };
+            int discount = r.Int("__col3");
             revealers.Add(new((byte)r.Index, npcRow, discount));
             if (npcRow >= 0) revByNpc[npcRow] = (byte)r.Index;
         }

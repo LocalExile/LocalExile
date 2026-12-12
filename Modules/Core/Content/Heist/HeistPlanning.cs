@@ -62,7 +62,7 @@ public static class HeistPlanning
 
         var items = ItemsOf(player);
         uint coinHash = InstanceEntities.ObjectTypeHash(HeistTables.HeistCoinPath);
-        int discount = HeistTables.Revealers[req.RevealerRow].DiscountPct;
+        var revealer = HeistTables.Revealers[req.RevealerRow];
 
         string? failure = null;
         int markerCost = 0;
@@ -77,21 +77,22 @@ public static class HeistPlanning
             if (bpEntry?.Item.HeistBlueprint is not { Confirmed: false } bp) return;
             if (req.WingIndex >= bp.Wings.Count) return;
 
-            var wing = bp.Wings[req.WingIndex];
-            if (!TryApplyReveal(wing, req.RoomTarget, out var updatedWing, out int baseCost))
+            int discount = BlueprintReveal.Discount(player, revealer);
+            if (BlueprintReveal.Quote(bp, req.WingIndex, req.RoomTarget, discount) is not { } quote)
             {
                 failure = "That blueprint detail is already revealed or invalid.";
                 return;
             }
 
             var progress = HeistProgress.Load(player);
-            if (HeistProgress.RevealsFor(progress, req.RevealerRow) == 0)
+            if (HeistProgress.RevealsFor(progress, req.RevealerRow) < quote.Reveals)
             {
-                failure = "No blueprint reveals remaining with this rogue.";
+                failure = quote.Reveals == 1 ? "No blueprint reveals remaining with this rogue."
+                    : $"Requires {quote.Reveals} blueprint reveals with this rogue.";
                 return;
             }
 
-            markerCost = Math.Max(1, baseCost * (100 - discount) / 100);
+            markerCost = quote.Markers;
             if (!TryComputeMarkerSplit(items, coinHash, markerCost, out int fromMain, out int fromLocker))
             {
                 failure = $"Requires {markerCost} Rogue's Markers to reveal this detail.";
@@ -99,7 +100,7 @@ public static class HeistPlanning
             }
 
             var nextWings = bp.Wings.ToList();
-            nextWings[req.WingIndex] = updatedWing;
+            nextWings[req.WingIndex] = quote.Wing;
             var nextBpItem = bpEntry.Item with { HeistBlueprint = bp with { Wings = nextWings } };
 
             // All preconditions verified under Saves.Atomically's lock; any mid-transaction failure throws to roll back.
@@ -113,7 +114,11 @@ public static class HeistPlanning
                 throw new InvalidOperationException("Blueprint disappeared during reveal");
             removedBpId = bpEntry.Id;
             replaced = items.Add(HeistTables.BlueprintMissionRow, bpEntry.X, bpEntry.Y, nextBpItem);
-            updatedProgress = HeistProgress.Update(player, p => HeistProgress.DecrementReveal(p, req.RevealerRow));
+            updatedProgress = HeistProgress.Update(player, p =>
+            {
+                for (int i = 0; i < quote.Reveals; i++)
+                    HeistProgress.DecrementReveal(p, req.RevealerRow);
+            });
         });
 
         if (failure is not null)
@@ -133,37 +138,6 @@ public static class HeistPlanning
             $"0x023b reveal blueprint ack (wing {req.WingIndex}, target 0x{req.RoomTarget:x2}, revealer {req.RevealerRow})");
         await HeistProgress.SendState(player, updatedProgress, "after blueprint reveal");
         module.Log($"{PlayerOf(player).Character}: revealed blueprint wing {req.WingIndex} target 0x{req.RoomTarget:x2} for {markerCost} Markers");
-        return true;
-    }
-
-    static bool TryApplyReveal(HeistWing wing, byte target, out HeistWing updated, out int baseCost)
-    {
-        updated = wing;
-        baseCost = 0;
-        if (target == InstanceHeist.RevealTargetWing)
-        {
-            if (wing.Revealed) return false;
-            updated = wing with { Revealed = true };
-            baseCost = 2500;
-            return true;
-        }
-        if (!wing.Revealed) return false;
-        if (target == InstanceHeist.RevealTargetEscapeRoute)
-        {
-            var rooms = wing.Rooms.ToList();
-            if (HeistTables.EscapeRoomRow == 0xff) return false;
-            int idx = rooms.FindIndex(r => !r.Revealed && r.Row == HeistTables.EscapeRoomRow);
-            if (idx < 0) return false;
-            rooms[idx] = rooms[idx] with { Revealed = true };
-            updated = wing with { Rooms = rooms };
-            baseCost = 600;
-            return true;
-        }
-        if (target >= wing.Rooms.Count || wing.Rooms[target].Revealed) return false;
-        var nextRooms = wing.Rooms.ToList();
-        nextRooms[target] = nextRooms[target] with { Revealed = true };
-        updated = wing with { Rooms = nextRooms };
-        baseCost = 1000;
         return true;
     }
 
