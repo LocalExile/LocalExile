@@ -319,9 +319,7 @@ public static partial class Game
         var chaosProfile = chaosShifted ? OverTimeShiftProfile(player, chaosUnitShift, Get, immunities) : default;
         if (player.PlayerLife > 0 && !player.IncomingAilments.Idle)
         {
-            double SourceFactor(uint id, double at) =>
-                DamageFactor(BlindTaken(id, at)) * FocalPointForSource(id, at);
-            Func<uint, double, double>? sourceFactor = fromBlinded != 0 || markPeriods is { Count: > 0 } ? SourceFactor : null;
+            Func<uint, double, double>? sourceFactor = markPeriods is { Count: > 0 } ? FocalPointForSource : null;
             Func<uint, double, double, IEnumerable<double>>? sourceBoundaries = fromBlinded != 0
                 ? (id, start, end) => BlindDamageBoundaries(player, id, start, end).Concat(markBoundaries ?? [])
                 : markBoundaries is { Length: > 0 }
@@ -399,6 +397,7 @@ public static partial class Game
                 ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry, GuardDamageOverTime(player, physical),
                 letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, player.InCausticCloud, observeBleed,
                 sourceFactor: sourceFactor, sourceBoundaries: sourceBoundaries,
+                sourceIncreased: fromBlinded != 0 ? BlindTaken : null,
                 physicalTakenFactor: player.IncomingAilments.Bleeding(until) || player.IncomingAilments.Bleeding(from)
                     ? MonsterPrideTakenFactorLocked(player, until) : 1,
                 damageBleed: (bleedDmg, bleedAt) => DamagePlayerNonChaosOverTime(player, physical, bleedDmg, bleedAt,
