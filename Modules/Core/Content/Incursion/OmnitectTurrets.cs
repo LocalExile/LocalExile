@@ -141,8 +141,9 @@ sealed class OmnitectTurrets
     async Task StartMinions(Player player, SpawnedMonster boss, ServerLevels.Level level, int tier)
     {
         // IncursionRoomBossFightEvents 0–2. The spawners are slots in boss_main.arm, not room objects.
-        string spider = tier == 3 ? "IncursionRobotSpiderBoss" : "IncursionSpiderBoss";
-        if (Monsters.Find("Metadata/Monsters/Spiders/" + spider) is { Supported: true } variety
+        string spider = tier == 3 ? "Metadata/Monsters/Spiders/IncursionRobotSpiderBoss"
+            : "Metadata/Monsters/Spiders/IncursionSpiderBoss";
+        if (Monsters.Find(spider) is { Supported: true } variety
             && level.Records.SelectMany(r => r.Rooms).FirstOrDefault(r =>
                 r.Room.Path.EndsWith("/boss_main.arm", StringComparison.OrdinalIgnoreCase)) is { } room)
         {
