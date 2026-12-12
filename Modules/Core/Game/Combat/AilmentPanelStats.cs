@@ -146,8 +146,13 @@ public static class AilmentPanelStats
         if (context.Attack && !igniteOnly) Add("bleeding", DamageType.Physical, [DamageType.Physical], BleedPercent);
         DamageType[] ignite = MonsterElementalAilments.AllDamageCan("ignite", get)
             || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0
-            ? DamageTypes.ConversionOrder : get(Stat.UniqueColdDamageIgnites) != 0
-                ? [DamageType.Fire, DamageType.Cold] : [DamageType.Fire];
+            ? DamageTypes.ConversionOrder : [.. DamageTypes.ConversionOrder.Where(type => type switch
+            {
+                DamageType.Fire => true,
+                DamageType.Cold => MonsterIgnites.ColdIgniteAllowed(get),
+                DamageType.Lightning => MonsterIgnites.LightningIgniteAllowed(get),
+                _ => false,
+            })];
         if (get(Stat.UniqueFireDamageShocks) != 0) ignite = [.. ignite.Where(type => type != DamageType.Fire)];
         if (get(Stat.BasePhysicalDamageCanIgnite) != 0 && Array.IndexOf(ignite, DamageType.Physical) < 0)
             ignite = [.. ignite, DamageType.Physical];
