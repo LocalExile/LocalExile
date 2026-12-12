@@ -275,7 +275,7 @@ no branch, no call that takes the stream). `≥ N` = N fixed bytes plus variable
 | 0x01a2 | `0x1435cb360` / `0x141fa2510` | ≥ 13 |  | `0x140b05b50` |  |
 | 0x01a7 | `0x1435ca3e0` / `0x141fa6080` | 10 |  | `0x140788370` |  |
 | 0x01d4 | `0x1435ca088` / `0x140e27920` | 3 | generic (4 S→C ids) | `0x1415a6a90`, `0x142169660`, `0x1421696d0` |  |
-| 0x01d8 | `0x1435ca2c0` / `0x141f98f90` | 10 | generic (7 S→C ids) | `0x1402e1c00`, `0x140302ae0` |  |
+| 0x01d8 | `0x1435ca2c0` / `0x141f98f90` | 10 | generic (7 S→C ids) | `0x1402e1c00`, `0x140302ae0` | `EssenceStashUpgradeId`: from `0x140302ae0`, a click on a stash item while the Essence tab's Upgrade mode is on (cursor mode `[+0x588] == 8`); `u32 BE` inventory id, `u32 BE` item id (live: `01D800000808400000B4`, tab inventory 2056, item 1073742004); also sent for stacks under 3 and max-tier essences |
 | 0x01d9 | `0x1435ca2c0` / `0x141f98f90` | 10 | generic (7 S→C ids) | `0x1402efda0`, `0x1402efe50` |  |
 | 0x01da | `0x14316ba50` / `0x14085f290` | 7 |  | `0x1408c3000` |  |
 | 0x01dc | `0x14316ba50` / `0x14085f290` | 7 |  | `0x1408c3070` |  |
