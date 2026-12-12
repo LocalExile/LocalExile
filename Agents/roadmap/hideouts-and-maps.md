@@ -40,7 +40,7 @@ bench.
   content anomalies; Mansion (HeistMansion9) and the Caravan Syndicate Hideout need server-generated areas. The rest of
   the Atlas anomalies are done (see Status).
 - **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;
-  the map stash tab's layout (18 A5); unique maps' own mechanics (Hall of Grandmasters' Grandmasters table,
+  the map stash tab's layout (18 A5); unique maps' own mechanics (Grandmaster build fidelity,
   The Apex Assembly's own arm skills, the Synthesis mods' ambush chests and veiled drops); official drop pools.
 - **Open:** Nightmare Runes of the Searing Exarch, Shaper-Touched rares and Labyrinth Hazards' shield twins.
 - **Done when:** maps drop, are stored and run the 3.29 way, and the Atlas shows and saves progress live.
