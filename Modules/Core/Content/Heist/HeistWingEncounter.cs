@@ -203,6 +203,30 @@ sealed class HeistWingEncounter(HeistMissionController missions)
         States.TryGetValue(player.Instance, out var state) && state.Shown && !player.Instance.HasState(Taken)
             ? Alarm(player, state, 2) : Task.CompletedTask;
 
+    // The target display and a loose chest, which the player opens; under the wing's gate.
+    async Task OpenByPlayer(Player p, HeistContractPlan plan, State state, Case box)
+    {
+        var instance = p.Instance;
+        // The target display takes two attempts (HeistRewardDisplay required_open_attempts = 2): the first cracks
+        // its glass, the second smashes it open and the target falls out. Lockdown follows at once.
+        if (box.Target is not null && instance.SetState(Cracked))
+        {
+            await UpdateDisplay(p, box, new RewardDisplayData(box.Target, OpenAttempts: 1), "Heist cracked target display");
+            return;
+        }
+        if (!instance.SetState(box.Key)) return;
+        if (box.Target is not null)
+        {
+            await UpdateCase(p, box, Stage(p), true);
+            await ChestAnimations.Open(p, box.Id, openerId: p.Id);
+            await missions.Lockdown(p);
+            await Alarm(p, state, 2);
+            await DropTarget(p, plan, box);
+            await HeistWingGuards.Populate(p, plan, true);
+        }
+        else await Opened(p, plan, state, box);
+    }
+
     async Task<bool> Use(Player p, InstanceTransfer.UseSkillOnObject use, double at)
     {
         if (p.Instance is not { } instance || !States.TryGetValue(instance, out var state)
@@ -224,29 +248,8 @@ sealed class HeistWingEncounter(HeistMissionController missions)
             // The target only before lockdown; every chest stays open to the crew after it.
             if (box.Target is not null && (instance.HasState(Taken) || missions.For(p).LockdownFinished)) return true;
             // The player opens the target display and a loose chest; a reward room's case is the rogue's job.
-            if (box.Target is null && !box.Loose)
-            {
-                job = true;
-                return true;
-            }
-            // The target display takes two attempts (HeistRewardDisplay required_open_attempts = 2): the first cracks
-            // its glass, the second smashes it open and the target falls out. Lockdown follows at once.
-            if (box.Target is not null && instance.SetState(Cracked))
-            {
-                await UpdateDisplay(p, box, new RewardDisplayData(box.Target, OpenAttempts: 1), "Heist cracked target display");
-                return true;
-            }
-            if (!instance.SetState(box.Key)) return true;
-            if (box.Target is not null)
-            {
-                await UpdateCase(p, box, Stage(p), true);
-                await ChestAnimations.Open(p, box.Id, openerId: p.Id);
-                await missions.Lockdown(p);
-                await Alarm(p, state, 2);
-                await DropTarget(p, plan, box);
-                await HeistWingGuards.Populate(p, plan, true);
-            }
-            else await Opened(p, plan, state, box);
+            if (box.Target is null && !box.Loose) job = true;
+            else await OpenByPlayer(p, plan, state, box);
         }
         finally
         {
