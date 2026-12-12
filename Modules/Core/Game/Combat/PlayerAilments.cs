@@ -661,7 +661,11 @@ public static partial class Game
 
     public static bool PlayerActionBlocked(Player player, double requestedAt, double now, bool instant = false) =>
         player.HitRecovery.BlocksInput(requestedAt, now) || player.ElementalAilments.ActionFactor(now) == 0
+        || FlaskPetrified(player, now) && EffectivePlayerActionFactor(player) <= 0
         || !instant && VaalArcticArmourActive(player, now);
+
+    static bool FlaskPetrified(Player player, double now) => player.UtilityFlaskEffects.Any
+        && player.UtilityFlaskEffects.HasActiveLocalStat(Stat.LocalFlaskIsPetrified, now);
 
     /// <summary>The signed <c>action_speed_-%</c> from the character's raw sources and dev overrides: positive is slower.
     /// The client's own action-speed bucket, and the planned ActionSpeed/EffectClock contract (#246), keep it separate
@@ -672,14 +676,16 @@ public static partial class Game
                 return StatSourceValues(player).GetValueOrDefault(key);
     }
 
-    public static double PlayerActionFactor(Player player)
+    public static double PlayerActionFactor(Player player) => Math.Max(.01, EffectivePlayerActionFactor(player));
+
+    static double EffectivePlayerActionFactor(Player player)
     {
         var sources = StatSourceValues(player);
         // The Spirit Leadership buff joins CharacterPlayerStats, not the raw source cache this path reads; Rakiata's
         // action-speed floor has to reach the server's own attack/cast timing too.
         SpiritChieftains.Leadership? leadership;
         leadership = player.PlayerLife > 0 ? player.SpiritChieftains.Active(AreaTime(player)) : null;
-        return Math.Max(.01, PlayerActionFactorFrom(player, name =>
+        return PlayerActionFactorFrom(player, name =>
         {
             if (!(name is var key)) return 0;
             long value = sources.GetValueOrDefault(key);
@@ -689,7 +695,7 @@ public static partial class Game
                 foreach (var (stat, amount) in active.Stats)
                     if (stat == key) value += amount;
             return (int)Math.Clamp(value, int.MinValue, int.MaxValue);
-        }));
+        });
     }
 
     static int MapSkillActionSpeedPerUse(Player player) =>
@@ -713,7 +719,7 @@ public static partial class Game
                 && AffectingAuras(player).Any(a => AuraCatalog.Family(a.EffectId) == "Haste")
             || get(Stat.UnaffectedByCursesWhileAffectedByZealotry) != 0
                 && AffectingAuras(player).Any(a => AuraCatalog.Family(a.EffectId) == "Zealotry");
-        double factor = player.ElementalAilments.TotalActionFactor(now, get(Stat.ActionSpeedMinusPct) - extra,
+        double factor = FlaskPetrified(player, now) ? 0 : player.ElementalAilments.TotalActionFactor(now, get(Stat.ActionSpeedMinusPct) - extra,
             get(Stat.ActionSpeedMinusPctFromChill))
             * (unaffectedByTc ? 1 : TemporalChainsActionFactor(get(Stat.TemporalChainsActionSpeedPlusPctFinal)));
         if (get(Stat.ActionSpeedCannotBeReducedBelowBase) != 0) factor = Math.Max(1, factor);
