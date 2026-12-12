@@ -44,9 +44,15 @@ static class HeistCrew
         int total = run.Mods.Get(stat);
         var stats = Stats.GetValue(run, r => r.ContentData?.GetValueOrDefault(Key) is { } data
             ? JsonSerializer.Deserialize<Dictionary<byte, Dictionary<uint, int>>>(data, Json) ?? [] : []);
+        // Blueprint slots name jobs. The same specialist may fill several
+        // slots, but brings only one set of equipment and perks.
+        int seen = 0;
         foreach (byte rogue in plan.Wing.Crew)
-            if ((only is null || rogue == only) && stats.TryGetValue(rogue, out var bonus))
-                total += bonus.GetValueOrDefault(stat);
+        {
+            if (rogue >= InstanceHeist.RogueCount || only is not null && rogue != only || (seen & (1 << rogue)) != 0) continue;
+            seen |= 1 << rogue;
+            if (stats.TryGetValue(rogue, out var bonus)) total += bonus.GetValueOrDefault(stat);
+        }
         return total;
     }
 
