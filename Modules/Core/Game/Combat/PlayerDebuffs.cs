@@ -768,6 +768,24 @@ public static partial class Game
         }
     }
 
+    static int CountActivePlayerCurses(Player player, StatMap stats)
+    {
+        double now = AreaTime(player);
+        if (player.PlayerLife == 0 || PlayerCurseImmunityAt(player, now, stats.GetValueOrDefault)
+            || player.FlaskGrounds.CurseImmune || WitchbaneImmunityActive(player, now)) return 0;
+
+        HashSet<ushort>? rows = null;
+        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
+            foreach (var debuff in set.Active)
+                if (debuff.Until > now && IsPlayerCurseRow(debuff.Row))
+                    (rows ??= []).Add(debuff.Row);
+        // Map hexes and gear-applied Vulnerability can have a flag without a timed debuff.
+        foreach (var (_, _, flag, row) in MapHexes)
+            if (stats.GetValueOrDefault(flag) != 0)
+                (rows ??= []).Add(row);
+        return rows?.Count ?? 0;
+    }
+
     static PlayerDebuff? StrongestPlayerCurse(PlayerDebuffSet set, ushort row, double now)
     {
         var active = set.Active.Where(d => d.Row == row && d.Until > now);

@@ -88,7 +88,8 @@ public static partial class Game
             nodes = [.. player.Character.Passives];
             var sources = CharacterStatSources(player, nodes).Stats;
             outputs.Sources = sources;
-            foreach (var (k, v) in sources) stats[k] = v;
+            foreach (var (k, v) in sources)
+                if (k != Stat.MinimumPhysicalDamageToReflectToSelfOnAttack) stats[k] = v;
             var altQuality = EquippedAltQuality(player);
             if (altQuality.AnyGlobal)
             {
@@ -557,6 +558,8 @@ public static partial class Game
         {
             var selfVulnerability = AddSelfVulnerabilityStats(player, stats);
             AddMapHexStats(player, MapModsOf(player), stats, existingVulnerability: selfVulnerability);
+            if (GetIn(stats, Stat.DamagePlusPctPerActiveCurseOnSelf) is var damagePerCurse and not 0)
+                AddTo(stats, Stat.DamagePlusPct, (long)damagePerCurse * CountActivePlayerCurses(player, stats));
             const uint conditional = Stat.DamageTakenPlusPctIfNotHitRecentlyFinal;
             if (stats.GetValueOrDefault(conditional) == 0 ||
                 player.RecentEvents.LastWindow(StatConditions.BeenHit) is not { } hit || hit.Until <= AreaTime(player)) return;
