@@ -41,6 +41,9 @@ static class HeistJobs
         double seconds = timeMs / 1000d * Math.Max(1, 100 + HeistCrew.Bonus(p, plan, Stat.HeistContractObjectiveCompletionTimePlusPct, hired))
             / Math.Max(10, 100 + HeistCrew.Bonus(p, plan, Speed[job], hired));
         int tier = HeistTables.TryFindRogueJobSlot(hired, (byte)job, out _, out byte level) ? level : plan.Wing.Jobs[slot].Level;
+        int bonus = HeistCrew.Bonus(p, plan, Stat.HeistJobLevelPlus, hired)
+            + HeistCrew.Bonus(p, plan, HeistProgress.JobLevelStatFor((byte)job), hired);
+        tier = Math.Clamp(tier + Math.Clamp(bonus, 0, 2), 1, 6);
         var order = new Order(p, plan.WingIndex, job, tier, target, Math.Clamp(seconds, 0.1, 30), complete);
         if (!orders.TryAdd(id, order)) return;
         bool sent = false;
@@ -105,12 +108,25 @@ static class HeistJobs
         }
     }
 
+    // A hot reload discards completion delegates. Release the job animation
+    // and let the party retry the unopened target without spending a charge.
+    public static Task Recover(Player p, uint id, SpawnedMonster ally)
+    {
+        if (ally.States is not { } states || !states.TryGet("current_job_level", out int tier) || tier <= 0
+            || Orders.TryGetValue(p.Instance, out var orders) && orders.ContainsKey(id)) return Task.CompletedTask;
+        ally.BusyUntil = 0;
+        ally.Aggro = true;
+        return JobState(p, id, ally, -1, -1);
+    }
+
     static async Task JobState(Player p, uint id, SpawnedMonster ally, int job, int tier)
     {
         int index = ally.Variety?.ComponentsOrBase.ToList().IndexOf("StateMachine") ?? -1;
         if (index < 0 || (ally.States ?? ally.Variety?.StateMachine) is not { } states) return;
         states = states.Set("current_job_index", job).Set("current_job_level", tier);
         ally.States = states;
+        if (p.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
+            p.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = states } };
         await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, (byte)index, states), $"Heist rogue 0x{id:x} job {job} tier {tier}");
     }
 }

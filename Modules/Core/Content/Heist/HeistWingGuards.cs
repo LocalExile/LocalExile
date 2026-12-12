@@ -348,14 +348,16 @@ static partial class HeistWingGuards
         await Step(player, plan, duty, dt);
         if (instance != player.Instance || instance != leader.Instance || player.LeavingArea || leader.LeavingArea) return;
         foreach (byte hired in duty.Hired)
-            await FollowRogue(player, leader, CompanionId(player, plan, hired));
+            await FollowRogue(player, leader, CompanionId(player, plan, hired), !duty.Recovered);
+        duty.Recovered = true;
     }
 
-    static async Task FollowRogue(Player player, Player leader, uint id)
+    static async Task FollowRogue(Player player, Player leader, uint id, bool recover)
     {
         var instance = player.Instance;
         if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead) return;
         double now = AreaTime(player);
+        if (recover) await HeistJobs.Recover(player, id, ally);
         if (now < ally.BusyUntil || player.Minions.Attacks.ContainsKey(id)) return;
         ally.Aggro = true;
         var from = ally.Walk.Position(now);
@@ -413,7 +415,7 @@ static partial class HeistWingGuards
         public Guard[][]? Waves;
         public int Next;
         public double Remaining, Walk, Refresh, NextBuff;
-        public bool Reverse, Casting;
+        public bool Reverse, Casting, Recovered;
         public Support[]? Crew;
     }
 
