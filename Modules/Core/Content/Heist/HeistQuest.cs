@@ -230,6 +230,7 @@ static partial class HeistQuest
         public (int X, int Y)? Goal;
         public int Alarm;
         public Conversation? Dialogue;
+        public bool ShowingEscape;
 
         public bool Add(string[] flags)
         {
@@ -296,6 +297,22 @@ static partial class HeistQuest
         plan.Quest is { } q && q.IntOrNull("HaveObjective") != null
             ? Track(p, Flag(q, "HaveObjective"), "HeistMissionAcquiredObjective")
             : Track(p, "HeistMissionAcquiredObjective");
+
+    // These QuestStates use a league flag even for the in-wing escape prompt
+    // (e.g. 1514). Show it only to the owner until extraction commits the flag.
+    static Task ShowEscape(Player p, Tracker tracker, HeistContractPlan plan)
+    {
+        if (tracker.ShowingEscape || plan.Quest is not { Index: 2 or 3 or 5 or 13 or 31 or 32 } q
+            || !tracker.Flags.Contains("HeistMissionAcquiredObjective")) return Task.CompletedTask;
+        tracker.ShowingEscape = true;
+        return PlayerOf(p).Send(InstanceEntities.PlayerLeagueQuestFlagsUpdate(p.Id,
+            Quests.League.Bits(p.Character.LeagueQuestFlags.Append(q.Int("__col4")))), "Heist escape prompt");
+    }
+
+    public static Task RestorePrompt(Player p) => HeistTrip.IsOwner(p) && Active(p.Instance) is { ShowingEscape: true }
+        ? PlayerOf(p).Send(InstanceEntities.PlayerLeagueQuestFlagsUpdate(p.Id,
+            Quests.League.Bits(p.Character.LeagueQuestFlags)), "Heist clear escape prompt")
+        : Task.CompletedTask;
 
     public static async Task Complete(Player p, HeistContractPlan plan)
     {

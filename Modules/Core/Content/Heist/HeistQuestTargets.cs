@@ -131,7 +131,12 @@ static partial class HeistQuest
             || Active(instance) is not { } tracker || !HeistTrip.IsOwner(p)) return;
         if (tracker.Plan is null && tracker.Flags.Contains("HeistMissionEnteredWing")
             && HeistTrip.Current(p) is { Quest: not null } current) EnteredWing(p, tracker, current);
-        if (tracker.Plan is not { } plan || HeistExtraction.Taken(p, plan)) return;
+        if (tracker.Plan is not { } plan) return;
+        if (HeistExtraction.Taken(p, plan))
+        {
+            await ShowEscape(p, tracker, plan);
+            return;
+        }
         if (plan.BossRecord > 0)
         {
             // The last boss may fall to a party member while the leader is absent.
