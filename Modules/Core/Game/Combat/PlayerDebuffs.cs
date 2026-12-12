@@ -918,9 +918,7 @@ public static partial class Game
                 int extraRes = type == DamageType.Chaos ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0;
                 rate = DamageModel.Mitigate(rate, DamageTakenResistance(player, type) + extraRes, MaxResistance(player, type));
             }
-            if (type == DamageType.Chaos && player.InCausticCloud)
-                rate *= Math.Max(0, 1 + Get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) / 100.0);
-            else if (type == DamageType.Physical && player.Walk.Moving(now))
+            if (type == DamageType.Physical && player.Walk.Moving(now))
                 rate *= Math.Max(0, 1 + Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) / 100.0);
             rates[(int)type] = rate;
         }
