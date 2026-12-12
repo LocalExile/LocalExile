@@ -381,6 +381,12 @@ public static partial class Game
                 + monster.Effects[Stat.FromLeagueItemRarityPlusPctPermyriad] / 100.0
                 + extraRareMods * RareAffixIirPct.Value;
             monsterIir = innateIir * Math.Max(0.0, 100.0 + extraMonsterIir) / 100.0;
+            if (monster.Rarity == MonsterRarity.Unique && mapMods is not null)
+            {
+                double packSize = Math.Max(0, mapMods.PackSize) / 10000.0;
+                monsterIiq *= Math.Max(0, 1 + mapMods.Get(Stat.MapUniqueMonsterItemQuantityPlusPctPermyriadPerPackSize) * packSize);
+                monsterIir *= Math.Max(0, 1 + mapMods.Get(Stat.MapUniqueMonsterItemRarityPlusPctPermyriadPerPackSize) * packSize);
+            }
         }
 
         int resolvedAreaLevel = areaLevel ?? (LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed) is > 0 and var al ? al : monster?.Level ?? 0);
