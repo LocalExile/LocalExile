@@ -47,9 +47,10 @@ static partial class QuestobjectsRules
             extraKit = [new(IzaroAbsorbEssence, absorb, 0) { ContinuationOnly = true }];
         }
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique, at.X, at.Y,
-            rotation: at.Angle, placement: MonsterPlacement.Established, extraKit: extraKit,
+            rotation: at.Angle, placement: MonsterPlacement.Established, extraKit: extraKit, scripted: carried is null,
             owned: (_, actor) =>
             {
+                if (carried is not null) actor.BusyUntil = double.PositiveInfinity;
                 actor.ScriptHeld = true;
                 actor.EntranceGrace = true;
                 actor.Aggro = false;
@@ -76,6 +77,7 @@ static partial class QuestobjectsRules
                 if (EssenceDead(player, essence)) continue;
                 essence.Released = essence.ReturnedActive = true;
                 essence.Monster.EntranceGrace = essence.Monster.ScriptHeld = false;
+                essence.Monster.BusyUntil = AreaTime(player);
                 essence.Monster.Aggro = true;
                 player.Area.Buffs.Set(arena.Izaro, new(essence.Effect.Buff, essence.Id));
             }
