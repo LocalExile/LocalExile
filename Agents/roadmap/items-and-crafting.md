@@ -4,6 +4,12 @@ Part of the [Roadmap](../Roadmap.md); what already works in this area is in
 [status/items-and-crafting.md](../status/items-and-crafting.md).
 Items keep the Roadmap's priority groups, and are in rough priority order within each group.
 
+## 1. Quality of life
+
+Essence item crafting (105 currencies, class-specific guaranteed modifiers), campaign/map imprisoned Essence
+encounters and stash-tab essence upgrading are implemented (see Status and protocol/13-items.md). (Remnants of
+Corruption are gone since 3.27: Vaal Orbs corrupt imprisoned monsters instead.)
+
 ## 3. Gameplay
 
 ### Items: mods, rarity, using flasks and currency
