@@ -350,8 +350,15 @@ public sealed class BreachEncounter
 
     static BreachAtlas AtlasOf(Player player, Encounter encounter) => encounter.Atlas ??= BreachAtlas.From(player);
 
-    public Task<string?> Populate(AreaPopulated area) => Populate(area.Player, area.Seed, area.Taken,
-        (taken, rng) => AreaPopulation.EncounterSpot(area, taken, rng));
+    public Task<string?> Populate(AreaPopulated area)
+    {
+        if (TempleInitiators(area.Player).ToArray() is { Length: > 0 } sites)
+        {
+            int index = 0;
+            return Populate(area.Player, area.Seed, area.Taken, (_, _) => index < sites.Length ? sites[index++] : null);
+        }
+        return Populate(area.Player, area.Seed, area.Taken, (taken, rng) => AreaPopulation.EncounterSpot(area, taken, rng));
+    }
 
     /// <summary>The Delve scene's Breach room (<c>encounter_major_breach.arm</c>, Delve feature 8): the generic monster
     /// population does not run in the mine, so the entering player's scene places its Breach (<see cref="Populate(Player, int,
@@ -483,9 +490,18 @@ public sealed class BreachEncounter
     static PlacedArmRoom? DelveBreach(Player player) => player.Layout.Id == DelveAreaId && player.Layout.Level is { } level
         ? level.Rooms.FirstOrDefault(r => r.Path.EndsWith(DelveBreachRoom, StringComparison.OrdinalIgnoreCase)) : null;
 
-    /// <summary>The areas that can hold Unstable Breaches: standard Atlas maps and Part 2 campaign combat areas, not Breach sub-areas or boss/unique arenas.</summary>
+    // IncursionRooms 25/47/69 place one, two or three native initiators in breech_present_*.arm.
+    // Only the present Temple uses them. BreachAtlas already reads the room's time-passed stat.
+    static IEnumerable<(int X, int Y)> TempleInitiators(Player player)
+    {
+        if (!player.Layout.Id.StartsWith("Incursion_Temple", StringComparison.Ordinal)
+            || player.Layout.Level is not { } level) yield break;
+        foreach (var spot in level.RoomObjects)
+            if (spot.Type == InitiatorType) yield return (spot.X, spot.Y);
+    }
+
     internal static bool Eligible(Player player) =>
-        DelveBreach(player) is not null
+        DelveBreach(player) is not null || TempleInitiators(player).Any()
         || player.Layout.Id is not (FortressAreaId or BossAreaId or MonasteryAreaId)
         && AllowsRandomLeagueEncounters(player)
         && (MapDevices.IsMapArea(player.Layout.Hash) || player.Layout.Id.StartsWith("2_", StringComparison.Ordinal));
@@ -507,6 +523,8 @@ public sealed class BreachEncounter
     {
         string layoutId = player.Layout.Id;
         if (DelveBreach(player) is not null) return (1, "the Delve Breach room");
+        int temple = TempleInitiators(player).Count();
+        if (temple > 0) return (temple, "the Temple Breach room");
         if (LeagueChances.Current.LeagueOf(LeagueChances.Breach) is { } league && LeagueChances.Forced(league.Id) is int forced)
             return (LeagueChances.Current.Count(layoutId, LeagueChances.Breach, new Random(unchecked((int)(seed ^ RollSalt)))),
                 $"Game_LEAGUE_CHANCES {forced}%");
