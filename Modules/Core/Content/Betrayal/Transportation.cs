@@ -49,6 +49,24 @@ public sealed partial class BetrayalEncounter
         return new(now, [.. tracks]);
     }
 
+    static (int Leg, double Seconds) CartLeg(BetrayalRun.Convoy route, int index, double now)
+    {
+        var stops = route.Stops;
+        double seconds = Math.Max(0, now - route.Start) + stops[2 - index].At;
+        int leg = 3 - index;
+        while (leg + 1 < stops.Length && stops[leg].At <= seconds) leg++;
+        return (leg, seconds);
+    }
+
+    static (int X, int Y) CartLocation(BetrayalRun.Convoy route, int index, double now)
+    {
+        var (leg, seconds) = CartLeg(route, index, route.StoppedAt ?? now);
+        var a = route.Stops[leg - 1];
+        var b = route.Stops[leg];
+        double fraction = Math.Clamp((seconds - a.At) / (b.At - a.At), 0, 1);
+        return (a.X + (int)Math.Round((b.X - a.X) * fraction), a.Y + (int)Math.Round((b.Y - a.Y) * fraction));
+    }
+
     static async Task<bool> MoveCarts(Player player, Live live, double now, bool join = false)
     {
         var run = live.Run;
@@ -61,9 +79,7 @@ public sealed partial class BetrayalEncounter
         for (int i = 0; i < run.Carts.Count; i++)
         {
             uint id = run.Carts[i];
-            double seconds = Math.Max(0, now - route.Start) + stops[2 - i].At;
-            int leg = 3 - i;
-            while (leg + 1 < stops.Length && stops[leg].At <= seconds) leg++;
+            var (leg, seconds) = CartLeg(route, i, now);
             if (!join && !finish && live.CartLegs[i] == leg) continue;
             var a = stops[leg - 1];
             var b = stops[leg];
@@ -72,9 +88,7 @@ public sealed partial class BetrayalEncounter
             {
                 // The world's create is at the starting cell. Reconstruct the current leg
                 // on a late join or reload instead of replaying from the original position.
-                double fraction = Math.Clamp((seconds - a.At) / (b.At - a.At), 0, 1);
-                int x = a.X + (int)Math.Round((b.X - a.X) * fraction);
-                int y = a.Y + (int)Math.Round((b.Y - a.Y) * fraction);
+                var (x, y) = CartLocation(route, i, now);
                 records.Add(InstanceProtocol.Teleport(id, x, y, worldZ: InstanceProtocol.FollowTerrainZ));
                 // BetrayalEscortCartBase.ot maps movement 0/1 to idle_01/run_01.
                 var state = BetrayalWire.CartStates.Set("movement", finish ? 0 : 1).Set("cart_finished", finish ? 1 : 0);

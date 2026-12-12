@@ -50,8 +50,13 @@ internal static class BetrayalSpawners
                 .OrderByDescending(r => r.Level).ToArray(), StringComparer.Ordinal);
     }
 
-    internal static Row? For(string metadata, int level) =>
-        rows.GetValueOrDefault(metadata)?.FirstOrDefault(r => r.Level <= level);
+    internal static Row? For(string metadata, int level)
+    {
+        if (rows.TryGetValue(metadata, out var list))
+            foreach (var row in list)
+                if (row.Level <= level) return row;
+        return null;
+    }
 
     internal static Group? Placement(string metadata, int level) =>
         groups.GetValueOrDefault(metadata)?.FirstOrDefault(g => g.Level <= level);

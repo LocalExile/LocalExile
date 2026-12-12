@@ -34,6 +34,7 @@ public sealed class BetrayalModule : IModule
         GameHooks.AreaStatsComposed.Add(id, PlanTerrain);
         GameEvents.FeatureFilled.Add(id, (_, feature) => feature == BetrayalTables.LaboratoryFeature);
         module.Lifetime.Own(new Cleanup(encounter.Clear));
+        module.Lifetime.Own(MonsterModEffects.HandOverMore([], [], [Stat.MonsterDamageTakenPlusPctFinalFromLerp]));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
         // Jun in town, on a raid, in the hideout, as MasterNinjaCop, at the vault and in a safehouse.
         module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>

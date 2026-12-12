@@ -13,6 +13,7 @@ public static class BetrayalPlan
     const string MarkerFort = "Metadata/Terrain/Leagues/Betrayal/Objects/BetrayalTargetMarkerFort";
     const string MarkerRaid = "Metadata/Terrain/Leagues/Betrayal/Objects/BetrayalTargetMarkerRaid";
     const string JunRaid = "Metadata/NPC/League/Betrayal/BetrayalNinjaCopRaid";
+    internal const string InteriorGuard = "Metadata/Monsters/LeagueBetrayal/BetrayalSkeletonMeleeSiegeGuard";
     public const string GuardMelee1 = "Metadata/Monsters/LeagueBetrayal/BetrayalOriathBlackguardMelee1CartGuard";
     public const string GuardMelee2 = "Metadata/Monsters/LeagueBetrayal/BetrayalOriathBlackguardMelee2CartGuard";
     public const string GuardRanged = "Metadata/Monsters/LeagueBetrayal/BetrayalOriathBlackguardRangedCartGuard";
@@ -157,7 +158,7 @@ public static class BetrayalPlan
                     if (!ReferenceEquals(point.SourceRoom, target.SourceRoom) || point.Type is not (spawn or spawn + "Interior")
                         || Snap(floor, (point.X, point.Y), 5) is not { } at) continue;
                     guards.Add((point.Type == spawn ? "Metadata/Monsters/LeagueBetrayal/BetrayalSkeletonRangedSiegeGuard"
-                        : "Metadata/Monsters/LeagueBetrayal/BetrayalSkeletonMeleeSiegeGuard", at));
+                        : InteriorGuard, at));
                 }
                 return new(member, cell, target.Rotation, fortJun, 0, target.Rotation, [], guards, []);
             }
@@ -205,7 +206,10 @@ public static class BetrayalPlan
     /// the member. <paramref name="floor"/> is the area's walk map (false outside it). The draws are <paramref name="rng"/>'s,
     /// a few angles before giving up.
     /// </summary>
-    public static Plan? Place(Member member, (int X, int Y) spot, Func<int, int, bool> floor, Random rng)
+    public static Plan? Place(Member member, (int X, int Y) spot, Func<int, int, bool> floor, Random rng) =>
+        Place(member, spot, floor, rng, 0);
+
+    internal static Plan? Place(Member member, (int X, int Y) spot, Func<int, int, bool> floor, Random rng, int level)
     {
         if (member.Job is Job.Fortification or Job.Research) return null;
         for (int attempt = 0; attempt < 8; attempt++)
@@ -225,6 +229,9 @@ public static class BetrayalPlan
             }
             else if (member.Job == Job.Intervention)
                 foreach (int tier in SpawnerTiers)
+                {
+                    var group = BetrayalSpawners.Placement(tier == 1 ? BetrayalWire.SpawnerTier1 : BetrayalWire.SpawnerTier2, level);
+                    if (group != null && spawners.Count(p => p.Tier == tier) >= group.Count) continue;
                     for (int tries = 0; tries < 24; tries++)
                     {
                         double a = rng.NextDouble() * Math.Tau, r = SpawnerNear + rng.NextDouble() * (SpawnerFar - SpawnerNear);
@@ -233,6 +240,7 @@ public static class BetrayalPlan
                         spawners.Add((tier, cell));
                         break;
                     }
+                }
             double junRotation = rng.NextDouble() * Math.Tau;
             double memberRotation = member.Job == Job.Transportation ? CartRotation(angle) : rng.NextDouble() * Math.Tau;
             return new Plan(member, spot, angle, jun, junRotation, memberRotation, carts, guards, spawners);

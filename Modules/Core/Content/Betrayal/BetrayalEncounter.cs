@@ -48,6 +48,8 @@ public sealed partial class BetrayalEncounter
         public GardenFight? GardenState;
         public int[]? CartLegs;
         public Healing? Fort;
+        public Wave[] Waves = [];
+        public double NextGuardCheck;
         public List<AmbushPoint>? Ambushes;
         public double NextAmbushCheck;
         public bool Reinforcement;
@@ -55,13 +57,19 @@ public sealed partial class BetrayalEncounter
     }
 
     internal sealed record Saved(BetrayalRun.Snapshot Run, bool Reinforcement,
-        [property: JsonConverter(typeof(SavedMonster.StateMachineSnapshotConverter))] StateMachineData? Kneel);
+        [property: JsonConverter(typeof(SavedMonster.StateMachineSnapshotConverter))] StateMachineData? Kneel)
+    {
+        public Wave[]? Waves { get; init; }
+    }
     const string SaveKey = "Betrayal.encounter.v1";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
 
     void Persist(Player player, Live live)
     {
-        live.Snapshot = new(live.Run.Save(), live.Reinforcement, live.Kneel);
+        live.Snapshot = new(live.Run.Save(), live.Reinforcement, live.Kneel)
+        {
+            Waves = live.Waves.Length == 0 ? null : [.. live.Waves]
+        };
         if (!lives.TryGetValue(player.Instance, out var all)) return;
         lock (all) player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(all.Select(l => l.Snapshot).OfType<Saved>().ToArray(), Json);
     }
@@ -82,7 +90,7 @@ public sealed partial class BetrayalEncounter
         {
             if (!instance.ContentState.TryGetValue(SaveKey, out var text)) return [];
             all = lives.GetValue(instance, _ => [.. (JsonSerializer.Deserialize<Saved[]>(text, Json) ?? []).Select(s =>
-                new Live(BetrayalRun.Restore(s.Run)) { Reinforcement = s.Reinforcement, Kneel = s.Kneel, Snapshot = s })]);
+                new Live(BetrayalRun.Restore(s.Run)) { Reinforcement = s.Reinforcement, Kneel = s.Kneel, Waves = s.Waves ?? [], Snapshot = s })]);
         }
         Live[] snapshot;
         lock (all)
@@ -250,7 +258,7 @@ public sealed partial class BetrayalEncounter
                 is not { } spot) break;
             taken.Add(spot);
             if (arrival is not null && !arrival[spot.Y * layout.GridW + spot.X]) continue;
-            plan = BetrayalPlan.Place(member, spot, Floor, rng);
+            plan = BetrayalPlan.Place(member, spot, Floor, rng, area.Level);
         }
         if (plan is null) return;
         instance.ContentState["Betrayal.owner"] = MapRunOf(player)?.Owner ?? CharacterName(player);
@@ -394,8 +402,6 @@ public sealed partial class BetrayalEncounter
         }
         foreach (var live in all) await AdvanceOne(player, live, seconds);
         var primary = all[0];
-        if (primary.Run.Plan.Raid?.Job is Job.Fortification or Job.Intervention && primary.Run.Current == BetrayalRun.Stage.Waiting)
-            await GuardApproach(player, primary, AreaTime(player));
         if (primary.Run.Plan is { Job: Job.Fortification, Raid: null, MastermindStage: 0 }
             && all.Any(l => l.Run.Current == BetrayalRun.Stage.Fight))
             await HealFort(player, all, AreaTime(player));
@@ -427,6 +433,8 @@ public sealed partial class BetrayalEncounter
             {
                 case BetrayalRun.Stage.Waiting:
                     double now = AreaTime(player);
+                    if (!live.Reinforcement && run.Plan.Raid?.Job is Job.Fortification or Job.Intervention)
+                        await GuardApproach(player, live, now);
                     if (Clients(player).Any(c => CanStart(c, run.Plan, now))
                         && run.Advance(BetrayalRun.Stage.Waiting))
                         await Start(player, live);
@@ -440,6 +448,7 @@ public sealed partial class BetrayalEncounter
                         await AdvanceGear(player, live, caster);
                     break;
             }
+            if (live.Waves.Length > 0) await AdvanceGuards(player, live, AreaTime(player));
         }
         finally
         {
@@ -589,6 +598,8 @@ public sealed partial class BetrayalEncounter
             await Leave(player, live);
             return;
         }
+        if (!live.Reinforcement && plan.Raid == null)
+            live.Waves = FieldWaves(run, AreaTime(player), AreaRng(player));
         if (plan.Raid != null || plan.Job is Job.Fortification or Job.Research) return;
         // A server object, not a monster: a monster id would make AreaObjectRecords skip it as a shared monster.
         run.Portal = instance.World.TakeObjectId();
@@ -613,6 +624,7 @@ public sealed partial class BetrayalEncounter
         var plan = run.Plan;
         var instance = player.Instance;
         if (run.Casts.Length > 0) await DismissGear(player, run);
+        await ClearGuards(player, live);
         body.RemoveTemporaryStats(Beam);
         var cell = body.Walk.Position(AreaTime(player));
         var variety = Monsters.All.ElementAtOrDefault(plan.Member.Variety);

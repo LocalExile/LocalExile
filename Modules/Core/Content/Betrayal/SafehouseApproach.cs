@@ -50,9 +50,9 @@ public sealed partial class BetrayalEncounter
 
     internal sealed record AmbushPoint(int X, int Y, int SiegePack);
 
-    // The shore trigger is server-only. The fortress has three numbered spawners
-    // and three corresponding siege packs. Use one wave per point on approach.
-    static async Task GuardApproach(Player player, Live leader, double now)
+    // The shore trigger and the numbered fortress spawners each fire once. Use
+    // the ordinary area packs only if this client's placement has no spawn row.
+    async Task GuardApproach(Player player, Live leader, double now)
     {
         if (player.Layout.Level is not { } level || now < leader.NextAmbushCheck) return;
         leader.NextAmbushCheck = now + .25;
@@ -68,6 +68,19 @@ public sealed partial class BetrayalEncounter
             points.RemoveAt(i);
             if (!player.Instance.SetState($"Betrayal.ambush.{x}.{y}")) continue;
             var rng = AreaRng(player);
+            List<Wave> added = [];
+            if (siege > 0) AddPoint(added, FortSpawner + siege, leader.Run.Level, (x, y), now, rng);
+            else
+            {
+                AddPoint(added, AssassinSpawner, leader.Run.Level, (x, y), now, rng);
+                AddPoint(added, AssassinSpawner + "Champ", leader.Run.Level, (x, y), now, rng);
+            }
+            if (added.Count > 0)
+            {
+                leader.Waves = [.. leader.Waves, .. added];
+                Persist(player, leader);
+                continue;
+            }
             string id = siege > 0 ? "betrayal-siegepack" + siege : "betrayal-safehouse-assassin" + rng.Next(1, 6);
             if (Packs.Find(id) is not { } pack) continue;
             bool Floor(int cx, int cy) => (uint)cx < player.Layout.GridW && (uint)cy < player.Layout.GridH

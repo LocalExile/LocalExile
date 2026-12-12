@@ -59,6 +59,7 @@ public sealed partial class BetrayalEncounter
                 if (run.Current == BetrayalRun.Stage.Done) continue;
                 run.Retreat();
                 await DismissGear(player, run);
+                await ClearGuards(player, live);
                 if (run.Choice != 0)
                 {
                     await SendWorldRemoval(player, run.Choice, "remove failed Syndicate choice");
