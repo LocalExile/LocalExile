@@ -689,20 +689,26 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
 - **C→S `0x027f`** (assign wing crew, `4 + n` B): `u8 wingIndex`, `u8 n`, `n × u8` rogue row (`0xff` empty).
 - Heist biome `.dgr` graphs (`HeistBunker*`–`HeistMansion*`) have zero nodes and edges. Signing checks the crew
   against the contract jobs. The 3.29.3d picker accepts Karst for Lockpicking 5 before his first job level
-  from XP. Use the listed rogue skill plus equipment for assignments. The regular contract and Marker
-  charge commit on arrival after checking the generated wing, objective, crew and original slot again.
+  from XP. Use the listed rogue skill plus equipment for assignments. Adiyah collects the contract or blueprint
+  and Markers on arrival after rechecking the wings, crew and slot. A partially spent Marker stack needs its
+  id in both lists of `0x00bf` (remove and replace) or the old balance stays visible until the next area.
   Relist the extraction portal with `0x008f` after `0x01ef` or the client can hide it on entry.
 - The `HeistPlugin` state (2373, factory `0x141d92b30`, reader `0x1424c0ff0`) starts with a little-endian seed,
   then single-byte generation format, contract row, objective row and wing count. Each wing uses the blueprint
   reader `0x1424c1bb0`. Per-rogue and area stats follow. A plan with zero wings fails in `0x141f44270`.
-  The contract seed drives room placement in format 1 even when area stats remap the instance seed.
-  A signed level 83 Bunker with contract seed 11 and area seed 1380844818 produced matching client and
-  server tile hashes (3608874217). Retried placements (`0x141f45440`) need broader sampling.
+  Format 1 uses the contract or blueprint seed for room placement even when the instance seed differs.
+  A failed branch retries only that wing, preserving obstacle counts and continuing its random sequence.
+  Grand Heists use `0xff` for both contract and objective. Hidden wings keep their blueprint indices while
+  only revealed wings get terrain records. With one revealed wing, Planned Heist matched tile hash 1278981212
+  on 3.29.3d at Mansion seed 1138511438.
+- `HeistContractRules` (row 107) needs S→C `0x02c9` subtype 1 with the local player's `u32 LE` entity id for
+  job controls. Subtype 0 carries the current crew, again with little-endian entity ids (`0x14168e730`).
+  A click on a job icon or the league hotkey sends C→S `0x027a` with the target's `u32 BE` id.
 - **HeistContract** item component (writer `0x1424ac540`, reader `0x1424ac770`): `u32 LE` seed,
   `u8` area level, `u8` `HeistObjectives` row, `u8` job count, `u8` NPC count, `jobCount × (u8 HeistJobs row, u8 level)`,
-  `npcCount × u8 HeistNPCs row`. Smuggler's Caches save the unsigned component with one eligible job and no
-  crew. The Atlas modifies equal starting weights for eligible jobs and targets [ESTIMATE]. Bare bases remain
-  unsupported. Adiyah's `EndlessHeistContracts` shop and Grand Heist launches remain open.
+  `npcCount × u8 HeistNPCs row`. Smuggler's Caches, Expedition and Ultimatum save one eligible job and no crew.
+  `heist_contracts` in world.db weights the bases. The Atlas modifies equal starting weights for eligible jobs
+  and targets [ESTIMATE]. Bare bases and Adiyah's `EndlessHeistContracts` shop remain unsupported.
 
 ### Horticrafting Station (recipe browser and execution)
 

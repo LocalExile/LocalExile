@@ -184,11 +184,13 @@ cloud reveals the same boss once the reinforcements are gone.
 
 Facts from poewiki (Atlas anomaly, Nameless Seer, Ipaatiki, Ventor's Strongbox); marked items are local policy.
 - Completing a T16+ map on a normal map node (also Nightmare, Guardian, Vaal Temple) in a quadrant elevated by a
-  socketed Voidstone can manifest only that quadrant's anomalies. Each rolls an independent 5% (local policy, the
-  source is unknown): about 23/23/10/10% for at least one per quadrant. Mansion and the Caravan Syndicate Hideout are
-  left out (their areas are not server-generated and the client cannot build them).
-- An anomaly opens with no item at area level 83 with the T16 tier block (`MapArea.TierStats`), without the Atlas
-  tree, fragments or scarabs. Content anomalies are combat only.
+  socketed Voidstone can manifest only that quadrant's anomalies. Each eligible anomaly rolls an independent 5%
+  (local policy). Discovery requires a supported area generator.
+- An anomaly opens at area level 83 without an item, Atlas tree, fragments or scarabs. Most use T16 tier stats.
+- **Planned Heist** (AtlasNode 178, MapDeviceRecipes 86, league flag 1850) opens Mansion through the map device.
+  The invitation describes an existing plan. We infer one fully revealed wing with a qualified crew and the same
+  room rolls as a dropped Blueprint. The device portals lead back to the source area. No Rogue's Markers are due.
+  Adiyah's contracts can use the same area without consuming the invitation.
 - Entering a normal anomaly removes it for the run owner. River's End (Nameless Seer: one free unique of 3), Forgotten
   Shrine (Ipaatiki: one free twice-corrupted unique of 3) and Gambling District stay until their reward is taken.
 - Gambling District (Ventor's Strongbox): 250 Gold for the first open, x6 to x12 for each next, 5 opens; rewards are
