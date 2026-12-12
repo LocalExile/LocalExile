@@ -968,7 +968,9 @@ public sealed class IncursionEncounter
         // doors, the architects, the monsters. Treasures and doors are created awake (flag 2), so no 0x1a9 follows; nothing
         // follows them in this frame, so their creates do not wait for a birth.
         await Place(player, live.Landing);
-        foreach (var offset in live.Room?.Chests ?? [])
+        // Treasure Hunt (PassiveSkills 3517) enables the room markers. The markers alone never grant chests.
+        var treasureSpots = mods?.Get(Stat.MapAlvaCursedTreasure) > 0 ? live.Room?.Chests : null;
+        foreach (var offset in treasureSpots ?? [])
         {
             if (Fit(offset) is not { } cell) continue;
             uint id = player.TakeObjectId();
