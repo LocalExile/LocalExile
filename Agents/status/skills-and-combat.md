@@ -460,7 +460,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ice Nova of Frostbolts expands from up to two nearby Frostbolts. Linked Spell Echo adds a wave on those same bolts
   for one mana cost. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Beast companions apply Multistrike repeat and Melee Splash modifiers to hits and damaging ailments.
-- Greater Spell Echo scales each repeated minion spell hit. A Flame Sentinel demonstrates both repeat steps.
+- Greater Spell Echo scales the damage and area of repeated minion spells. Awakened Spell Echo can double the final
+  repeat's hit damage.
 - Double Strike of Momentum gains stages per started pair of swings, including Multistrike repeats. The stage counter,
   attack cadence and skill panel follow each gain and reset on movement.
 - Glacial Hammer's third strike amplifies Freeze duration from hit damage, and strikes shatter frozen non-unique
