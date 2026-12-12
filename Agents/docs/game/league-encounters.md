@@ -382,8 +382,8 @@ a non-leader can move from a division with several members. Succession, the 40% 
 base, relationship weights and choice frequencies are server estimates.
 
 The first Act 9 encounter in the Vastiri Desert or Foothills requests a fort (area stat 8609 = -1).
-Fort walls, healing totems and turrets occupy room points. Siege guards use the room's interior
-and exterior spawn markers. The totems grant BetrayalHealingBeam's 225% life regeneration per
+Fort walls, healing totems and turrets occupy room points. Each living wall closes both hull layers
+for everyone present, including players joining after a restore. The totems grant 225% life regeneration per
 minute after a one-second cast. The nearest available totem supports one member at a time.
 Intervention fails when the owner dies. Research pairs the evidence and scientist markers in each room.
 A surviving scientist destroys its evidence after four damage stages. Transportation follows walkable
@@ -391,13 +391,20 @@ ground from the three cart positions. In cramped areas without a route the carts
 The eight-second Research pulses, one surviving cache requirement, cart speed and escape distance
 are estimates. A failed encounter leaves no choices.
 
+The first entrant receives JobAssassinationRules after population and before the first payload.
+The number of portals changes with MonsterSpawnerGroupsPerLevel. TableMonsterSpawners supplies
+level brackets, varieties and weights. Its scripts specify the initial 90% damage reduction over
+1.5 seconds for assassins and 3 seconds for fort and cart guards. Interpreting unnamed fields as
+the initial delay, interval, live cap and total count is an estimate. So is the assignment of
+tiers to cart and fort markers. A module reload retains occupied slots and the next spawn time.
+
 Members kneel instead of dying. Reward them once at that transition, sharing experience with nearby players.
 Some granted skills are child effects without standalone animations. In 3.29.3d Hillock has LeapSlam
 and no GroundSlam. Aisling's BlastRain spin has 21 mortar contacts and no SpellProjectile clip.
 The event bindings and direction of fixed-distance mortar shots are inferred from those clips.
-League quest flags 537–587 record each member and rank. Flags 588–591 record Fortification, Transportation,
-Research and Intervention respectively. The campaign tracker checks 588 (QuestStates 1129) even for a
-substitute encounter. Jun's tutorial conversation sets 592 and her vault dialogue sets 595.
+League quest flags 537–587 record member ranks. QuestStates 1129 requires flag 588, awarded only for a
+desert fort in Standard or any desert encounter in Ruthless (HardMode flag 989). Flags 589–591 record
+Transportation, Research and Intervention. Jun's tutorial conversation sets 592 and her vault dialogue sets 595.
 JunFirstFortChoseInterrogate (94) selects NPCTalk 1913 in place of 1912. Gossip also checks
 seeing Janus (594), full intelligence (597), leader intelligence (596) and access to the leader
 (593). For the Medallion version of Betrayal, a safehouse clear grants 596 and carrying a
@@ -412,8 +419,8 @@ keeps the first raid playable. A later leadership change leaves the opening rost
 and spares the successor on completion. Reopening the same division supersedes its previous claim.
 Caravan uses seed 3 instead of 1 (client and server tile hash 2924078193).
 The generated arena is behind a local transition. Jun waits at the entrance. The caravan and lab
-have fixed escorts and scientists. The shore triggers and siege spawners each call one guard pack.
-The wave limit, 55-cell activation range and pack selection are estimates.
+have fixed escorts and scientists. Shore triggers start assassin and champion waves. Siege markers
+use the corresponding numbered spawners. The 55-cell activation range and one trigger per point are estimates.
 A member without a placed reward room gets a chest in the loot hall. The client opens a safehouse craft with window 0x23 (object, inventory, BYOCrafting row) and
 submits 0x0259 with the object id. Match the action to the division's current reward before offering a craft.
 In 3.29.3d the timed craft window (0x007b kind 0x24 at `0x14216aa0f`) takes object id,

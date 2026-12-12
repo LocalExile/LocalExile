@@ -193,10 +193,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   fields, and socketed voidstones emit `0x01a5` before `0x01a3` on entry (offline verified).
 - Atlas anomalies: a T16+ map (also Nightmare, Guardian, Vaal Temple) on a normal node in a Voidstone quadrant
   manifests that quadrant's anomalies, 5% each (our policy), open without an item at level 83 with the T16 tier
-  block. Entering removes a normal one for the run owner; River's End, Forgotten Shrine and Gambling District stay
-  until their reward is taken (owner online). Mansion remains unavailable because the client cannot build its area.
-  Caravan uses a verified seed. Lockpick, Manor Foyer offers, Court of Chaos troves open;
-  see [maps](../docs/game/maps.md#atlas-anomalies).
   block. Entering removes a normal anomaly for the run owner. River's End and Forgotten Shrine stay
   until their reward is taken (owner online). The Caravan Syndicate Hideout opened at level 83 in 3.29.3d after
   the Gateway retried a failed seed. Both clients saw the encounter clear after all 200 monsters, including distant
@@ -370,7 +366,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Incursions have per-instance past rooms and portals, one architect choice per room and Time Dilation.
   A Stone of Passage opens a selected connection and removes its door. The present-day temple is pending.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
-  Act 9 requests a fort with siege guards, turrets and healing totems. Missions can fail through cart escape,
+  Act 9 requests a fort with breakable walls, turrets and healing totems. Siege, convoy and assassination
+  reinforcements use level-based groups. Missions can fail through cart escape,
   destroyed evidence or assassination. Jun's Investigation handles all 25 choice actions, including
   reserve replacements, prison releases and changes to division ranks and rivalries.
   All four safehouses have leader fights, member rewards and Ruthless variants.

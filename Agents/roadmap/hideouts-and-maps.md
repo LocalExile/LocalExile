@@ -47,9 +47,6 @@ Calibrate Catarina's waves, rune charge time and staff and pillar attacks.
 - **Known:** Standard catch-up was checked live with a carried Voidstone. Check the upper tier cut-off for unique
   maps against a low-tier retail completion.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
-- **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick, rewards for the
-  content anomalies. Mansion (HeistMansion9) needs a server-generated area. The rest of
-  the Atlas anomalies are done (see Status).
 - **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick odds, rewards for the
   content anomalies; Mansion (HeistMansion9) still needs a walkable layout. The Caravan Syndicate Hideout uses the
   combat-only anomaly path. Its convoy and reward rooms still need scripts.
