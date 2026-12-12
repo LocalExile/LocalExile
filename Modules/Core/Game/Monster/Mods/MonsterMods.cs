@@ -768,11 +768,9 @@ public static partial class Game
         return ActorScale.Saturate((long)Math.Round(basis * Math.Max(0, 1 + increased / 100d)));
     }
 
-    static void RecordOwnerEnemyHitLocked(Player player, SpawnedMonster target, double at,
-        IReadOnlyDictionary<uint, int>? playerStats = null)
+    static void RecordOwnerEnemyHitLocked(Player player, SpawnedMonster target, double at)
     {
         player.LastEnemyHitAt = at;
-        if (target.Hostile) TryGainLifeFlaskChargesOnEnemyHitLocked(player, at, playerStats);
         TormentSilenceOnHitLocked(player, target);
         if (target.Life > 0 && player.Pools.RecentlyHitEnemyEvasionPct < 0)
         {

@@ -499,10 +499,13 @@ public static partial class Game
             if (ally != player && Dist(ally.Walk.Position(now), origin) <= AuraCatalog.BaseRadius
                 && PlayerStat(ally, Stat.CannotBeAffectedByFlasks) == 0)
                 ApplyLinkedPeerFlaskLocked(player, ally, utility, stats, seconds, now);
+            // Item ids are local to each inventory and start at one. Keep shared Quicksilver in a separate
+            // slot so a visitor's flask cannot replace an unrelated effect from the minion's owner.
+            var shared = ally == player ? flask : flask with { Id = 0 };
             foreach (var minion in FlaskMinions(ally, raisedOnly: false))
                 if (Dist(minion.Monster.Walk.Position(now), origin) <= AuraCatalog.BaseRadius
                     && minion.Monster.Effects[Stat.CannotBeAffectedByFlasks] == 0)
-                    ApplyMinionUtilityFlaskLocked(ally, minion, flask, type, utility, local, character, now);
+                    ApplyMinionUtilityFlaskLocked(ally, minion, shared, type, utility, local, character, now);
         }
     }
 

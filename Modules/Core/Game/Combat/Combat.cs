@@ -973,6 +973,7 @@ public static partial class Game
                 ApplyPunishmentOnHitLocked(player, m, contactAt);
                 AlchemistChargeOnHitLocked(player, m, contactAt);
                 NonUniqueFlaskChargeOnHitLocked(player, m, playerStats, contactAt);
+                if (m.Hostile) TryGainLifeFlaskChargesOnEnemyHitLocked(player, contactAt, playerStats);
                 ReplicaHallowOnHitLocked(player, m, contactAt, playerStats);
                 PenanceMarkOnHitLocked(player, m, contactAt);
                 TryRestoreWardOnHitLocked(player, contactAt, playerStats);
@@ -1004,7 +1005,7 @@ public static partial class Game
                     ExcommunicateOnMeleeHit(player, m, ownPenetration, contactAt, playerStats);
                 }
                 m.PlayerHitAt = AreaTime(player);
-                RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt, playerStats);
+                RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt);
                 // The "recently" stats (issue #504): hit an enemy, and crit with it when the roll was a critical one.
                 player.RecentEvents.RecordHit(m.PlayerHitAt, critical, attack: true);
                 if (m.Hostile)
@@ -4389,8 +4390,8 @@ public static partial class Game
         if (!dot) RecordMonsterPreHitEsLocked(m, shieldBefore, hitNow);
         uint before = m.Life;
         var hitStats = cullPlayer ?? playerStats;
-        var flaskStats = hitStats;
         if (!dot && allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
+        if (allyAt is not null || ownHit == false) cull = cull with { Proxy = true };
         (m.Life, bool starts) = dot
             ? TakeOwnerDamageLocked(player, m, lifeDamage, rampageSource, playerStats)
             : TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
@@ -4401,10 +4402,15 @@ public static partial class Game
             {
                 AlchemistChargeOnHitLocked(player, m, hitNow);
                 // Both flask charge rolls can share a single source lookup when the hit has no snapshot.
-                if (allyAt is null && m.Hostile) flaskStats ??= StatSourceValues(player);
+                var flaskStats = hitStats;
+                if (allyAt is null && m.Hostile)
+                {
+                    flaskStats ??= StatSourceValues(player);
+                    TryGainLifeFlaskChargesOnEnemyHitLocked(player, hitNow, flaskStats);
+                }
                 NonUniqueFlaskChargeOnHitLocked(player, m, flaskStats, hitNow);
                 TryRestoreWardOnHitLocked(player, hitNow, hitStats);
-                if (allyAt is null) ReplicaHallowOnHitLocked(player, m, hitNow, hitStats);
+                if (allyAt is null) ReplicaHallowOnHitLocked(player, m, hitNow, flaskStats);
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
             }
             PenanceMarkOnHitLocked(player, m, hitNow);
@@ -4420,7 +4426,7 @@ public static partial class Game
         if (!dot && allyAt is null)
         {
             m.PlayerHitAt = hitNow;
-            RecordOwnerEnemyHitLocked(player, m, hitNow, flaskStats);
+            RecordOwnerEnemyHitLocked(player, m, hitNow);
             player.RecentEvents.Record(StatConditions.HitEnemy, m.PlayerHitAt);
             GainConvergenceOnHitLocked(player, m, m.PlayerHitAt, hitStats);
         }

@@ -323,10 +323,10 @@ public static partial class Game
     static readonly RuleTable<Player, LifeFlaskHitCooldown> LifeFlaskHitCooldowns = new();
 
     static void TryGainLifeFlaskChargesOnEnemyHitLocked(Player player, double now,
-        IReadOnlyDictionary<uint, int>? playerStats)
+        IReadOnlyDictionary<uint, int> playerStats)
     {
-        if (player.PlayerLife == 0 || ItemsOf(player).Items(PlayerInventories.Flask).Count == 0) return;
-        if ((playerStats ?? StatSourceValues(player)).GetValueOrDefault(Stat.LifeFlasksGainAChargeOnHitOncePerSecond) <= 0) return;
+        if (playerStats.GetValueOrDefault(Stat.LifeFlasksGainAChargeOnHitOncePerSecond) <= 0
+            || player.PlayerLife == 0 || ItemsOf(player).Items(PlayerInventories.Flask).Count == 0) return;
         var cooldown = LifeFlaskHitCooldowns.GetOrCreateValue(player);
         if (ReferenceEquals(cooldown.Area, player.Area) && now < cooldown.ReadyAt) return;
         cooldown.Area = player.Area;

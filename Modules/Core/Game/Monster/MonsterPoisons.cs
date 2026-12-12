@@ -190,7 +190,7 @@ public static partial class Game
             && RandomRolls.Chance(Get(Stat.AdditionalPoisonChancePctWhenInflictingPoison), 100, random) ? 1 : 0;
         poisonSkill = poisonSkill with
         {
-            AppliedByPlayer = playerOwned,
+            AppliedByPlayer = playerOwned && ownHit,
             QuadrupleChance = !spell && !settings.Secondary ? settings.WeaponQuadrupleDamageChance : 0,
             StackLimit = stackLimit,
         };

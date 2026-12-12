@@ -12,6 +12,7 @@ public static partial class Game
     {
         public bool AgainstBleedingWithWeapon { get; init; }
         internal bool ShatterFrozen { get; init; }
+        internal bool Proxy { get; init; }
         internal bool GrantPowerChargeOnCull { get; init; }
         internal GolemState.Golem? MinionRecipient { get; init; }
 
@@ -113,7 +114,7 @@ public static partial class Game
         if (hit.Life == 0 && m.Hostile)
         {
             if (cullStats is not null) player.RecentEvents.Record(StatConditions.Culled, AreaTime(player));
-            if (player.PlayerLife > 0 && cullStats?.GetValueOrDefault(Stat.FrenzyAndPowerChargeAddDurationMsOnCull) is > 0 and var addedMs)
+            if (!cull.Proxy && player.PlayerLife > 0 && cullStats?.GetValueOrDefault(Stat.FrenzyAndPowerChargeAddDurationMsOnCull) is > 0 and var addedMs)
             {
                 var charges = ChargesOf(player);
                 double now = AreaTime(player);
@@ -121,7 +122,7 @@ public static partial class Game
                 changed |= !charges.Converted(ChargeType.Power) && charges.State.Extend(ChargeType.Power, now, addedMs / 1000d);
                 if (changed) ProjectilesFor(player).PresentCharges();
             }
-            if (cull.GrantPowerChargeOnCull)
+            if (!cull.Proxy && player.PlayerLife > 0 && cull.GrantPowerChargeOnCull)
                 ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Power, 1, "Vaal Power Siphon cull"));
         }
         bool cannotRecoverLife = cullStats is not null && LifeRecovery.NonLeechBlocked(
