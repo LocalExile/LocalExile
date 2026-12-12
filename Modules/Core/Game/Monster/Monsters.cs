@@ -800,10 +800,8 @@ public static partial class Game
         bool rangedAttack = kingActor
             ? effect >= 0 && (catalog.IsRangedAttack(effect) || variety.RangedWeapon && catalog.IsAttack(effect))
             : MonsterAttackIsRanged(catalog, variety, effect);
-        // A mortar skill's projectile (Sand Spitter): the shot flies and lands its hit; other ranged skills keep the
-        // instant contact until their projectile is known (SkillCatalog.MonsterProjectile). Its release time and point
-        // come from the clip the client plays for it (MonsterReleaseFor). MavenProjectile and the Nucleus barrages are
-        // monster_projectile_spell rows (not mortars): MavenNucleus.Shot names their Projectiles.dat art.
+        // Mortars and encounter-specific projectiles have their own art and release clips. Ordinary weapon
+        // attacks resolve after the skill has been shaped, so they cannot replace a special action.
         var projectile = rangedAttack ? MavenNucleus.Shot(catalog, effect) : null;
         if (friendly && owned is not null && rangedAttack) projectile ??= catalog.MonsterProjectile(effect, includeWeaponAttacks: true);
         if (projectile is not null)
@@ -939,6 +937,8 @@ public static partial class Game
             double effectiveness = catalog.DamageCoefficients(effect, attackLevel).Added / 10000d;
             FriendlyAttackDamageInputs.Add(attack, new(baseDamage, mods.Effects, level, effectiveness));
         }
+        if (!friendly && !scripted)
+            attack = WithOrdinaryWeaponShot(player, variety, level, attack, mods.Effects.AdditionalProjectiles);
         var skill = effect >= 0
             ? catalog.FindByRow(attack.SkillId, effect, level,
                 MonsterActionSkillStats(player, effect, level, attack, mods.Effects)) : null;
@@ -2445,7 +2445,7 @@ public static partial class Game
             summonAim = playerAt;
             // The client-drawn straight mortar and ordinary ranged attacks retain the action order's aim throughout
             // windup (141ba7c30 -> 141b6c630). Reacquiring here at release would turn a dodged shot toward the player.
-            if (a.Projectile is { Variation: > 0, Lobbed: false } || ShouldUseOrdinaryMonsterProjectileFlight(a))
+            if (RetainsMonsterProjectileAim(SkillsFor(player), a))
                 projectileAim = playerAt;
             // A storm is aimed where the player stood when the cast began; its falls scatter around that cell.
             if (a.Storm is not null) stormAim = a.AreaAtSelf ? from : playerAt;
@@ -2594,7 +2594,8 @@ public static partial class Game
             if (a.Projectile is { Count: > 1 } barrageShot && a.Effect is int seqBarrage
                 && BossMoves.IsSequentialBarrage(SkillsFor(player), seqBarrage))
             {
-                int count = Math.Clamp(barrageShot.Count, 1, 256);
+                var barrageStats = NativeMonsterSkillStats(SkillsFor(player), seqBarrage, m.Level);
+                int count = MonsterVolleyCount(m, barrageShot.Count, barrageStats);
                 double first = MonsterLaunchDelay(a, contact, seconds);
                 // The contact marks the first release. Fit the remaining arrows inside the same action.
                 double interval = Math.Max(0, seconds - first) / count;
@@ -2731,6 +2732,8 @@ public static partial class Game
             }
             return false;
         }
+        // Unresolved actions still carry native counts on the actor. Simulate their hit without inventing
+        // a second visible arrow. Resolved weapon shots took the server projectile path above.
         if (ShouldUseOrdinaryMonsterProjectileFlight(a))
         {
             var ordinary = OrdinaryMonsterProjectileInfo(player, m, a);
@@ -2790,20 +2793,42 @@ public static partial class Game
         return false;
     }
 
+    internal static bool RetainsMonsterProjectileAim(SkillCatalog catalog, MonsterAttack attack) =>
+        ShouldUseOrdinaryMonsterProjectileFlight(attack) || attack.Projectile is { Lobbed: false } shot
+        && (shot.Variation > 0 || OrdinaryRangedAttack.IsWeaponShot(catalog, attack, shot));
+
     static bool ShouldUseOrdinaryMonsterProjectileFlight(MonsterAttack attack) =>
         attack.Ranged && attack.Effect != PietyArcEffect && attack.Projectile is null && attack.AreaRadius <= 0 && attack.Hits <= 1
         && attack.Summon is null && attack.Trap is null && attack.Strike is null && attack.Storm is null
         && !attack.NoContact;
 
+    // Resolve after skill shaping, before writing the actor record. An ordinary kit adds its rare modifiers
+    // later in ApplyMods, while a single attack already has them at spawn.
+    internal static MonsterAttack WithOrdinaryWeaponShot(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterAttack attack, int extraProjectiles = 0)
+    {
+        if (!ShouldUseOrdinaryMonsterProjectileFlight(attack) || attack.Spell || attack.Scripted
+            || attack.Use is not null || attack.ComboSteps is not null || attack.Effect is not int effect) return attack;
+        var catalog = SkillsFor(player);
+        if (OrdinaryRangedAttack.MonsterShot(catalog, variety, effect) is not { } shot) return attack;
+        int count = BossKits.SkillProjectileCount(NativeMonsterSkillStats(catalog, effect, level)) + extraProjectiles;
+        if (count != shot.Count) shot = shot with { Count = count };
+        // A plain weapon keeps its stance contact. A variation names the clip that supplies the release point.
+        return shot.AnimationKey is null ? attack with { Projectile = shot }
+            : attack with { Projectile = shot, ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot) };
+    }
+
     static SkillCatalog.MonsterProjectileInfo OrdinaryMonsterProjectileInfo(Player player, SpawnedMonster m, MonsterAttack a)
     {
         var skills = SkillsFor(player);
+        int count = BossKits.SkillProjectileCount(NativeMonsterSkillStats(skills, a.Effect ?? -1, m.Level))
+            + m.Mods.Effects.AdditionalProjectiles;
         if (a.Effect is int eff && skills.MonsterProjectile(eff, includeWeaponAttacks: true) is { } native)
-            return native with { Count = Math.Max(1, native.Count) + m.Mods.Effects.AdditionalProjectiles };
+            return native with { Count = count };
         int speed = skills.Projectile(OrdinaryRangedAttack.Arrow)?.Speed is > 0 and var s ? s : 3260;
         return new(OrdinaryRangedAttack.Arrow, speed, Lobbed: false, 1.0)
         {
-            Count = Math.Max(1, 1 + m.Mods.Effects.AdditionalProjectiles),
+            Count = count,
         };
     }
 

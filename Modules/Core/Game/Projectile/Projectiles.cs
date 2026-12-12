@@ -853,16 +853,17 @@ public static partial class Game
             return kept.Actor;
         }
 
+        ProjectileActor PlayerActor() => playerActor ??= new(new(Player.Id, epoch), 1,
+            t => Vector(Player.Walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), LivingCollision.PlayerSize)
+            { Size = LivingCollision.PlayerSize };
+
         void AddTotemsAndPlayer(List<ProjectileActor> result)
         {
             var totems = Player.Totems.All;
             double clock = AreaTime(Player);
             for (int i = 0; i < totems.Count; i++)
                 if (totems[i].Alive(clock)) InOrder(result, TotemActor(totems[i]));
-            if (Player.PlayerLife > 0)
-                InOrder(result, playerActor ??= new(new(Player.Id, epoch), 1,
-                    t => Vector(Player.Walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), 0)
-                    { Size = LivingCollision.PlayerSize });
+            if (Player.PlayerLife > 0) InOrder(result, PlayerActor());
         }
 
         public ProjectileActor? Actor(ProjectileActorKey key, long at)
@@ -872,11 +873,7 @@ public static partial class Game
             if (waterSphere is { } sphere && sphere.Actor!.Key == key && at < sphere.Until)
                 return sphere.Actor;
             if (key.Id == Player.Id && key.Generation == epoch)
-                return Player.PlayerLife > 0
-                    ? playerActor ??= new(new(Player.Id, epoch), 1,
-                        t => Vector(Player.Walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), 0)
-                        { Size = LivingCollision.PlayerSize }
-                    : null;
+                return Player.PlayerLife > 0 ? PlayerActor() : null;
             var totems = Player.Totems.All;
             double clock = AreaTime(Player);
             for (int i = 0; i < totems.Count; i++)
@@ -906,11 +903,37 @@ public static partial class Game
             if (actorOf.Count > 2 * result.Count + 64) PruneActors();
             // The monsters come in id order; the totems and the player go where that order puts them, so the runtime
             // finds the list already in its contact order (id, then generation) and does not sort it again at every step.
-            // A totem's id and place never change, so it keeps one record for as long as it is listed.
+            // A totem's position callback follows its path or relocation without replacing the record.
             AddTotemsAndPlayer(result);
             AddHydrosphereActors(result, from);
             AddTornadoActors(result, from);
             return result;
+        }
+
+        int areaMaxMonsterRadius = 4;
+        int areaMaxRadiusCount = -1;
+        int areaMaxRadiusVersion = -1;
+
+        // Bound dense grid queries to the largest monster footprint present in this area (keeping the
+        // 4-cell default for ordinary maps while expanding for large bosses such as Arakaali or Kitava).
+        int AreaMaxMonsterRadius()
+        {
+            var area = Player.Area;
+            int count = area.Monsters.Count;
+            int version = area.MonstersVersion;
+            if (count != areaMaxRadiusCount || version != areaMaxRadiusVersion)
+            {
+                int max = 4;
+                foreach (var monster in area.Monsters.Values)
+                {
+                    int size = LivingCollision.Size(monster);
+                    if (size > max) max = size;
+                }
+                areaMaxMonsterRadius = max;
+                areaMaxRadiusCount = count;
+                areaMaxRadiusVersion = version;
+            }
+            return areaMaxMonsterRadius;
         }
 
         public IReadOnlyList<ProjectileActor> ActorsNear(ProjectileVector centre, double radius, long at)
@@ -918,7 +941,7 @@ public static partial class Game
             if (!Player.Area.Driven || Player.Area.Monsters.Count < 48) return Actors(at, at);
             nearActorIds.Clear();
             Player.Area.Grid.Near(((int)Math.Round(centre.X), (int)Math.Round(centre.Y)),
-                (int)Math.Ceiling(radius) + GameArea.WalkSlack + 4, nearActorIds);
+                (int)Math.Ceiling(radius) + GameArea.WalkSlack + AreaMaxMonsterRadius(), nearActorIds);
             nearActorIds.Sort();
             var result = new List<ProjectileActor>(nearActorIds.Count + Player.Totems.All.Count + 1);
             var monsters = Player.Area.Monsters;
@@ -938,13 +961,17 @@ public static partial class Game
         // Its own method: a lambda in the loop above made the loop keep its walk in a new closure at every monster of
         // every call (24 bytes each), also when the kept record was used.
         static ProjectileActor MonsterActor(ProjectileActorKey key, PlayerWalk walk, bool hostile, int size) =>
-            new(key, hostile ? 2 : 1, t => Vector(walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), 0) { Size = size };
+            new(key, hostile ? 2 : 1, t => Vector(walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)),
+                Math.Max(0, size)) { Size = size };
 
         readonly System.Runtime.CompilerServices.ConditionalWeakTable<TotemState.Totem, ProjectileActor> totemActors = [];
         ProjectileActor TotemActor(TotemState.Totem totem)
         {
             if (totemActors.TryGetValue(totem, out var kept)) return kept;
-            totemActors.Add(totem, kept = new(new(totem.Id, epoch), 1, _ => Vector(totem.At), 0));
+            totemActors.Add(totem, kept = new(new(totem.Id, epoch), 1,
+                t => Vector(totem.Movement is { } movement
+                    ? movement.Path.Position(t / (double)ProjectileRuntime.QuantaPerSecond) : totem.At), Math.Max(0, totem.BodySize))
+                { Size = totem.BodySize });
             return kept;
         }
 

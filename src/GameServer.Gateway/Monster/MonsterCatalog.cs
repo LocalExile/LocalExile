@@ -30,6 +30,8 @@ public sealed class MonsterCatalog
         _degenDeath = LoadDegenDeath();
     }
 
+    public enum RangedClass : byte { None, Bow, Wand }
+
     public sealed record Variety(int Row, string Id, string Name, string BaseType, string? AnimatedObject, IReadOnlyList<string>? Components,
         int LifeMultiplier = 100, int MonsterType = -1, StateMachineData? StateMachine = null, byte TransitionStates = 1,
         int MovementSpeed = 30, int ObjectSize = 3, int AggroRange = 60, IReadOnlyList<int>? GrantedEffects = null,
@@ -38,6 +40,7 @@ public sealed class MonsterCatalog
     {
         public MonsterLifeData LifeData { get; init; } = new(null, null, null);
         public bool RangedWeapon { get; init; }
+        public RangedClass RangedWeaponClass { get; init; }
         /// <summary>The MonsterCategories row reported by this variety, when it has one.</summary>
         public int? Category { get; init; }
         /// <summary>What its row says it holds (Weapon1, Weapon2: the first of each, with the MainHand and OffHand classes), as
@@ -852,21 +855,13 @@ public sealed class MonsterCatalog
                         t.BoolOrNull("life_corpse_use_veto"));
             }
         }
-        var rangedVisuals = RangedWeaponVisuals(folder);
-        // Its art is a base bow's or wand's, or its main hand is of those classes: a unique's art is no base item's
-        // (Ainsley Varrich's Windripper, UniqueBow9), and his Default Attack and Elemental Hit swung in melee with no arrow.
-        var rangedClasses = ClientTables.Has("ItemClasses")
-            ? ClientTables.Table("ItemClasses").Select((r, i) => (Id: r.Text("Id"), i)).Where(p => p.Id is "Bow" or "Wand").Select(p => p.i).ToHashSet()
-            : new HashSet<int>();
-        bool RangedWeapon(ClientRow row) => row.IntOrNull("MainHand_ItemClassesKey") is int hand && rangedClasses.Contains(hand)
-            || new[] { "Weapon1_ItemVisualIdentityKeys", "Weapon2_ItemVisualIdentityKeys" }.Any(name => row.Ints(name).Any(rangedVisuals.Contains));
         static int Column(ClientRow row, string name) =>
             (row.IntOrNull(name) ?? 0);
         var (visualHashes, classStances) = WeaponTables();
         // The ItemClasses rows for bows and armour pieces, and the type and stance of a model entry that is no weapon
         // (as Game.BowSetup's).
         const byte NoWeaponType = 0x68, NoStance = 0xff;
-        int bowClass = -1, bodyArmourClass = -1, helmetClass = -1, glovesClass = -1, bootsClass = -1;
+        int bowClass = -1, wandClass = -1, bodyArmourClass = -1, helmetClass = -1, glovesClass = -1, bootsClass = -1;
         if (ClientTables.Has("ItemClasses"))
         {
             var itemClasses = ClientTables.Table("ItemClasses");
@@ -875,6 +870,7 @@ public sealed class MonsterCatalog
                 switch (itemClasses[i].Text("Id"))
                 {
                     case "Bow": bowClass = i; break;
+                    case "Wand": wandClass = i; break;
                     case "Body Armour": bodyArmourClass = i; break;
                     case "Helmet": helmetClass = i; break;
                     case "Gloves": glovesClass = i; break;
@@ -882,6 +878,29 @@ public sealed class MonsterCatalog
                 }
             }
         }
+        RangedClass ClassOf(int? key) => key is not >= 0 ? RangedClass.None
+            : key == bowClass ? RangedClass.Bow : key == wandClass ? RangedClass.Wand : RangedClass.None;
+        var rangedVisuals = new Dictionary<int, RangedClass>();
+        if (ClientTables.TableOrNull("BaseItemTypes") is { } bases)
+            foreach (var item in bases)
+            {
+                var kind = ClassOf(item.IntOrNull("ItemClassesKey"));
+                if (kind != RangedClass.None && item.IntOrNull("ItemVisualIdentity") is int visual)
+                    rangedVisuals.TryAdd(visual, kind);
+            }
+
+        RangedClass WeaponClass(ClientRow row)
+        {
+            // Unique art may have no base item. A bow's first visual is usually the arrow.
+            var hand = ClassOf(row.IntOrNull("MainHand_ItemClassesKey"));
+            if (hand != RangedClass.None) return hand;
+            foreach (int visual in row.Ints("Weapon1_ItemVisualIdentityKeys"))
+                if (rangedVisuals.TryGetValue(visual, out var kind)) return kind;
+            foreach (int visual in row.Ints("Weapon2_ItemVisualIdentityKeys"))
+                if (rangedVisuals.TryGetValue(visual, out var kind)) return kind;
+            return RangedClass.None;
+        }
+
         static byte ClassType(int row) => row is >= 0 and < 255 ? (byte)(row + 1) : NoWeaponType;
         byte bodyType = ClassType(bodyArmourClass), helmetType = ClassType(helmetClass),
             glovesType = ClassType(glovesClass), bootsType = ClassType(bootsClass);
@@ -990,6 +1009,7 @@ public sealed class MonsterCatalog
                 int[] endgameMods = r.Ints("Endgame_ModsKeys");
                 int lifeMult = r.Int("LifeMultiplier");
                 int ailmentThreshold = r.IntOrNull("AilmentThreshold") is int at and > 0 ? at : lifeMult;
+                var weaponClass = WeaponClass(r);
                 rows.Add(new Variety(rows.Count, id, r.Text("Name") ?? "", baseType, ao,
                     (IReadOnlyList<string>?)mergedComponents ?? typeComponents,
                     lifeMult,
@@ -1001,7 +1021,8 @@ public sealed class MonsterCatalog
                     r.Int("DamageMultiplier"), r.Int("ExperienceMultiplier"),
                     r.BoolOrNull("BossHealthBar") == true, speciesMods)
                     {
-                        LifeData = lifeData.GetValueOrDefault(type) ?? new(null, null, null), RangedWeapon = RangedWeapon(r), Weapons = Weapons(r),
+                        LifeData = lifeData.GetValueOrDefault(type) ?? new(null, null, null), Weapons = Weapons(r),
+                        RangedWeapon = weaponClass != RangedClass.None, RangedWeaponClass = weaponClass,
                         PositionedBlocking = blocking.GetValueOrDefault(type, true), Phases = phasing.Contains(type), Immobile = immobile.Contains(type),
                         Chain = chain,
                         StateMeta = mergedMeta ?? meta ?? EmptyStateMeta,
@@ -1138,18 +1159,5 @@ public sealed class MonsterCatalog
             result.Add(pieces);
         }
         return result;
-    }
-
-    static HashSet<int> RangedWeaponVisuals(string folder)
-    {
-        if (!ClientTables.Has("ItemClasses") || !ClientTables.Has("BaseItemTypes")) return [];
-        var c = ClientTables.Table("ItemClasses");
-        var b = ClientTables.Table("BaseItemTypes");
-        var rangedClasses = c.Select((row, index) => (row, index))
-            .Where(p => p.row.Text("Id") is "Bow" or "Wand").Select(p => p.index).ToHashSet();
-        return b
-            .Where(row => row.IntOrNull("ItemClassesKey") is int k && rangedClasses.Contains(k)
-                && !row.IsNull("ItemVisualIdentity"))
-            .Select(row => row.Int("ItemVisualIdentity")).ToHashSet();
     }
 }

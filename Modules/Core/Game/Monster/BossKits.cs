@@ -925,7 +925,7 @@ public static class BossKits
             var iceShot = new SkillCatalog.MonsterProjectileInfo(iceArrow.Id, iceArrow.Speed, false,
                 catalog.ProjectileContactCells(iceArrow.Id) ?? 1)
             {
-                Count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles),
+                Count = SkillProjectileCount(stats),
                 SpreadRadians = Math.PI / 6,
             };
             return attack with { Ranged = true, Projectile = iceShot, ReleaseEffect = effect,
@@ -1309,17 +1309,24 @@ public static class BossKits
 
     public const int MonsterSplitArrow = 400;
 
+    // The skill owns the base volley. Spawn and kit scaling add monster modifiers, never skill stats.
+    internal static int SkillProjectileCount(IReadOnlyDictionary<uint, int>? stats)
+    {
+        int Get(uint key) => stats?.GetValueOrDefault(key) ?? 0;
+        return Get(Stat.NumberOfProjectilesOverride) is > 0 and var fixedCount ? fixedCount
+            : (int)Math.Clamp((long)Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles)
+                + Get(Stat.NumberOfAdditionalArrows), 1, 256);
+    }
+
     /// <summary>A skill's projectile as the client resolves its art (SkillCatalog.SkillArtProjectile), else the row its
     /// action class creates for the player's skill on the same ActiveSkills row (SkillCatalog.SharedProjectile), with the count its
     /// stats give one release (number_of_projectiles_override, else base_number_of_projectiles plus
-    /// number_of_additional_projectiles); null when the art names none.</summary>
+    /// additional projectiles and arrows); null when the art names none.</summary>
     public static SkillCatalog.MonsterProjectileInfo? ArtShot(SkillCatalog catalog, int effect, byte level)
     {
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
-        int count = Get(Stat.NumberOfProjectilesOverride) is > 0 and var fixedCount ? fixedCount
-            : Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles)
-                + Get(Stat.NumberOfAdditionalArrows);
+        int count = SkillProjectileCount(stats);
         // A nova (projectiles_nova: Lightning Trap's) fires its projectiles around the full turn.
         bool nova = Stat.ProjectilesNova is var novaKey && stats.GetValueOrDefault(novaKey) != 0;
         if (ClassProjectile(catalog, effect, Get) is { } cls)
@@ -1521,7 +1528,7 @@ public static class BossKits
         if (effect == BossMoves.HydraBarrageEffect && projectile is { } hydraArrow)
             projectile = (ArtShot(catalog, effect, actorLevel) ?? hydraArrow) with
             {
-                Count = Math.Max(1, Math.Max(1, Raw(Stat.BaseNumberOfProjectiles)) + Raw(Stat.NumberOfAdditionalProjectiles)),
+                Count = SkillProjectileCount(native.Stats),
             };
         if (projectile is not null && !spell && reach < 45)
             reach = 45;
