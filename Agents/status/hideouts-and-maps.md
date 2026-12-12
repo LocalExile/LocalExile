@@ -331,6 +331,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   auras (mortars, ball lightning, cold beam, warp flame, minion buffs, curse auras, obelisk damage-reduction and haste
   auras), King Harbinger bosses with helper avatars, Empowered Obelisks, the 11 active 3.29 currency shards
   (full-stack conversion and full-orb upgrades), all four Harbinger scarabs, and composed Atlas/Idol map stats.
+  Under a Massive Shrine the encounter still uses 10,000 points. One wave death left 9,802 points,
+  displayed as 15,684 of 16,000 life and restored to 9,802 of 10,000 when the aura ended on 3.29.3d.
   Not yet: the sky beam, flameblast and upheaval land once instead of as their trigger cascade, the ball lightning
   hits once instead of zapping as it flies, The Beachhead unique map portal encounter and Harbinger unique piece
   assembly.

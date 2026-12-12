@@ -80,7 +80,8 @@ sealed class MonsterAuraEffect : IShrineEffect
             memo.Produced = maximum;
             if (last) Memos.Remove(monster);
             monster.MaxLife = maximum;
-            monster.Life = (uint)Math.Clamp(Math.Ceiling(monster.Life * (double)maximum / Math.Max(1, oldLife)), 0, maximum);
+            monster.Life = MapHarbinger.LifeForMaximum(player, id, maximum)
+                ?? (uint)Math.Clamp(Math.Ceiling(monster.Life * (double)maximum / Math.Max(1, oldLife)), 0, maximum);
             var stats = new List<(uint, int)> { (Stat.MaximumLife, (int)Math.Min(int.MaxValue, maximum)) };
             if (Stat.ActorScalePlusPct is var scale) stats.Add((scale, effects.ActorScalePct));
             SetStats(player, id, stats);

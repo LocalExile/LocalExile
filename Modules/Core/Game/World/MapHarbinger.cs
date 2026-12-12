@@ -704,6 +704,19 @@ public static partial class MapHarbinger
         finally { area.Gate.Release(); }
     }
 
+    // The encounter stores permyriad progress. Always project from it, including when an aura
+    // leaves, so successive changes of maximum life do not compound rounding errors.
+    static uint BodyLife(Encounter h, uint maximum) =>
+        (uint)(((ulong)h.Life * maximum + HarbingerMaxLife - 1) / HarbingerMaxLife);
+
+    public static uint? LifeForMaximum(Player player, uint id, uint maximum)
+    {
+        if (Areas.TryGetValue(player.Instance, out var area) && area.Encounters is { } encounters)
+            foreach (var h in encounters)
+                if (h.Monster == id) return BodyLife(h, maximum);
+        return null;
+    }
+
     static async Task DrainKills(Player player, Area area)
     {
         bool changed = false;
@@ -734,9 +747,10 @@ public static partial class MapHarbinger
             h.Life = h.Life > loss ? h.Life - loss : 0;
             changed = true;
 
+            uint visible = h.Life;
             if (player.Area.Monsters.TryGetValue(h.Monster, out var body))
             {
-                body.Life = h.Life;
+                visible = body.Life = BodyLife(h, body.MaxLife);
                 if (h.Life == 0) { body.Dead = true; ++body.ActionGeneration; }
             }
 
@@ -745,7 +759,7 @@ public static partial class MapHarbinger
                 if (MonsterShown(viewer, h.Monster))
                 {
                     await SendWorldRecord(viewer, h.Monster,
-                        InstanceProtocol.LifeUpdate(h.Monster, h.Life),
+                        InstanceProtocol.LifeUpdate(h.Monster, visible),
                         h.Life == 0 ? $"harbinger {h.Index} defeated" : null);
                 }
             }
