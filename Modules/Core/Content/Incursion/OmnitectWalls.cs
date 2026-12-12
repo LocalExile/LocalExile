@@ -12,17 +12,19 @@ sealed class OmnitectWalls
     const string Wall = "Metadata/Monsters/LeagueIncursion/WallTurrets/WallTurret";
     const int Effect = 1710;
     const ushort Slot = 0x4000;
-    sealed class Turret(SpawnedMonster source, string key, (int X, int Y) aim, double next)
+    sealed class Turret(SpawnedMonster source, string key, (int X, int Y) aim, double delay)
     {
         public readonly SpawnedMonster Source = source;
         public readonly string Key = key;
         public readonly (int X, int Y) Aim = aim;
-        public double Next = next;
+        public readonly double Delay = delay;
+        public double Next;
         public bool Charging;
     }
 
     readonly List<Turret> walls = [];
     MonsterAttack? attack;
+    double lastActive = double.NegativeInfinity, checkAt;
     public int Count => walls.Count;
 
     public async Task Start(Player player, SpawnedMonster boss, int tier)
@@ -69,7 +71,7 @@ sealed class OmnitectWalls
                         { ObjectId = id, Scripted = true, Level = boss.Level };
                     // [ESTIMATE] Cascade from each initiator, alternating opposite banks.
                     double delay = 1 + lane * .5 + (horizontal ? 0 : 1.5) + (from == start ? 0 : 4);
-                    walls.Add(new(source, key, (to.X, to.Y), AreaTime(player) + delay));
+                    walls.Add(new(source, key, (to.X, to.Y), delay));
                 }
                 lane++;
             }
@@ -78,12 +80,36 @@ sealed class OmnitectWalls
 
     public async Task Tick(Player player, uint bossId, SpawnedMonster boss, double now)
     {
-        if (attack?.Projectile is not { } projectile) return;
+        if (attack?.Projectile is not { } projectile || now < checkAt) return;
+        checkAt = now + .05;
+        var target = boss.Walk.Position(now);
+        bool InArena(Player peer)
+        {
+            if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || InGracePeriod(peer)) return false;
+            var at = peer.Walk.Position(now);
+            return Math.Max(Math.Abs(at.X - target.X), Math.Abs(at.Y - target.Y)) <= 120;
+        }
+        // A vacant arena must not save up simultaneous shots for the next portal user.
+        if (!InArena(player) && !player.Instance.PlayersExcept(player.Id).Any(InArena))
+        {
+            lastActive = double.NegativeInfinity;
+            checkAt = now + .5;
+            return;
+        }
+        bool restart = now - lastActive > 1;
+        lastActive = now;
         foreach (var wall in walls)
         {
-            if (wall.Next > now || boss.Dead) continue;
             var source = wall.Source;
             uint id = source.ObjectId;
+            if (restart)
+            {
+                wall.Next = now + wall.Delay;
+                if (wall.Charging)
+                    await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, 2, 1), "Omnitect wall reset");
+                wall.Charging = false;
+            }
+            if (wall.Next > now || boss.Dead) continue;
             if (!wall.Charging)
             {
                 wall.Next = now + .5;
