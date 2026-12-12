@@ -924,9 +924,34 @@ public static class MonsterCombos
             var step = steps[idx];
             var eventOrigin = ComputeEventOrigin(monsterPos, step.Point, facingAngle);
             var stepAim = trackingFace ? playerPos : aim;
+            if (step.Dispatch == MonsterComboDispatch.Projectile && step.ChildAttack.Projectile is { Lobbed: true, Count: 1 } mortar)
+            {
+                int distance = NativeMonsterSkillStats(SkillsFor(player), step.ChildEffect, m.Level)
+                    ?.GetValueOrDefault(Stat.MortarProjectileDistanceOverride) ?? 0;
+                if (distance > 0 || mortar.SpreadRadius > 0 && steps.Count > 1)
+                    stepAim = ComboMortarTarget(monsterPos, eventOrigin, stepAim, distance, mortar.SpreadRadius, seq, id, idx);
+            }
 
             await FireComboStepAsync(player, id, m, parent.Effect ?? -1, action, seq, step, monsterPos, eventOrigin, stepAim);
         }
+    }
+
+    // A clip can release one mortar at each of many points. With a fixed distance
+    // the rotating contacts give each shot its direction. Scatter per release using
+    // the same seeded roll as a single multi-projectile mortar.
+    internal static (int X, int Y) ComboMortarTarget((int X, int Y) at, (int X, int Y) from, (int X, int Y) aim,
+        int distance, int spread, ushort sequence, uint owner, int index)
+    {
+        var actor = ProjectileSession.Vector(at);
+        var origin = ProjectileSession.Vector(from);
+        var target = ProjectileSession.Vector(aim);
+        if (distance > 0)
+        {
+            var point = actor + ((from == at ? target : origin) - actor).Unit * distance;
+            target = new(Math.Round(point.X), Math.Round(point.Y));
+        }
+        var landing = MonsterMortarTarget(actor, origin, target, 0, Math.Clamp(spread, 0, 40), sequence, owner, index);
+        return ((int)landing.X, (int)landing.Y);
     }
 
     static void ApplyRootMotionMove(
