@@ -84,7 +84,7 @@ static partial class QuestobjectsRules
             UpdateIzaroStats(arena);
             var own = arena.Essences.Where(e => e.Carried is null).ToArray();
             double started = AreaTime(player);
-            while (Current())
+            while (Current() && ReferenceEquals(arena.Boss, boss))
             {
                 double now = AreaTime(player);
                 for (int i = 0; i < own.Length && Current(); i++)
@@ -120,7 +120,20 @@ static partial class QuestobjectsRules
                     UpdateIzaroStats(arena);
                     await CampaignBossHelpers.RetireMonsters(player, [essence.Id]);
                 }
-                if (own.All(e => e.Bonded || EssenceDead(player, e))) return;
+                bool watching = false;
+                foreach (var essence in returning)
+                {
+                    if (!essence.ReturnedActive) continue;
+                    if (!EssenceDead(player, essence))
+                    {
+                        watching = true;
+                        continue;
+                    }
+                    essence.ReturnedActive = false;
+                    player.Area.Buffs.Clear(arena.Izaro, essence.Effect.Buff, essence.Id);
+                    UpdateIzaroStats(arena);
+                }
+                if (!watching && own.All(e => e.Bonded || EssenceDead(player, e))) return;
                 if (Current()) await AreaDelay(player, .2);
             }
         }

@@ -251,7 +251,8 @@ static partial class QuestobjectsRules
         var statues = arena.Statues.Where(s => s.Carried).Select(s => s.Statue).ToList();
         var gargoyles = arena.Gargoyles.Where(g => g.Carried is null && !GargoyleDead(player, g)).Select(g => g.Effect).ToList();
         var killed = arena.Gargoyles.Where(g => g.Carried is not null && GargoyleDead(player, g)).Select(g => g.Carried!)
-            .Concat(arena.Lieutenants.Where(l => l.Carried is not null && LieutenantDead(player, l)).Select(l => l.Carried!)).ToList();
+            .Concat(arena.Lieutenants.Where(l => l.Carried is not null && LieutenantDead(player, l)).Select(l => l.Carried!))
+            .Concat(arena.Essences.Where(e => e.Carried is not null && EssenceDead(player, e)).Select(e => e.Carried!)).ToList();
         var portals = arena.Portals.Where(p => p.Carried is null && !PortalDead(player, p)).Select(p => p.Effect).ToList();
         var idols = arena.Idols.Where(i => i.Carried is null && IdolLeft(i)).Select(i => i.Effect).ToList();
         var lieutenants = arena.Lieutenants.Where(l => l.Carried is null && !LieutenantDead(player, l)).Select(l => l.Effect).ToList();
