@@ -407,9 +407,12 @@ public static class GameEvents
         if (!InstancePacks.Any) return area;
         foreach (var (owner, run) in InstancePacks.Subscribers(player))
         {
-            var current = area;
-            GameEventOwners.Guard(owner, nameof(InstancePacks), () => { current = run(player, current) ?? current; });
-            area = current;
+            GameEventOwners.Guard(owner, nameof(InstancePacks), () =>
+            {
+                var next = run(player, area);
+                if (next is { Scattered: not null, Named: not null, Bosses: not null, Pool: not null,
+                    Absent: not null, AllWorldBosses: not null }) area = next;
+            });
         }
         return area;
     }
