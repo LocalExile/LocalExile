@@ -29,7 +29,8 @@ public sealed partial class BetrayalEncounter
                 || Monsters.Find("Metadata/Monsters/LeagueBetrayal/LaboratoryScientist" + rng.Next(1, 3)) is not { Supported: true } scientist)
                 continue;
             uint id = await SpawnMonster(player, evidence, run.Level, MonsterRarity.Normal, marker.X, marker.Y,
-                rotation: marker.Rotation, friendly: true, scripted: true, nonBlocking: true, owned: (_, body) =>
+                rotation: marker.Rotation, friendly: true, instanceOwned: true, scripted: true, nonBlocking: true,
+                placement: MonsterPlacement.Established, owned: (_, body) =>
                 {
                     body.DamageImmune = true;
                     body.ExcludedFromRemaining = true;
