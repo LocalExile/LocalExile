@@ -906,7 +906,7 @@ public static partial class Game
             if (actorOf.Count > 2 * result.Count + 64) PruneActors();
             // The monsters come in id order; the totems and the player go where that order puts them, so the runtime
             // finds the list already in its contact order (id, then generation) and does not sort it again at every step.
-            // A totem's id and place never change, so it keeps one record for as long as it is listed.
+            // A totem's position callback follows its path or relocation without replacing the record.
             AddTotemsAndPlayer(result);
             AddHydrosphereActors(result, from);
             AddTornadoActors(result, from);
@@ -944,7 +944,10 @@ public static partial class Game
         ProjectileActor TotemActor(TotemState.Totem totem)
         {
             if (totemActors.TryGetValue(totem, out var kept)) return kept;
-            totemActors.Add(totem, kept = new(new(totem.Id, epoch), 1, _ => Vector(totem.At), 0));
+            totemActors.Add(totem, kept = new(new(totem.Id, epoch), 1,
+                t => Vector(totem.Movement is { } movement
+                    ? movement.Path.Position(t / (double)ProjectileRuntime.QuantaPerSecond) : totem.At), 0)
+                { Size = totem.BodySize });
             return kept;
         }
 
