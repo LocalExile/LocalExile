@@ -1403,10 +1403,10 @@ public static partial class Game
         public double AddedDamageEffectiveness { get; init; } = 1;
     }
 
-    static int PayableLifeCostAddedChaos(Player player, int effect, IReadOnlyDictionary<uint, int> ownCostStats,
-        IReadOnlyDictionary<uint, int> mergedStats)
+    static int PayableLifeCostDamage(Player player, int effect, IReadOnlyDictionary<uint, int> ownCostStats,
+        IReadOnlyDictionary<uint, int> mergedStats, uint modifier)
     {
-        int pct = mergedStats.GetValueOrDefault(Stat.AddedChaosDamagePctLifeCostIfPayable);
+        int pct = mergedStats.GetValueOrDefault(modifier);
         if (pct <= 0) return 0;
         SkillCostLocked(player, effect, ownCostStats, mergedStats, out _, out int lifeCost, out _, out _, out _, allowDead: true);
         if (lifeCost <= 0) return 0;
@@ -1474,7 +1474,7 @@ public static partial class Game
             stats[min] = ActorScale.Add(min, stats.GetValueOrDefault(min), added);
             stats[max] = ActorScale.Add(max, stats.GetValueOrDefault(max), added);
         }
-        int lifeCostChaos = PayableLifeCostAddedChaos(player, gem.Effect, ownCostStats, stats);
+        int lifeCostChaos = PayableLifeCostDamage(player, gem.Effect, ownCostStats, stats, Stat.AddedChaosDamagePctLifeCostIfPayable);
         if (lifeCostChaos > 0)
         {
             stats[Stat.GlobalMinimumAddedChaosDamage] = ActorScale.Add(Stat.GlobalMinimumAddedChaosDamage,
@@ -1617,6 +1617,19 @@ public static partial class Game
                 (long)stats.GetValueOrDefault(Stat.SpellMaximumAddedPhysicalDamage) + (long)communionMaximum * permanentMinions);
         }
         bool secondary = plan.Kind == SkillHitKind.Secondary;
+        if (!attack && !totem && !secondary && placed is (false, false) && !types.Contains(36)
+            && skills.IsSpell(gem.Effect) && Get(Stat.SpellsYouCastGainAddedPhysicalDamagePctLifeCostIfPayable) > 0)
+        {
+            int physical = PayableLifeCostDamage(player, gem.Effect, ownCostStats, stats,
+                Stat.SpellsYouCastGainAddedPhysicalDamagePctLifeCostIfPayable);
+            if (physical > 0)
+            {
+                stats[Stat.GlobalMinimumAddedPhysicalDamage] = ActorScale.Add(Stat.GlobalMinimumAddedPhysicalDamage,
+                    Get(Stat.GlobalMinimumAddedPhysicalDamage), physical);
+                stats[Stat.GlobalMaximumAddedPhysicalDamage] = ActorScale.Add(Stat.GlobalMaximumAddedPhysicalDamage,
+                    Get(Stat.GlobalMaximumAddedPhysicalDamage), physical);
+            }
+        }
         var attackWeapon = attack ? weapon ?? WeaponFor(player) : null;
         var coefficients = SkillsFor(player).DamageCoefficients(gem.Effect, gem.Level);
         double addedDamageEffectiveness = attackWeapon is not null && !secondary ? coefficients.Added / 10000d
