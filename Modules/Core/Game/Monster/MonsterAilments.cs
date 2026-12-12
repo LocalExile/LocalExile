@@ -1116,9 +1116,11 @@ public static partial class Game
                     && m.Poisons.Stacks(now) > 0
                 || (ownHit ?? playerHit) && Player(Stat.ChillsFromYourHitsCauseShattering) != 0
                     && m.SourceMarked(player.Id, "shatter_from_hit_chill", now) && m.Ailments.Magnitude(Kind.Chill, now) > 0;
+            bool canGainShatterSoul = (ownHit ?? playerHit) && !m.Ailments.Shattered;
             if (m.Rarity != MonsterRarity.Unique && (m.Ailments.Magnitude(Kind.Freeze, now) > 0 || shatterByState))
             {
                 m.Ailments.Shatter();
+                if (canGainShatterSoul) CollectVaalSoulOnShatterLocked(player, targetId, m, now, playerStats, random);
                 m.RuleAilments.Clear();
                 player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
             }
