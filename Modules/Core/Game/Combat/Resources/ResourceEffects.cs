@@ -312,6 +312,18 @@ public static partial class Game
             if (skills.IsSpell(effect) && !skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.CastSpell, now);
         }
         var raw = StatSourceValues(player);
+        if (activated && effect >= 0)
+        {
+            if (raw.GetValueOrDefault(Stat.SelfFireDamageOnSkillUse) is > 0 and var selfFire)
+            {
+                ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Fire, selfFire, selfFire), now,
+                    "death from fire damage on skill use");
+                if (player.PlayerLife == 0) return;
+            }
+            if (raw.GetValueOrDefault(Stat.EnergyShieldRechargesOnSkillUseChancePct) is > 0 and var recharge
+                && RandomRolls.Chance(recharge, 100, AreaRng(player)))
+                player.EnergyShield.StartRecharge(now, raw.GetValueOrDefault);
+        }
         // Caster Mastery: "25% chance to open nearby Chests when you Cast a Spell" (direct spell casts only; not totems, traps or mines).
         if (activated && effect >= 0 && manualSkill is ushort castSkill
             && raw.GetValueOrDefault(Stat.OpenNearbyChestsOnCastChancePct) is > 0 and var chestChance)

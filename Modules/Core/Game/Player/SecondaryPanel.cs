@@ -21,7 +21,8 @@ public static partial class Game
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Own(uint key) => supported.Stats.GetValueOrDefault(key);
         var types = Supports.Of(supported.Effect)?.Types.ToHashSet() ?? [];
-        var ownCostStats = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported));
+        var ownCostStats = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported),
+            WarcryLifeCostPercent(SkillCostScopeFor(SkillsFor(player), supported), playerStats, supported.Stats));
         var merged = MergeSkillStats(playerStats, ownCostStats, SkillsFor(player).IsChannelled(supported.Effect),
             SkillCostMore(player, supported.Stats), SkillCostScopeFor(SkillsFor(player), supported));
         int lifeCostChaos = PayableLifeCostDamage(player, supported.Effect, ownCostStats, merged, Stat.AddedChaosDamagePctLifeCostIfPayable);
