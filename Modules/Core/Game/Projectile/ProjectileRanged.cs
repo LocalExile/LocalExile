@@ -62,7 +62,8 @@ public static partial class Game
                 () => OrdinaryRangedReleaseCurrent(player, action, epoch)
                     && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == projectileId
                     && (ordinal == 0 || SelfAttackRepeats(CharacterPlayerStats(player)) >= ordinal),
-                () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release, distiller),
+                () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll,
+                    release, distiller, (uint)(repeats - ordinal)),
                 ordinal == 0 ? pen : null);
         }
         return Task.CompletedTask;
@@ -74,7 +75,12 @@ public static partial class Game
 
     public static ProjectileUse CaptureOrdinaryRangedProjectile(Player player, ProjectileSession session,
         (int X, int Y) aim, string projectileId, ushort sequence, SkillCriticalRoll criticalRoll, ContactPoint? release,
-        MasterDistillerBonus distiller)
+        MasterDistillerBonus distiller) =>
+        CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release, distiller, 0);
+
+    static ProjectileUse CaptureOrdinaryRangedProjectile(Player player, ProjectileSession session,
+        (int X, int Y) aim, string projectileId, ushort sequence, SkillCriticalRoll criticalRoll, ContactPoint? release,
+        MasterDistillerBonus distiller, uint repeatsLeft)
     {
         // A delayed release reads current combat state once, independently of the input handler's earlier snapshot.
         using var snapshot = new PlayerStatScope(player, fresh: true);
@@ -229,8 +235,8 @@ public static partial class Game
                 ActorScale.Saturate((long)Get(key) + (local?.GetValueOrDefault(Stat.AttacksNumOfAdditionalChainsWhenInMainHand) ?? 0)),
             _ => Get(key)
         });
-        profile = clientDrawn ? ClientDrawnProfile(player, profile, Get, sequence, target - origin)
-            : NativeVolley(profile, Get, sequence, target - origin, player.Id);
+        profile = clientDrawn ? ClientDrawnProfile(player, profile, Get, sequence, target - origin, repeatsLeft)
+            : NativeVolley(profile, Get, sequence, target - origin, player.Id, repeatsLeft);
         SpendProjectileSteelShards(player, session, skillCost: 0,
             Get(Stat.SteelAmmoConsumedPerUseWithAttacksThatFireProjectiles),
             Get(Stat.SkillsFireXAdditionalProjectilesFor4SecondsAfterConsuming8SteelAmmo));
@@ -269,6 +275,10 @@ public static partial class Game
         var weapon = WeaponProfileFor(player, activeSet: true);
         if (!player.Connection.LockstepClient || OrdinaryRangedAttack.ProjectileId(weapon) is not { } projectileId) return [];
         int Get(uint key) => character.GetValueOrDefault(key);
+        // A single default attack record cannot express alternating wand counts. Send the actual
+        // projectile objects for these volleys, as for a predictive client.
+        if (weapon.DualWield && OffHandProjectiles(AttackHand.Off, EquippedOffhandWeaponFor(player)?.LocalSources) != 0)
+            return [];
         int n = OrdinaryRangedProfile(player, projectileId, weapon.Bow, Get).Count;
         return weapon.Bow
             ? [(Stat.TotalNumberOfProjectilesToFire, n), (Stat.VirtualTotalNumberOfProjectiles, n),
