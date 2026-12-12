@@ -18,8 +18,14 @@ public static partial class Game
         ProjectileStateMachineFirst = LoadProjectileStateMachineFirst();
         ProjectileWithoutAnimated = LoadProjectileWithoutAnimated();
         ProjectileTransitionables = LoadProjectileTransitionables();
+        // The grid indexes StopRange, which can be zero even on a large body. Bound the missing reach
+        // once per catalog load, including LivingCollision's two-cell fallback for an unknown variety.
+        maxMonsterRadius = 2;
+        foreach (var variety in Monsters.All)
+            maxMonsterRadius = Math.Max(maxMonsterRadius, Math.Clamp(variety.ObjectSize - 1, 0, 127));
     }
 
+    static int maxMonsterRadius;
     static Dictionary<string, StateMachineData> ProjectileStateMachines = default!;
 
     static Dictionary<string, bool> ProjectileStateMachineFirst = default!;
@@ -853,16 +859,17 @@ public static partial class Game
             return kept.Actor;
         }
 
+        ProjectileActor PlayerActor() => playerActor ??= new(new(Player.Id, epoch), 1,
+            t => Vector(Player.Walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), LivingCollision.PlayerSize)
+            { Size = LivingCollision.PlayerSize };
+
         void AddTotemsAndPlayer(List<ProjectileActor> result)
         {
             var totems = Player.Totems.All;
             double clock = AreaTime(Player);
             for (int i = 0; i < totems.Count; i++)
                 if (totems[i].Alive(clock)) InOrder(result, TotemActor(totems[i]));
-            if (Player.PlayerLife > 0)
-                InOrder(result, playerActor ??= new(new(Player.Id, epoch), 1,
-                    t => Vector(Player.Walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), 0)
-                    { Size = LivingCollision.PlayerSize });
+            if (Player.PlayerLife > 0) InOrder(result, PlayerActor());
         }
 
         public ProjectileActor? Actor(ProjectileActorKey key, long at)
@@ -872,11 +879,7 @@ public static partial class Game
             if (waterSphere is { } sphere && sphere.Actor!.Key == key && at < sphere.Until)
                 return sphere.Actor;
             if (key.Id == Player.Id && key.Generation == epoch)
-                return Player.PlayerLife > 0
-                    ? playerActor ??= new(new(Player.Id, epoch), 1,
-                        t => Vector(Player.Walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), 0)
-                        { Size = LivingCollision.PlayerSize }
-                    : null;
+                return Player.PlayerLife > 0 ? PlayerActor() : null;
             var totems = Player.Totems.All;
             double clock = AreaTime(Player);
             for (int i = 0; i < totems.Count; i++)
@@ -918,7 +921,7 @@ public static partial class Game
             if (!Player.Area.Driven || Player.Area.Monsters.Count < 48) return Actors(at, at);
             nearActorIds.Clear();
             Player.Area.Grid.Near(((int)Math.Round(centre.X), (int)Math.Round(centre.Y)),
-                (int)Math.Ceiling(radius) + GameArea.WalkSlack + 4, nearActorIds);
+                (int)Math.Ceiling(radius) + GameArea.WalkSlack + maxMonsterRadius, nearActorIds);
             nearActorIds.Sort();
             var result = new List<ProjectileActor>(nearActorIds.Count + Player.Totems.All.Count + 1);
             var monsters = Player.Area.Monsters;
@@ -938,7 +941,8 @@ public static partial class Game
         // Its own method: a lambda in the loop above made the loop keep its walk in a new closure at every monster of
         // every call (24 bytes each), also when the kept record was used.
         static ProjectileActor MonsterActor(ProjectileActorKey key, PlayerWalk walk, bool hostile, int size) =>
-            new(key, hostile ? 2 : 1, t => Vector(walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), 0) { Size = size };
+            new(key, hostile ? 2 : 1, t => Vector(walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)),
+                Math.Max(0, size)) { Size = size };
 
         readonly System.Runtime.CompilerServices.ConditionalWeakTable<TotemState.Totem, ProjectileActor> totemActors = [];
         ProjectileActor TotemActor(TotemState.Totem totem)
@@ -946,7 +950,7 @@ public static partial class Game
             if (totemActors.TryGetValue(totem, out var kept)) return kept;
             totemActors.Add(totem, kept = new(new(totem.Id, epoch), 1,
                 t => Vector(totem.Movement is { } movement
-                    ? movement.Path.Position(t / (double)ProjectileRuntime.QuantaPerSecond) : totem.At), 0)
+                    ? movement.Path.Position(t / (double)ProjectileRuntime.QuantaPerSecond) : totem.At), Math.Max(0, totem.BodySize))
                 { Size = totem.BodySize });
             return kept;
         }
