@@ -347,8 +347,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Map and Act 6 Coast encounters are client-verified; Logbook, subarea, boss and vendor flows need live checks.
 - Incursions have per-instance past rooms and portals, one architect choice per room and Time Dilation.
   A Stone of Passage opens a selected connection and removes its door. The present-day temple is pending.
-- Jun's [Investigation](../docs/game/league-encounters.md) tracks choices, ranks, relationships and intelligence
-  across all four missions. Three safehouses have leader fights. Caravan and special reward rooms remain pending.
+- All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
+  Jun's Investigation tracks ranks, relationships and intelligence. Three safehouses have leader fights.
+  Caravan and special reward rooms remain pending.
 
 - Sacred Grove (Harvest): the map rolls it from the composed area stats (Atlas, scarabs, sextants, Idols), on `.dgr`
   and `.tgr` maps; its `link` rooms are a gate each way inside the map instance where the league runs Harvest, and map
