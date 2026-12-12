@@ -498,6 +498,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public double SummonReadyAt;
     /// <summary>When a non-kit monster's cooldown-gated attack (e.g. BatScreech, MotherOfFlamesMagmaOrb) is ready again.</summary>
     public double CooldownReadyAt;
+    public double RampageBlindFrom = double.NegativeInfinity;
     public double RampageBlindUntil;
     public int StunSerial;
     /// <summary>Server-side stun immunity independent of the rolled mods (pinnacle bosses such as The King in the Mists).</summary>

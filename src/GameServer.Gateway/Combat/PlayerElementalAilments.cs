@@ -74,6 +74,27 @@ public sealed class PlayerElementalAilments
             (int)Magnitude(Kind.Shock, now));
 
     public bool HasEffects { get { lock (effects) return effects.Count > 0; } }
+    public double OldestIgniteStart
+    {
+        get
+        {
+            lock (effects)
+            {
+                double oldest = double.PositiveInfinity;
+                foreach (var effect in effects)
+                    if (effect.Kind == Kind.Ignite) oldest = Math.Min(oldest, effect.From);
+                return oldest;
+            }
+        }
+    }
+
+    public uint[] IgniteSources()
+    {
+        lock (effects)
+            return effects.Where(e => e.Kind == Kind.Ignite && e.Source.HasValue)
+                .Select(e => e.Source.GetValueOrDefault()).Distinct().ToArray();
+    }
+
     public bool HasIgnites { get { lock (effects) return effects.Exists(effect => effect.Kind == Kind.Ignite); } }
 
     public int ActiveIgnites(double now)
@@ -544,7 +565,8 @@ public sealed class PlayerElementalAilments
 
     public int Advance(double from, double until, Func<uint, int> get, int fireResistance, int maxFireResistance,
         bool fireImmune, DamageTakenWindow fireDamageTime, Func<uint, int>? takenFrom, double dotTakenFactor,
-        bool suppressShock, Func<uint, double, double>? sourceFactor, IEnumerable<double>? sourceBoundaries)
+        bool suppressShock, Func<uint, double, double>? sourceFactor, IEnumerable<double>? sourceBoundaries,
+        Func<uint, double, int>? extraTakenAt = null)
     {
         lock (effects)
         {
@@ -559,7 +581,8 @@ public sealed class PlayerElementalAilments
                 double at = (boundaries[i - 1] + boundaries[i]) / 2;
                 if (fireImmune || unaffectedByIgnite || effects.Where(e => e.Kind == Kind.Ignite && e.From <= at && at < e.Until)
                         .MaxBy(e => e.Magnitude) is not { } ignite) continue;
-                int fromSource = ignite.Source is uint source && takenFrom is not null ? takenFrom(source) : 0;
+                int fromSource = ignite.Source is uint source
+                    ? (takenFrom?.Invoke(source) ?? 0) + (extraTakenAt?.Invoke(source, at) ?? 0) : 0;
                 double moreFromSource = ignite.Source is uint attacker ? sourceFactor?.Invoke(attacker, at) ?? 1 : 1;
                 tickDamage += DamageModel.Mitigate(ignite.Magnitude, fireResistance, maxFireResistance) * moreFromSource
                     * DamageTakenFactor(at, fromSource, suppressShock) * fireDamageTime.Seconds(boundaries[i - 1], boundaries[i]);
@@ -584,7 +607,8 @@ public sealed class PlayerElementalAilments
         AdvanceRaw(from, until, get, takenFrom, dotTakenFactor, suppressShock, sourceFactor, null);
 
     public double AdvanceRaw(double from, double until, Func<uint, int> get, Func<uint, int>? takenFrom,
-        double dotTakenFactor, bool suppressShock, Func<uint, double, double>? sourceFactor, IEnumerable<double>? sourceBoundaries)
+        double dotTakenFactor, bool suppressShock, Func<uint, double, double>? sourceFactor, IEnumerable<double>? sourceBoundaries,
+        Func<uint, double, int>? extraTakenAt = null)
     {
         lock (effects)
         {
@@ -599,7 +623,8 @@ public sealed class PlayerElementalAilments
                 double at = (boundaries[i - 1] + boundaries[i]) / 2;
                 if (unaffectedByIgnite || effects.Where(e => e.Kind == Kind.Ignite && e.From <= at && at < e.Until)
                         .MaxBy(e => e.Magnitude) is not { } ignite) continue;
-                int fromSource = ignite.Source is uint source && takenFrom is not null ? takenFrom(source) : 0;
+                int fromSource = ignite.Source is uint source
+                    ? (takenFrom?.Invoke(source) ?? 0) + (extraTakenAt?.Invoke(source, at) ?? 0) : 0;
                 double moreFromSource = ignite.Source is uint attacker ? sourceFactor?.Invoke(attacker, at) ?? 1 : 1;
                 damage += ignite.Magnitude * DamageTakenFactor(at, fromSource, suppressShock) * moreFromSource
                     * (boundaries[i] - boundaries[i - 1]);

@@ -1159,7 +1159,8 @@ public static partial class Game
             if (blind == default) blind = BlindHitInput.Capture(playerStats, skill);
             blind = blind with { GlobalChance = blind.GlobalChance + blindChilled };
         }
-        InflictMonsterBlind(player, targetId, m, now, blind, spell, critical, random);
+        InflictMonsterBlind(player, targetId, m, now, blind, spell, critical, random,
+            ownerStats: owned && playerAilmentOwned ? playerStats : null);
         int ExposureChance(uint name) => ActorScale.Saturate((long)Player(name) + Skill(name));
         var skillExposure = (Fire: ExposureChance(Stat.FireSkillChanceToInflictFireExposurePct),
             Cold: ExposureChance(Stat.ColdSkillChanceToInflictColdExposurePct),

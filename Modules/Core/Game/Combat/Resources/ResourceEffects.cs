@@ -39,7 +39,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     {
         if (Targets.TryGetValue(id, out var old) && ReferenceEquals(old.Target, target)) return old.Blind;
         if (old.Blind is { Buff: > 0 } blind) retired.Add((id, blind.Buff));
-        var value = new TimedBlind(); Targets[id] = (target, value); return value;
+        var value = new TimedBlind(keepHistory: true); Targets[id] = (target, value); return value;
     }
     public Snapshot Capture(double at) => new(Mana.Capture(at), PlayerBlind.Capture(at),
         player?.PhysicalAegis.Capture(at), player is null ? null : Game.CaptureSiphoning(player, at),
