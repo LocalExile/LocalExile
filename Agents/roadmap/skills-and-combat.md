@@ -56,6 +56,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   global added damage, flat crit chance, on-hit effects, their native art and the wave delay ([11](../docs/protocol/11-skills.md) §10i).
 - **Character panel (#75)** ([11](../docs/protocol/11-skills.md) §14):
   - Regeneration: other conversions than Zealot's Oath, named conditional/more modifiers and other recovery systems.
+    Verify the mana globe live as Soul Catcher starts and ends with percentage mana loss equipped.
   - Charges: the Affliction non-damaging effect and Absorption recoup consumers.
     Executing the secondary hits
     beyond Bear Trap's hit (Herald of Ice, Bear Trap's immobilise and decaying debuff).
