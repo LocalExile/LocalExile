@@ -96,13 +96,16 @@ static class HeistExtraction
             HeistProgress.ProgressData? progress = null;
             Saves.Atomically(() =>
             {
-                if (p.Instance != instance || p.PlayerLife == 0 || p.LeavingArea || instance.HasState(claim)) return;
+                if (p.Instance != instance || p.PlayerLife == 0 || p.Closed || p.LeavingArea || instance.HasState(claim)) return;
                 if (needsItem && (reward is null || !items.Fits(Bag, reward, ShapeOf)))
                 {
                     complete = false;
                     return;
                 }
                 if (!instance.SetState(claim)) return;
+                // Inventories and account progress evict their copies on rollback. Undo the
+                // transient receipt too so a secured reward can be claimed again after a failed save.
+                Saves.Db.OnRollback(() => instance.ClearState(claim));
                 if (reward is not null) change = items.AddStacked(Bag, reward, ShapeOf);
                 progress = HeistProgress.Update(p, data => Grant(p, plan, data));
             });
