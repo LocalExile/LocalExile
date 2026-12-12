@@ -48,9 +48,9 @@ internal sealed class Act6To8SideBossPolish : IEncounter
     const int TituciusComboEffect = 8466;
     const double TituciusChargeReach = 65;
     const string TituciusWarningArt = "Metadata/Effects/Spells/monsters_effects/League_Affliction/affliction_mods/telegraph_general_aoe.ao";
-    const string TituciusImpactArt = "Metadata/Effects/Spells/monsters_effects/act8/titucius/shield_charge/impact.ao";
-    const string TituciusSlamArt = "Metadata/Effects/Spells/monsters_effects/act8/titucius/slam/slam.ao";
-    const string FireOrbArt = "Metadata/Effects/Spells/monsters_effects/act6/abberath/combofireballbig.ao";
+    const string TituciusImpactArt = "Metadata/Effects/Spells/monsters_effects/act8/Titucius/shield_charge/impact.ao";
+    const string TituciusSlamArt = "Metadata/Effects/Spells/monsters_effects/act8/Titucius/slam/slam.ao";
+    const string FireOrbArt = "Metadata/Effects/Spells/monsters_effects/act6/Abberath/ComboFireballBig.ao";
     const string CrabLeapArt = "Metadata/Effects/Spells/monsters_effects/act6/nessacrab/leap.ao";
     const string IonCannonArt = "Metadata/Effects/Spells/monsters_effects/blackguard_cleric/ioncannon/ioncannonbc.ao";
     const string MagmaImpactArt = "Metadata/Effects/Spells/monsters_effects/act4/kaom/volcano/volcanicimpact.ao";
