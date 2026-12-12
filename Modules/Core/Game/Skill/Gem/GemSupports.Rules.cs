@@ -2002,7 +2002,16 @@ public static partial class Game
                 basis = ActorScale.Saturate((long)basis + elusiveBase);
             if (extraBaseCrit != 0)
                 basis = ActorScale.Saturate((long)basis + extraBaseCrit);
-            long increased = player.Pools.CriticalStrikeChancePct + extraIncrease
+            long attackIncrease = player.Pools.CriticalStrikeChancePct;
+            int perAccuracy = Player(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating);
+            if (perAccuracy != 0)
+            {
+                // SwingWeaponCritical supplies an override for the off hand only. Reuse that hand for local accuracy.
+                var offHand = weaponCritical is null ? null : EquippedOffhandWeaponFor(player);
+                int rating = WeaponAccuracyFor(player, offHand, playerStats, gem.Stats, gem.Effect);
+                attackIncrease = AttackCriticalIncreaseForAccuracy(player.Pools, perAccuracy, rating);
+            }
+            long increased = attackIncrease + extraIncrease
                 + AttackBaseCriticalStrike.IncreasedSum(weapon, name => Own(name))
                 + (weaponCritical is null && !skills.RequiresShield(gem.Effect)
                     ? JewelRound5AttackCriticalChanceBonusPct(playerStats, AttackHand.Main) : 0);

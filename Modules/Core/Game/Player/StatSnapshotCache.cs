@@ -311,7 +311,8 @@ public static partial class Game
         if (Stat.SkillUsesOffHand is var usesOffHand) stats[usesOffHand] = 0;
         foreach (var (name, value) in OffHandPanelStats(OffhandWeaponFor, AttackOffHand, () => pools, Profile, inputs.Items,
             () => AttackMultiplier(stats), stats, mainLocal, offLocal, stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPct),
-            own: null, blindLess: inputs.BlindLess, meleeCriticalMore: inputs.MeleeCriticalMore) ?? [])
+            own: null, blindLess: inputs.BlindLess, elusiveActive: false, extraCriticalMultiplier: 0,
+            meleeCriticalMore: inputs.MeleeCriticalMore) ?? [])
             if (name is var key) stats[key] = value;
         if (Stat.VirtualOnLowLife is var lowLife)
             stats[lowLife] = OnLowLife(stats) ? 1 : 0;

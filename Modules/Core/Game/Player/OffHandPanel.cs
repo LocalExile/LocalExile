@@ -29,7 +29,16 @@ public static partial class Game
         Func<WeaponProfile> weaponProfile, ItemCatalog catalog, Func<int> attackCriticalMultiplier,
         IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> mainLocal, IReadOnlyDictionary<uint, int> offLocal,
         int mainHandAttackSpeedPct, IReadOnlyDictionary<uint, int>? own, int blindLess = 0,
-        bool elusiveActive = false, int extraCriticalMultiplier = 0, int meleeCriticalMore = 0)
+        bool elusiveActive = false, int extraCriticalMultiplier = 0) =>
+        OffHandPanelStats(offhandWeapon, activeOffHand, currentPools, weaponProfile, catalog, attackCriticalMultiplier,
+            player, mainLocal, offLocal, mainHandAttackSpeedPct, own, blindLess, elusiveActive, extraCriticalMultiplier, 0);
+
+    static List<(uint Stat, int Value)>? OffHandPanelStats(Func<SkillCatalog.Unarmed?> offhandWeapon,
+        Func<(Item Item, ItemCatalog.BaseType? Type)?> activeOffHand, Func<CharacterStats.Pools> currentPools,
+        Func<WeaponProfile> weaponProfile, ItemCatalog catalog, Func<int> attackCriticalMultiplier,
+        IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> mainLocal, IReadOnlyDictionary<uint, int> offLocal,
+        int mainHandAttackSpeedPct, IReadOnlyDictionary<uint, int>? own, int blindLess,
+        bool elusiveActive, int extraCriticalMultiplier, int meleeCriticalMore)
     {
         if (offhandWeapon() is not { } offWeapon || activeOffHand() is not { Type: { } offType }) return null;
         var pools = currentPools();
@@ -56,9 +65,10 @@ public static partial class Game
         if (own is not null && elusiveActive
             && Own(Stat.AdditionalCriticalStrikeChancePermyriadWhileAffectedByElusive) is int elusiveBase and not 0)
             basis = ActorScale.Saturate((long)basis + elusiveBase);
-        long criticalIncrease = own is null
-            ? AttackCriticalIncreaseForAccuracy(pools, Player(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating), rating)
-            : pools.CriticalStrikeChancePct + AttackBaseCriticalStrike.IncreasedSum(profile, n => Own(n));
+        long criticalIncrease = AttackCriticalIncreaseForAccuracy(pools,
+            Player(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating), rating);
+        if (own is not null)
+            criticalIncrease += AttackBaseCriticalStrike.IncreasedSum(profile, n => Own(n));
         int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, criticalIncrease, Player, own is null ? null : Own,
             meleeMore: offWeapon.Melee ? meleeCriticalMore : 0);
         int multiplier = CriticalHitMultiplier((long)attackCriticalMultiplier()
