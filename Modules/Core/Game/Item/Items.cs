@@ -129,6 +129,10 @@ public static partial class Game
         if (promoted is not null) await GameEvents.RunInventoryChanged(player, (byte)(row + 1));
     }
 
+    // A gem going into or out of an item's socket uses both (GameEvents.ItemUseRefusal).
+    static string? SocketUseRefusal(Player player, InventoryItem? gem, InventoryItem? host) =>
+        (gem is null ? null : GameEvents.FirstItemUseRefusal(player, gem.Item)) ?? (host is null ? null : GameEvents.FirstItemUseRefusal(player, host.Item));
+
     // C→S 0x30: the held gem goes into a socket. The cursor loses it (and holds the gem that was in the socket, if any); the
     // item is replaced in its inventory (0xbf removing and adding the same id). Gems in equipment grant skills.
     public static async Task SocketGem(Player player, InstanceItems.SocketGem s)
@@ -148,6 +152,8 @@ public static partial class Game
                 row = currentRow;
                 if (GameEvents.HoldsItems(player, row))
                     why = $"row {row} keeps its items";
+                else if (SocketUseRefusal(player, items.Items(PlayerInventories.Cursor).FirstOrDefault(), items.Items(row).FirstOrDefault(i => i.Id == s.ItemId)) is { } useRefusal)
+                    why = useRefusal;
                 else
                 {
                     InventoryItem? host = items.Items(row).FirstOrDefault(i => i.Id == s.ItemId);
@@ -513,6 +519,8 @@ public static partial class Game
                 row = currentRow;
                 if (GameEvents.HoldsItems(player, row))
                     why = $"row {row} keeps its items";
+                else if (SocketUseRefusal(player, null, items.Items(row).FirstOrDefault(i => i.Id == s.ItemId)) is { } useRefusal)
+                    why = useRefusal;
                 else
                 {
                     if (items.Items(row).FirstOrDefault(i => i.Id == s.ItemId) is { } host
@@ -2051,6 +2059,11 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use item {use}: refused, row {r} keeps its items");
             return false;
         }
+        if (GameEvents.FirstItemUseRefusal(player, item.Item) is { } useRefusal)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use item {use}: refused, {useRefusal}");
+            return false;
+        }
         if (ItemsFor(player).ByHash(item.Item.TypeHash) is not { } type)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use item {use}: unknown type 0x{item.Item.TypeHash:x8}: {hex}");
@@ -2635,6 +2648,11 @@ public static partial class Game
         if (usedSpot.Tab is null && GameEvents.HoldsItems(player, usedSpot.Row) && type?.Id != VaalCorruption.AltarCorrupt)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, currency row {usedSpot.Row} keeps its items{where}");
+            return;
+        }
+        if (GameEvents.FirstItemUseRefusal(player, used.Item) is { } useRefusal)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, {useRefusal}{where}");
             return;
         }
         // A worn item (equipment, the flask bar, jewels in the passive tree) takes only quality and flask enchant

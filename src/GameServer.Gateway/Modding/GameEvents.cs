@@ -1254,6 +1254,10 @@ public static class GameEvents
     /// <summary>Why this currency (its type HASH32) may not be used on the target item, for the log; null for no
     /// objection. The first objection wins, before anything is spent.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, string?>> CurrencyRefusal = new();
+    /// <summary>Why the player may not use this item at all (C→S 0x58 use, 0x71 currency applied to an item, 0x30/0x2f a
+    /// gem going into or out of an item's socket: the gem and the item), for the log; null for no objection. The first
+    /// objection wins, before anything is spent. The target of a currency is <see cref="CurrencyRefusal"/>'s.</summary>
+    public static readonly GameEvent<Func<Player, Item, string?>> ItemUseRefusal = new();
     /// <summary>Whether an inventory row keeps the items the server put there (a window's server-filled slot): true
     /// refuses the transfers out of it that are not a pick, which the row's own pick hook cannot see (Ctrl+click into
     /// the stash, a vendor sell offer, a trade offer). What may go into a row is <see cref="InventoryRefusal"/>.</summary>
@@ -1740,6 +1744,18 @@ public static class GameEvents
         {
             string? answer = null;
             GameEventOwners.Guard(owner, nameof(CurrencyRefusal), () => answer = run(player, target, currencyTypeHash));
+            if (answer is not null) return answer;
+        }
+        return null;
+    }
+
+    public static string? FirstItemUseRefusal(Player player, Item item)
+    {
+        if (!ItemUseRefusal.Any) return null;
+        foreach (var (owner, run) in ItemUseRefusal.Subscribers(player))
+        {
+            string? answer = null;
+            GameEventOwners.Guard(owner, nameof(ItemUseRefusal), () => answer = run(player, item));
             if (answer is not null) return answer;
         }
         return null;
