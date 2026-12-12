@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using GameServer.Core;
 using Point = (int X, int Y);
 
@@ -7,73 +6,143 @@ namespace GameServer.Data.Terrain.Generation;
 sealed class HeistGeneration
 {
     public const string PluginId = "HeistPlugin";
-    readonly HeistWingRoute route;
-    readonly ClientRow intro, biome;
-    readonly (int W, int H) introSize, mainSize, wingSize;
-    readonly Point min, offset;
+    readonly ClientRow biome;
+    readonly HeistLayout.Map plan;
+    readonly (int W, int H) mainSize;
     readonly ClientTable rooms = ClientTables.Table("HeistRooms");
+    readonly List<Part> parts = [];
+    readonly int introCount;
 
-    public static bool Supports(ReadOnlySpan<byte> state) =>
-        state is [_, _, _, _, 1, <= 3 or (>= 5 and <= 9), < 41, 1, 3, <= 8, >= 1 and <= 5, 1, < 9, 0, 1, _, 0, 0] && state[12] == state[15];
+    public int IntroRecord => plan.IntroRecord;
+    public string? BossArea => plan.BossArea is int row ? ClientTables.Table("WorldAreas")[row].Text("Id") : null;
+    int PartIndex(int record) => record - IntroRecord;
+    int WingIndex(int record) => PartIndex(record) - introCount;
+
+    sealed class Part(string path, Point size, Point extent, Point min = default)
+    {
+        public readonly string Path = path;
+        public readonly Point Size = size, Extent = extent, Min = min;
+        public Point At;
+        public int Right => At.X + Extent.X;
+        public int Bottom => At.Y + Extent.Y;
+    }
+
+    public static bool Supports(ReadOnlySpan<byte> state) => HeistLayout.Read(state) is not null;
 
     public HeistGeneration(AreaInfo area, byte[] state)
     {
-        uint seed = BinaryPrimitives.ReadUInt32LittleEndian(state);
-        biome = ClientTables.Table("HeistAreas")[ClientTables.Table("HeistContracts")[state[5]].Int("HeistAreasKey")];
-        if (!biome.Ints("WorldAreasKeys").Contains(area.WorldAreaRow)) throw new InvalidDataException("Wrong Heist area");
-        route = HeistWingRoute.Build(biome.Index, area.Level, seed, state[9], true)
-            ?? throw new InvalidDataException("Cannot place the contract's wing");
-        intro = ClientTables.Table("HeistIntroAreas")[route.Intro];
-        min = (route.Rooms.Min(r => r.Origin.X), route.Rooms.Min(r => r.Origin.Y));
-        wingSize = (route.Rooms.Max(r => r.Origin.X + Size(r).W) - min.X,
-            route.Rooms.Max(r => r.Origin.Y + Size(r).H) - min.Y);
-        // 0x141f43510: convert the two graphs' outer bounds to the main graph's units,
-        // then minimise the combined rectangle (0x141f43b10). The introduction leads.
+        biome = ClientTables.Table("HeistAreas").First(a => a.Ints("WorldAreasKeys").Contains(area.WorldAreaRow));
+        plan = HeistLayout.Read(state)?.Place(biome.Index, area.Level)
+            ?? throw new InvalidDataException("Cannot place the Heist wings");
+        introCount = plan.Intros.Count;
         int step = biome.Int("__col9") - biome.Int("__col11");
         int Scale(int n, int units, int margin, int overlap) =>
             ((units - overlap) * n + 2 * margin + overlap - biome.Int("__col11") + step - 1) / step;
-        int Intro(int n) => Scale(n, intro.Int("__col5"), intro.Int("__col6"), intro.Int("__col7"));
-        int Wing(int n) => Scale(n, biome.Int("__col9"), biome.Int("__col10"), biome.Int("__col11"));
-        introSize = (Intro(intro.Int("__col9")), Intro(intro.Int("__col10")));
-        int w = Wing(wingSize.W), h = Wing(wingSize.H);
-        var horizontal = (W: introSize.W + w, H: Math.Max(introSize.H, h));
-        var vertical = (W: Math.Max(introSize.W, w), H: introSize.H + h);
-        bool across = horizontal.W * horizontal.H <= vertical.W * vertical.H;
-        offset = across ? (introSize.W, 0) : (0, introSize.H);
-        mainSize = across ? horizontal : vertical;
+        foreach (var entry in plan.Intros)
+        {
+            var intro = ClientTables.Table("HeistIntroAreas")[entry.Row];
+            int Intro(int n) => Scale(n, intro.Int("__col5"), intro.Int("__col6"), intro.Int("__col7"));
+            Point size = (intro.Int("__col9"), intro.Int("__col10"));
+            parts.Add(new(intro.Text("DGRFile")!, size, (Intro(size.X), Intro(size.Y))));
+        }
+        foreach (var wing in plan.Wings)
+        {
+            var bounds = wing.Route.Footprint;
+            Point min = (bounds.Min(r => r.Origin.X), bounds.Min(r => r.Origin.Y));
+            Point size = (bounds.Max(r => r.Origin.X + Size(r).W) - min.X, bounds.Max(r => r.Origin.Y + Size(r).H) - min.Y);
+            int Wing(int n) => Scale(n, biome.Int("__col9"), biome.Int("__col10"), biome.Int("__col11"));
+            parts.Add(new(biome.Text("DGRFile")!, size, (Wing(size.X), Wing(size.Y)), min));
+        }
+        mainSize = Pack();
+    }
+
+    // 0x141f43510, 0x141f43b10. Pack the wings first, then each introduction. The client
+    // keeps the first minimum-area rectangle, preferring the right edge to the bottom edge.
+    Point Pack()
+    {
+        int width = 0, height = 0;
+        var placed = new List<Part>();
+        foreach (var part in parts.Skip(introCount).Concat(parts.Take(introCount)))
+        {
+            int best = int.MaxValue;
+            foreach (var other in placed)
+            {
+                Try(other.Right, other.At.Y);
+                Try(other.At.X, other.Bottom);
+            }
+            width = Math.Max(width, part.Right);
+            height = Math.Max(height, part.Bottom);
+            placed.Add(part);
+
+            void Try(int x, int y)
+            {
+                int right = x + part.Extent.X, bottom = y + part.Extent.Y;
+                int cost = Math.Max(width, right) * Math.Max(height, bottom);
+                if (cost >= best || placed.Any(p => x < p.Right && y < p.Bottom && p.At.X < right && p.At.Y < bottom)) return;
+                best = cost;
+                part.At = (x, y);
+            }
+        }
+        var first = parts[0];
+        bool flipX = width - first.Right < first.At.X, flipY = height - first.Size.Y < 2 * first.At.Y;
+        foreach (var part in parts)
+        {
+            if (flipX) part.At.X = width - part.Right;
+            if (flipY) part.At.Y = height - part.Bottom;
+        }
+        for (int pass = 0; pass < 2; pass++)
+            foreach (var other in parts.Skip(1).Take(introCount - 1))
+                if (other.Size == first.Size && other.At.X <= first.At.X && other.At.Y <= first.At.Y
+                    && (pass == 0 ? other.At.X < first.At.X : other.At.Y < first.At.Y))
+                    (first.At, other.At) = (other.At, first.At);
+        return (width, height);
     }
 
     (int W, int H) Size(HeistWingRoute.Room room) => room.Turned
         ? (rooms[room.Row].Int("__col7"), rooms[room.Row].Int("__col6"))
         : (rooms[room.Row].Int("__col6"), rooms[room.Row].Int("__col7"));
 
-    public (int W, int H)? SizeOf(int record) => record switch { 0 => mainSize, 2 => wingSize, _ => null };
+    public (int W, int H)? SizeOf(int record) => record == 0 ? mainSize :
+        WingIndex(record) < 0 ? null : parts[PartIndex(record)].Size;
 
     public void Prepare(TileGraph graph, int record)
     {
-        if (record == 1)
+        if (record >= IntroRecord && WingIndex(record) < 0)
         {
+            var intro = plan.Intros[PartIndex(record)];
             // 0x141f45f40 / 0x141f60bd0: stably move the nodes east and south
             // of the entrance to the front. A diagonal tie favours the vertical axis.
-            if (graph.Nodes.FirstOrDefault(n => n.Tag == "entrance") is { } start)
+            if (record == IntroRecord && graph.Nodes.FirstOrDefault(n => n.Tag == "entrance") is { } start)
                 graph.Nodes = [.. graph.Nodes.OrderByDescending(n => Math.Abs(n.X - start.X) > Math.Abs(n.Y - start.Y)
                     ? n.X > start.X : n.Y > start.Y)];
-            var transition = graph.Nodes.First(n => n.Tag == biome.Text("Id") || graph.Nodes.Count == 1);
-            transition.Descriptions.RemoveAll(d => d.StartsWith("telepad") || d.StartsWith("teleport"));
-            transition.Descriptions.AddRange(["telepad1", "teleport2-%areaname%"]);
+            if (record != IntroRecord)
+                foreach (var n in graph.Nodes) n.Descriptions.RemoveAll(d => d.StartsWith("default"));
+            int slot = 0;
+            foreach (var transition in graph.Nodes.Where(n => n.Tag == biome.Text("Id") || graph.Nodes.Count == 1))
+            {
+                if (slot >= plan.Wings.Count) { transition.Exist = 0; continue; }
+                transition.Descriptions.RemoveAll(d => d.StartsWith("telepad") || d.StartsWith("teleport"));
+                int pad = record == IntroRecord ? plan.Wings[slot].ReturnPad : intro.Pad;
+                int target = record == IntroRecord ? plan.Wings[slot].EntryPad : intro.Target;
+                transition.Descriptions.AddRange([$"telepad{pad}", $"teleport{target}-%areaname%"]);
+                if (slot == 0 && !string.IsNullOrEmpty(intro.EntranceTag)) transition.Tag = intro.EntranceTag;
+                slot++;
+            }
             return;
         }
         if (SizeOf(record) is not { } size) return;
         graph.Width = size.W;
         graph.Height = size.H;
         if (record != 0) return;
-        graph.Nodes.Add(new GraphNode { X = 11, Y = 11, Tag = "graph", Orientation = 0,
-            Descriptions = [intro.Text("DGRFile")!, introSize.W.ToString(), introSize.H.ToString()] });
-        graph.Nodes.Add(new GraphNode { X = 11 + 23 * offset.X, Y = 11 + 23 * offset.Y, Tag = "graph", Orientation = 0,
-            Descriptions = [biome.Text("DGRFile")!, (wingSize.W + 1).ToString(), (wingSize.H + 1).ToString()] });
+        foreach (var part in parts)
+            graph.Nodes.Add(new GraphNode
+            {
+                X = 11 + 23 * part.At.X, Y = 11 + 23 * part.At.Y, Tag = "graph", Orientation = 0,
+                Descriptions = [part.Path, part.Extent.X.ToString(), part.Extent.Y.ToString()]
+            });
     }
 
-    readonly List<(int Row, Point From, Point To)> doors = [];
+    readonly List<(int Row, Point From, Point To, Part Part)> doors = [];
     TileStore? tiles;
 
     // The door tile at the midpoint of the connected cells is replaced after
@@ -82,8 +151,9 @@ sealed class HeistGeneration
     {
         if (tiles is null) throw new InvalidOperationException("Heist wing missing");
         int margin = biome.Int("__col10"), unit = biome.Int("__col9"), step = unit - biome.Int("__col11");
-        foreach (var (row, from, to) in doors)
+        foreach (var (row, from, to, part) in doors)
         {
+            Point offset = part.At, min = part.Min;
             int x = offset.X * step + margin + unit / 2 + (from.X + to.X - 2 * min.X) * step / 2;
             int y = offset.Y * step + margin + unit / 2 + (from.Y + to.Y - 2 * min.Y) * step / 2;
             var old = grid[x, y] ?? throw new InvalidOperationException("Heist door tile missing");
@@ -128,12 +198,16 @@ sealed class HeistGeneration
 
     public void SetTiles(int record, TileStore store)
     {
-        if (record == 2) tiles = store;
+        if (WingIndex(record) >= 0) tiles = store;
     }
 
     public void Place(int record, DungeonMap map, DungeonRoomSet set, LevelRandom rng)
     {
-        if (record != 2) return;
+        if (WingIndex(record) < 0) return;
+        var wing = plan.Wings[WingIndex(record)];
+        var route = wing.Route;
+        var part = parts[PartIndex(record)];
+        Point min = part.Min;
         const string normal = "Metadata/Terrain/Leagues/Heist/PathRooms.et";
         const string incoming = "Metadata/Terrain/Leagues/Heist/PathRoomsIn.et";
         const string outgoing = "Metadata/Terrain/Leagues/Heist/PathRoomsOut.et";
@@ -146,7 +220,7 @@ sealed class HeistGeneration
             var (x, y) = room.Entry!.Value;
             var (w, h) = Size(parent);
             var adjacent = (Math.Clamp(x, parent.Origin.X, parent.Origin.X + w - 1), Math.Clamp(y, parent.Origin.Y, parent.Origin.Y + h - 1));
-            doors.Add((room.Door, adjacent, (x, y)));
+            doors.Add((room.Door, adjacent, (x, y), part));
             Connect(i, adjacent, incoming);
             Connect(room.Parent, (x, y), i < main ? outgoing : normal);
         }
@@ -169,7 +243,9 @@ sealed class HeistGeneration
             if (match.Length == 0) throw new InvalidDataException($"No fitting Heist room {path} {tag} {string.Join(",",exits[i])}");
             var v = match[rng.Next((uint)match.Length)];
             var placed = map.Place(v.Room, v.Orientation, w, h, room.Origin.X - min.X, room.Origin.Y - min.Y, 0,
-                i == 0 ? ["teleport1-HeistEscapeRouteLabel", "telepad2"] : [], null, true, true, 1, 0, null);
+                i == 0 ? [$"teleport{wing.ReturnPad}-HeistEscapeRouteLabel", $"telepad{wing.EntryPad}"]
+                    : i == main - 1 && BossArea is { } boss ? ["link", $"subarea={boss}"]
+                    : room.Reward == 0 ? [$"teleport{wing.EscapePad}-HeistEscapeRouteLabel"] : [], null, true, true, 1, 0, null);
             // 0x141f47f10 retains only requested connections, even if the selected variant offers more.
             for (int k = 0; k < exits[i].Length; k++) placed.Exits[k].Type = exits[i][k];
         }

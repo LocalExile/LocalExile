@@ -269,7 +269,7 @@ public static class LevelGenerator
         var incursionPast = incursionEntries.Count > 0
             ? new IncursionPastGeneration(files, incursionEntries, hash => area.IncursionPastArm?.Invoke(hash)) : null;
         var delve = delveTerrain is null ? null : new DelveGeneration(files, delveTerrain);
-        var secondaries = SubAreas(files, area, topology.Graph, hideout, topologyVariant, pool, rng, notes, delve, deepwater is not null, pluginSubAreas, incursionPast);
+        var secondaries = SubAreas(files, area, topology.Graph, hideout, topologyVariant, pool, rng, notes, delve, deepwater is not null, pluginSubAreas, incursionPast, heist?.BossArea);
         if (delve is not null) delve.FirstCellRecord = 1 + secondaries.Count;
         var labyrinth = area.IsLabyrinth ? new LabyrinthPass(files.Raw, area.Id, area.IsLabyrinthBoss, labyrinthNode) : null;
         // A tile graph with sub-areas goes through the subgraph records too (0x142050560), as their primary.
@@ -298,7 +298,7 @@ public static class LevelGenerator
         }
         return new GenerationResult(grid, rng, topology, notes, records)
         {
-            Start = heist is not null ? records[1].Rooms.FirstOrDefault(r => r.Room.Points.Any(p => p.Name == "default"))
+            Start = heist is not null ? records[heist.IntroRecord].Rooms.FirstOrDefault(r => r.Room.Points.Any(p => p.Name == "default"))
                 : deepwater is null ? null
                 : records.ElementAtOrDefault(DeepwaterGeneration.StartRecord)?.Rooms.FirstOrDefault(r => r.Descriptions.Contains("default")),
         };
@@ -324,13 +324,15 @@ public static class LevelGenerator
     static List<SubArea> SubAreas(TerrainCache files, AreaInfo area, string graphPath, bool hideout, int variant,
         ExtraRoomPool pool, LevelRandom rng, List<string> notes, DelveGeneration? delve = null, bool deepwater = false,
         IReadOnlyList<ExtraTerrainFeatures.PluginSubArea>? pluginSubAreas = null,
-        IncursionPastGeneration? incursionPast = null)
+        IncursionPastGeneration? incursionPast = null, string? heistBoss = null)
     {
         var graph = TileGraph.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
         var ids = new List<(string Id, string? Tag)>();
         var delveSubs = delve is not null && area.Id == "Delve_Main" ? delve.SubAreas() : null;
         // DeepwaterPlugin's +0x20 (0x141f32870 → 0x14204d8e0): the boat, before the graph's own sub-areas.
         if (deepwater) ids.Add((DeepwaterGeneration.Hub, null));
+        // 0x141f47470: a boss contract links its vault to the arena on the first secondary record.
+        if (heistBoss != null) ids.Add((heistBoss, heistBoss));
         foreach (var n in graph.Nodes)
             foreach (var d in n.Descriptions)
             {
@@ -504,7 +506,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             var size = Delve.Size(graphPath, graph.Width, graph.Height);
             w = (unit - overlap) * size.W + overlap; h = (unit - overlap) * size.H + overlap;
         }
-        if (Heist?.SizeOf(records?.Count ?? 0) is { } heist)
+        if (Heist?.SizeOf(records?.Count ?? Math.Max(0, parent)) is { } heist)
         {
             w = (unit - overlap) * heist.W + overlap;
             h = (unit - overlap) * heist.H + overlap;
