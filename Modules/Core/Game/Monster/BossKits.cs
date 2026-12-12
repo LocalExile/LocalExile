@@ -198,7 +198,8 @@ public static class BossKits
             || (catalog.IsMovement(effect) && !hydraTeleport && !(forSummon && catalog.IsAttack(effect)))
             // An aura is no move: it stands on the monster from its spawn (MonsterSkills.Auras).
             || catalog.IsAura(effect) && !(auraAttacks && catalog.IsAttack(effect))) return false;
-        if (DistantMemory.IsPhaseEffect(variety, effect))
+        if (DistantMemory.IsQuicksandEffect(variety, effect)
+            || DistantMemory.IsPhaseEffect(variety, effect))
             return !MonsterKitHooks.HasEffectFilters || MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect));
         string? id = catalog.EffectId(effect);
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) return false;
@@ -493,6 +494,15 @@ public static class BossKits
                 kit.Add(new(effect, phaseAttack, Math.Max(cooldown, 8)) { MinRange = phaseMinRange, CooldownGroup = phaseGroup });
                 continue;
             }
+            bool memoryQuicksand = DistantMemory.IsQuicksandEffect(variety, effect);
+            if (memoryQuicksand && !DistantMemory.IsGuardianArea(player.Layout.Id, variety.Row)) continue;
+            if (memoryQuicksand)
+            {
+                var sand = DistantMemory.QuicksandAttack(player, variety, level, AttackFor(player, variety, level, effect, (ushort)(0x4000 + kit.Count)) with { Effect = effect }, effect);
+                var (sandMinRange, sandGroup) = KitSkillConstraints(catalog, effect, level, sand.Range);
+                kit.Add(new(effect, ScaleNewNativeAction(sand), cooldown) { MinRange = sandMinRange, CooldownGroup = sandGroup });
+                continue;
+            }
             bool isBarrage = BossMoves.IsBarrage(catalog, effect);
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
@@ -642,6 +652,9 @@ public static class BossKits
                 TriggerThreshold = trigger, IsTeleport = isTeleport, IsBarrage = isBarrage,
                 MinRange = minRange, CooldownGroup = cdGroup,
             });
+
+            MonsterAttack ScaleNewNativeAction(MonsterAttack action) =>
+                modifiers is null ? ApplyNativeConversion(action) : ScaleAttack(action);
 
             MonsterAttack Scaled(MonsterAttack action)
             {

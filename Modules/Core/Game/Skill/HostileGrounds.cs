@@ -52,6 +52,9 @@ public static partial class Game
         if (type == "ChaosSandstorm")
             return new(type, BuffRows.Find("sandstorm_chaos"), 0,
                 "Metadata/Effects/Spells/monsters_effects/sandstorm/sandstorm_purple.ao", 0, UseEffectObject: true);
+        if (type == DistantMemory.QuicksandKind && GroundKindOf("Quicksand", variation) is { } sand)
+            return sand with { Type = type, BuffRow = DistantMemory.QuicksandBuff };
+
         if (!GroundTypes.TryGetValue(type, out var kind) || kind.Buff == 0) return null;
         var art = kind.Art.Where(a => a.Variation == variation).OrderByDescending(a => a.Version).FirstOrDefault();
         if (art.Art is null) art = kind.Art.Where(a => a.Variation == 0).OrderByDescending(a => a.Version).FirstOrDefault();
