@@ -18,14 +18,8 @@ public static partial class Game
         ProjectileStateMachineFirst = LoadProjectileStateMachineFirst();
         ProjectileWithoutAnimated = LoadProjectileWithoutAnimated();
         ProjectileTransitionables = LoadProjectileTransitionables();
-        // The grid indexes StopRange, which can be zero even on a large body. Bound the missing reach
-        // once per catalog load, including LivingCollision's two-cell fallback for an unknown variety.
-        maxMonsterRadius = 2;
-        foreach (var variety in Monsters.All)
-            maxMonsterRadius = Math.Max(maxMonsterRadius, Math.Clamp(variety.ObjectSize - 1, 0, 127));
     }
 
-    static int maxMonsterRadius;
     static Dictionary<string, StateMachineData> ProjectileStateMachines = default!;
 
     static Dictionary<string, bool> ProjectileStateMachineFirst = default!;
@@ -916,12 +910,38 @@ public static partial class Game
             return result;
         }
 
+        int areaMaxMonsterRadius = 4;
+        int areaMaxRadiusCount = -1;
+        int areaMaxRadiusVersion = -1;
+
+        // Bound dense grid queries to the largest monster footprint present in this area (keeping the
+        // 4-cell default for ordinary maps while expanding for large bosses such as Arakaali or Kitava).
+        int AreaMaxMonsterRadius()
+        {
+            var area = Player.Area;
+            int count = area.Monsters.Count;
+            int version = area.MonstersVersion;
+            if (count != areaMaxRadiusCount || version != areaMaxRadiusVersion)
+            {
+                int max = 4;
+                foreach (var monster in area.Monsters.Values)
+                {
+                    int size = LivingCollision.Size(monster);
+                    if (size > max) max = size;
+                }
+                areaMaxMonsterRadius = max;
+                areaMaxRadiusCount = count;
+                areaMaxRadiusVersion = version;
+            }
+            return areaMaxMonsterRadius;
+        }
+
         public IReadOnlyList<ProjectileActor> ActorsNear(ProjectileVector centre, double radius, long at)
         {
             if (!Player.Area.Driven || Player.Area.Monsters.Count < 48) return Actors(at, at);
             nearActorIds.Clear();
             Player.Area.Grid.Near(((int)Math.Round(centre.X), (int)Math.Round(centre.Y)),
-                (int)Math.Ceiling(radius) + GameArea.WalkSlack + maxMonsterRadius, nearActorIds);
+                (int)Math.Ceiling(radius) + GameArea.WalkSlack + AreaMaxMonsterRadius(), nearActorIds);
             nearActorIds.Sort();
             var result = new List<ProjectileActor>(nearActorIds.Count + Player.Totems.All.Count + 1);
             var monsters = Player.Area.Monsters;
