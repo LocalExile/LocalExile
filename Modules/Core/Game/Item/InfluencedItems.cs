@@ -106,6 +106,7 @@ public static class InfluencedItems
 
     static string? Unawakenable(ItemRolls rolls, Item item) =>
         item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare) ? "is not magic or rare"
+        : !item.Identified ? "is unidentified"
         : !rolls.Modifiable(item) ? "is corrupted, mirrored or unmodifiable"
         : item.Synthesised ? "is synthesised"
         : item.FracturedCount > 0 ? "is fractured"
