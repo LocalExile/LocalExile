@@ -4,7 +4,7 @@ using static GameServer.Modules.Betrayal.BetrayalTables;
 namespace GameServer.Modules.Betrayal;
 
 /// <summary>The character's Investigation. Relationships use target rows, independent of the client's slot ordering.</summary>
-internal sealed class BetrayalBoard
+internal sealed partial class BetrayalBoard
 {
     const string SaveKey = "Betrayal.board.v1";
     public const int Slots = 14, PrisonSize = 3;
@@ -15,7 +15,13 @@ internal sealed class BetrayalBoard
     public sealed record Prisoner(int Row, Job Job, int Intelligence, int Turns, bool KeepRank);
     public enum Relationship { Rivals, Neutral, Trusted }
     // BetrayalChoiceActions, not BetrayalChoices (the latter only names the button).
-    public enum Choice { Interrogate, Release, Execute, SwapLeader = 5, Befriend = 7, GainIntelligence = 9, StealRanks = 11, VeiledItems = 21, ExecuteSafehouse = 24 }
+    public enum Choice
+    {
+        Interrogate, Release, Execute, Promote, SwapJobs, SwapLeader, RemoveOther, Befriend, GainIntelligenceLarge,
+        GainIntelligence, Leave, StealRanks, StealIntelligence, FreePrisoners, DestroyEquipment, EndRivalries,
+        EndDivisionRivalries, DestroyRivalEquipment, ChangeDivisionRanks, UniqueItem, Currency, VeiledItems, Map,
+        Scarabs, ExecuteSafehouse,
+    }
     public sealed record Offer(int Revision, int Row, Job Job, Choice Action, int Other = 0);
 
     public Dictionary<int, Target> Roster { get; init; } = [];
@@ -32,7 +38,8 @@ internal sealed class BetrayalBoard
             || Intelligence.GetValueOrDefault(raid.Job) < 100) return false;
         RaidToken = null;
         Intelligence[raid.Job] = 0;
-        foreach (var m in raid.Members) Roster[m.Row] = Roster[m.Row] with { Known = true };
+        foreach (var m in raid.Members)
+            if (Roster.TryGetValue(m.Row, out var current)) Roster[m.Row] = current with { Known = true };
         Roster[raid.Leader] = new(0, Job.Unassigned, true);
         ElectLeaders();
         return true;
@@ -147,29 +154,6 @@ internal sealed class BetrayalBoard
         return true;
     }
 
-    // Offer weights are server calibration. A betrayal needs a trusted partner still awaiting their choice.
-    public Offer? Propose(int row, Job job, IEnumerable<int> remaining, Random rng, int itemChance = 0)
-    {
-        if (!Free(row)) return null;
-        var member = Roster[row];
-        var others = remaining.Where(r => r != row && Free(r)).ToArray();
-        foreach (int other in others)
-        {
-            if (Link(row, other) != Relationship.Trusted || member.Job == Job.Unassigned) continue;
-            if (Leaders.GetValueOrDefault(member.Job) == other)
-                return new(Revision, row, job, Choice.SwapLeader, other);
-            if (Roster[other].Rank > 0 && Roster[other].Rank + member.Rank <= 3)
-                return new(Revision, row, job, Choice.StealRanks, other);
-        }
-        if (others.Length == 0 && rng.NextDouble() < (100L + itemChance) / 500d)
-            return new(Revision, row, job, Choice.VeiledItems);
-        if (member.Rank < 3 && (others.Length > 0 || member.Rank == 0 || rng.Next(2) == 0))
-            return new(Revision, row, job, Choice.Execute);
-        var partners = Roster.Keys.Where(r => r != row && Free(r) && Roster[r].Known && Link(r, row) != Relationship.Trusted).ToArray();
-        return partners.Length > 0 ? new(Revision, row, job, Choice.Befriend, partners[rng.Next(partners.Length)])
-            : new(Revision, row, job, Choice.GainIntelligence);
-    }
-
     // The client calculates the two choice tooltips independently from the current board, including the leader bonus.
     static int BaseIntel(int rank) => rank == 0 ? 1 : rank * 2;
 
@@ -178,7 +162,11 @@ internal sealed class BetrayalBoard
         int row = offer.Row, other = offer.Other;
         if (offer.Revision != Revision || !Free(row) || (other != 0 && !Free(other))
             || choice != offer.Action && choice is not (Choice.Release or Choice.Interrogate)) return false;
-        if (choice == Choice.Release) return true;
+        if (choice == Choice.Release)
+        {
+            AddIntel(offer.Job, stat(Stat.MapBetrayalNonInterrogateOptionsGrantXIntelligence));
+            return true;
+        }
         var target = Roster[row];
         bool leader = Leaders.GetValueOrDefault(target.Job) == row;
         bool Roll(uint id) => rng.Next(100) < stat(id);
@@ -197,8 +185,46 @@ internal sealed class BetrayalBoard
                     Job = target.Job == Job.Unassigned ? offer.Job : target.Job };
                 AddIntel(offer.Job, stat(Stat.MapBetrayalExecutedTargetsGrantBonusIntelligence));
                 break;
-            case Choice.VeiledItems:
+            case >= Choice.UniqueItem and <= Choice.Scarabs:
                 break; // Delivered in the area after the choice is committed.
+            case Choice.Promote:
+                Roster[other] = Roster[other] with { Rank = 1, Job = target.Job };
+                Relationships[Pair(row, other)] = Relationship.Trusted;
+                break;
+            case Choice.SwapJobs:
+                Roster[row] = target with { Job = Roster[other].Job };
+                Roster[other] = Roster[other] with { Job = target.Job };
+                break;
+            case Choice.RemoveOther or Choice.Leave:
+                if (!Replace(choice == Choice.Leave ? row : other, rng)) return false;
+                break;
+            case Choice.FreePrisoners:
+                foreach (var captive in Prison.ToArray()) Release(captive);
+                break;
+            case Choice.DestroyEquipment or Choice.DestroyRivalEquipment:
+                var division = choice == Choice.DestroyEquipment ? offer.Job : Roster[other].Job;
+                foreach (var (id, m) in Roster.ToArray())
+                    if (m.Job == division) Roster[id] = m with { Equipment = [] };
+                break;
+            case Choice.EndRivalries or Choice.EndDivisionRivalries:
+                foreach (var (key, link) in Relationships.ToArray())
+                    if (link == Relationship.Rivals && (choice == Choice.EndRivalries || Roster[key & 255].Job == offer.Job
+                        || Roster[key >> 8].Job == offer.Job)) Relationships.Remove(key);
+                break;
+            case Choice.ChangeDivisionRanks:
+                var rival = Roster[other].Job;
+                foreach (var (id, m) in Roster.ToArray())
+                {
+                    if (m.Job == target.Job && m.Rank < 3) Roster[id] = m with { Rank = m.Rank + 1 };
+                    if (m.Job == rival) Roster[id] = m.Rank <= 1 ? new(0, Job.Unassigned, m.Known) : m with { Rank = m.Rank - 1 };
+                }
+                break;
+            case Choice.StealIntelligence:
+                Relationships[Pair(row, other)] = Relationship.Rivals;
+                goto case Choice.GainIntelligenceLarge;
+            case Choice.GainIntelligenceLarge:
+                AddIntel(offer.Job, Scale(4 * (1 + target.Rank + (leader ? target.Rank : 0))));
+                break;
             case Choice.GainIntelligence:
                 AddIntel(offer.Job, Scale(2 * (1 + target.Rank + (leader ? target.Rank : 0))));
                 break;
@@ -217,7 +243,8 @@ internal sealed class BetrayalBoard
                 break;
             default: return false;
         }
-        if (Roster[row].Rank > target.Rank) Equip(row, Roster[row].Rank - target.Rank, rng);
+        if (Roster.TryGetValue(row, out var promoted) && promoted.Rank > target.Rank)
+            Equip(row, promoted.Rank - target.Rank, rng);
         if (choice != Choice.Interrogate)
             AddIntel(offer.Job, stat(Stat.MapBetrayalNonInterrogateOptionsGrantXIntelligence));
         ElectLeaders();

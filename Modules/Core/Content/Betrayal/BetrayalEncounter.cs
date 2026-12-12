@@ -678,8 +678,9 @@ public sealed partial class BetrayalEncounter
                         due == BetrayalRun.Due.Shackles ? kneel.Set("shackles", 2) : kneel.Set("interrogate", 1),
                         due == BetrayalRun.Due.Shackles ? "shackles 2" : "interrogate");
                 break;
-            case BetrayalRun.Due.Reward:
-                await BetrayalRewards.Drop(Owner(player) ?? player, run, 1);
+            case BetrayalRun.Due.Reward or BetrayalRun.Due.Unique or BetrayalRun.Due.Currency
+                or BetrayalRun.Due.Map or BetrayalRun.Due.Scarabs:
+                await BetrayalRewards.Drop(Owner(player) ?? player, run, 1, reward: due);
                 break;
             case BetrayalRun.Due.Leave:
                 await Leave(player, live);
@@ -804,9 +805,19 @@ public sealed partial class BetrayalEncounter
                 Console.WriteLine($"[betrayal] 0x0249 {run.Plan.Member.Id} {bytes[3]}/{bytes[4]} committed {choice}");
                 // The native choice pauses the area. Publish item creates on the first running frame, like the
                 // member's departure, so the client gets them after resuming. The run snapshot keeps the timers.
-                int count = choice == Choice.VeiledItems ? 1 + Math.Clamp(mods?.Get(Stat.MapBetrayalItemRewardsDropXAdditionalTimes) ?? 0, 0, 10)
-                    : 0;
-                for (int i = 0; i < count; i++) run.After(1, BetrayalRun.Due.Reward);
+                if (choice is >= Choice.UniqueItem and <= Choice.Scarabs)
+                {
+                    var reward = choice switch
+                    {
+                        Choice.UniqueItem => BetrayalRun.Due.Unique,
+                        Choice.Currency => BetrayalRun.Due.Currency,
+                        Choice.Map => BetrayalRun.Due.Map,
+                        Choice.Scarabs => BetrayalRun.Due.Scarabs,
+                        _ => BetrayalRun.Due.Reward,
+                    };
+                    int count = 1 + Math.Clamp(mods?.Get(Stat.MapBetrayalItemRewardsDropXAdditionalTimes) ?? 0, 0, 10);
+                    for (int i = 0; i < count; i++) run.After(1, reward);
+                }
                 if (run.Plan.Raid != null)
                 {
                     run.After(1, BetrayalRun.Due.Medallion);

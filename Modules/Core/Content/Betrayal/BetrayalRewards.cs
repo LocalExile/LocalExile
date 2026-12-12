@@ -188,7 +188,17 @@ internal static class BetrayalRewards
         return null;
     }
 
-    public static async Task Drop(Player player, BetrayalRun run, int count, bool fromChest = false)
+    internal static Item? Bargain(ItemDrops drops, BetrayalRun.Due reward, int level, Random rng) => reward switch
+    {
+        BetrayalRun.Due.Unique => drops.UniqueDrop(level, rng)?.Item,
+        BetrayalRun.Due.Currency => drops.CurrencyDrop(level, rng, excludeScrolls: true)?.Item,
+        BetrayalRun.Due.Map => drops.MapAtTier(Math.Clamp(level - 67, 1, 16), level, MonsterRarity.Unique, rng, 0, false)?.Item,
+        BetrayalRun.Due.Scarabs => drops.Scarab(rng, Math.Max(68, level))?.Item,
+        _ => null,
+    };
+
+    public static async Task Drop(Player player, BetrayalRun run, int count, bool fromChest = false,
+        BetrayalRun.Due reward = BetrayalRun.Due.Reward)
     {
         if (!GameEvents.AllowsLoot(player)) return;
         var rng = AreaRng(player);
@@ -201,7 +211,8 @@ internal static class BetrayalRewards
             var item = ruthlessRaid
                 ? RuthlessRewards.Roll(items, RollsFor(player), DropsFor(player), run.Plan.Member, run.Level, rng)
                 : run.Plan.Raid != null
-                    ? Reward(items, RollsFor(player), DropsFor(player), EssencesFor(player), run.Plan.Member, run.Level, rng) : null;
+                    ? Reward(items, RollsFor(player), DropsFor(player), EssencesFor(player), run.Plan.Member, run.Level, rng)
+                    : Bargain(DropsFor(player), reward, run.Level, rng);
             if (ruthlessRaid) item ??= DropsFor(player).CurrencyDrop(run.Level, rng, excludeScrolls: true)?.Item;
             else item ??= Veiled(items, RollsFor(player), run.Plan.Member, run.Level, rng.Next(100) < chance, rng);
             if (item == null)
