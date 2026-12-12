@@ -512,10 +512,15 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
                 && !MonsterAiCadence.Due(now, m.NextChaseRetryAt)) return true;
             double chaseStagger = crowdedPack ? (id % 6) * MonsterAiCadence.StepSeconds : 0;
             if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryAttackChase(m, now, player, chaseStagger)) return true;
-            // Far off, a Move to the cell LegCells along the walk-up instead of the attack aimed at the player, ordered
-            // again on the same cadence; the attack's own walk-up from within a leg of the reach. An estimate that finds
-            // no way at all keeps the attack order: the client's own search may.
-            if (!steady && distance > melee.Range - 1 + LegCells)
+            // Keep distant chases short for the client's shared search budget (07 §5).
+            // For a stationary player in a crowded Predictive area, switch to the
+            // actor's chase before a leg can enter the nearby resync radius. A Move
+            // into that pack can stall only on the client, changing a charge into a bash.
+            // The attack still checks its actual reach. Lockstep places each leg at its gate.
+            double chaseRange = melee.Range - 1;
+            if (crowdedPack && !playerMoving && !player.Connection.LockstepClient)
+                chaseRange = Math.Max(chaseRange, ResyncRadius);
+            if (!steady && distance > chaseRange + LegCells)
             {
                 (int X, int Y) leg = (px, py), start = m.Walk.Position(now);
                 bool placed = !double.IsNaN(plan.FrameStart);

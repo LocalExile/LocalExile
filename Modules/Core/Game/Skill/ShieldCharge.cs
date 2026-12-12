@@ -60,7 +60,11 @@ public static partial class Game
         long sdx = cell.X - run.Start.X, sdy = cell.Y - run.Start.Y;
         bool past15 = sdx * sdx + sdy * sdy > 0xe0;
         if (run.TargetObjectId != 0 && !run.ContinuePastTarget && past15
-            && owner.Area.Monsters.TryGetValue(run.TargetObjectId, out var tm) && !tm.Dead && tm.Life > 0)
+            && owner.Area.Monsters.TryGetValue(run.TargetObjectId, out var tm)
+            // A path hit may kill the clicked monster one step before contact. Its body
+            // still stops the predicted charge until the death clip clears collision.
+            && (!tm.Dead && tm.Life > 0 || !p.Connection.LockstepClient && !tm.CorpseConsumed
+                && tm.LastLifeEndedAt is double died && died >= run.StartedAt && at < died + PredictiveCorpseDelay(tm)))
         {
             var tPos = tm.Walk.Position(at);
             int tSize = LivingCollision.Size(tm);
