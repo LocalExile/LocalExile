@@ -113,25 +113,22 @@ public sealed class HeistCacheEncounter
                 count++;
             state.Why = $"league roll Heist {count}";
             if (count <= 0) return;
-            await PlaceBoxes(player, area.Level, area.Taken, count, rng, state);
+            await PlaceBoxes(area, count, rng, state);
             Console.WriteLine($"[heist-cache] {layout.Id}: {state.Why}, {state.Boxes.Count} placed");
         }
         finally { state.Gate.Release(); }
     }
 
     /// <summary>Place <paramref name="count"/> caches in this instance, on the encounter's own draws.</summary>
-    internal async Task PlaceBoxes(Player player, byte level, IReadOnlyList<(int X, int Y)> taken, int count, Random rng, State state)
+    async Task PlaceBoxes(AreaPopulated area, int count, Random rng, State state)
     {
-        var layout = player.Layout;
-        var takenCells = taken.ToList();
-        var transitions = layout.AreaTransitions.Select(t => (t.Transition.GridX, t.Transition.GridY)).ToList();
+        var player = area.Player;
+        var takenCells = area.Taken.ToList();
         for (int i = 0; i < count; i++)
         {
-            if (AreaPopulation.EncounterSpot(layout.GridW, layout.GridH, layout.Walkable!, (layout.SpawnX, layout.SpawnY),
-                    transitions, takenCells, rng, HeistCacheTables.PlaceApart,
-                    featureAreas: layout.Level?.FeatureAreas) is not { } cell) break;
+            if (AreaPopulation.EncounterSpot(area, takenCells, rng, HeistCacheTables.PlaceApart) is not { } cell) break;
             takenCells.Add(cell);
-            var box = new Box { Cell = cell, Level = level };
+            var box = new Box { Cell = cell, Level = area.Level };
             state.Boxes.Add(box);
             await Present(player, box);
             Save(player, state);
