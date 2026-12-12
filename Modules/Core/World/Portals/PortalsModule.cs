@@ -75,15 +75,10 @@ public sealed class PortalsModule : IModule
                 // portals stood there follows the character into the instance they enter now, so the portals come up below.
                 await PortalsRules.FollowDeviceToThisInstance(player);
                 // Everyone in a hideout/campaign device instance sees the same run's portals; in Karui Shores, each player sees their own.
-                if (player.Layout.Id == MapDevice.EndgameTownArea)
-                {
-                    if (MapDevice.OpenOf(CharacterName(player)) is { PortalsLeft: > 0 } ownOpen
-                        && (ownOpen.Entrance ?? ownOpen.ReturnTo) is { } ownOrigin
-                        && ownOrigin.Area == player.Layout.Hash && ownOrigin.Instance == player.InstanceNumber)
-                        await SpawnMapPortals(player, ownOpen, firstAfterMs: MapPortalEntryMs, standing: true);
-                }
-                else if (MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber) is { PortalsLeft: > 0 } open)
-                    await SpawnMapPortals(player, open, firstAfterMs: MapPortalEntryMs, standing: true);
+                var open = player.Layout.Id == MapDevice.EndgameTownArea ? MapDevice.OpenOf(CharacterName(player))
+                    : MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber);
+                if (open is { PortalsLeft: > 0 })
+                    await RestoreMapPortals(player, open);
             }
             finally { Program.ViewOf.Value = null; }
         });

@@ -564,10 +564,31 @@ static class PortalsFeature
         return true;
     }
 
+    // Before replaying the device's portals on entry, check the destination in Auth. An instance of zero is an
+    // unopened map; map instances in solo leagues only appear in their owner's Auth list.
+    internal static async Task RestoreMapPortals(Player player, MapDevice.OpenMap open)
+    {
+        if ((open.Entrance ?? open.ReturnTo) is not { } entrance
+            || entrance.Area != player.Layout.Hash || entrance.Instance != player.InstanceNumber) return;
+
+        bool expired = open.Instance != 0
+            && (!player.Character.Ssf || string.Equals(open.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            && await AreaInstances.Gone(player, open.Area.Hash16, open.Instance);
+
+        if (player.Closed || player.LeavingArea || player.Layout.Hash != entrance.Area || player.InstanceNumber != entrance.Instance
+            || MapDevice.OpenOf(open.Owner) is not { PortalsLeft: > 0 } current || current.Run != open.Run
+            || (current.Entrance ?? current.ReturnTo) != entrance) return;
+
+        if (expired && current.Instance == open.Instance)
+            await EndMapRun(player, current, "map instance expired before portal replay", notify: false);
+        else
+            await SpawnMapPortals(player, current, firstAfterMs: MapPortalEntryMs, standing: true);
+    }
+
     // A run that can no longer be entered ends: the map closes, the portals left go from every visitor, and the player
     // who clicked is told why, instead of dead portals that do nothing when clicked staying until the next Activate
     // (live 2026-11-18: a failed transfer removed the run while the client kept its three portals).
-    internal static async Task EndMapRun(Player player, MapDevice.OpenMap run, string why)
+    internal static async Task EndMapRun(Player player, MapDevice.OpenMap run, string why, bool notify = true)
     {
         MapDevice.Close(run.Owner, run.Run);
         Console.WriteLine($"[gateway] {player.Connection.Remote} map run {run.Run} of {run.Area.Id} ends: {why}");
@@ -579,7 +600,7 @@ static class PortalsFeature
             try
             {
                 await RemoveMapPortals(visitor, run);
-                if (visitor == player) await Send(visitor, InstanceChat.ChatLine(why), $"0x0017 chat line \"{why}\"");
+                if (notify && visitor == player) await Send(visitor, InstanceChat.ChatLine(why), $"0x0017 chat line \"{why}\"");
             }
             catch (Exception e) when (e is IOException or ObjectDisposedException) { } // Another visitor disconnected.
         }
