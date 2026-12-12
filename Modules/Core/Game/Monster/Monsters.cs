@@ -1164,6 +1164,8 @@ public static partial class Game
                 Attack = skill is null && kit.Count == 0 ? null : kit.Count > 0 ? kit[0].Attack : attack,
                 // Ordinary kit templates can be shared. Only a private copy may receive a spirit's modifiers.
                 Kit = refreshKit ? kit.ToArray() : kit,
+                KitSource = !refreshKit ? null : fromOrdinaryKit ? new(effect, null, DamagePacket.Empty, 0, null)
+                    : new(effect, attack, baseDamage, swing, nativeStats),
                 OwnedSkillEffects = ownKit ? kit.Select(k => k.Effect).ToArray() : null,
                 SkillIds = skillIds, Hostile = !friendly, Variety = variety, Level = level, Rarity = rarity, Movement = movement,
                 Scripted = scripted || !friendly && atlas,
@@ -1182,8 +1184,6 @@ public static partial class Game
                 EntranceGrace = waitingForBanditChoice || !friendly && (brine && player.Layout.Id == "2_6_15" || player.Layout.Id == Sirus.Area && Sirus.IsActor(variety) || KitavaActFive.IsActor(variety) || KitavaActTen.IsActor(variety) || DepravedTrinity.IsBoss(variety) || VaalOversoul.IsBoss(variety) || DoedreSewers.IsBoss(variety)
                     || player.Layout.Id == SolarisLunaris.Area && (SolarisLunaris.IsBody(variety) || SolarisLunaris.IsCelestial(variety))),
             };
-            if (refreshKit)
-                RememberKit(made, fromOrdinaryKit, effect, attack, baseDamage, swing, nativeStats);
             if (!friendly && made.LifePhases is null) RestoreChimeraPhases(player, variety, made);
             if (owned is null && MapFinalGasp.Applies(player, rarity, friendly, scripted)) MapFinalGasp.Arm(player, id, made);
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);

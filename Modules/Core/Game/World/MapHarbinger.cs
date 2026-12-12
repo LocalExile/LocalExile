@@ -711,7 +711,7 @@ public static partial class MapHarbinger
 
     public static uint? LifeForMaximum(Player player, uint id, uint maximum)
     {
-        if (Areas.TryGetValue(player.Instance, out var area) && area.Encounters is { } encounters)
+        if (Of(player)?.Encounters is { } encounters)
             foreach (var h in encounters)
                 if (h.Monster == id) return BodyLife(h, maximum);
         return null;

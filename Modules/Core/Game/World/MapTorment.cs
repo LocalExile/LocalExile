@@ -568,7 +568,7 @@ public static partial class MapTorment
     // without applying the spirit again or adding another entry to its drop stats.
     public static bool RefreshMark(Player player, uint id, SpawnedMonster monster)
     {
-        if (!Areas.TryGetValue(player.Instance, out var area)) return false;
+        if (Of(player) is not { } area) return false;
         lock (area.Marks)
             if (!area.Marks.ContainsKey(id)) return false;
         Show(player, area, id, monster, static _ => { });
