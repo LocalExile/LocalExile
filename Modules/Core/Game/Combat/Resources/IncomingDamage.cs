@@ -347,13 +347,13 @@ public static partial class Game
             int bypassPhysical = Bypassing(physicalLife, physicalBypass);
             int bypassOther = Bypassing(otherLife, bypass);
             var bypassTypes = RemainingNonChaosDamageTypes(types, bypassPhysical, bypassOther);
-            int bypassMana = PlayerDamageTaken.FromMana(
+            int bypassShare = Math.Min(fromMana, PlayerDamageTaken.FromMana(
                 (int)Math.Min(int.MaxValue, (long)bypassPhysical + bypassOther),
-                Bypassing(chaosLife, chaosBypass), bypassTypes, (int)player.PlayerMana, Get);
-            bypassMana = Math.Min(fromMana, bypassMana);
+                Bypassing(chaosLife, chaosBypass), bypassTypes, int.MaxValue, Get));
+            int bypassMana = Math.Min(bypassShare, (int)player.PlayerMana);
             if (bypassMana > 0) player.EnergyShield.Interrupt(at);
             int manaLeft = (int)player.PlayerMana - bypassMana;
-            int shieldable = Math.Min(fromMana - bypassMana,
+            int shieldable = Math.Min(fromMana - bypassShare,
                 (int)Math.Min(int.MaxValue, (long)manaLeft + player.EnergyShield.Current));
             toMana = bypassMana + player.EnergyShield.Damage(shieldable, false, at);
             fromMana = bypassMana + shieldable;

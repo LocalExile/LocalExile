@@ -3,28 +3,23 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    static readonly RuleTable<TotemState.Totem, object> RighteousFireTotems = new();
-    static readonly object BurningTotem = new();
+    sealed record BurningTotem(int Radius);
+    static readonly RuleTable<TotemState.Totem, BurningTotem> RighteousFireTotems = new();
 
     static bool IsRighteousFireTotem(string? effect) => effect == "RighteousFire";
 
     static int RighteousFireTotemRadius(Player player, SupportedGem gem)
     {
-        var caster = TotemCasterStats(CharacterPlayerStats(player));
-        var area = SkillAreaStats(player, gem.Stats, gem.Effect, caster);
+        var area = SkillAreaStats(player, gem.Stats, gem.Effect, CharacterPlayerStats(player));
         return SkillArea.Radius(area.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius, 18),
             area.GetValueOrDefault, spell: true);
     }
 
-    static void TryStartRighteousFireTotem(Player player, TotemState.Totem totem, double range, double now,
+    static void TryStartRighteousFireTotem(Player player, TotemState.Totem totem, SupportedGem gem, int radius,
         WorldRecordBuilder bytes)
     {
         if (totem.Life <= 1 || RighteousFireTotems.TryGetValue(totem, out _)) return;
-        var gem = SupportedSkill(player, totem.SkillId);
-        int radius = RighteousFireTotemRadius(player, gem);
-        if (PickSpellTotemTarget(player, totem, Math.Min(range, radius), now, preferSight: true).Monster is null) return;
-
-        RighteousFireTotems.Add(totem, BurningTotem);
+        RighteousFireTotems.Add(totem, new(radius));
         bytes.World(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y,
             totem.At.X, totem.At.Y, 0x4000, ++totem.Sequence, player.MonsterOrderFlags));
         var area = player.Area;
@@ -86,9 +81,7 @@ public static partial class Game
                 int lifePct = live.Stats.GetValueOrDefault(Stat.BaseRighteousFirePctOfMaxLifeToDealToNearbyPerMinute, 4200);
                 int shieldPct = live.Stats.GetValueOrDefault(Stat.BaseRighteousFirePctOfMaxEnergyShieldToDealToNearbyPerMinute, 4200);
                 double basis = (totem.MaxLife * (double)lifePct + shield.Maximum * (double)shieldPct) / 6000d;
-                double dps = ScaleRighteousFireDps(basis, caster, live.Stats)
-                    * Math.Max(0, 1 + live.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)
-                    * Math.Max(0, 1 + live.Stats.GetValueOrDefault(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d);
+                double dps = ScaleRighteousFireDps(basis, caster, live.Stats) * TotemDotSupportMore(live.Stats);
                 var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, dps, seconds));
                 return (damage, caster, KillLootSupport.Read(live.Stats));
             },

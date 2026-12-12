@@ -100,6 +100,11 @@ public static partial class Game
         return caster;
     }
 
+    static double TotemDotSupportMore(IReadOnlyDictionary<uint, int> stats) =>
+        Math.Max(0, 1 + stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)
+        * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d)
+        * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.SupportCrabTotemDamagePlusPctFinal) / 100d);
+
     public static double? TotemCastSeconds(Player player, ushort skill)
     {
         var gem = SupportedSkill(player, skill);
@@ -459,11 +464,6 @@ public static partial class Game
             double range = TotemTargetRange(player, totem.SkillId);
             var gem = GemSkillEffects(player).First(g => g.Id == totem.SkillId);
             string effect = SkillsFor(player).EffectId(gem.Effect) ?? "";
-            if (IsRighteousFireTotem(effect))
-            {
-                TryStartRighteousFireTotem(player, totem, range, now, bytes);
-                continue;
-            }
             if (IsWinterOrb(effect))
             {
                 TickWinterOrbTotem(player, totem, range, now, bytes, gem.Gem);
@@ -514,14 +514,24 @@ public static partial class Game
             }
             bool daggerDetonation = effect == BladeBlastDaggerDetonation;
             bool warchief = effect == VaalAncestralWarchiefEffect;
-            bool earthbreaker = GolemStat(SupportedSkill(player, totem.SkillId).Stats, Stat.SupportTotemTypeOverrideToSupportSlamAncestor) != 0;
+            var supported = SupportedSkill(player, totem.SkillId);
+            bool earthbreaker = GolemStat(supported.Stats, Stat.SupportTotemTypeOverrideToSupportSlamAncestor) != 0;
             if (warchief && !VaalWarchiefInRange(player, totem, now)) continue;
             if (earthbreaker && !EarthbreakerInRange(player, totem, now)) continue;
             var summon = TotemSummon(player, gem.Effect);
             var golem = GolemData.Find(effect);
             bool nova = SpellTotemNova(player, gem.Effect);
             bool nativeChannel = effect == WitherEffect || NativeProjectileTotem(player, gem.Effect);
-            if (effect == TrarthanBargain)
+            bool righteousFire = IsRighteousFireTotem(effect);
+            int burnRadius = 0;
+            if (righteousFire)
+            {
+                RighteousFireTotems.TryGetValue(totem, out var burning);
+                if (movement is null && (burning is not null || totem.Life <= 1)) continue;
+                burnRadius = burning?.Radius ?? RighteousFireTotemRadius(player, supported);
+                range = Math.Min(range, burnRadius);
+            }
+            else if (effect == TrarthanBargain)
                 range = Math.Min(range, SkillRadius(player, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
             else if (IsBloodTendrils(effect))
                 range = Math.Min(range, BloodTendrilReach);
@@ -561,6 +571,14 @@ public static partial class Game
                     totem.NextCast = now + .25;
                     continue;
                 }
+            }
+            if (righteousFire)
+            {
+                if (target.Monster is not null)
+                    TryStartRighteousFireTotem(player, totem, supported, burnRadius, bytes);
+                else if (movement is not null)
+                    TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
+                continue;
             }
             if (tickAimedChannel is not null)
             {

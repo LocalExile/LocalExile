@@ -101,7 +101,6 @@ public static partial class Game
         "support_area_concentrate_area_damage_+%_final",
         "support_controlled_destruction_spell_damage_+%_final",
         "support_gem_elemental_damage_+%_final",
-        "support_bonechill_cold_damage_+%_final",
         "support_rapid_decay_damage_over_time_+%_final",
         "support_efficacy_spell_damage_+%_final",
         "support_efficacy_damage_over_time_+%_final",
@@ -274,8 +273,9 @@ public static partial class Game
     sealed record PendingTotemBrand(TotemState.Totem Totem, int Effect, (int X, int Y) Aim, double ReleaseAt);
 
     static bool IsTotemBrandEffect(string? effect) =>
-        effect is "StormBrand" or "StormBrandAltX" or "PenanceBrandAltY" or "WintertideBrand"
-            or "ArmageddonBrand" or "ArmageddonBrandAltY";
+        effect is "StormBrand" or "StormBrandAltX" or "WintertideBrand"
+            or "PenanceBrand" or "PenanceBrandAltX" or "PenanceBrandAltY"
+            or "ArmageddonBrand" or "ArmageddonBrandAltX" or "ArmageddonBrandAltY";
 
     static void QueueTotemBrandLocked(Player player, TotemState.Totem totem, int effect, (int X, int Y) aim)
     {
@@ -1337,9 +1337,8 @@ public static partial class Game
         double now, WorldRecordBuilder bytes, uint recallCircle)
     {
         var origin = brand.At;
+        if (brand.Totem is not null) playerStats = TotemCasterStats(playerStats);
         var areaStats = BrandAreaStats(player, brand, playerStats);
-        if (brand.Totem is not null)
-            playerStats = TotemCasterStats(playerStats);
         int Get(uint stat) => areaStats.GetValueOrDefault(stat);
         int impactRadius = Math.Max(4, SkillArea.Radius(SkillArea.BaseRadius(brand.EffectId, Get), Get, spell: true));
         int beamTargets = Math.Max(1, BrandStat(brand.Gem.Stats, "conduit_sigil_number_of_beam_targets"));
@@ -1491,6 +1490,7 @@ public static partial class Game
             double energyHitMore = Math.Max(0, 1 + extraEnergy * perEnergyHit / 100.0);
             double energyAilmentMore = Math.Max(0, 1 + extraEnergy * perEnergyAilment / 100.0);
 
+            if (brand.Totem is not null) playerStats = TotemCasterStats(playerStats);
             int radius = BrandEffectiveRadius(player, brand, playerStats, extraBaseRadius: brand.Energy / 2);
             bool atMax = brand.Energy >= PenanceMaxEnergy;
             SpawnTempEffectLocked(player, state, at, atMax ? PenanceExplosionBigAo : PenanceExplosionSmallAo,
@@ -1504,7 +1504,7 @@ public static partial class Game
                     || Dist(m.Walk.Position(now), at) > radius) continue;
                 double brandedMore = id == targetId ? Math.Max(0, 1 + attachedMorePct / 100.0) : 1.0;
                 DealBrandSpellHitLocked(player, brand.SkillId, brand.Gem, playerStats, multipliers, id, m,
-                    now, energyHitMore * brandedMore, energyAilmentMore, label: "PenanceBrandAltX", placement: brand.Placement);
+                    now, energyHitMore * brandedMore, energyAilmentMore, label: "PenanceBrandAltX", placement: brand.Placement, totem: brand.Totem);
             }
             return;
         }
@@ -1557,7 +1557,7 @@ public static partial class Game
         {
             if (energy <= 0) return;
             bool full = energy >= PenanceMaxEnergy;
-            int radius = BrandEffectiveRadius(player, brand, playerStats, extraBaseRadius: energy / 2);
+            int radius = BrandEffectiveRadius(player, brand, caster, extraBaseRadius: energy / 2);
             SpawnTempEffectLocked(player, state, centreAt, full ? PenanceExplosionBigAo : PenanceExplosionSmallAo,
                 now + 0.55, bytes, (float)Math.Clamp(radius / 22.0, 0.6, 3.0));
 
@@ -1619,8 +1619,7 @@ public static partial class Game
         if (totem)
         {
             increased += Get(Stat.TotemDamagePlusPct);
-            more *= Math.Max(0, 1 + gem.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)
-                * Math.Max(0, 1 + gem.Stats.GetValueOrDefault(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d);
+            more *= TotemDotSupportMore(gem.Stats);
         }
         if (placement is not null)
         {
@@ -1658,17 +1657,27 @@ public static partial class Game
         int Raw(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
         int Get(uint k) => PanelStats.Of(k, Raw);
         if (MonsterElementalAilments.CannotInflict("chill", Get)) return;
-        InflictedLocked(player, target, target.Ailments.WithoutDamage(Kind.Chill, 2.0, now, Get, k => target.Effects[k], 1.0),
-            countAsInflicted: true, playerStats: playerStats, recoverOnNewChill: brand.Placement is null);
+        WintertideChillLocked(player, brand, target, 2.0, now, Get, playerStats);
+    }
+
+    static void WintertideChillLocked(Player player, ActiveBrand brand, SpawnedMonster target, double duration,
+        double now, Func<uint, int> get, IReadOnlyDictionary<uint, int> playerStats)
+    {
+        var chill = target.Ailments.WithoutDamage(Kind.Chill, duration, now, get, k => target.Effects[k], 1.0);
+        if (chill is null) return;
+        if (brand.Placement is null && brand.Totem is null)
+            InflictedLocked(player, target, chill, countAsInflicted: true, playerStats);
+        else
+            InflictedLocked(player, target, AilmentType.Chill, chill.Until, countAsInflicted: false, playerStats);
     }
 
     static void TriggerWintertideEndLocked(Player player, BrandState state, ActiveBrand brand,
         (int X, int Y) at, IReadOnlyDictionary<uint, int> playerStats, double now, WorldRecordBuilder bytes)
     {
+        if (brand.Totem is not null) playerStats = TotemCasterStats(playerStats);
         int radius = BrandEffectiveRadius(player, brand, playerStats);
         SpawnTempEffectLocked(player, state, at, WintertideNovaAo, now + 0.5, bytes, (float)Math.Clamp(radius / 22.0, 0.6, 3.0));
 
-        if (brand.Totem is not null) playerStats = TotemCasterStats(playerStats);
         double dps = WintertideDpsFor(player, brand.Gem, playerStats, Math.Max(1, brand.Stages), now, brand.Placement, totem: brand.Totem is not null);
         if (!(dps > 0)) return;
         int baseEndMs = BrandStat(brand.Gem.Stats, "base_tertiary_skill_effect_duration");
@@ -1691,8 +1700,7 @@ public static partial class Game
                 state.WintertideEnds[id] = end = new(m, now);
             end.Apply(now, until, dps);
             if (canChill)
-                InflictedLocked(player, m, m.Ailments.WithoutDamage(Kind.Chill, duration, now, Get, k => m.Effects[k], 1.0),
-                    countAsInflicted: true, playerStats: playerStats, recoverOnNewChill: brand.Placement is null);
+                WintertideChillLocked(player, brand, m, duration, now, Get, playerStats);
         }
     }
 
@@ -1928,7 +1936,7 @@ public static partial class Game
             extraAreaPct += BrandStat(playerStats, "penance_brand_area_of_effect_+%");
         if (extraAreaPct != 0)
             own = new Dictionary<uint, int>(own) { [SkillArea.BaseIncreased] = own.GetValueOrDefault(SkillArea.BaseIncreased) + extraAreaPct };
-        return SkillAreaStats(player, own, brand.Effect, brand.Totem is not null ? TotemCasterStats(playerStats) : null);
+        return SkillAreaStats(player, own, brand.Effect, brand.Totem is not null ? playerStats : null);
     }
 
     static (HitRollModifiers Ordinary, HitRollModifiers Critical) BrandHitMultipliers(
@@ -1951,10 +1959,10 @@ public static partial class Game
         if (blocked && !HitReaction.CanStun(m, now, blocked: true)) return;
         bool playerHit = placement is null && totem is null;
         if (SupportedHitInputsFor(player, skillId, capturedGem: gem, totem: totem is not null) is not { } inputs) return;
+        if (!playerHit) inputs = inputs with { Caster = TotemCasterStats(inputs.Caster) };
         var caster = inputs.Caster;
         if (placement is not null)
         {
-            inputs = inputs with { Caster = TotemCasterStats(inputs.Caster) };
             hitMore *= placement.DamageMore;
             ailmentMore *= placement.DamageMore;
         }
@@ -2026,15 +2034,27 @@ public static partial class Game
         }
         else if (placement?.Device.Mine == true)
             LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, playerStats, monsterId, takenRules);
-        else if (totem is not null && gem.Stats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
-            LeechFromTotemHitLocked(player, m, damage, now, CharacterPlayerStats(player));
 
         var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
         int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
+        uint lifeBefore = m.Life;
+        var cull = playerHit ? Cull.Of(playerStats, gem.Stats, critical, spell: true)
+            : totem is not null ? Cull.Of(null, gem.Stats, critical, spell: true) with { RecoverLifePct = 0 }
+            : default;
         if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, allyAt: totem?.At ?? placement?.Device.At,
-                cull: playerHit ? Cull.Of(playerStats, gem.Stats, critical, spell: true) : default, cullPlayer: playerStats,
+                cull: cull, cullPlayer: totem is null ? playerStats : null,
                 chaosDamage: chaosDamage, critical: critical, breakdown: mitigated)
             is not { } applied) return;
+        if ((playerHit || totem is not null)
+            && ElementalOverloadCritLocked(player, skillId, SkillsFor(player).EffectId(gem.Effect), playerStats, critical) is { } eoPacket)
+            player.Minions.OutputQueue.Add(new(eoPacket, "Elemental Overload from brand crit", WorldId: player.Id));
+        if (totem is not null && gem.Stats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
+        {
+            LeechFromTotemHitLocked(player, m, damage, now, CharacterPlayerStats(player));
+            var taken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
+            GrantTotemSelfLeechLocked(player, totem, m, taken, damage, lifeBefore, critical,
+                HitLeechSources(caster, attack: false, gem.Stats, null, melee: false), now);
+        }
         if (applied.StageStarts) { CommitBossStage(player, monsterId, m, now); applied = applied with { StageStarts = false }; }
 
         if (playerHit)
@@ -2045,8 +2065,6 @@ public static partial class Game
             CrueltyOnHitLocked(player, skillId, damage, m.Life + (uint)damage, m.MaxLife, gem.Stats, now);
             ArcaneSurgeOnSpellHitLocked(player, playerStats, m);
             MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, gem.Stats, m, spell: true, attack: false, now, AreaRng(player));
-            if (ElementalOverloadCritLocked(player, skillId, SkillsFor(player).EffectId(gem.Effect), playerStats, critical) is { } eoPacket)
-                player.Minions.OutputQueue.Add(new(eoPacket, "Elemental Overload from brand crit", WorldId: player.Id));
         }
         else if (totem is not null) TotemKillLocked(m, applied.Life);
         else OwnedKillLocked(m, applied.Life);

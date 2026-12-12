@@ -186,6 +186,8 @@ public static partial class Game
             foreach (var text in old.Split(',', StringSplitOptions.RemoveEmptyEntries))
                 if (uint.TryParse(text, out uint stale))
                 {
+                    // A content-only reload leaves the game module's active grounds intact.
+                    if (HostileGrounds.TryGetValue(player.Area, out var grounds)) grounds.TryRemove(stale, out _);
                     if (player.Area.Owned)
                         player.Area.Delta.RemoveSharedObject(stale, InstanceProtocol.RemoveObject(stale));
                     else
