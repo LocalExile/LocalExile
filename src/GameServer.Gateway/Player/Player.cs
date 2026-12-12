@@ -1780,6 +1780,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public bool LifeAheadOfWire;
     uint playerLife;
     public double? LastLifeEndedAt { get; private set; }
+    public int? ElusiveLowLifeThreshold;
+    public bool ElusiveLowLifeReached;
     public uint PlayerLife
     {
         get => playerLife;
@@ -1789,6 +1791,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             if (playerLife > 0 && value == 0)
             {
                 LastLifeEndedAt = Frames.Now(this);
+                ElusiveLowLifeThreshold = null;
+                ElusiveLowLifeReached = false;
                 TemporarySkillLifeReserved = 0;
                 DissolutionLifeReserved = 0;
                 // Vaal souls are kept on death (poewiki "Vaal skill"); only the use in flight and prevention end.
@@ -1796,6 +1800,9 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 MoltenStrikeAttackCounts.Clear(); MoltenStrikeFifthBuffs.Clear();
                 Rage.Clear(); Rampage.Clear(); RetireOwnedCombat(); RetireResourceEffects();
             }
+            if (value > 0 && value < playerLife && ElusiveLowLifeThreshold is int threshold && !LeavingArea && !Paused
+                && LowLife.Is(value, PlayerMaxLife, threshold) && !LowLife.Is(playerLife, PlayerMaxLife, threshold))
+                ElusiveLowLifeReached = true;
             bool changed = playerLife != value;
             playerLife = value;
             if (changed) { MarkStatsDirty(StatInput.Life); Frames.Area?.Life.ChangedLife(this); }

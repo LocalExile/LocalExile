@@ -40,6 +40,7 @@ public readonly record struct ElusiveGrant(int Critical, int Kill, int Effect, i
 public static partial class Game
 {
     public const uint ElusiveOnCritical = Stat.GainElusiveOnCritPctChance, ElusiveOnKill = Stat.GainElusiveOnKillChancePct;
+    const uint ElusiveOnLowLife = Stat.GainElusiveOnReachingLowLife;
     public const ushort ElusiveBuffRow = 1374;
     static readonly Store<Player, ElusiveState> Elusives = new();
     public static ElusiveState ElusiveOf(Player player) => Elusives.GetOrCreateValue(player);
@@ -57,18 +58,22 @@ public static partial class Game
         var state = ElusiveOf(player);
         bool alive = CurrentGameWork && !player.Closed && !player.RageRetired && player.PlayerLife > 0;
         int Get(uint n) => GolemStat(raw, n);
+        bool lowLifeSource = alive && Get(ElusiveOnLowLife) > 0;
+        player.ElusiveLowLifeThreshold = lowLifeSource ? LowLifeThresholdPct(raw) : null;
+        if (!lowLifeSource) player.ElusiveLowLifeReached = false;
         string identity = "";
-        if (alive && (Get(ElusiveOnCritical) > 0 || Get(ElusiveOnKill) > 0))
+        if (alive && (Get(ElusiveOnCritical) > 0 || Get(ElusiveOnKill) > 0 || lowLifeSource))
         {
             var active = activeItems?.ToArray();
             var sources = ItemsOf(player).EquipmentSnapshot()
                 .Where(e => active is null ? !IsInactive(player, e.Item.Id) : active.Any(i => ReferenceEquals(i, e.Item.Item)))
                 .Where(e => PlainItemSum(e.Item.Item, ItemsFor(player).Mods) is var item
-                    && (item.GetValueOrDefault(ElusiveOnCritical) > 0 || item.GetValueOrDefault(ElusiveOnKill) > 0))
+                    && (item.GetValueOrDefault(ElusiveOnCritical) > 0 || item.GetValueOrDefault(ElusiveOnKill) > 0
+                        || item.GetValueOrDefault(ElusiveOnLowLife) > 0))
                 .Select(e => e.Item.Id).Order().ToArray();
-            identity = string.Join(',', sources) + ":" + Get(ElusiveOnCritical) + ":" + Get(ElusiveOnKill)
+            identity = string.Join(',', sources) + ":" + Get(ElusiveOnCritical) + ":" + Get(ElusiveOnKill) + ":" + Get(ElusiveOnLowLife)
                 + ":" + string.Join(',', player.Character.Passives.Where(n => PassivesFor(player).Find(n)?.Stats.Any(s =>
-                    s.Key is ElusiveOnCritical or ElusiveOnKill) == true).Order());
+                    s.Key is ElusiveOnCritical or ElusiveOnKill or ElusiveOnLowLife) == true).Order());
             ResourceEffectsOf(player);
         }
         if (!ReferenceEquals(state.Rules, CombatLifetime) || state.Epoch != player.ProjectileEpoch || !alive
@@ -109,7 +114,7 @@ public static partial class Game
         TryGainElusiveLocked(player, critical, kill, now, random, null);
 
     static bool TryGainElusiveLocked(Player player, bool critical, bool kill, double now, Random? random,
-        IReadOnlyDictionary<uint, int>? skillStats)
+        IReadOnlyDictionary<uint, int>? skillStats, bool reachingLowLife = false)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return false;
         var state = ElusiveOf(player);
@@ -122,9 +127,18 @@ public static partial class Game
             && GameServer.Core.World.RandomRolls.Chance(Skill(ElusiveOnCritical), 100, rng);
         bool fromCharacter = !nightblade && state.Source.Length != 0
             && ((critical && GameServer.Core.World.RandomRolls.Chance(input.Critical, 100, rng))
-                || (kill && GameServer.Core.World.RandomRolls.Chance(input.Kill, 100, rng)));
+                || (kill && GameServer.Core.World.RandomRolls.Chance(input.Kill, 100, rng))
+                || reachingLowLife && player.ElusiveLowLifeThreshold is not null);
         if (!nightblade && !fromCharacter) return false;
         return StartElusiveLocked(player, state, now, rng, nightblade ? skillStats : null, fromVaalUse: false);
+    }
+
+    static void GrantLowLifeElusiveLocked(Player player)
+    {
+        if (!player.ElusiveLowLifeReached) return;
+        player.ElusiveLowLifeReached = false;
+        TryGainElusiveLocked(player, critical: false, kill: false, ResourceEffectsTime(player),
+            random: null, skillStats: null, reachingLowLife: true);
     }
 
     static void GrantVaalElusiveLocked(Player player)
