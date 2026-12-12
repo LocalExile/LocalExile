@@ -251,7 +251,11 @@ public sealed partial class BestiaryEncounter
         async Task Spawn(ushort row, MonsterRarity rarity, (int X, int Y) at, bool red)
         {
             if (Monsters.All[row] is not { Supported: true } variety) return;
-            uint id = await SpawnMonster(player, variety, area.Level, rarity, at.X, at.Y, bulk: true, extraMods: rageMods,
+            int extra = rageSources.GetValueOrDefault(Stat.MapBestiaryBeastsXAdditionalModifiers);
+            var mods = extra > 0 && rarity == MonsterRarity.Rare
+                ? global::Game.MonsterModsFor(player, variety, area.Level, rarity, null, alone: true, extraMagicMods: 0, extraRareMods: extra)
+                : null;
+            uint id = await SpawnMonster(player, variety, area.Level, rarity, at.X, at.Y, bulk: true, mods: mods, extraMods: rageMods,
                 extraStats: [(Stat.MonsterMinimapIcon, red ? RedBeastIcon : YellowBeastIcon)]);
             if (id != 0 && (player.Area.Monsters.TryGetValue(id, out var body)
                 || player.Area.DormantMonsters.TryGetValue(id, out body)))
