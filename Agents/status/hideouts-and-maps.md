@@ -171,7 +171,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
-- [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party votes, payouts, Inscription and Tower of Ordeals.
+- [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party votes, payouts and the Tower of Ordeals. Offline probes covered all 18
+  reward categories, owner-only Catalysing and Inscription, and Trialmaster stance changes and spear retrieval.
 - Ritual favours match retail curve (tier-1 at 0/4, 100% at 3/4), 39–46 offers (cost floor 29), and
   `PlaySoundEffect` 249 (`RitualPurchase`) on purchase (offline verified; live check pending).
 - Map Device scarabs skip the top (map) slot, and go back to the inventory beside a set that opens its area without a

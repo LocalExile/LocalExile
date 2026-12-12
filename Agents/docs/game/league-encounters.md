@@ -141,15 +141,21 @@ gate places the native currency objects. `MiscBeams.TrialmasterTether` supplies 
 A paused-tick hook advances the frozen sequence independently of simulation time; combat contacts resume on area time.
 The standalone Tower of Ordeals fight uses the same gates. Each shrine can be claimed once.
 The tether measures from the heart and resolves the snap before removing the heart and chain.
+`TrialMasterBoss.act` puts spear attacks in stance2. The caster effect alone leaves the actor in the wrong stance.
+The ground spear starts pulsing after impact and stops when the 3666 ms retrieval animation begins.
+The spike mortar already launches six projectiles per trigger. Its association with the spike slam, the two melee
+cone timings from the AO damage windows and the spear pulse interval from the nova duration are inferred.
 
-Reward categories include currency, catalysts, cards, equipment, gems, maps and league items. Category chance, tier and
-duplication stats apply; Inscription conversion belongs to the map owner's catalyst reward.
+The 18 reward categories use the client chance modifiers. Map rewards use tiered MapKeys and the fragment pool
+draws pieces of working device sets. Within each category, enabled item weights come from the server drop catalog
+where available. Catalysing and Inscription apply to the map owner alone. Guests keep independent offers.
+
 `UltimatumTrial` component 159 (3.29.3d `0x142511d10` -> `0x1428f0110`) contains the area level, encounter/reward
 hashes, modifier hashes and a conditional card hash or two unique-name hashes. Character and stash SQLite saves retain
 the component in `items.ultimatum_trial`.
 
 The kill population (up to 24 actors), radius (70 cells), survival duration (15 seconds), circles (1–4, five seconds
-each, eight-cell radius), altar life (50 times a normal guard's base life), reward weights/stack growth, daemon placement
+each, eight-cell radius), altar life (50 times a normal guard's base life), category weights and stacks, daemon placement
 and unexported reach, boss rotation/contact geometry and six-second frozen sequences remain local calibration.
 The retail server's complete population, targeting and reward curves are not exported by the client.
 PR evidence distinguishes retained-state fixtures from normal visible play.
