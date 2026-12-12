@@ -299,10 +299,10 @@ public static partial class Game
         if (effects.Ids.Count == 0 && mapMods is null) return;
         int physThorns = monster.Rarity == MonsterRarity.Rare ? effects[Stat.PhysicalThornsBaseDamage] : 0;
         int elemThorns = monster.Rarity == MonsterRarity.Rare ? effects[Stat.ElementalThornsBaseDamage] : 0;
-        int physPct = Math.Max(0, (mapMods?.Get(Stat.MapMonstersReflectPctPhysicalDamage) ?? 0)
-            + effects[Stat.MapMonstersReflectPctPhysicalDamage]);
-        int elemPct = Math.Max(0, (mapMods?.Get(Stat.MapMonstersReflectPctElementalDamage) ?? 0)
-            + effects[Stat.MapMonstersReflectPctElementalDamage]);
+        long physPct = Math.Max(0L, (long)(mapMods?.Get(Stat.MapMonstersReflectPctPhysicalDamage) ?? 0)
+            + effects[Stat.MapMonstersReflectPctPhysicalDamage] + effects[Stat.PhysicalDamageTakenPctToDealToAttacker]);
+        long elemPct = Math.Max(0L, (long)(mapMods?.Get(Stat.MapMonstersReflectPctElementalDamage) ?? 0)
+            + effects[Stat.MapMonstersReflectPctElementalDamage] + effects[Stat.ElementalDamageTakenPctToDealToAttacker]);
         if (physThorns <= 0 && elemThorns <= 0 && physPct <= 0 && elemPct <= 0) return;
         if (playerStats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0) return;
         if (takenRules is { } rules) hit = MonsterTakenComponents(monster, hit, spell, now, rules);
