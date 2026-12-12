@@ -623,11 +623,24 @@ public static partial class Game
 
     static int ExposureRoll(Func<uint, int> get, DamageType type, bool withType, Random random, int skillChance)
     {
-        string e = type.ToString().ToLowerInvariant();
-        int chance = ActorScale.Saturate((long)get(Stat.Of($"base_inflict_{e}_exposure_on_hit_%_chance")) + skillChance
-            + (withType ? get(Stat.Of($"chance_to_inflict_{e}_exposure_on_hit_with_{e}_damage_%")) : 0));
+        // Each hit checks all three elements, even with no elemental damage. Custom callers can
+        // still name other damage types, whose server-only keys are resolved on the original reads.
+        var (chanceKey, damageKey, magnitudeKey) = type switch
+        {
+            DamageType.Fire => (Stat.BaseInflictFireExposureOnHitPctChance,
+                Stat.ChanceToInflictFireExposureOnHitWithFireDamagePct, Stat.FireExposureOnHitMagnitude),
+            DamageType.Cold => (Stat.BaseInflictColdExposureOnHitPctChance,
+                Stat.ChanceToInflictColdExposureOnHitWithColdDamagePct, Stat.ColdExposureOnHitMagnitude),
+            DamageType.Lightning => (Stat.BaseInflictLightningExposureOnHitPctChance,
+                Stat.ChanceToInflictLightningExposureOnHitWithLightningDamagePct, Stat.LightningExposureOnHitMagnitude),
+            _ => default,
+        };
+        string? e = chanceKey == 0 ? type.ToString().ToLowerInvariant() : null;
+        int chance = ActorScale.Saturate((long)get(e is null ? chanceKey : Stat.Of($"base_inflict_{e}_exposure_on_hit_%_chance"))
+            + skillChance + (withType ? get(e is null ? damageKey : Stat.Of($"chance_to_inflict_{e}_exposure_on_hit_with_{e}_damage_%")) : 0));
         bool rolled = get(Stat.InflictAllExposureOnHit) != 0 || RandomRolls.Chance(chance, 100, random);
-        int magnitude = Math.Min(rolled ? DefaultExposure : 0, get(Stat.Of($"{e}_exposure_on_hit_magnitude")));
+        int magnitude = Math.Min(rolled ? DefaultExposure : 0,
+            get(e is null ? magnitudeKey : Stat.Of($"{e}_exposure_on_hit_magnitude")));
         return magnitude >= 0 ? 0 : InflictedExposure(get, type, magnitude);
     }
 
