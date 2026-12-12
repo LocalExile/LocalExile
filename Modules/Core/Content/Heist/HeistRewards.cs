@@ -246,6 +246,12 @@ static class HeistRewards
             _ => false,
         };
         var types = catalog.All.Where(Eligible).ToArray();
+        // Scarabs have class MapFragment. HeistChestRewardTypes has a Fragments
+        // room but no separate scarab room. Infer one slot in the fragment pool
+        // for the weighted scarab draw, replacing the fragment on success.
+        if (kind == "Fragments" && level >= 68 && rng.Next(types.Length + 1) == 0
+            && drops.Scarab(rng, level, null, null, DropContext.Container(p.Layout.Id)) is { } rolled)
+            return rolled.Item with { ItemLevel = (byte)level };
         for (int i = 0; i < 6 && types.Length != 0; i++)
         {
             var type = types[rng.Next(types.Length)];
@@ -346,18 +352,22 @@ static class HeistRewards
                 && rng.NextDouble() < ItemDrops.WithIncreasedRarity(ItemDrops.RarityChances(MonsterRarity.Rare), rarity).Unique
                 && ItemsFor(p).ByHash(selected.TypeHash) is { } type)
                 selected = drops.TryUnique(type, level, level, rng) ?? selected;
-            int chance = category switch
+            // These modifiers describe the contained item, including generic
+            // chests, fallback drops and extra rewards rolled by the trinket.
+            int chance = ItemsFor(p).ByHash(selected.TypeHash) switch
             {
-                "Currency" or "QualityCurrency" => Get(Stat.HeistChestsDoubleCurrencyPct),
-                "Maps" => Get(Stat.HeistChestsDoubleMapsPct),
-                "Essences" => Get(Stat.HeistChestsDoubleEssencesPct),
-                "DivinationCards" => Get(Stat.HeistChestsDoubleDivinationCardsPct),
-                "Fragments" => Get(Stat.HeistChestsDoubleMapFragmentsPct),
-                "Jewels" or "Abyss" => Get(Stat.HeistChestsDoubleJewelsPct),
-                "Delirium" => Get(Stat.HeistChestsDoubleDeliriumOrbsAndSplintersPct),
-                "Blight" => Get(Stat.HeistChestsDoubleOilsPct),
-                "Legion" => Get(Stat.HeistChestsDoubleLegionSplintersPct),
-                "Metamorphosis" => Get(Stat.HeistChestsDoubleCatalystsPct) + Get(Stat.HeistChestsDoubleBlightedMapsAndCatalystsPct),
+                { Class: "Map" or "MapKey" } => Get(Stat.HeistChestsDoubleMapsPct),
+                { Class: "DivinationCard" } => Get(Stat.HeistChestsDoubleDivinationCardsPct),
+                { Class: "MapFragment" } fragment => Get(fragment.Tags.Contains("scarab")
+                    ? Stat.HeistChestsDoubleScarabsPct : Stat.HeistChestsDoubleMapFragmentsPct),
+                { Class: "Jewel" or "AbyssJewel" } => Get(Stat.HeistChestsDoubleJewelsPct),
+                { } t when HeistTrinket.BasicCurrency(t) => Combined(Stat.HeistChestsDoubleCurrencyPct),
+                { } t when t.Tags.Contains("essence") => Get(Stat.HeistChestsDoubleEssencesPct),
+                { } t when t.Tags.Contains("affliction_orb") => Get(Stat.HeistChestsDoubleDeliriumOrbsAndSplintersPct),
+                { } t when t.Tags.Contains("mushrune") => Get(Stat.HeistChestsDoubleOilsPct),
+                { } t when t.Tags.Contains("legion_splinter") => Get(Stat.HeistChestsDoubleLegionSplintersPct),
+                { } t when t.Tags.Contains("catalyst") => Get(Stat.HeistChestsDoubleCatalystsPct)
+                    + Get(Stat.HeistChestsDoubleBlightedMapsAndCatalystsPct),
                 _ => 0,
             };
             if (selected.Rarity == ItemRarity.Unique) chance += Get(Stat.HeistChestsDoubleUniquesPct);
