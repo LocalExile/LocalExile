@@ -670,6 +670,7 @@
   "capture HeistBoss_Nashta": {"Hash":"match","Draws":445,"TraceDraws":1776,"FirstDiff":"0x141532978 (port stopped)","Walk":0,"Projectile":0,"Placed":145,"Matched":145,"Captured":145,"Heights":0,"Objects":0},
   "capture HeistBoss_TheUnbreakable": {"Hash":"match","Draws":139,"TraceDraws":212,"FirstDiff":"0x141532978 (port stopped)","Walk":0,"Projectile":0,"Placed":8,"Matched":8,"Captured":8,"Heights":0,"Objects":0},
   "capture HeistBoss_Twins": {"Hash":"match","Draws":285,"TraceDraws":481,"FirstDiff":"0x141532978 (port stopped)","Walk":0,"Projectile":0,"Placed":75,"Matched":75,"Captured":75,"Heights":0,"Objects":0},
+  "capture HeistBunker7": {"Hash":"match","Draws":2524,"TraceDraws":6809,"FirstDiff":"0x141532978 (port stopped)","Walk":0,"Projectile":0,"Placed":338,"Matched":338,"Captured":338,"Heights":0,"Objects":0},
   "capture HeistCinematic": {"Hash":"match","Draws":16749,"TraceDraws":16749,"Walk":0,"Projectile":0,"Placed":13,"Matched":13,"Captured":13,"Heights":0,"Objects":-1},
   "capture HeistHub": {"Hash":"match","Draws":4017,"TraceDraws":5749,"FirstDiff":"0x141532978 (port stopped)","Walk":0,"Projectile":0,"Placed":655,"Matched":655,"Captured":655,"Heights":0,"Objects":0},
   "capture HeistHubEndless": {"Hash":"match","Draws":4017,"TraceDraws":5749,"FirstDiff":"0x141532978 (port stopped)","Walk":0,"Projectile":0,"Placed":655,"Matched":655,"Captured":655,"Heights":0,"Objects":0},

@@ -1,0 +1,151 @@
+using System.Buffers.Binary;
+using GameServer.Core;
+using Point = (int X, int Y);
+
+namespace GameServer.Data.Terrain.Generation;
+
+sealed class HeistGeneration
+{
+    public const string PluginId = "HeistPlugin";
+    readonly HeistWingRoute route;
+    readonly ClientRow intro, biome;
+    readonly (int W, int H) introSize, mainSize, wingSize;
+    readonly Point min, offset;
+    readonly ClientTable rooms = ClientTables.Table("HeistRooms");
+
+    public static bool Supports(ReadOnlySpan<byte> state) =>
+        state is [_, _, _, _, 1, 0, < 41, 1, 3, 0, >= 1 and <= 5, 1, < 9, 0, 1, _, 0, 0] && state[12] == state[15];
+
+    public HeistGeneration(AreaInfo area, byte[] state)
+    {
+        uint seed = BinaryPrimitives.ReadUInt32LittleEndian(state);
+        biome = ClientTables.Table("HeistAreas")[ClientTables.Table("HeistContracts")[state[5]].Int("HeistAreasKey")];
+        if (!biome.Ints("WorldAreasKeys").Contains(area.WorldAreaRow)) throw new InvalidDataException("Wrong Heist area");
+        route = HeistWingRoute.Build(biome.Index, area.Level, seed, state[9], true)
+            ?? throw new InvalidDataException("Cannot place the contract's wing");
+        intro = ClientTables.Table("HeistIntroAreas")[route.Intro];
+        min = (route.Rooms.Min(r => r.Origin.X), route.Rooms.Min(r => r.Origin.Y));
+        wingSize = (route.Rooms.Max(r => r.Origin.X + Size(r)) - min.X,
+            route.Rooms.Max(r => r.Origin.Y + Size(r)) - min.Y);
+        // 0x141f43510: convert the two graphs' outer bounds to the main graph's units,
+        // then minimise the combined rectangle (0x141f43b10). The introduction leads.
+        int step = biome.Int("__col9") - biome.Int("__col11");
+        int Scale(int n, int units, int margin, int overlap) =>
+            ((units - overlap) * n + 2 * margin + overlap - biome.Int("__col11") + step - 1) / step;
+        int Intro(int n) => Scale(n, intro.Int("__col5"), intro.Int("__col6"), intro.Int("__col7"));
+        int Wing(int n) => Scale(n, biome.Int("__col9"), biome.Int("__col10"), biome.Int("__col11"));
+        introSize = (Intro(intro.Int("__col9")), Intro(intro.Int("__col10")));
+        int w = Wing(wingSize.W), h = Wing(wingSize.H);
+        var horizontal = (W: introSize.W + w, H: Math.Max(introSize.H, h));
+        var vertical = (W: Math.Max(introSize.W, w), H: introSize.H + h);
+        bool across = horizontal.W * horizontal.H <= vertical.W * vertical.H;
+        offset = across ? (introSize.W, 0) : (0, introSize.H);
+        mainSize = across ? horizontal : vertical;
+    }
+
+    int Size(HeistWingRoute.Room room) => rooms[room.Row].Int("__col6");
+
+    public (int W, int H)? SizeOf(int record) => record switch { 0 => mainSize, 2 => wingSize, _ => null };
+
+    public void Prepare(TileGraph graph, int record)
+    {
+        if (record == 1)
+        {
+            // 0x141f45f40 / 0x141f60bd0: stably move the nodes east and south
+            // of the entrance to the front. A diagonal tie favours the vertical axis.
+            if (graph.Nodes.FirstOrDefault(n => n.Tag == "entrance") is { } start)
+                graph.Nodes = [.. graph.Nodes.OrderByDescending(n => Math.Abs(n.X - start.X) > Math.Abs(n.Y - start.Y)
+                    ? n.X > start.X : n.Y > start.Y)];
+            var transition = graph.Nodes.First(n => n.Tag == biome.Text("Id") || graph.Nodes.Count == 1);
+            transition.Descriptions.RemoveAll(d => d.StartsWith("telepad") || d.StartsWith("teleport"));
+            transition.Descriptions.AddRange(["telepad1", "teleport2-%areaname%"]);
+            return;
+        }
+        if (SizeOf(record) is not { } size) return;
+        graph.Width = size.W;
+        graph.Height = size.H;
+        if (record != 0) return;
+        graph.Nodes.Add(new GraphNode { X = 11, Y = 11, Tag = "graph", Orientation = 0,
+            Descriptions = [intro.Text("DGRFile")!, introSize.W.ToString(), introSize.H.ToString()] });
+        graph.Nodes.Add(new GraphNode { X = 11 + 23 * offset.X, Y = 11 + 23 * offset.Y, Tag = "graph", Orientation = 0,
+            Descriptions = [biome.Text("DGRFile")!, (wingSize.W + 1).ToString(), (wingSize.H + 1).ToString()] });
+    }
+
+    readonly List<(int Row, Point From, Point To)> doors = [];
+    TileStore? tiles;
+
+    // The door tile at the midpoint of the connected cells is replaced after
+    // outer fill, keeping its key and height. Escape locks face the reverse way.
+    public void Join(TileGrid grid, LevelRandom rng)
+    {
+        if (tiles is null) throw new InvalidOperationException("Heist wing missing");
+        int margin = biome.Int("__col10"), unit = biome.Int("__col9"), step = unit - biome.Int("__col11");
+        foreach (var (row, from, to) in doors)
+        {
+            int x = offset.X * step + margin + unit / 2 + (from.X + to.X - 2 * min.X) * step / 2;
+            int y = offset.Y * step + margin + unit / 2 + (from.Y + to.Y - 2 * min.Y) * step / 2;
+            var old = grid[x, y] ?? throw new InvalidOperationException("Heist door tile missing");
+            var type = ClientTables.Table("HeistDoors")[row];
+            var variants = tiles.Candidates(type.Text("__col1")!, old.Tile.Key.Rotate(old.Orientation));
+            if (variants.Count == 0) throw new InvalidOperationException($"Missing Heist door {type.Text("Id")}");
+            int direction = from.X > to.X ? 1 : from.X < to.X ? 3 : from.Y > to.Y ? 2 : 0;
+            if (type.IntOrNull("HeistJobsKey1") is null && type.IntOrNull("HeistJobsKey2") is not null)
+                direction ^= 2;
+            var pick = variants[(int)rng.Next((uint)variants.Count)];
+            grid.Place(pick.Tile, direction, x - old.OffsetX, y - old.OffsetY, old.HeightOffset, true);
+        }
+    }
+
+    public void SetTiles(int record, TileStore store)
+    {
+        if (record == 2) tiles = store;
+    }
+
+    public void Place(int record, DungeonMap map, DungeonRoomSet set, LevelRandom rng)
+    {
+        if (record != 2) return;
+        const string normal = "Metadata/Terrain/Leagues/Heist/PathRooms.et";
+        const string incoming = "Metadata/Terrain/Leagues/Heist/PathRoomsIn.et";
+        const string outgoing = "Metadata/Terrain/Leagues/Heist/PathRoomsOut.et";
+        var exits = route.Rooms.Select(r => new string?[4 * Size(r)]).ToArray();
+        int main = route.Rooms.TakeWhile(r => r.Reward < 0).Count();
+        for (int i = 1; i < route.Rooms.Count; i++)
+        {
+            var room = route.Rooms[i];
+            var parent = route.Rooms[room.Parent];
+            var (x, y) = room.Entry!.Value;
+            int s = Size(parent);
+            var adjacent = (Math.Clamp(x, parent.Origin.X, parent.Origin.X + s - 1), Math.Clamp(y, parent.Origin.Y, parent.Origin.Y + s - 1));
+            doors.Add((room.Door, adjacent, (x, y)));
+            Connect(i, adjacent, incoming);
+            Connect(room.Parent, (x, y), outgoing);
+        }
+        for (int i = 0; i < route.Rooms.Count; i++)
+        {
+            var room = route.Rooms[i];
+            int size = Size(room);
+            string path = rooms[room.Row].Text("ARMFile")!;
+            var tag = set.All.First(r => string.Equals(path, r.Path, StringComparison.OrdinalIgnoreCase)).Tag;
+            var variants = set.Variants(tag, map.Directional).Where(v => v.W == size && v.H == size).ToArray();
+            var match = variants.Where(v => v.Exits.Select(x => x.Type).SequenceEqual(exits[i], StringComparer.OrdinalIgnoreCase)).ToArray();
+            if (match.Length == 0)
+                match = variants.Where(v => v.Exits.Zip(exits[i]).All(e => e.Second is null || string.Equals(e.First.Type, e.Second, StringComparison.OrdinalIgnoreCase))).ToArray();
+            if (match.Length == 0) throw new InvalidDataException($"No fitting Heist room {path} {tag} {string.Join(",",exits[i])}");
+            var v = match[rng.Next((uint)match.Length)];
+            var placed = map.Place(v.Room, v.Orientation, size, size, room.Origin.X - min.X, room.Origin.Y - min.Y, 0,
+                i == 0 ? ["teleport1-HeistEscapeRouteLabel", "telepad2"] : [], null, true, true, 1, 0, null);
+            // 0x141f47f10 retains only requested connections, even if the selected variant offers more.
+            for (int k = 0; k < exits[i].Length; k++) placed.Exits[k].Type = exits[i][k];
+        }
+
+        void Connect(int index, Point outside, string type)
+        {
+            var r = route.Rooms[index];
+            int s = Size(r), x = outside.X - r.Origin.X, y = outside.Y - r.Origin.Y;
+            int slot = y < 0 ? x : x >= s ? s + y : y >= s ? 3 * s - 1 - x : 4 * s - 1 - y;
+            var row = rooms[r.Row];
+            bool job = row.IntOrNull("HeistJobsKey1") is not null || row.IntOrNull("HeistJobsKey2") is not null;
+            exits[index][slot] = job && index < main - 1 ? type : normal;
+        }
+    }
+}
