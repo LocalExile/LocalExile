@@ -89,7 +89,7 @@ public static partial class Game
             var sources = CharacterStatSources(player, nodes).Stats;
             outputs.Sources = sources;
             foreach (var (k, v) in sources)
-                if (k != Stat.MinimumPhysicalDamageToReflectToSelfOnAttack) stats[k] = v;
+                stats[k] = v;
             var altQuality = EquippedAltQuality(player);
             if (altQuality.AnyGlobal)
             {
