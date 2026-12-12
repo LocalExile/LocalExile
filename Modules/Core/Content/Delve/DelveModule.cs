@@ -398,9 +398,9 @@ public sealed partial class DelveModule : IModule
             {
                 await SpawnCrawler(module, modPlayer);
                 await SpawnGenerator(module, modPlayer);
+                await CreateWalls(player);
             }
             finally { Program.ViewOf.Value = null; }
-            await CreateWalls(player);
             await StartPendingTrip(module, modPlayer);
         });
         GameEvents.ObjectUse.Add(module.Manifest.Id, async (player, use, at) =>

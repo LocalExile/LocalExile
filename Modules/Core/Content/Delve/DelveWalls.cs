@@ -20,7 +20,7 @@ public sealed partial class DelveModule
             foreach (uint pool in new uint[] { 1000, 0, 0 })
                 w.U32(pool).U32(0).U16(0).U32(0).U32(0);
             w.U8(0).U8(1).U8(0).U8(1); // Life flags, TriggerableBlockage, Transitionable
-            new StateMachineData([0], 0).Write(w);
+            new StateMachineData([0], 0, ["damage"]).Write(w);
             return w.U8(0).U8(0).ToArray(); // MinimapIcon, tasks
         }
     }
@@ -73,15 +73,24 @@ public sealed partial class DelveModule
             var members = instance.PlayersExcept(player.Id).Prepend(player)
                 .Where(p => !p.Closed && !p.LeavingArea && p.Instance == instance).ToArray();
             foreach (var member in members) ClearWall(member, wall.Id);
-            await global::Game.SendToAreaMembers(members, async member =>
+            // Walls are published on entry for each viewer. Keep the three changes in one view and
+            // one output batch so nobody receives the transition before the blockage is released.
+            var previous = Program.ViewOf.Value;
+            try
             {
-                await global::Game.SendWorldRecord(member, wall.Id, InstanceEntities.BlockageUpdate(wall.Id, false),
-                    $"Delve fractured wall {wall.Id:x} unblocked");
-                await global::Game.SendWorldRecord(member, wall.Id, InstanceEntities.TransitionableUpdate(wall.Id, 7, 2),
-                    $"Delve fractured wall {wall.Id:x} transitioned");
-                await global::Game.SendWorldRecord(member, wall.Id, InstanceEntities.StateMachineUpdate(wall.Id, 8, new StateMachineData([3], 0)),
-                    $"Delve fractured wall {wall.Id:x} destroyed");
-            });
+                foreach (var member in members)
+                {
+                    Program.ViewOf.Value = member;
+                    await global::Game.SendWorldRecords(member, wall.Id, () =>
+                    [
+                        InstanceEntities.BlockageUpdate(wall.Id, false),
+                        InstanceEntities.TransitionableUpdate(wall.Id, 7, 2),
+                        InstanceEntities.StateMachineUpdate(wall.Id, 8, new StateMachineData([3], 0, ["damage"])),
+                    ], $"Delve fractured wall {wall.Id:x} destroyed",
+                        () => !member.Closed && !member.LeavingArea && member.Instance == instance);
+                }
+            }
+            finally { Program.ViewOf.Value = previous; }
         }
     }
 }
