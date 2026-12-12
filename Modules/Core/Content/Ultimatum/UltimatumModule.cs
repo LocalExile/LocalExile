@@ -116,6 +116,13 @@ public sealed partial class UltimatumModule : IModule
         }));
         GameEvents.ScriptedMonster.Add(id, StandaloneTrialmasterPlan);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(StandaloneTrialmasterArea, TickStandaloneTrialmaster));
+        // The HUD subscribes once when it binds to the area (0x1406973a0). A late 0x1f can open
+        // an empty panel but misses round, offer and inventory notifications.
+        byte? preload = ClientTables.TableOrEmpty("PreloadGroups").FirstOrDefault(r => r.TextOrNull("Id") == "Ultimatum")
+            is { Table: not null, Index: <= byte.MaxValue } group ? (byte)group.Index : null;
+        GameEvents.AreaRuleset.Add(id, p => p.Instance.ContentState.ContainsKey(StateKey)
+            || CanPlace(p) && Rolls(p, AreaPopulation.PopulationSeed(p.Layout.Hash, p.Seed))
+                ? (InstanceUltimatum.RulesetRow, preload) : null);
         GameEvents.AreaPopulated.Add(id, area => Place(module, area));
         GameEvents.PlayerEntered.Add(id, Enter);
         GameEvents.PausedTick.Add(id, async p =>
@@ -353,8 +360,6 @@ public sealed partial class UltimatumModule : IModule
             await RestoreTrialmaster(p, live.Fight);
             if (live.Fight.Boss is { FreezeSeconds: > 0 } frozen)
                 await PresentTimeStopMarkers(p, frozen.Casts ?? []);
-            // Object construction supplies the NPC and altar globals before ClientUltimatum resolves its anchor.
-            await PlayerOf(p).Send(InstanceRulesets.Attach(InstanceUltimatum.RulesetRow));
             if (live.Run.Current == UltimatumRun.Stage.Failed) await EndFight(p, live);
             if (live.Run.Current is UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Building
                 or UltimatumRun.Stage.Fighting or UltimatumRun.Stage.Complete) await Present(p, live);
