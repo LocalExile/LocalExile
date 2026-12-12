@@ -192,17 +192,12 @@ The picture comes from the `.act`'s effect clause, `on_act/beam_03/on_act_beam_0
 all about 1.8 cells in front of the body. They are actor-local `beam_03` clip events, and the trails are attached to
 `curve_01..04`; they follow the actor's cast-time facing, not a continuously tracked player position. The server's
 8098/8099 damage simulation must therefore snapshot the facing vector at cast start and share the same fixed endpoint
-between the beam effect and hit test. A `Track` target on these hits incorrectly turns this volley into a homing beam. The event positions are fixed in the actor-local clip (`beam_03`), and the
-four trails are attached to the clip's `curve_01..04` bone groups; this is a forward-facing volley, not a homing effect.
-A server hit simulation for 8098/8099 must snapshot the action's facing vector at cast start and use that same endpoint
-for both the beam art and damage. Updating the endpoint from the player's later positions turns the volley into a
-tracking beam the client animation does not describe.
+between the beam effect and hit test.
 
-## The apparition's whole kit (8379, 18 granted effects)
+## The detached apparition (8379, 18 granted effects)
 
-`MonsterVarieties` 8379 `AtlasExile5ApparitionDetached` grants 18 effects, and only three of them are the skills the
-controller casts at the players. The rest are the machinery behind those three, plus two mechanics the server had not
-used. Every row below is `_row` in `GrantedEffects`, read 2026-12-06.
+The detached apparition owns the six short, medium and long sweeps. The full apparition (8378) owns the
+full sweep, carpet, geyser cascade and meteor rectangle. Each has its own skill index.
 
 | effect | id | `ActiveSkill` | cast | what it is |
 |---|---|---|---|---|
@@ -219,26 +214,8 @@ used. Every row below is `_row` in `GrantedEffects`, read 2026-12-06.
 | 6832 | `AtlasOrionApparitionShield` | 1115 `add_buff_to_target` | 2000 ms | **`BuffDefinitions` 1464 `atlas_orion_immunity` — "You cannot be Damaged", 10 s** |
 | 3629 | `SSMOrionApparitionSummonDeathZone` | 499 `summon_specific_monsters_on_self` | 1000 ms | summons the death zone (the `AtlasExile5Wild` storm rows) on himself |
 
-Three of those are mechanics rather than helpers, and the server had used none of them:
-
-- **10946 is not a duplicate of 10945.** Both place `atlas_orion_meteor_ground`, but 10946 carries
-  `base_skill_effect_duration` 6000 in its stat set, so its ground lasts six seconds. The server had been placing 10945
-  everywhere, which is the permanent row, so the apparition's meteors left fire that never went out. The patch that
-  tracks the ground carries the effect that placed it, so the damage is read from that row rather than a fixed 10945.
-- **6832 makes the apparition immune for ten seconds.** It is `add_buff_to_target` with `BuffDefinitions` 1464, whose
-  description is "You cannot be Damaged" and whose category is `Protective Shield`. Nothing in the client casts it: the
-  apparition's `.ot` has eleven states shared with the body and no phase machine, so the controller owns the timing. The
-  stat is applied through `EncounterStats`, which is the layer `Combat` already tests for `base_cannot_be_damaged` (the
-  Divine shrine's aura uses the same one) and which can change after the monster spawned — the monster's own
-  `Mods.Effects` is fixed at spawn and cannot carry a timed shield.
-- **3629 brings a storm of his own.** `SummonSpecificMonsters` with stat set 3638: `number_of_monsters_to_summon` 1 of
-  `MonsterVarieties` 3284 `AtlasExile5DeathZoneApparition` at radius `-99%`, i.e. on the caster. That row's kit is the
-  mobile storm's (3282) minus `10981`/`10982` plus `6835`, so it needs its own variety entry — the arena's two storm
-  rows do not cover it.
-
-`5905 AtlasOrionFaceLastTarget` (`face_last_target`, 10 ms, no art) is the turn before a skill: the action carries no
-direction, so without it he fires at the player while still facing wherever he arrived from. The angle is
-`atan2(dx, -dy)`, the expression the corridor's facing uses.
+The temporary ground row 10946 lasts six seconds. The maze and beam core use 10945 for persistent desolation.
+The detached actor also grants shield and summon skills. Their presence alone does not establish when they fire.
 
 ## The apparition's sweep (10941, 10967-10972)
 
@@ -292,11 +269,8 @@ sits behind the real meeting point. Place both on the anchored cell. The three s
 `10967`/`10970` short 23, `10968`/`10971` medium 46, `10969`/`10972` long 69 — so the row that is cast already says
 how far out the arms converge.
 
-None of the six rows this apparition owns explodes. `10941 AtlasOrionBeamSweep` is the full skill, but it is not in
-`MonsterVarieties` 8379's `GrantedEffectsKeys`, so the client's actor does not own it and naming it in an action plays
-nothing; the six it does own are all `...NoFinalExplosion...`, and the name is literal (their `GrantedEffectStatSets`
-carry `is_area_damage` alone, while `10941` also carries the final-blast stat). The detonation therefore has to come
-from the server, timed to the end of the class's second pass — `CastTime` 4200 ms — and placed on the anchored cell.
+The six sweeps on 8379 are `NoFinalExplosion` variants. Only 8378 grants 10941, whose final blast
+lands at the anchored point on the 3.431 s clip event.
 
 The two ground-effect casters are separate skills with their own art, and neither is the maze's slam meteor:
 
@@ -417,7 +391,7 @@ Removal is the server's own: the `end` clip is the collapse, so the object is de
 ### The corridor's ground fire and its orbs
 
 The ground fire is `death_carpeting_wave.ao`'s `wave` — the dark red lava sheet with the glow through its cracks
-(frame-checked, `Tools/re/out/sirus/HANDOFF.md`). The neighbouring files are different things and each was tried in
+(frame-checked). The neighbouring files are different things and each was tried in
 its place: `death_carpeting.ao` is the carpet **bomb's** impact (one-shot, three lava balls), `doom_geyser.ao` is the
 apparition's erupting column, and `deathzone.ao` is the arena-wide collapse storm.
 

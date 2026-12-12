@@ -336,7 +336,9 @@ The arena room `fountain.arm` places six `InvisibleFireOrionDeathZoneStationary`
 ## The Uber and Gauntlet twins
 
 `AtlasExile5` 8376 carries 36 effects; the level-85 rows are its Uber twins, and the arena's own level decides
-which of each pair is cast (`ServerLevels.AreaLevel` 85 = five Awakening Fragments):
+which of each pair is cast. The static area is level 84. Recipe 56 sets level 85 on the map run.
+The controller uses the full apparition (8378) on the ground and the detached one (8379) during intermissions.
+The client tables establish which skills each form owns. The timing of the switch is provisional.
 
 | pair | ordinary | Uber | what the Uber row changes |
 |---|---|---|---|

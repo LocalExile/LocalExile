@@ -21,7 +21,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Arakaali has the Silk/stance transition and linked turret rails; corner travel and laser/HP calibration remain.
   Yugul has mirror intervals, pool chill, Fearful orbs and turret volleys; calibrate Fearful magnitudes and orb AI.
   Solaris/Lunaris have celestial fire/cold hazards; calibrate original handoff timing, target distribution and radii.
-  Normal Sirus has its laboratory and four-phase controller; calibrate official decision weights and reward chances.
+  Verify normal and Uber Sirus storm radii and projection timing in co-op, then calibrate AI and reward weights.
   Act 11 pinnacle bosses (Maven, Infinite Hunger, Black Star, Eater of Worlds, Searing Exarch, and Incarnations of
   Neglect, Fear, and Dread) have dedicated multi-phase controllers and boss drop tables; live verification and tuning
   remain pending except Fear's ([status](../status/monsters.md#partly-working)); Fear's Orb Fire values and late
