@@ -450,7 +450,8 @@ public sealed partial class BestiaryEncounter
         }
         double? completedAt;
         lock (live.Gate) completedAt = live.CompletedAt;
-        if (completedAt is { } completed && live.Clock - completed >= LeaveFrames * FrameSeconds)
+        if (completedAt is { } completed && live.Clock - completed >= LeaveFrames * FrameSeconds
+            && (!run.Complete || MapModsOf(player)?.Get(Stat.MapEinharIgnoresMissionCompletion) is not > 0))
         {
             await Leave(player, live);
             return;
