@@ -36,6 +36,8 @@ bench.
   witnessing/Crucible, Eldritch influence/Altars/28-map trackers, Zana/Eagon Memory Tears, Astrolabes/Shaped Regions,
   Memory Vaults, 3.29 Atlas Anomalies, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
 - **Open (Atlas passives)** Calibrate Abyss pit odds, Natural Selection and contract weights against recorded runs.
+  Verify Lucid Dreams currency use on an area transition and the Doomed Spirits flight to its landing cell.
+  Calibrate guard sulphite, Doomed Spirits outcomes, Mortal fragments and improved Offering weights.
   Heist job tier eligibility comes from `HeistJobsExperiencePerLevel.MinLevel`. Relative weights remain estimates.
   Verify dagger Ruin stacks per clone strike and guard family odds in recorded trials. Kurgal packs still lead to one of the two supported Depths arenas.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.

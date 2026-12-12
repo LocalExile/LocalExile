@@ -32,7 +32,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   See [21](../docs/protocol/21-hideouts.md), Horticrafting Station.
 - Atlas passives (3.29.3d) affect Abyss families, pit rewards, density, experience and Depths, Bestiary family rolls,
   modifiers and altar consumption, extra Heist caches, contract jobs and targets, and Ultimatum waves and rewards.
-  Cache contracts and blueprints and Whakano’s stock use the client’s per-job minimum levels.
+  Guarded Hoards spawns sulphite guards and The Price of Progress rolls Doomed Spirits outcomes on mining.
+  Trial of Glory can upgrade the shared offering. Grasp the Past applies Lucky to Memory Strand counts.
+  Vaal side areas can roll Alluring, stronger bosses and duplicate vessel rewards. Lucid Dreams removes
+  corruption and random mods. Currency use on the entrance is pending.
+  Cache contracts, blueprints and Whakano’s stock use the client’s per-job minimum levels.
   The Trialmaster base chance is estimated at 3% in level 81+ areas. All four Ruin tiers select guard families
   by seed. Six guards use special attacks, with dagger stacks inferred from the two Ruin clone strikes.
 - Generic 3.29 maps, first slice (2026-10-27): `MapKeyTierN` items serialize their MapKey component and `/item Map
