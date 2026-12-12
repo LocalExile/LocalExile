@@ -93,10 +93,17 @@ static class HeistCrew
             if (skill.IntOrNull("Alarm_StatsKey") is int alarm) avoid += Get((uint)alarm + 1);
         }
         if (avoid > 0 && AreaRng(p).Next(100) < avoid) return 0;
-        float pct = 100 + Get(Stat.HeistContractAlertLevelPlusPct) + Get(Stat.HeistContractAlertLevelFromChestsPlusPct);
+        float karst = Math.Max(0, 100 + Get(Stat.HeistNpcKarstAlertLevelFromChestsPlusPctFinal)) / 100f;
+        return Alert(p, plan, (minor ? 0.08f : 0.35f) * karst, Get(Stat.HeistContractAlertLevelFromChestsPlusPct));
+    }
+
+    public static float Alert(Player p, HeistContractPlan plan, float amount, int extraPct = 0)
+    {
+        if (amount <= 0) return amount;
+        int Get(uint id) => Bonus(p, plan, id);
         float More(uint id) => Math.Max(0, 100 + Get(id)) / 100f;
-        return (minor ? 0.08f : 0.35f) * Math.Max(0, pct) / 100f * More(Stat.HeistContractAlertLevelPlusPctFinal)
-            * More(Stat.HeistNpcKarstAlertLevelFromChestsPlusPctFinal) * More(Stat.HeistNpcNenetAlertLevelPlusPctFinal)
+        return amount * Math.Max(0, 100 + Get(Stat.HeistContractAlertLevelPlusPct) + extraPct) / 100f
+            * More(Stat.HeistContractAlertLevelPlusPctFinal) * More(Stat.HeistNpcNenetAlertLevelPlusPctFinal)
             * More(Stat.HeistNpcVinderiAlertLevelPlusPctFinal) * More(Stat.HeistNpcTullinaAlertLevelPlusPctFinal);
     }
 }

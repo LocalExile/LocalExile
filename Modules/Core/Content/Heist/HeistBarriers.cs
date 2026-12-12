@@ -145,8 +145,11 @@ static class HeistBarriers
 
     public static async Task Lockdown(Player p, HeistContractPlan plan)
     {
+        // A countdown can expire in an empty wing immediately after a reload.
+        if (!Areas.TryGetValue(p.Instance, out var area) || !area.Sites.Values.Any(s => s.Wing == plan.WingIndex))
+            await Show(p, plan, false);
         await HeistHazards.Lockdown(p, plan);
-        if (!Areas.TryGetValue(p.Instance, out var area)) return;
+        if (!Areas.TryGetValue(p.Instance, out area)) return;
         foreach (var site in area.Sites.Values)
             if (site.Wing == plan.WingIndex && site.Shape.Security && !p.Instance.HasState(site.Key))
                 await Update(p, site, true, true);

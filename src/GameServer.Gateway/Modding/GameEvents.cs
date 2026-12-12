@@ -1116,6 +1116,8 @@ public static class GameEvents
     /// attributes: a module turns its own per-attribute stats into the ordinary pool stats they are, on the sources. Only the
     /// pools take the change.</summary>
     public static readonly GameEvent<Action<Player, Dictionary<uint, int>, (int Strength, int Dexterity, int Intelligence)>> PoolSources = new();
+    /// <summary>Adjust the combined defence bonuses after equipment, auras and flasks, before building the player's pools.</summary>
+    public static readonly GameEvent<Func<Player, CharacterStats.Bonus, CharacterStats.Bonus>> PoolBonuses = new();
     /// <summary>The player's stats once the final attributes and the pools are in them, before the offence rows: a module derives
     /// its own stats on the map, from the map alone (a stat rule's view: the rule runs again when what was read changes).</summary>
     public static readonly GameEvent<Action<Player, StatMap>> DerivedStats = new();

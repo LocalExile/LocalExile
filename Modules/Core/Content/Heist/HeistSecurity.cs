@@ -147,15 +147,8 @@ static class HeistSecurity
     // Detection and alert quantities aren't in the exported skill. Keep these
     // estimates separate from the client cast time, cooldown and crew multipliers.
     const int RevealRadius = 50, AlarmRadius = 24;
-    static float Alert(Player p, HeistContractPlan plan)
-    {
-        int Get(uint stat) => HeistCrew.Bonus(p, plan, stat);
-        float More(uint stat) => Math.Max(0, 100 + Get(stat)) / 100f;
-        return .05f * Math.Max(0, 100 + Get(Stat.HeistContractAlertLevelPlusPct)
-            + Get(Stat.HeistContractAlertLevelFromMonstersPlusPct)) / 100f
-            * More(Stat.HeistContractAlertLevelPlusPctFinal) * More(Stat.HeistNpcNenetAlertLevelPlusPctFinal)
-            * More(Stat.HeistNpcVinderiAlertLevelPlusPctFinal) * More(Stat.HeistNpcTullinaAlertLevelPlusPctFinal);
-    }
+    static float Alert(Player p, HeistContractPlan plan) =>
+        HeistCrew.Alert(p, plan, .05f, HeistCrew.Bonus(p, plan, Stat.HeistContractAlertLevelFromMonstersPlusPct));
 
     static async Task Tick(Player p, HeistMissionController missions)
     {

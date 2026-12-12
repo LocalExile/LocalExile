@@ -310,13 +310,24 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 RewardDisplayData.Empty), "Heist emptied target display");
     }
 
-    public static async Task Timeout(Player p, HeistContractPlan plan)
+    public static async Task Alert(Player p, HeistContractPlan plan, int alarm)
     {
         var state = Get(p, plan);
-        await HeistBarriers.Lockdown(p, plan);
-        if (state.Shown)
-            foreach (var box in state.Cases.Values)
-                if (!p.Instance.HasState(box.Key)) await UpdateCase(p, plan, box, 2, false);
+        if (alarm == 2) await HeistBarriers.Lockdown(p, plan);
+        // Time and sentries can trip the alarm independently of a chest.
+        // After a reload recover the existing ids before publishing their new state.
+        if (!state.Shown)
+        {
+            await state.Gate.WaitAsync();
+            try
+            {
+                if (!state.Shown) await Show(p, plan, state, alarm);
+                state.Shown = true;
+            }
+            finally { state.Gate.Release(); }
+        }
+        foreach (var box in state.Cases.Values)
+            if (!p.Instance.HasState(box.Key)) await UpdateCase(p, plan, box, alarm, false);
     }
 
     async Task<bool> Use(Player p, uint id, double at, bool jobRequest = false)
@@ -354,13 +365,13 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 int alarm = Alarm();
                 if (alarm == 2 && job?.Charge is null || job != ChestLock(opener, plan, box.Display, alarm)) return;
                 if (job?.Charge is { } charge && !instance.SetState(charge)) return;
-                await Open(opener, plan, state, box, mission, alarm);
+                await Open(opener, plan, state, box, alarm);
             }
             finally { state.Gate.Release(); }
         }
     }
 
-    async Task Open(Player p, HeistContractPlan plan, State state, Case box, HeistMissionController.MissionState mission, int alarm)
+    async Task Open(Player p, HeistContractPlan plan, State state, Case box, int alarm)
     {
         var instance = p.Instance;
 
@@ -393,9 +404,9 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 float alert = HeistCrew.ChestAlert(p, plan, box.Display.Kind == 2, box.Job);
                 if (alert > 0) await missions.RaiseAlert(p, plan, alert);
             }
-            if (mission.LockdownActive || alarm == 2)
+            if (alarm == 2)
                 foreach (var other in state.Cases.Values)
-                    if (!instance.HasState(other.Key)) await UpdateCase(p, plan, other, alarm == 2 ? 2 : 1, false);
+                    if (!instance.HasState(other.Key)) await UpdateCase(p, plan, other, 2, false);
             await HeistRewards.Chest(p, plan, box.Reward, box.X, box.Y, rewardRoom: box.Display.Kind == 1);
         }
     }
