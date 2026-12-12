@@ -215,6 +215,8 @@ public static partial class Game
     static void RecoverOnSuppressLocked(Player player, IReadOnlyDictionary<uint, int> stats)
     {
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
+        if (stats.GetValueOrDefault(Stat.LifeFlasksGainXChargesOnSuppressingSpell) is > 0 and var charges)
+            _ = AreaFrames.Start(() => GainLifeFlaskCharges(player, charges, "spell suppression"));
         if (stats.GetValueOrDefault(Stat.RecoverXLifeOnSuppressingSpell) is not (> 0 and var life)) return;
         if (LifeRecovery.NonLeechBlocked(key => stats.GetValueOrDefault(key))) return;
         var leech = LeechOf(player);
