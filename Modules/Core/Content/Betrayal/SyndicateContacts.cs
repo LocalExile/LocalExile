@@ -9,12 +9,15 @@ public sealed partial class BetrayalEncounter
     // Take ownership only after the AI admits a member's actual cast.
     internal static bool OwnContact(Player player, uint id, SpawnedMonster body, MonsterAttack attack)
     {
-        if (body.LifePhases == null || body.SwingGeneration is not int action || action != body.ActionGeneration) return false;
+        // The Ziggurat and standalone variants use the same ACT and spells but
+        // do not have the Lair's kneel gate. They never receive a campaign choice.
+        if (body.LifePhases == null && body.Variety?.Row is not (7356 or 7357)
+            || !body.Hostile || body.SwingGeneration is not int action || action != body.ActionGeneration) return false;
         return body.Variety?.Row switch
         {
             7394 when attack.Effect == 8533 => FrostBlast(player, id, body, attack, action),
-            7354 or 7355 when attack.Effect is 10083 or 4456 or 1832 => Volley(player, id, body, attack, action),
-            7354 or 7355 when attack.Effect is 10086 or 10089 or 9317 or 9318 => Slam(player, id, body, attack, action),
+            7354 or 7355 or 7356 or 7357 when attack.Effect is 10083 or 4456 or 1832 => Volley(player, id, body, attack, action),
+            7354 or 7355 or 7356 or 7357 when attack.Effect is 10086 or 10089 or 9317 or 9318 => Slam(player, id, body, attack, action),
             _ => false,
         };
     }
