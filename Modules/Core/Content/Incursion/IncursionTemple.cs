@@ -16,7 +16,7 @@ namespace GameServer.Modules.Incursion;
 /// the temple, never twice in one plan, and each door closed or open. A run's outcome [external]: killing the resident
 /// makes the room the other architect's tier-1 room, killing the other raises the resident's room one tier (its
 /// <c>RoomUpgrade_IncursionRoomsKey</c>, at most tier 3), a tier-0 room becomes the survivor's tier-1 room, and a
-/// killed architect does not come back to this temple. 12 incursions open it [external].
+/// defeated architect is excluded while there are other eligible choices. 12 incursions open it [external].
 /// <para>
 /// The temple belongs to the character: it is drawn from the character's name and saved under the character
 /// (<see cref="ToJson"/> / <see cref="FromJson"/>, through <c>IPlayerWorld.CharacterData</c>), so the incursions add up
@@ -42,7 +42,14 @@ public sealed class IncursionTemple
     public sealed record Node(int X, int Y, string Kind);
 
     /// <summary>The graph: the nodes, the room slots in reading order (by y, then x), and the adjacent pairs.</summary>
-    public sealed record Graph(IReadOnlyList<Node> Nodes, IReadOnlyList<int> Slots, IReadOnlyList<(int A, int B)> Edges);
+    public sealed record Graph(IReadOnlyList<Node> Nodes, IReadOnlyList<int> Slots, IReadOnlyList<(int A, int B)> Edges)
+    {
+        // Saves keep their original node order. The panel and both terrain plugins use the rows of temple_3.dgr,
+        // left to right within each row. The midpoint of each adjacent pair gives the corresponding passage.
+        public IReadOnlyList<int> ClientSlots { get; } = [.. Slots.OrderBy(i => (Nodes[i].Y / 30, Nodes[i].X))];
+        public IReadOnlyList<(int A, int B)> ClientEdges { get; } = [.. Edges.OrderBy(e =>
+            (Nodes[e.A].Y / 30 + Nodes[e.B].Y / 30, Nodes[e.A].X + Nodes[e.B].X))];
+    }
 
     /// <summary>One incursion's pick: the slot it opens, its room, the resident architect's IncursionArchitect row (null
     /// for a tier-0 slot), and the other architect(s): <c>First</c> alone with a resident, <c>First</c> and
@@ -67,6 +74,20 @@ public sealed class IncursionTemple
     public IReadOnlySet<int> KilledArchitects => _killed;
     /// <summary>True once 12 incursions are done.</summary>
     public bool IsOpen => Done >= RunsToOpen;
+
+    /// <summary>The level of the completed temple [external].</summary>
+    public int AreaLevel => _levels.Count == 0 ? 0 : Math.Min(_levels.Max(), (int)_levels.Average() + 10);
+
+    public uint Connections
+    {
+        get
+        {
+            uint mask = 0;
+            for (int i = 0; i < _graph.ClientEdges.Count; i++)
+                if (!_closed[_graph.ClientEdges[i]]) mask |= 1u << i;
+            return mask;
+        }
+    }
 
     IncursionTemple(Graph graph) => _graph = graph;
 
@@ -109,7 +130,7 @@ public sealed class IncursionTemple
     /// ordered by temple row (<c>Y / 30</c>) then <c>X</c> so slots 4 and 5 match the client's door table.</summary>
     public int ClientSlotIndex(int slotNode)
     {
-        var ordered = ClientSlots();
+        var ordered = _graph.ClientSlots;
         for (int i = 0; i < ordered.Count; i++)
             if (ordered[i] == slotNode) return i;
         return -1;
@@ -118,11 +139,11 @@ public sealed class IncursionTemple
     /// <summary>Maps a client <c>0x142fe7690</c> slot ordinal (0..10) back to its <c>temple_3.dgr</c> room slot node.</summary>
     public int? SlotNodeForClientSlot(int clientSlot)
     {
-        var ordered = ClientSlots();
+        var ordered = _graph.ClientSlots;
         return clientSlot >= 0 && clientSlot < ordered.Count ? ordered[clientSlot] : null;
     }
 
-    List<int> ClientSlots() => [.. _graph.Slots.OrderBy(s => (_graph.Nodes[s].Y / 30, _graph.Nodes[s].X))];
+    public IReadOnlyList<int> ClientSlots => _graph.ClientSlots;
 
     /// <summary>
     /// An incursion: any slot below tier 3, its room, its resident architect (unless killed) and one other architect
@@ -150,11 +171,15 @@ public sealed class IncursionTemple
         if (IsOpen || !_rooms.ContainsKey(slot) || Tier(slot) >= 3) return null;
         if (Family(slot) is { } f && !_killed.Contains(f) && !IncursionTables.Usable(f, level)) return null;
         var present = FamiliesPresent();
-        var free = IncursionTables.TempleFamilies
-            .Where(fam => !present.Contains(fam.Key) && !_killed.Contains(fam.Key) && fam.Value.ContainsKey(1) && IncursionTables.Usable(fam.Key, level))
+        var absent = IncursionTables.TempleFamilies
+            .Where(fam => !present.Contains(fam.Key) && fam.Value.ContainsKey(1) && IncursionTables.Usable(fam.Key, level))
             .Select(fam => fam.Key).ToList();
+        var free = absent.Where(family => !_killed.Contains(family)).ToList();
         int? resident = Family(slot);
         if (resident is { } r && _killed.Contains(r)) resident = null;
+        // Below level 68 only 22 architects are eligible. Eleven residents and eleven kills can exhaust the pool
+        // before the last incursion. Prefer a returning challenger to leaving the plan stuck at eleven [ESTIMATE].
+        if (free.Count < (resident is null ? 2 : 1)) free = absent;
         if (resident is not null)
             return free.Count == 0 ? null : new PickedRoom(slot, _rooms[slot], resident, free[rng.Next(free.Count)], null);
         if (free.Count < 2) return null;
@@ -165,7 +190,7 @@ public sealed class IncursionTemple
 
     /// <summary>One incursion's outcome: <paramref name="killed"/> is the architect rows killed in it, first first; the
     /// first decides (killing either lets the other flee [external]). Returns the room the slot holds now.</summary>
-    public int Apply(PickedRoom pick, IReadOnlyList<int> killed, int areaLevel)
+    public int Apply(PickedRoom pick, IReadOnlyList<int> killed, int areaLevel, bool inheritTier = false, bool extraUpgrade = false)
     {
         int slot = pick.Slot;
         // An open temple is finished: later runs change nothing.
@@ -176,11 +201,19 @@ public sealed class IncursionTemple
         if (first is { } dead) _killed.Add(dead);
         if (pick.Resident is not null)
         {
-            if (first == pick.Resident) _rooms[slot] = IncursionTables.TempleFamilies[pick.First][1];
-            else if (first == pick.First && IncursionTables.AllRooms[_rooms[slot]].RoomUpgrade is { } up) _rooms[slot] = up;
+            int upgrades = 0;
+            if (first == pick.Resident)
+            {
+                if (inheritTier) upgrades = Tier(slot);
+                _rooms[slot] = IncursionTables.TempleFamilies[pick.First][1];
+            }
+            else if (first == pick.First) upgrades = extraUpgrade ? 2 : 1;
+            while (upgrades-- > 0 && IncursionTables.AllRooms[_rooms[slot]] is { Tier: < 3, RoomUpgrade: { } up })
+                _rooms[slot] = up;
         }
         else if (first is not null)
             _rooms[slot] = IncursionTables.TempleFamilies[first == pick.First ? pick.Second!.Value : pick.First][1];
+        if (Family(slot) is { } survivor) _killed.Remove(survivor);
         return _rooms[slot];
     }
 
@@ -228,7 +261,7 @@ public sealed class IncursionTemple
     public IncursionTempleData ItemData(int areaLevel, Random rng, bool randomizeTiers)
     {
         var rooms = new List<ushort>();
-        foreach (int slot in Slots)
+        foreach (int slot in ClientSlots)
         {
             int row = _rooms[slot];
             if (randomizeTiers && Family(slot) is { } family && IncursionTables.TempleFamilies.TryGetValue(family, out var tiers))
@@ -238,10 +271,7 @@ public sealed class IncursionTemple
             }
             rooms.Add(IncursionTables.RoomHash16(row));
         }
-        uint connections = 0;
-        for (int i = 0; i < _graph.Edges.Count && i < 32; i++)
-            if (!_closed.GetValueOrDefault(_graph.Edges[i], true)) connections |= 1u << i;
-        return new((uint)Math.Clamp(areaLevel, 1, 100), rooms, connections);
+        return new((uint)Math.Clamp(areaLevel, 1, 100), rooms, Connections);
     }
 
     public const int SaveVersion = 1;
@@ -255,8 +285,7 @@ public sealed class IncursionTemple
         [property: JsonPropertyName("doors")] int[]? Doors, [property: JsonPropertyName("done")] int Done,
         [property: JsonPropertyName("levels")] int[]? Levels, [property: JsonPropertyName("killed")] int[]? Killed);
 
-    /// <summary>The temple a saved text holds; null when it is not one for this graph and these tables (the caller then
-    /// draws a fresh one).</summary>
+    /// <summary>Reads a saved plan, returning null if it is missing or invalid for these tables.</summary>
     public static IncursionTemple? FromJson(string? text)
     {
         if (text is null || _temple is not { } graph) return null;
@@ -264,9 +293,9 @@ public sealed class IncursionTemple
         try { save = JsonSerializer.Deserialize<Save>(text); }
         catch (JsonException) { return null; }
         if (save is not { Version: SaveVersion, Rooms: { } rooms, Doors: { } doors, Levels: { } levels, Killed: { } killed }
-            || rooms.Length != graph.Slots.Count || doors.Length != graph.Edges.Count || save.Done < 0 || levels.Length != save.Done
+            || rooms.Length != graph.Slots.Count || doors.Length != graph.Edges.Count || save.Done is < 0 or > RunsToOpen || levels.Length != save.Done
             || rooms.Any(r => r < 0 || r >= IncursionTables.AllRooms.Count) || doors.Any(d => d is not (0 or 1))
-            || levels.Any(l => l <= 0) || killed.Any(row => IncursionTables.ArchitectByRow(row) is null))
+            || levels.Any(l => l is <= 0 or > 100) || killed.Any(row => IncursionTables.ArchitectByRow(row) is null))
             return null;
         var temple = new IncursionTemple(graph) { Done = save.Done };
         for (int i = 0; i < rooms.Length; i++) temple._rooms[graph.Slots[i]] = rooms[i];
@@ -296,7 +325,7 @@ public sealed class IncursionTemple
         var nodes = GraphFile.Parse(TerrainText.Decode(bytes)).Nodes.Select(n => new Node(n.X, n.Y, n.Tag)).ToList();
         var rooms = Enumerable.Range(0, nodes.Count).Where(i => nodes[i].Kind is "room" or "entrance" or "boss").ToList();
         var slots = rooms.Where(i => nodes[i].Kind == "room").OrderBy(i => (nodes[i].Y, nodes[i].X)).ToList();
-        if (slots.Count == 0 || !rooms.Any(i => nodes[i].Kind == "entrance") || !rooms.Any(i => nodes[i].Kind == "boss")) return;
+        if (slots.Count != RoomNodes || !rooms.Any(i => nodes[i].Kind == "entrance") || !rooms.Any(i => nodes[i].Kind == "boss")) return;
         var edges = new List<(int, int)>();
         for (int a = 0; a < rooms.Count; a++)
             for (int b = a + 1; b < rooms.Count; b++)
@@ -304,6 +333,6 @@ public sealed class IncursionTemple
                 int dx = Math.Abs(nodes[rooms[b]].X - nodes[rooms[a]].X), dy = Math.Abs(nodes[rooms[b]].Y - nodes[rooms[a]].Y);
                 if ((dy < 15 && dx is > 75 and < 105) || (dy is > 55 and < 95 && dx is > 30 and < 60)) edges.Add((rooms[a], rooms[b]));
             }
-        _temple = new Graph(nodes, slots, edges);
+        if (edges.Count == DoorNodes) _temple = new Graph(nodes, slots, edges);
     }
 }
