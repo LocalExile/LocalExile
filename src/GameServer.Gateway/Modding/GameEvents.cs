@@ -1236,6 +1236,10 @@ public static class GameEvents
     /// <summary>A currency orb is about to craft a target item: return a replacement crafted item to override the default roll,
     /// or null to leave the default crafting roll unchanged.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, Random, Task<Item?>>> CurrencyCrafting = new();
+    /// <summary>A replacement craft that also costs one item from a carried stack. The optional instance key
+    /// limits its use to once per instance. Send notifications only after the inventory transaction commits.</summary>
+    public sealed record PaidCurrencyCraft(Item Result, byte Row, InventoryItem Cost, string? InstanceKey, Func<Task> AfterCommit);
+    public static readonly GameEvent<Func<Player, Item, uint, Random, PaidCurrencyCraft?>> CurrencyCraftingWithCost = new();
     /// <summary>Finds a module's item currency effect. The returned calculation must be free of side effects so preview and use agree.</summary>
     public static readonly GameEvent<Func<Player, ItemCatalog.BaseType, Func<Item, Random, Item?>?>> ItemCurrencyEffect = new();
     /// <summary>A currency item applied to (or previewed via Hinekora's Lock on) a target item, carrying the full
