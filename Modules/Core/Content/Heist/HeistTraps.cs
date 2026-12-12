@@ -1,6 +1,8 @@
+using System.Globalization;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
+using GameServer.Data.Terrain.Generation;
 
 namespace GameServer.Modules.Heist;
 
@@ -68,9 +70,43 @@ static partial class HeistHazards
         }
     }
 
+    // Single grids have two parallel rows. Rotation alone is ambiguous after
+    // mirroring, so translate between their centres. Multi grids bend around
+    // corners and the emitter's local forward axis points across the aisle.
+    static Dictionary<PlacedTileObject, Placement> LaserEnds(Placement[] tiles)
+    {
+        var result = new Dictionary<PlacedTileObject, Placement>();
+        foreach (var room in tiles.Where(t => t.Name is "Tripwire" or "Tripwire_Multi" or "TripwireTarget").GroupBy(t => t.Room))
+        {
+            var sources = room.Where(t => t.Name != "TripwireTarget").DistinctBy(t => t.Tile).ToArray();
+            var targets = room.Where(t => t.Name == "TripwireTarget").DistinctBy(t => t.Tile).ToArray();
+            if (sources.Length == 0 || targets.Length == 0) continue;
+            double dx = targets.Average(t => t.Tile.X) - sources.Average(t => t.Tile.X);
+            double dy = targets.Average(t => t.Tile.Y) - sources.Average(t => t.Tile.Y);
+            var used = new HashSet<PlacedTileObject>();
+            foreach (var source in sources)
+            {
+                const double tile = 23;
+                bool bend = source.Name == "Tripwire_Multi";
+                double x = source.Tile.X + (bend ? tile * Math.Sin(source.Tile.Rotation) : dx);
+                double y = source.Tile.Y + (bend ? -tile * Math.Cos(source.Tile.Rotation) : dy);
+                var end = targets.MinBy(t =>
+                {
+                    double u = x - t.Tile.X, v = y - t.Tile.Y;
+                    // Some multi grids have fewer receivers than emitters. Prefer
+                    // another receiver within half a tile to doubling a beam.
+                    return u * u + v * v + (used.Contains(t.Tile) ? tile * tile / 4 : 0);
+                })!;
+                used.Add(end.Tile);
+                result[source.Tile] = end;
+            }
+        }
+        return result;
+    }
+
     static void BuildTraps(Player p, HeistContractPlan plan, Wing wing, Placement[] tiles)
     {
-        var targets = tiles.Where(t => t.Name == "TripwireTarget").ToLookup(t => t.Room);
+        var ends = LaserEnds(tiles);
         var catalog = SkillsFor(p);
         foreach (var site in wing.Sites.Values)
         {
@@ -82,24 +118,19 @@ static partial class HeistHazards
                 case "Disarm_Landmine": effect = Mine; range = 10; break;
                 case "CounterThaumaturgy_RunicBlocker": effect = Rune; range = 4; break;
                 case "Tripwire" or "Tripwire_Multi":
-                    int room = tiles.First(t => t.Tile == site.Tile).Room;
-                    // Prefer a facing pair across the aisle over a closer endpoint in the next row.
-                    end = targets[room].Where(t => Distance(site.Tile, t.Tile) > 25).MinBy(t =>
-                    {
-                        double dx = t.Tile.X - site.Tile.X, dy = t.Tile.Y - site.Tile.Y;
-                        double facing = Math.Cos(t.Tile.Rotation - site.Tile.Rotation);
-                        double along = dx * Math.Cos(site.Tile.Rotation) + dy * Math.Sin(site.Tile.Rotation);
-                        return dx * dx + dy * dy + 1800 * (1 + facing) - 70 * along;
-                    });
-                    if (end is null) continue;
+                    if (!ends.TryGetValue(site.Tile, out end)) continue;
                     effect = Laser;
                     range = 1.5;
                     break;
                 default: continue;
             }
             var trap = new Trap(site, Attack(catalog, effect, plan.AreaLevel, range), plan.AreaLevel, end);
-            if (p.Instance.HasState(trap.Spent)) trap.Triggered = true;
-            wing.Traps.Add(trap);
+            if (site.Name == "Disarm_Landmine" && p.Instance.HasState(trap.Spent))
+            {
+                trap.Triggered = true;
+                if (p.Instance.ContentState.TryGetValue(trap.Spent, out var saved))
+                    double.TryParse(saved, CultureInfo.InvariantCulture, out trap.Contact);
+            }
             site.Group.Traps.Add(trap);
         }
     }
@@ -109,61 +140,76 @@ static partial class HeistHazards
         if (!IsMonsterRunner(p) || p.Paused || p.LeavingArea || p.Closed || HeistTrip.Current(p) is not { } run) return;
         var instance = p.Instance;
         var area = Areas.GetOrCreateValue(instance);
-        var party = p.Frames.MemberCount == 1 ? [p] : p.Frames.Players();
+        if (!area.Restored)
+        {
+            foreach (var plan in run.Wings)
+                if (!area.Wings.ContainsKey(plan.WingIndex) && instance.HasState(Ready(plan)))
+                    await Show(p, plan, missions.For(instance, plan).LockdownFinished);
+            area.Restored = true;
+        }
+        Player[] party = p.Frames.MemberCount == 1 ? [p] : p.Frames.Players();
         double now = AreaTime(p);
         foreach (var plan in run.Wings)
         {
-            if (!area.Wings.TryGetValue(plan.WingIndex, out var wing))
+            if (!area.Wings.TryGetValue(plan.WingIndex, out var wing)) continue;
+            foreach (var group in wing.Hazards)
             {
-                if (!instance.HasState(Ready(plan))) continue;
-                await Show(p, plan, missions.For(instance, plan).LockdownFinished);
-                if (!area.Wings.TryGetValue(plan.WingIndex, out wing)) continue;
-            }
-            if (wing.Traps.Count == 0) continue;
-            foreach (var trap in wing.Traps)
-            {
-                var site = trap.Site;
-                var group = site.Group;
                 if (!group.Active(instance, wing.Alarm)) continue;
-                if (site.Name == "Disarm_Landmine")
+                // Crossing to the plate at the far edge releases this grid only.
+                if (group.Plate is { } plate && SteppedOn(plate) && instance.SetState(group.Key))
                 {
-                    if (!trap.Triggered)
-                    {
-                        bool trigger = false;
-                        foreach (var peer in party)
-                        {
-                            if (!Present(peer) || InGracePeriod(peer)) continue;
-                            var at = peer.Walk.Position(now);
-                            if (Math.Abs(at.X - site.Tile.X) <= 4 && Math.Abs(at.Y - site.Tile.Y) <= 4) { trigger = true; break; }
-                        }
-                        if (!trigger || !instance.SetState(trap.Spent)) continue;
-                        trap.Triggered = true;
-                        // The placed mine's detonate clip contacts at 45 ms.
-                        trap.Contact = now + .045021;
-                        await SendWorldRecord(p, site.Id, InstanceProtocol.ActionStarted(site.Id, site.Tile.X, site.Tile.Y,
-                            site.Tile.X, site.Tile.Y, SkillId, trap.Source.NextSequence(), p.MonsterOrderFlags),
-                            $"Heist mine triggered at ({site.Tile.X}, {site.Tile.Y})");
-                        continue;
-                    }
-                    if (trap.Contact == 0 || now < trap.Contact) continue;
-                    trap.Contact = 0;
-                    await Change(p, site, site.Shape.States.Set("explode", 1));
+                    await Refresh(p, wing, group);
+                    continue;
                 }
-                foreach (var peer in party)
+                foreach (var trap in group.Traps)
                 {
-                    if (!Present(peer) || InGracePeriod(peer)) continue;
-                    var at = peer.Walk.Position(now);
-                    if (!trap.Contains(at) || !group.Active(instance, wing.Alarm)) continue;
-                    if (site.Name != "Disarm_Landmine")
+                    var site = trap.Site;
+                    if (site.Name == "Disarm_Landmine")
                     {
-                        // Overlapping segments in a row form a single repeating hazard.
-                        if (group.NextHit.GetValueOrDefault(peer.Id) > now) continue;
-                        group.NextHit[peer.Id] = now + trap.Attack.Seconds;
+                        if (!trap.Triggered)
+                        {
+                            if (!SteppedOn(site) || !instance.SetState(trap.Spent)) continue;
+                            trap.Triggered = true;
+                            // The placed mine's detonate clip contacts at 45 ms.
+                            trap.Contact = now + .045021;
+                            instance.ContentState[trap.Spent] = trap.Contact.ToString("R", CultureInfo.InvariantCulture);
+                            await SendWorldRecord(p, site.Id, InstanceProtocol.ActionStarted(site.Id, site.Tile.X, site.Tile.Y,
+                                site.Tile.X, site.Tile.Y, SkillId, trap.Source.NextSequence(), p.MonsterOrderFlags),
+                                $"Heist mine triggered at ({site.Tile.X}, {site.Tile.Y})");
+                            continue;
+                        }
+                        if (trap.Contact == 0 || now < trap.Contact) continue;
+                        trap.Contact = 0;
+                        instance.ContentState.TryRemove(trap.Spent, out _);
+                        await Change(p, site, site.Shape.States.Set("explode", 1));
                     }
-                    await ArenaHazards.Hit(peer, site.Id, trap.Source, trap.Attack, trap.Contains,
-                        () => Present(peer) && group.Active(instance, wing.Alarm), actorSource: false);
+                    foreach (var peer in party)
+                    {
+                        if (!Present(peer) || InGracePeriod(peer)) continue;
+                        var at = peer.Walk.Position(now);
+                        if (!trap.Contains(at) || !group.Active(instance, wing.Alarm)) continue;
+                        if (site.Name != "Disarm_Landmine")
+                        {
+                            // Overlapping segments in a row form a single repeating hazard.
+                            if (group.NextHit.GetValueOrDefault(peer.Id) > now) continue;
+                            group.NextHit[peer.Id] = now + trap.Attack.Seconds;
+                        }
+                        await ArenaHazards.Hit(peer, site.Id, trap.Source, trap.Attack, trap.Contains,
+                            () => Present(peer) && group.Active(instance, wing.Alarm), actorSource: false);
+                    }
                 }
             }
+        }
+
+        bool SteppedOn(Site site)
+        {
+            foreach (var peer in party)
+            {
+                if (!Present(peer) || InGracePeriod(peer)) continue;
+                var at = peer.Walk.Position(now);
+                if (Math.Abs(at.X - site.Tile.X) <= 4 && Math.Abs(at.Y - site.Tile.Y) <= 4) return true;
+            }
+            return false;
         }
 
         bool Present(Player peer) => peer.Instance == instance && peer.Connection.PlayerSent && !peer.Closed

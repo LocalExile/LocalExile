@@ -22,12 +22,13 @@ static partial class HeistHazards
         public readonly Dictionary<uint, double> NextHit = [];
         public readonly List<Site> Sites = [];
         public readonly List<Trap> Traps = [];
+        public Site? Plate;
         public bool Active(InstanceState instance, bool alarm) => (!Escape || alarm) && !instance.HasState(Key);
     }
     sealed class Wing
     {
         public volatile bool Alarm;
-        public readonly List<Trap> Traps = [];
+        public readonly List<Group> Hazards = [];
         public readonly Dictionary<int, Group> Doors = [];
         public readonly Dictionary<int, Group> Turrets = [];
         public readonly Dictionary<uint, Site> Sites = [];
@@ -36,6 +37,7 @@ static partial class HeistHazards
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public readonly ConcurrentDictionary<int, Wing> Wings = [];
+        public bool Restored;
     }
     static readonly ConditionalWeakTable<InstanceState, Area> Areas = new();
 
@@ -200,10 +202,14 @@ static partial class HeistHazards
                     }
                     wing.Sites[id] = site;
                     group.Sites.Add(site);
+                    if (name == "HeistPressurePlate") group.Plate = site;
                 }
                 BuildTraps(p, plan, wing, tiles);
                 foreach (var group in wing.Sites.Values.Select(s => s.Group).Distinct())
+                {
+                    if (group.Traps.Count != 0 || group.Plate is not null) wing.Hazards.Add(group);
                     await Effects(p, group, group.Active(instance, alarm), instance.HasState(group.Key));
+                }
                 area.Wings[plan.WingIndex] = wing;
                 instance.SetState(Ready(plan));
             }
