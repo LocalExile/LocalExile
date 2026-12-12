@@ -376,7 +376,8 @@ Character saves retain the original graph order and store closed passages.
 The map owner starts the room. Anyone inside can kill an architect or open a passage for that plan.
 The owner’s plan saves at timeout. Monster loot and cursed treasure fall beside Alva on return.
 Stones of Passage drop inside the room and expire with it (ClientStrings 4002–4003).
-If the owner leaves early, party members return to Alva and the room resets without paying out.
+If the owner leaves before timeout, party members return to Alva and the room resets without paying out.
+Once the plan saves, losing a connection during the return still spends the portal and pays the room once.
 On 3.29.3d, sending `0x7b` kind `0x18` with value 0 reopens the panel. Use only `0x223` to clear the active room.
 
 Armour and weapon caches can be tile markers. Other caches and strongboxes use the room's markers.

@@ -523,12 +523,12 @@ public sealed class IncursionEncounter
         if (live.Alva != 0 && (standing || live.Run.Current == IncursionRun.Stage.Over) && Npcs.Find(IncursionWire.AlvaType) is { } npc)
             lock (player.Npcs) player.Npcs[live.Alva] = new SpawnedNpc(npc, live.AlvaCell.X, live.AlvaCell.Y);
         if (seen && !ClientHasQuestFlag(player, TutorialFoundFlag))
-            await SetQuestFlags(player, [TutorialFoundFlag]);
+            await SetEncounterFlag(player, TutorialFoundFlag);
         await SyncTempleFlags(player, standing);
-        if (ClientHasQuestFlag(player, MissionReceivedFlag) != seen) await SetQuestFlags(player, [MissionReceivedFlag], seen);
-        if (ClientHasQuestFlag(player, MissionProgressedFlag) != inRun) await SetQuestFlags(player, [MissionProgressedFlag], inRun);
-        if (ClientHasQuestFlag(player, MissionCompleteFlag) != complete) await SetQuestFlags(player, [MissionCompleteFlag], complete);
-        if (ClientHasQuestFlag(player, MissionFailedFlag) != failed) await SetQuestFlags(player, [MissionFailedFlag], failed);
+        if (ClientHasQuestFlag(player, MissionReceivedFlag) != seen) await SetEncounterFlag(player, MissionReceivedFlag, seen);
+        if (ClientHasQuestFlag(player, MissionProgressedFlag) != inRun) await SetEncounterFlag(player, MissionProgressedFlag, inRun);
+        if (ClientHasQuestFlag(player, MissionCompleteFlag) != complete) await SetEncounterFlag(player, MissionCompleteFlag, complete);
+        if (ClientHasQuestFlag(player, MissionFailedFlag) != failed) await SetEncounterFlag(player, MissionFailedFlag, failed);
     }
 
     // ---- the tick ------------------------------------------------------------------------------------------------
@@ -643,7 +643,7 @@ public sealed class IncursionEncounter
     {
         uint id = live.Effect;
         live.Effect = 0;
-        if (id != 0) await SendWorldRemoval(player, id, $"Alva's arrival effect 0x{id:x} ends");
+        if (id != 0) await EndRecord(player, id, $"Alva's arrival effect 0x{id:x} ends");
     }
 
     /// <summary>"View Temple" (NPCTalkCategory <c>ViewIncursionTemple</c>): the character's own temple plan opens in its panel
@@ -1238,10 +1238,12 @@ public sealed class IncursionEncounter
         await RemoveRoom(player, live, leftovers);
         await UpdateTemple(inside, temple);
         if (live.Effect != 0) await RemoveEffect(player, live);
-        await Component(player, live.Alva, InstanceEntities.StateMachineUpdate(live.Alva, IncursionWire.AlvaStateMachine, new StateMachineData([2, 1, 0], 0)), "Alva lookat 2");
-        await Component(player, live.Portal, InstanceEntities.TransitionableUpdate(live.Portal, IncursionWire.PortalTransitionable, 3), "IncursionPortal1 transitionable 3");
+        await EndRecord(player, live.Alva, "Alva lookat 2",
+            InstanceEntities.StateMachineUpdate(live.Alva, IncursionWire.AlvaStateMachine, new StateMachineData([2, 1, 0], 0)));
+        await EndRecord(player, live.Portal, "IncursionPortal1 transitionable 3",
+            InstanceEntities.TransitionableUpdate(live.Portal, IncursionWire.PortalTransitionable, 3));
         // A late join replays the transition without its opening animation, which leaves a clickable Time Portal.
-        await SendWorldRemoval(player, live.Portal, "spent incursion portal");
+        await EndRecord(player, live.Portal, "spent incursion portal");
         uint finishedAlva = live.Alva;
         if (!temple.IsOpen || run.Current != IncursionRun.Stage.Over) live.Alva = 0;
         live.Portal = live.Effect = 0;
@@ -1260,10 +1262,10 @@ public sealed class IncursionEncounter
                 }
                 client.Npcs.Remove(finishedAlva);
             }
-            if (closeAlva && !client.Closed && !client.LeavingArea)
-                await Send(client, InstanceNpcs.Talk(0), $"0x0084 close finished Alva 0x{finishedAlva:x} dialogue");
+            if (!Current(client) || closeAlva && !await Delivered(client,
+                Send(client, InstanceNpcs.Talk(0), $"0x0084 close finished Alva 0x{finishedAlva:x} dialogue"))) continue;
             if (spotSuccess && !ClientHasQuestFlag(client, FirstCompleteFlag))
-                await SetQuestFlags(client, [FirstCompleteFlag]);
+                await SetEncounterFlag(client, FirstCompleteFlag);
             await SyncPlayer(client, live);
         }
         lock (live.Inside) live.Inside.Clear();
@@ -1276,6 +1278,7 @@ public sealed class IncursionEncounter
         if (rewards.Length == 0 || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
         var instance = player.Instance;
         var party = Clients(player).ToArray();
+        if (!Current(player) && party.Length > 0) player = party[0];
         var rng = AreaRng(player);
         var placed = new List<(uint Id, WorldItemObject Ground)>(rewards.Length);
         foreach (var reward in rewards)
@@ -1293,15 +1296,9 @@ public sealed class IncursionEncounter
             {
                 var speaker = party[sender];
                 if (!Current(speaker) || !ReferenceEquals(speaker.Instance, instance)) { sender++; continue; }
-                try
-                {
-                    await SendGroundItem(speaker, id, ground, $"Incursion reward 0x{id:x} at ({ground.GridX}, {ground.GridY})", justDropped: true);
-                    break;
-                }
-                catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException)
-                {
-                    sender++;
-                }
+                if (await Delivered(speaker, SendGroundItem(speaker, id, ground,
+                    $"Incursion reward 0x{id:x} at ({ground.GridX}, {ground.GridY})", justDropped: true))) break;
+                sender++;
             }
         }
     }
@@ -1331,19 +1328,31 @@ public sealed class IncursionEncounter
     static bool CanStart(Player player) => OwnsMap(player) && player.PlayerLife > 0
         && (WorldOf(player).CharacterData.Get(TempleKey) is not { } saved || IncursionTemple.FromJson(saved) is { IsOpen: false });
 
+    // Isolate only the publication. A failed quest save must still propagate to the caller.
+    static async Task SetEncounterFlag(Player player, string flag, bool on = true)
+    {
+        await player.Character.QuestGate.WaitAsync();
+        try
+        {
+            if (CommitQuestFlags(player, [flag], on) is { } change)
+                await Delivered(player, PublishQuestFlags(player, change, on));
+        }
+        finally { player.Character.QuestGate.Release(); }
+    }
+
     internal static async Task SyncTempleFlags(Player player, bool standing)
     {
         bool ready = IncursionTemple.FromJson(WorldOf(player).CharacterData.Get(TempleKey)) is { IsOpen: true };
         bool owner = ready || (standing && OwnsMap(player));
-        if (ClientHasQuestFlag(player, OwnerFlag) != owner) await SetQuestFlags(player, [OwnerFlag], owner);
-        if (ClientHasQuestFlag(player, ReadyFlag) != ready) await SetQuestFlags(player, [ReadyFlag], ready);
+        if (ClientHasQuestFlag(player, OwnerFlag) != owner) await SetEncounterFlag(player, OwnerFlag, owner);
+        if (ClientHasQuestFlag(player, ReadyFlag) != ready) await SetEncounterFlag(player, ReadyFlag, ready);
     }
 
     static async Task ClearMissionFlags(Player player)
     {
         await SyncTempleFlags(player, false);
         foreach (string flag in SessionMissionFlags)
-            if (ClientHasQuestFlag(player, flag)) await SetQuestFlags(player, [flag], false);
+            if (ClientHasQuestFlag(player, flag)) await SetEncounterFlag(player, flag, false);
     }
 
     async Task Return(Player player, Live live, List<Player> inside)
@@ -1352,7 +1361,7 @@ public sealed class IncursionEncounter
         var back = (X: live.AlvaCell.X + IncursionTables.ExitOffset.X, Y: live.AlvaCell.Y + IncursionTables.ExitOffset.Y);
         var to = OnFloor(layout, back) ? back : OnFloor(layout, live.AlvaCell) ? live.AlvaCell : ((int X, int Y)?)null;
         if (to is { } cell && inside.Count > 0)
-            await Task.WhenAll(inside.Select(client => Place(client, cell, "incursion return")));
+            await Task.WhenAll(inside.Where(Current).Select(client => Delivered(client, Place(client, cell, "incursion return"))));
     }
 
     /// <summary>Removes the run's monsters that are still alive from the instance and its objects from the client; a monster
@@ -1361,9 +1370,9 @@ public sealed class IncursionEncounter
     {
         foreach (uint id in monsters)
         {
-            if (DetachRoomMonster(player, id)) await SendWorldRemoval(player, id);
+            if (DetachRoomMonster(player, id)) await EndRecord(player, id);
         }
-        foreach (uint id in live.RoomObjects) await SendWorldRemoval(player, id);
+        foreach (uint id in live.RoomObjects) await EndRecord(player, id);
         live.RoomObjects.Clear();
         live.Treasures.Clear();
         live.Doors.Clear();
@@ -1375,7 +1384,7 @@ public sealed class IncursionEncounter
             live.HeldStones.Clear();
         }
         foreach (uint id in stones)
-            if (player.Instance.Ground.Take(id) is not null) await SendWorldRemoval(player, id);
+            if (player.Instance.Ground.Take(id) is not null) await EndRecord(player, id);
     }
 
     internal static bool DetachRoomMonster(Player player, uint id)
@@ -1402,19 +1411,49 @@ public sealed class IncursionEncounter
         await Send(player, InstanceWaypoints.OpenUi(IncursionWire.TempleUiKind, 1), "0x007b open the temple panel");
     }
 
+    // A socket can fail between the plan commit and the return teleport. Only retire the
+    // broken stream. Never retry its cipher or let its error interrupt the other players' exit.
+    static async Task<bool> Delivered(Player client, Task presentation)
+    {
+        try { await presentation; return true; }
+        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException)
+        {
+            client.Connection.CloseReason ??= $"Incursion update failed: {e.Message}";
+            client.Closed = true;
+            client.Connection.Disconnect();
+            return false;
+        }
+    }
+
+    // The area runner may itself have disconnected during a private update. A late joiner
+    // still needs the spent portal, room objects and passage stones removed from replay.
+    static async Task EndRecord(Player player, uint id, string? log = null, byte[]? change = null)
+    {
+        if (id == 0) return;
+        while ((Current(player) ? player : Clients(player).FirstOrDefault()) is { } sender)
+        {
+            if (await Delivered(sender, change is null ? SendWorldRemoval(sender, id, log)
+                : SendWorldRecord(sender, id, change, log))) return;
+        }
+        player.Area.Objects.RecordDirect(id, change ?? InstanceProtocol.RemoveObject(id),
+            change is null ? AreaDelta.Kind.Remove : AreaDelta.Kind.World, player, log);
+    }
+
     static async Task UpdateTemple(IEnumerable<Player> players, IncursionTemple? temple)
     {
         if (temple is null) return;
         // Kind 0x18 opens the panel even with value 0 on 3.29.3d. A state update alone clears the active room.
         var state = IncursionWire.TempleState(temple);
-        foreach (var player in players) await Send(player, state, "0x0223 Incursion temple state after return");
+        foreach (var player in players)
+            if (Current(player)) await Delivered(player, Send(player, state, "0x0223 Incursion temple state after return"));
     }
 
     /// <summary>0x163 to each client in the run, only when the whole second changed.</summary>
     static async Task SendTimer(IEnumerable<Player> players, int? seconds)
     {
         if (seconds is not { } s) return;
-        foreach (var player in players) await Send(player, IncursionWire.Timer(s), $"0x0163 Incursion timer {s}s");
+        foreach (var player in players)
+            if (Current(player)) await Delivered(player, Send(player, IncursionWire.Timer(s), $"0x0163 Incursion timer {s}s"));
     }
 
     /// <summary>0x163 for the second that changed and 0x164 when a kill moved the bar: the room's kills over its monsters,
@@ -1428,7 +1467,8 @@ public sealed class IncursionEncounter
         var list = players();
         await SendTimer(list, seconds);
         if (fraction is not { } bar) return;
-        foreach (var player in list) await Send(player, IncursionWire.Progress(bar), $"0x0164 Incursion progress {run.Killed}/{run.Total}");
+        foreach (var player in list)
+            if (Current(player)) await Delivered(player, Send(player, IncursionWire.Progress(bar), $"0x0164 Incursion progress {run.Killed}/{run.Total}"));
     }
 
     static Task Component(Player player, uint id, byte[] bytes, string what) =>
