@@ -616,10 +616,20 @@ public sealed class GameDataStore : IDisposable
         lock (_gate)
         {
             if (!TableExists("drop_reward_pools")) return [];
-            using var command = Command("""
+            string sql = """
                 SELECT pool_id, entry_id, weight, min_level, min_stack, max_stack, enabled, source, notes, confidence, entry_kind
-                FROM drop_reward_pools ORDER BY pool_id, entry_id
-                """);
+                FROM drop_reward_pools
+                """;
+            // This separate table stores observed counts by display name, not
+            // item paths. Keep the category alongside each opaque name.
+            if (TableExists("heist_curio_rewards"))
+                sql += """
+
+                    UNION ALL
+                    SELECT 'heist_curios', name, seen, 1, 1, 1, 1, source, category, confidence, 'opaque'
+                    FROM heist_curio_rewards
+                    """;
+            using var command = Command(sql + " ORDER BY pool_id, entry_id");
             using var reader = command.ExecuteReader();
             var rows = new List<RewardPoolRow>();
             while (reader.Read())
