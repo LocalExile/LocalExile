@@ -16,6 +16,21 @@ public static partial class Game
     const double HoldEndGraceSeconds = .06;
     public const double WeaponSwapCooldownSeconds = 0.25;
 
+    // Predictive sends held Move updates from the old camera until it applies Frostblink (0x1ce).
+    // That landing cancels the walk locally. Only consume the next matching update in the landing
+    // frame, using socket time so a queued input cannot restart the old walk after the teleport.
+    sealed record BlinkWalk(int Epoch, int Action, long Landed, (int X, int Y) Aim);
+    static readonly RuleTable<Player, BlinkWalk> BlinkWalks = new();
+
+    static bool StaleBlinkMove(Player player, InstanceProtocol.UseSkillAtLocation use, long readAt)
+    {
+        if (!BlinkWalks.TryGetValue(player, out var blink)) return false;
+        BlinkWalks.Remove(player);
+        return readAt != 0 && blink.Epoch == player.ProjectileEpoch && blink.Action == player.ActionCount
+            && Stopwatch.GetElapsedTime(blink.Landed, readAt).TotalSeconds <= TickSeconds
+            && Math.Abs((long)use.X - blink.Aim.X) <= 1 && Math.Abs((long)use.Y - blink.Aim.Y) <= 1;
+    }
+
     sealed class WeaponSwapState
     {
         public double LastSwapAt = double.NegativeInfinity;
@@ -145,7 +160,8 @@ public static partial class Game
             : OperatingSystem.IsLinux() && ClockGetTime(3, out var time) == 0 ? time.Seconds * 1000 + time.Nanoseconds / 1_000_000
             : 0;
 
-    public static async Task OnClientMessages(IReadOnlyList<(ushort Id, byte[] Bytes)> messages, byte[] unknown, Player player, long readAt = 0)
+    public static async Task OnClientMessages(IReadOnlyList<(ushort Id, byte[] Bytes)> messages, byte[] unknown,
+        Player player, long readAt = 0, bool walkedUp = false)
     {
         foreach (var (id, bytes) in messages)
         {
@@ -259,6 +275,8 @@ public static partial class Game
                 // A gem skill cast at the ground (Fireball) stops the player where it stands; anything else (Move) walks there.
                 var skills = SkillsFor(player);
                 string? actionName = skills.ActionName(use.SkillId);
+                if (actionName == "Move" && !player.Connection.LockstepClient && StaleBlinkMove(player, use, readAt))
+                    continue;
                 if (InTown(player) && actionName != "Move") continue;
                 if (actionName != "Move")
                     await EndGracePeriod(player, action: true);
@@ -389,6 +407,12 @@ public static partial class Game
                 (int px, int py) = (0, 0);
                 CooldownUseTicket? cooldownUse = null;
                 int chargeBonus = cast && gem.Name is not null ? ShieldChargeBonusPct(player, use.SkillId, gem.Effect) : 0;
+                if (chargeBonus != 0 && !player.Connection.LockstepClient && (use.Flags & 1) == 0
+                    && ChargeApproach(player, use.SkillId, (use.X, use.Y), at) is { } approach)
+                {
+                    _ = StartGroundSpellWalkUp(player, (use.X, use.Y), use.SkillId, use.Slot, use.Flags, approach, at);
+                    continue;
+                }
                 // A lockstep client's forced stationary default attack swings where the player stands. Ordinary ground
                 // attack walk-ups run through StartLockstepGroundAttack before reaching this handler.
                 bool inPlace = cast || player.Connection.LockstepClient && use.SkillId == SkillCatalog.FirstSkillId;
@@ -555,7 +579,6 @@ public static partial class Game
                 if (castTask is { IsCompletedSuccessfully: true, Result: false }) continue;
                 Mark("cast");
                 bool acknowledged = false;
-                bool silentUse = cast && player.Connection.LockstepClient && TakeSilentLockstepUse(player, use.Slot);
                 bool predictedLeap = cast && PredictsLeapSlam(player, SkillsFor(player).EffectId(gem.Effect), use.Slot);
                 Func<Task> echo = async () =>
                 {
@@ -564,8 +587,8 @@ public static partial class Game
                         ? SkillAcknowledgementAllowed(player, gem.Effect, use.SkillId,
                             () => cooldownUse?.CommitNativeUse(player, use.SkillId) ?? PlayerActionCurrent(player, action))
                         : (cooldownUse?.CommitNativeUse(player, use.SkillId) ?? PlayerActionCurrent(player, action));
-                    // A walked-up spell's cast: the client's action has run since its walk-up's 0x1ab (StartLockstepGroundSpell).
-                    if (silentUse)
+                    // A walked-up spell's cast: the client's action has run since its walk-up's 0x1ab (StartGroundSpellWalkUp).
+                    if (walkedUp)
                     {
                         Interlocked.Exchange(ref startCharge, null)?.Invoke();
                         EchoStill();
