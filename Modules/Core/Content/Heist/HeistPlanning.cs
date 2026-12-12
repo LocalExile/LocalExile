@@ -389,12 +389,14 @@ public static class HeistPlanning
         if (mainPay is not null)
             await PlayerOf(player).Send(
                 InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
-                    items.NextRevision(PlayerInventories.MainInventory), mainPay.Removed, mainPay.Changed),
+                    items.NextRevision(PlayerInventories.MainInventory),
+                    [.. mainPay.Removed, .. mainPay.Changed.Select(c => c.Id)], mainPay.Changed),
                 "0x00bf pay Rogue's Markers from main inventory");
         if (lockerPay is not null)
             await PlayerOf(player).Send(
                 InstanceItems.InventoryChange(PlayerInventories.InventoryId(HeistTables.HeistLockerRow),
-                    items.NextRevision(HeistTables.HeistLockerRow), lockerPay.Removed, lockerPay.Changed),
+                    items.NextRevision(HeistTables.HeistLockerRow),
+                    [.. lockerPay.Removed, .. lockerPay.Changed.Select(c => c.Id)], lockerPay.Changed),
                 "0x00bf pay Rogue's Markers from Heist Locker");
     }
 }
