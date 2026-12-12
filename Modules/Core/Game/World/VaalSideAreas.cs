@@ -331,6 +331,10 @@ public static partial class VaalSideAreas
             allDrops.Add(new(frag, fragType));
         }
 
+        // Guaranteed rewards join the whole vessel before its duplication roll.
+        if (mods != null)
+            AddVesselRewards(allDrops, mods, catalog, RollsFor(player), drops, UniquesFor(player), level, rng);
+
         // 2. Corrupted rare equipment + area loot.
         double chestQty = Math.Max(1.0, scale.Quantity()) * Math.Max(0, league.Rules.ItemDropMultiplier);
         double chestRar = Math.Max(0, league.Rules.EquipmentRarityMultiplier);
