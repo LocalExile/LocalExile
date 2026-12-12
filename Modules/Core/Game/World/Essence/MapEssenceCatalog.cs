@@ -45,6 +45,9 @@ public static class MapEssenceCatalog
         .OfType<Essence>().SelectMany(e => e.MonsterMods).Distinct()
         .Where(PendingBehaviours.ContainsKey).Select(row => PendingBehaviours[row])];
 
+    /// <summary>Legacy item id retained for mods. The 3.29 encounter no longer rolls it.</summary>
+    public const string RemnantItem = "Metadata/Items/Currency/CurrencyCorruptMonolith";
+
     static IReadOnlyList<Essence> Load()
     {
         if (!ClientTables.Has("Essences") || !ClientTables.Has("EssenceType")) return [];
