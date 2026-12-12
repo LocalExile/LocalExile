@@ -119,11 +119,9 @@ public sealed class MonsterCurses(Action? changed = null)
 
     public int CountActive(double now)
     {
-        int count = 0;
-        foreach (var (key, curse) in All)
-            if (curse.Until > now || (parallelHexes?.GetValueOrDefault(key) is { } parallel && parallel.Until > now))
-                count++;
-        return count;
+        if (All.Count == 0) return 0;
+        if (All.Count == 1) return HasActive(now) ? 1 : 0;
+        return Applications.Where(c => c.Until > now).Select(c => c.Effect).Distinct().Count();
     }
 
     public bool PreventsCritical(double now)
