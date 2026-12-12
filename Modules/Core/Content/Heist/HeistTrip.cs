@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using GameServer.Core;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
@@ -106,6 +107,13 @@ static class HeistTrip
         return await OpenLaunch(player, area, seed, run);
     }
 
+    // HeistHubRules (Rulesets row 106): the client's MissionEntryPortal reports itself to it (heist_portal_created) and
+    // labels itself with the WorldAreas row the ruleset holds, else "Heist Location". 0x2c9 mode 1 (u16 WorldAreas hash)
+    // sets that row and relabels the portal (reader 0x14168fdc0, label 0x14168fc60).
+    static byte? hubRules;
+    static byte? HubRules => hubRules ??= ClientTables.TableOrEmpty("Rulesets")
+        .FirstOrDefault(r => r.Text("Id") == "HeistHubRules") is { Table: not null } row && row.Index <= byte.MaxValue ? (byte)row.Index : null;
+
     static async Task<bool> OpenLaunch(Player player, ushort area, uint seed, MapDevice.Run run)
     {
         await CloseLaunch(player);
@@ -120,6 +128,9 @@ static class HeistTrip
         float? z = placed is not null && !float.IsNaN(placed.Z) ? placed.Z : null;
         var open = states.Set("open", 1);
         await SetQuestFlags(player, [LaunchFlag]);
+        if (HubRules is byte rules)
+            await Send(player, InstanceRulesets.Data(rules, [1, (byte)area, (byte)(area >> 8)]),
+                $"0x02c9 HeistHubRules mission portal area {AreaTransitionCatalog.NameOf(area) ?? area.ToString()}");
         uint id = player.Instance.World.TakeObjectId();
         var obj = new QuestObject(x, y, info.Components, rotation, z) { StateMachine = open, InteractionFlags = 1 };
         if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, LaunchTypeHash, obj.Blob()),
@@ -164,6 +175,7 @@ static class HeistTrip
             && request.Area == request.Map!.Area.Hash16 && AreaTerrainPlugins.IdOf(HeistTables.HeistPluginId) is { } plugin
             ? [(plugin, plan.State())] : null);
         GameEvents.PortalBlocked.Add(id, player => Plan(MapRunOf(player)) is not null);
+        GameEvents.AreaRuleset.Add(id, player => HubRules is byte rules && HeistTables.IsRogueHarbour(player.Layout.Id) ? (rules, null) : null);
         GameEvents.PlayerLeaving.Add(id, (player, _) =>
         {
             if (Launches.TryGetValue(player, out var launch))
