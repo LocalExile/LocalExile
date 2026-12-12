@@ -38,6 +38,7 @@ bench.
 - **Known:** Standard catch-up was checked live with a carried Voidstone. Check the upper tier cut-off for unique
   maps against a low-tier retail completion.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
+- **Open:** Restore God's Chosen and The Hallowed Husk in the Shaper's Nexus once the Sceptre phase change works.
 - **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick odds, rewards for the
   content anomalies; Mansion (HeistMansion9) still needs a walkable layout. The Caravan Syndicate Hideout uses the
   combat-only anomaly path. Its convoy and reward rooms still need scripts.
