@@ -37,6 +37,8 @@ public sealed class GameModule : IModule, IDisposable
     internal static void RegisterRadiantFaithAndCosmeticEvents(string id)
     {
         GameEvents.PoolSources.Add(id, Rules.RadiantFaithPoolSources);
+        // The arena barriers a fight gave a player go when the player leaves (ArenaLab).
+        GameEvents.PlayerLeaving.Add(id, ArenaLab.Leaving);
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => { Rules.RadiantFaithTick(player, Rules.AreaTime(player)); return Task.CompletedTask; }));
         GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.RadiantFaithLeaving(player); return Task.CompletedTask; });
         GameEvents.GroundItemAllocating.Add(id, Rules.AllocateDrop);
