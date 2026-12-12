@@ -414,7 +414,8 @@ Wave size, shield increments and the timeout for blocked phantasms are estimates
 The Forge and Lightning rooms activate attacks at the Omnitect's turret and wall positions.
 Each lightning initiator starts five pairs of wall turrets. Tier III adds the perpendicular bank.
 The client scripts give the 1.5 second charge and 250 ms contact delay.
-Forge sweeps cast for six seconds and cool down in eight. The Hatchery activates nine spider
+Forge sweeps cast for six seconds and cool down in eight. The sweep can hit from 1.497 to
+4.503 seconds into the cast, the spray events in `VaalSaucerTurret9.ao`. The Hatchery activates nine spider
 spawners, adds two golems at tier II and switches to Augmented Hatchlings at tier III.
 Wall volley spacing, sweep coverage and the interpretation of the spawner interval are estimates.
 

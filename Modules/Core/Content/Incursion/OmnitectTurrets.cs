@@ -168,7 +168,10 @@ sealed class OmnitectTurrets
         }
     }
 
-    // GrantedEffects and GrantedEffectsPerLevel supply the sweep duration and cooldown.
+    // VaalSaucerTurret9.ao marks spray start/end inside the six-second cast (both directions).
+    // The charge and recovery still occupy the actor, but neither can hit.
+    const double SprayStart = 1.497, SprayEnd = 4.503;
+
     // [ESTIMATE] A 90-degree arc, 85 cells long and five to each side, checked every 250 ms.
     static async Task FireAt(Player player, SpawnedMonster boss, Gun gun, double now)
     {
@@ -211,14 +214,19 @@ sealed class OmnitectTurrets
             gun.Duration = duration;
             gun.Began = now;
             gun.Next = now + Math.Max(duration, cooldown);
-            gun.Pulse = now + .25;
+            gun.Pulse = now + SprayStart;
+            return;
+        }
+        if (now >= gun.Began + SprayEnd)
+        {
+            gun.Pulse = gun.Began + gun.Duration;
             return;
         }
         var skill = gun.Attacks[(gun.Shot - 1) % gun.Attacks.Length];
-        double elapsed = now - gun.Began;
-        gun.Pulse = Math.Min(now + .25, gun.Began + gun.Duration);
+        double progress = (now - (gun.Began + SprayStart)) / (SprayEnd - SprayStart);
+        gun.Pulse = now + .25;
         double angle = Math.Atan2(gun.Aim.Y - from.Y, gun.Aim.X - from.X)
-            + (skill.Effect == 8738 ? 1 : -1) * (elapsed / gun.Duration - .5) * Math.PI / 2;
+            + (skill.Effect == 8738 ? 1 : -1) * (progress - .5) * Math.PI / 2;
         foreach (var member in player.Instance.PlayersExcept(player.Id).Prepend(player))
         {
             MonsterHitOutcome? outcome = null;
