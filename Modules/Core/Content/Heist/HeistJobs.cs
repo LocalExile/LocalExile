@@ -15,18 +15,40 @@ static class HeistJobs
         Stat.HeistJobAgilitySpeedPlusPct, Stat.HeistJobDeceptionSpeedPlusPct, Stat.HeistJobEngineeringSpeedPlusPct,
     ];
 
-    sealed class Order(Player leader, int wing, int job, int level, uint target, double duration, Func<Player, Task> complete)
+    // The rogue need not be damageable. Only a real hit while working can
+    // reset progress. The original order remains active so clearing the guards
+    // lets the same hire finish without a second request or charge.
+    internal sealed class Work(double duration, int avoid, Random random)
+    {
+        public double Starts { get; private set; } = double.PositiveInfinity;
+        public double Ends => Starts + duration;
+        public void Start(double now) => Starts = now;
+
+        public void Contact(double at)
+        {
+            if (at < Starts || at >= Ends || avoid > 0 && random.Next(100) < avoid) return;
+            Starts = at;
+        }
+    }
+
+    sealed class Order(Player leader, int wing, int job, int level, uint target, Work work, Func<Player, Task> complete)
     {
         public readonly Player Leader = leader;
         public readonly int Wing = wing, Job = job, Tier = level;
         public readonly uint Target = target;
-        public readonly double Duration = duration;
+        public readonly Work Progress = work;
         public readonly Func<Player, Task> Complete = complete;
-        public double Starts = double.PositiveInfinity;
-        public double Ends => Starts + Duration;
-        public bool Working;
+        public double BusyUntil;
+        public IDisposable? Watch;
     }
     static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<uint, Order>> Orders = new();
+
+    public static void Clear()
+    {
+        foreach (var (_, orders) in Orders)
+            foreach (var order in orders.Values) order.Watch?.Dispose();
+        Orders.Clear();
+    }
 
     internal static double Seconds(int job, int timeMs, bool lockdown, Func<uint, int> get)
     {
@@ -60,7 +82,8 @@ static class HeistJobs
         int bonus = HeistCrew.Bonus(p, plan, Stat.HeistJobLevelPlus, hired)
             + HeistCrew.Bonus(p, plan, HeistProgress.JobLevelStatFor((byte)job), hired);
         tier = Math.Clamp(tier + Math.Clamp(bonus, 0, 2), 1, 6);
-        var order = new Order(p, plan.WingIndex, job, tier, target, seconds, complete);
+        int avoid = HeistCrew.Bonus(p, plan, Stat.HeistInterruptionResistancePct, hired);
+        var order = new Order(p, plan.WingIndex, job, tier, target, new Work(seconds, avoid, AreaRng(p)), complete);
         if (!orders.TryAdd(id, order)) return;
         bool sent = false;
         try
@@ -75,8 +98,8 @@ static class HeistJobs
                 ally.Aggro = false;
                 var to = ally.Walk.Order(at.X, at.Y, now);
                 bool jump = ally.Walk.ArrivesAt > now + 2 || Math.Abs(to.X - x) > 20 || Math.Abs(to.Y - y) > 20;
-                order.Starts = jump ? now : Math.Max(now, ally.Walk.ArrivesAt);
-                ally.BusyUntil = order.Ends;
+                order.Progress.Start(jump ? now : Math.Max(now, ally.Walk.ArrivesAt));
+                ally.BusyUntil = order.BusyUntil = order.Progress.Ends;
                 if (!jump) return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, p.MonsterOrderFlags);
                 ally.Walk.Teleport(at.X, at.Y, now);
                 return InstanceProtocol.Teleport(id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ);
@@ -93,20 +116,24 @@ static class HeistJobs
         double now = AreaTime(runner);
         foreach (var (id, order) in orders)
         {
-            if (now < order.Starts) continue;
+            if (now < order.Progress.Starts) continue;
             var p = order.Leader;
             bool live = p.Instance == runner.Instance && !p.Closed && !p.LeavingArea && p.PlayerLife != 0
                 && HeistTrip.WingAt(p)?.WingIndex == order.Wing && p.Area.Objects.Has(order.Target);
             if (!runner.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead)
             {
-                orders.TryRemove(id, out _);
+                if (orders.TryRemove(id, out _)) order.Watch?.Dispose();
                 continue;
             }
-            if (live && now < order.Ends)
+            // Use the same limit that recalls a rogue to a distant player.
+            if (live && Dist(p.Walk.Position(now), ally.Walk.Position(now)) > 120) live = false;
+            if (live && now < order.Progress.Ends)
             {
-                if (!order.Working)
+                if (ally.BusyUntil == order.BusyUntil && order.BusyUntil != order.Progress.Ends)
+                    ally.BusyUntil = order.BusyUntil = order.Progress.Ends;
+                if (order.Watch is null)
                 {
-                    order.Working = true;
+                    order.Watch = ObserveAllyHits(p, id, ally, order.Progress.Contact);
                     await JobState(runner, id, ally, order.Job, order.Tier);
                     string? skill = ClientTables.Table("HeistJobs")[order.Job].Text("Name");
                     await PlayerOf(p).Tell($"{ally.Variety?.Name} is performing {skill}.");
@@ -114,12 +141,13 @@ static class HeistJobs
                 continue;
             }
             if (!orders.TryRemove(id, out _)) continue;
-            if (ally.BusyUntil == order.Ends)
+            order.Watch?.Dispose();
+            if (ally.BusyUntil == order.BusyUntil)
             {
                 ally.Aggro = true;
                 ally.BusyUntil = 0;
             }
-            if (order.Working) await JobState(runner, id, ally, -1, -1);
+            if (order.Watch != null) await JobState(runner, id, ally, -1, -1);
             if (live) await order.Complete(p);
         }
     }

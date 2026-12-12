@@ -172,6 +172,7 @@ public sealed partial class HeistModule : IModule
         {
             _states.Clear();
             _missions.Clear();
+            HeistJobs.Clear();
         }));
 
         GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => npc.Id.StartsWith(NpcPrefix, StringComparison.Ordinal));
