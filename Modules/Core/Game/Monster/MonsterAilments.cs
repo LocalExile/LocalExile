@@ -1081,6 +1081,9 @@ public static partial class Game
                 if (owned && stormrider > 0 && chilledBeforeHit)
                     OnShockEnemyLocked(player, m, stormrider, chilledBeforeHit, random);
                 if (unshocked) player.RecentEvents.RecordAmount(ShockedUnshockedEnemy, now);
+                if (owned && m.Hostile && !m.Dead && m.Life > 0 && Player(Stat.ShocksReflectedToSelf) == 0
+                    && Effect(Stat.EnemiesShockedByYourHitsAreDebilitated) > 0)
+                    ApplyDebilitateLocked(player, targetId, m, now, effect.Until - now);
                 if (playerHit && m.Hostile && !m.Dead && m.Life > 0
                     && Player(Stat.CreateHeraldOfThunderStormOnShockingEnemy) != 0)
                     ReservationShockLocked(player, now, sourceEffect);
