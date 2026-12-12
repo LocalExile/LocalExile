@@ -1152,7 +1152,41 @@ public static partial class Game
 
     /// <summary>The immutable hit and damaging-ailment outputs chosen for one AreaSkillHit victim.</summary>
     public sealed record AreaSkillDamageProfile(DamagePacket Hit, MonsterIgnites.Settings Ignite,
-        MonsterIgnites.Settings Bleed, MonsterPoisons.Settings Poison);
+        MonsterIgnites.Settings Bleed, MonsterPoisons.Settings Poison)
+    {
+        internal SweepHandHits? HandHits { get; init; }
+    }
+
+    // Split the existing roll by component without rerolling either hand or counting ordinary cold twice.
+    internal readonly record struct SweepHandHits(DamagePacket Main, DamagePacket Off)
+    {
+        public DamagePacket TakenFromHand(bool main, DamagePacket rollRange, DamagePacket rolled, DamagePacket mitigated,
+            double fireBeforeHallow = 0, double hallowFire = 0)
+        {
+            var hits = this;
+            double HandFraction(DamageType type)
+            {
+                var hand = (main ? hits.Main : hits.Off)[type];
+                if (hand.IsZero) return 0;
+                var total = hits.Main[type].Add(hits.Off[type]);
+                var scaled = rollRange[type];
+                double position = scaled.Max > scaled.Min
+                    ? Math.Clamp((rolled[type].Min - scaled.Min) / (scaled.Max - scaled.Min), 0, 1) : 0;
+                double handDamage = hand.Min + (hand.Max - hand.Min) * position;
+                double totalDamage = total.Min + (total.Max - total.Min) * position;
+                return totalDamage > 0 ? Math.Clamp(handDamage / totalDamage, 0, 1) : 0;
+            }
+
+            return mitigated.Select((type, range) =>
+            {
+                double fraction = HandFraction(type);
+                if (type == DamageType.Fire && hallowFire > 0)
+                    fraction = (fireBeforeHallow * fraction + hallowFire * HandFraction(DamageType.Physical))
+                        / (fireBeforeHallow + hallowFire);
+                return range.Scale(fraction);
+            });
+        }
+    }
 
     static MonsterIgnites.Settings SupportedHandIgnite(Player player, ushort skillId, bool spell, string hand,
         IReadOnlyDictionary<uint, int> playerStats, SupportedHitInputs inputs, long additionalIncreased)

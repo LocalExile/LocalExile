@@ -149,6 +149,10 @@ public static partial class Game
         public SpiderDamageSource? SweepOffSpider { get; init; }
         public double MainHandMore { get; init; } = 1;
         public double DualWieldMore { get; init; } = 1;
+        public bool PrimaryChills { get; init; }
+        public bool SplitChill { get; init; }
+        public SweepHandHits? AlternateBurningHands { get; init; }
+        public SweepHandHits? AlternateBlindedBurningHands { get; init; }
         public int SweepMultiplier { get; init; }
         public AttackAccuracyProfile Accuracy { get; init; }
         public AttackAccuracyProfile OffHandAccuracy { get; init; }
