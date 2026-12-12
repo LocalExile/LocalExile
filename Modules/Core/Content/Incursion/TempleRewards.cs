@@ -32,6 +32,7 @@ static class TempleRewards
     public static void LoadGameData()
     {
         Rewards.Clear();
+        TempleLoot.Load();
         TempleRules = ClientTables.TableOrEmpty("Rulesets").FirstOrDefault(r => r.Text("Id") == "IncursionTempleRules")
             is { Table: not null, Index: >= 0 and <= 255 } rule ? (byte)rule.Index : null;
         var chests = ClientTables.TableOrEmpty("Chests");
@@ -268,8 +269,7 @@ static class TempleRewards
                 await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, 2), "Flashpowder Keg detonates");
                 if (cache.Kind == "Door") await SendWorldRecord(player, id, InstanceEntities.BlockageUpdate(id, false), null);
                 else
-                    foreach (var prize in DropsFor(player).Container(MapRunOf(player)!.Area.Level, 4, 0, AreaRng(player)))
-                        await Drop(player, prize.Item, (at.X, at.Y), cache.Chest.Type);
+                    await Release(player, cache);
                 return true;
             }
             if (cache.Kind == "Sacrifice")
@@ -284,8 +284,7 @@ static class TempleRewards
             }
             if (!state.Closed.TryRemove(use.TargetId, out _) || !instance.OpenChest(at.X, at.Y)) return true;
             await ChestAnimations.Open(player, use.TargetId);
-            if (Roll(player, cache) is { } drop)
-                await Drop(player, drop.Item, (at.X, at.Y), cache.Chest.Type);
+            await Release(player, cache);
         }
         finally { state.Gate.Release(); }
         return true;
@@ -298,54 +297,26 @@ static class TempleRewards
         ["Poison"] = "Apep's Slumber", ["Trap"] = "Architect's Hand", ["Healing"] = "Mask of the Spirit Drinker",
     };
 
-    // [ESTIMATE] One category roll per chest. Special affix, corruption and socket outcomes still need calibration.
-    static ItemDrops.Drop? Roll(Player player, Cache cache)
+    static async Task Release(Player player, Cache cache)
     {
-        var rng = AreaRng(player);
-        var drops = DropsFor(player);
+        var at = (cache.Marker.X, cache.Marker.Y);
+        string type = cache.Chest.Type;
         int level = MapRunOf(player)!.Area.Level;
-        string kind = cache.Kind;
-        ItemDrops.Drop? Base(string id) => ItemsFor(player).Find(id) is { Supported: true } type
-            ? new(ItemCatalog.Create(type), type) : null;
-        if (kind == "Bomb") return Base(Keg);
-        if (RoomUniques.TryGetValue(kind, out string? name))
+        if (cache.Kind == "Bomb")
         {
-            if (UniquesFor(player).Create(name, rng) is { } item && ItemsFor(player).ByHash(item.TypeHash) is { } unique)
-                return new(item with { ItemLevel = (byte)level, Identified = false }, unique);
-            return drops.UniqueDrop(level, rng);
+            if (ItemsFor(player).Find(Keg) is { Supported: true } keg) await Drop(player, ItemCatalog.Create(keg), at, type);
+            return;
         }
-        if (kind == "Chests")
+        if (RoomUniques.TryGetValue(cache.Kind, out string? name) || cache.Kind == "Storm")
         {
-            // The Storage Room family rolls other rooms' chests, fragments and essences from its own pool.
-            switch (Path.GetFileName(cache.Chest.Type))
-            {
-                case "IncursionChestAtziriFragments" or "IncursionChestAtziriFragments2":
-                    return Base($"Metadata/Items/MapFragments/VaalFragment1_{rng.Next(1, 5)}");
-                case "IncursionChestOfferingToTheGoddess":
-                    return Base("Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess");
-                case "IncursionChestEssences" or "IncursionChestEssences2":
-                    var essences = MapEssenceCatalog.Pool(level);
-                    if (essences.Count > 0) return Base(essences[rng.Next(essences.Count)].Item);
-                    return drops.CurrencyDrop(level, rng);
-                case "IncursionChestMapRoom": kind = "Maps"; break;
-                case "IncursionChestTrinketsRoom": kind = "Trinkets"; break;
-                case "IncursionChestGemsRoom": kind = "Gems"; break;
-                case "IncursionChestArmourRoom": kind = "Armour"; break;
-                case "IncursionChestWeaponRoom": kind = "Weapon"; break;
-                default: kind = "Currency"; break;
-            }
+            var rng = AreaRng(player);
+            var unique = name is null ? null : UniquesFor(player).Create(name, rng);
+            unique ??= DropsFor(player).UniqueDrop(level, rng)?.Item;
+            if (unique is not null) await Drop(player, unique with { ItemLevel = (byte)level, Identified = false }, at, type);
+            return;
         }
-        switch (kind)
-        {
-            case "Storm": return drops.UniqueDrop(level, rng);
-            case "Currency": return drops.CurrencyDrop(level, rng);
-            case "Maps": return drops.Map(level, MonsterRarity.Rare, Math.Clamp(level - 67, 0, 16), rng, chanceFactor: 1000);
-            case "Gems": return drops.GemDrop(level, rng);
-            case "Armour": return drops.RollRareArmour(level, MonsterRarity.Rare, rng);
-        }
-        var pool = ItemsFor(player).All.Where(t => t.DropLevel <= level && ItemDrops.Droppable(t)
-            && (kind == "Trinkets" ? t.Class is "Belt" or "Ring" or "Amulet" or "Jewel" : t.Tags.Contains("weapon"))).ToList();
-        return pool.Count == 0 ? null : drops.RollBase(ItemDrops.PickLevelWeighted(pool, level, rng), level, MonsterRarity.Rare, rng);
+        foreach (var prize in ItemDrops.Stacked(TempleLoot.Roll(player, type, cache.Kind, level, at)))
+            await Drop(player, prize.Item, at, type);
     }
 
     static readonly (uint Stat, string Suffix)[] Vials =

@@ -1156,7 +1156,7 @@ public sealed class IncursionEncounter
         await Component(player, target, InstanceEntities.ComponentUpdate(target, IncursionWire.TreasureInteraction, [0]), "cursed treasure interaction 0");
         await Component(player, target, InstanceEntities.ComponentUpdate(target, IncursionWire.TreasureMagicProperties, [0x08, 0x00, 0x00, 0x00]),
             "cursed treasure magic properties");
-        if (DropsFor(player).CurrencyDrop(live.Run.Level, AreaRng(player)) is { } drop)
+        foreach (var drop in ItemDrops.Stacked(TempleLoot.Roll(player, IncursionWire.TreasureType, "Cursed", live.Run.Level, treasure.Cell)))
             await TempleRewards.Drop(player, drop.Item, treasure.Cell, "Alva's cursed treasure");
     }
 

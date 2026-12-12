@@ -62,6 +62,21 @@ static class IncursionRares
                 Add(roll, run.Area.Level, family, rng);
     }
 
+    public static ItemDrops.Drop? Cache(ItemCatalog catalog, ItemRolls rolls, string kind, int level, Random rng)
+    {
+        var choices = Families.SelectMany(f => f.Choices).Where(c => kind switch
+        {
+            "Trinkets" => c.Class is "Ring" or "Amulet",
+            "Weapon" => c.Class is "Wand" or "Staff",
+            _ => c.Class is "Boots" or "Body Armour" or "Gloves" or "Helmet",
+        }).ToArray();
+        rng.Shuffle(choices);
+        foreach (var (itemClass, id) in choices)
+            if (Create(catalog, rolls, itemClass, id, level, rng) is { } rare && catalog.ByHash(rare.TypeHash) is { } type)
+                return new(rare, type);
+        return null;
+    }
+
     static void Add(DropRoll roll, int level, Family family, Random rng)
     {
         var (itemClass, id) = family.Choices[rng.Next(family.Choices.Length)];
