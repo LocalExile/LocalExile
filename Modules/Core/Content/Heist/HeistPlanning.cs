@@ -44,12 +44,14 @@ public static class HeistPlanning
                 return "Only Rogue Equipment can be equipped on a Heist ally.";
             byte rogueRow = (byte)(row - HeistTables.FirstNpcEquipmentRow);
             if (!HeistProgress.Available(player, rogueRow)) return "You have not met this rogue yet.";
-            if (HeistTables.EquipmentByBaseRow.TryGetValue(baseType.Row, out var req) && req.RequiredJob is int reqJob)
+            if (HeistTables.EquipmentByBaseRow.TryGetValue(baseType.Row, out var req) && req.RequiredLevel > 0)
             {
+                // ItemDisplayHeistAnyJob: a cloak or brooch still requires a qualifying job.
                 var progress = HeistProgress.Load(player);
-                int level = HeistProgress.EffectiveJobLevel(player, progress, rogueRow, (byte)reqJob);
-                if (level < req.RequiredLevel)
-                    return $"Requires job level {req.RequiredLevel} for this rogue.";
+                bool Qualified(byte job) => HeistProgress.EffectiveJobLevel(player, progress, rogueRow, job) >= req.RequiredLevel;
+                bool meetsLevel = req.RequiredJob is int job
+                    ? Qualified((byte)job) : HeistTables.Rogues[rogueRow].Jobs.Any(Qualified);
+                if (!meetsLevel) return $"Requires job level {req.RequiredLevel} for this rogue.";
             }
             return null;
         }
