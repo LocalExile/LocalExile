@@ -430,6 +430,9 @@ sealed class HeistWingEncounter(HeistMissionController missions)
         return value > 0 ? Math.Clamp(quantity, 1, ushort.MaxValue) : 0;
     }
 
+    /// <summary>The owner left this heist with its target (Leave paid it out): the run is over.</summary>
+    public static bool Escaped(InstanceState? instance) => instance is not null && instance.HasState(Completed);
+
     static bool Earned(Player p) => HeistTrip.IsOwner(p) && p.Instance.HasState(Taken)
         && !p.Instance.HasState(Lost) && !p.Instance.HasState(Completed);
 
