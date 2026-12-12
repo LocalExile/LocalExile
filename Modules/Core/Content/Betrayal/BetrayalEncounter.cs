@@ -89,11 +89,7 @@ public sealed partial class BetrayalEncounter
     readonly ConditionalWeakTable<InstanceState, List<Live>> lives = new();
 
     /// <summary>Drops the module's state (module unload); the instance's monsters stay as the area's own.</summary>
-    public void Clear()
-    {
-        lives.Clear();
-        offers.Clear();
-    }
+    public void Clear() => lives.Clear();
 
     Live[] AllOf(Player player)
     {
@@ -314,7 +310,7 @@ public sealed partial class BetrayalEncounter
     /// Jun, the carts, the member and its MakeChoice come with the area's objects and monsters.</summary>
     public async Task Entered(Player player)
     {
-        offers.Remove(player);
+        await CancelOffer(player);
         var all = AllOf(player);
         // SendPlayer runs before the first population. Register here on every entry,
         // immediately before that client's first data, including a guest arriving first.
@@ -869,12 +865,14 @@ public sealed partial class BetrayalEncounter
             state.TryRemove("Betrayal.interrogation.turn", out _);
     }
 
-    sealed record Pending(Live Live, BetrayalBoard.Offer Offer);
-    readonly ConditionalWeakTable<Player, Pending> offers = new();
+    // Confirmation can stay on screen across a module reload. Bind the displayed offer to the
+    // connection and its MakeChoice id, not the transient Live wrapper reconstructed on reload.
+    sealed record Pending(uint ChoiceId, BetrayalBoard.Offer Offer);
+    static string OfferKey(Player player) => "Betrayal.choice." + player.Id;
 
     internal Task CancelOffer(Player player)
     {
-        offers.Remove(player);
+        player.Instance?.ContentState.TryRemove(OfferKey(player), out _);
         return Task.CompletedTask;
     }
 
@@ -949,7 +947,7 @@ public sealed partial class BetrayalEncounter
             }
             if (offer == null || !await Investigation.Show(player, board) || !Current(player)
                 || player.PlayerLife == 0 || !PlayerActionCurrent(player, action)) return true;
-            offers.AddOrUpdate(player, new(live, offer));
+            player.Instance.ContentState[OfferKey(player)] = JsonSerializer.Serialize(new Pending(run.Choice, offer), Json);
             await Send(player, Investigation.ChoicePacket(offer), $"0x0248 Syndicate member {row} offers {offer.Action}");
         }
         finally
@@ -964,18 +962,20 @@ public sealed partial class BetrayalEncounter
 
     public async Task<bool> Reply(Player player, byte[] bytes)
     {
-        if (!offers.TryGetValue(player, out var pending) || Investigation.Reply(bytes, pending.Offer) is not { } choice) return true;
-        var live = pending.Live;
+        string key = OfferKey(player);
+        if (player.Instance?.ContentState is not { } state || !state.TryGetValue(key, out string? saved)
+            || JsonSerializer.Deserialize<Pending>(saved, Json) is not { ChoiceId: > 0 } pending
+            || Investigation.Reply(bytes, pending.Offer) is not { } choice
+            || AllOf(player).FirstOrDefault(l => l.Run.Choice == pending.ChoiceId) is not { } live) return true;
         await live.Gate.WaitAsync();
         try
         {
             var run = live.Run;
-            if (!offers.TryGetValue(player, out var current) || !ReferenceEquals(current, pending)
+            if (run.Choice != pending.ChoiceId || run.Plan.Member.Row != pending.Offer.Row
                 || !Current(player) || player.PlayerLife == 0 || InGracePeriod(player) || Owner(player) != player
-                || !AllOf(player).Contains(live) || run.Current != BetrayalRun.Stage.Defeated || run.Choice == 0
-                || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), run.ChoiceCell ?? run.Plan.MemberCell, ChoiceReach))
-                return true;
-            offers.Remove(player);
+                || !AllOf(player).Contains(live) || run.Current != BetrayalRun.Stage.Defeated
+                || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), run.ChoiceCell ?? run.Plan.MemberCell, ChoiceReach)
+                || !state.TryRemove(new KeyValuePair<string, string>(key, saved))) return true;
             var mods = MapModsOf(player);
             if (!BetrayalBoard.Change(player, board => run.Plan.Raid is { } raid
                 ? choice == Choice.ExecuteSafehouse && pending.Offer.Revision == board.Revision && board.Finish(raid)
