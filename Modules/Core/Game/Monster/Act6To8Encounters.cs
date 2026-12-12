@@ -179,6 +179,13 @@ internal static class Act6To8Driver
         foreach (var entry in boss.Kit)
             map.TryAdd(entry.Effect, entry.Attack.SkillId);
 
+        // A reload drops BoundSkillMaps but keeps the actor's appended skills in MonsterOrigins.
+        // Recover those bindings without changing how the original spawn's skills are handled.
+        foreach (var skill in skills)
+            if (skill.Id >= DefaultAttackSkillId && !boss.SkillIds.Any(s => s.Id == skill.Id)
+                && catalog.EffectsPerLevel((int)skill.EffectsPerLevelRow) is { } row && effectRows.Contains(row.Effect))
+                map.TryAdd(row.Effect, skill.Id);
+
         ushort nextId = skills.Count == 0 ? DefaultAttackSkillId : (ushort)(skills.Max(s => s.Id) + 1);
         if (nextId < 0x4000) nextId = 0x4000;
         bool added = false;
@@ -237,6 +244,9 @@ internal static class Act6To8Driver
         {
             double at = AreaTime(runner);
             var here = boss.Walk.Position(at);
+            // A snapped destination can be inside the client's three-cell minimum even when the target is far away.
+            if (requireArrival && (!LockstepTakesMove(here, dest) || runner.Layout.Walkable?.Invoke(dest.X, dest.Y) == false))
+                return null;
             var saved = requireArrival ? boss.Walk.Save() : null;
             boss.Walk.Order(dest.X, dest.Y, at);
             if (saved is not null && (!boss.Walk.ReachedGoal || boss.Walk.Destination == here))
@@ -244,15 +254,23 @@ internal static class Act6To8Driver
                 boss.Walk.Restore(saved);
                 return null;
             }
-            return InstanceProtocol.ActionStarted(id, here.X, here.Y, dest.X, dest.Y, MoveSkillId, runner.NextActionSequence(), 0x0408);
+            if (requireArrival)
+            {
+                boss.ClientChase = null;
+                boss.ClientActionWalkStop = null;
+            }
+            ushort sequence = requireArrival && runner.Connection.LockstepClient ? boss.NextSequence() : runner.NextActionSequence();
+            return InstanceProtocol.ActionStarted(id, here.X, here.Y, dest.X, dest.Y, MoveSkillId, sequence,
+                requireArrival ? runner.MonsterOrderFlags : (ushort)0x0408);
         }, log);
         if (requireArrival && !sent && boss.ActionGeneration == gen) boss.ActionGeneration = prior;
-        return sent;
+        return sent && boss.ActionGeneration == gen;
     }
 
     /// <summary>Starts a boss skill action, freezes walk in place, bumps <c>ActionGeneration</c> and <c>BusyUntil</c>.</summary>
     public static async Task<int?> CastAction(Player runner, uint id, SpawnedMonster boss, int effect,
-        (int X, int Y) target, double duration, double now, string? log = null, uint? targetObjectId = null)
+        (int X, int Y) target, double duration, double now, string? log = null, uint? targetObjectId = null,
+        bool useMonsterOrder = false)
     {
         var pos = boss.Walk.Position(now);
         boss.Walk.Order(pos.X, pos.Y, now);
@@ -264,9 +282,9 @@ internal static class Act6To8Driver
         bool sent = await SendMonsterAction(runner, id, boss, gen, () =>
         {
             var here = boss.Walk.Position(AreaTime(runner));
-            seq = runner.NextActionSequence();
-            return InstanceProtocol.ActionStarted(id, here.X, here.Y, target.X, target.Y, skillId, seq, 0x0408,
-                targetObjectId: targetObjectId);
+            seq = useMonsterOrder ? boss.NextSequence() : runner.NextActionSequence();
+            return InstanceProtocol.ActionStarted(id, here.X, here.Y, target.X, target.Y, skillId, seq,
+                useMonsterOrder ? runner.MonsterOrderFlags : (ushort)0x0408, targetObjectId: targetObjectId);
         }, log);
         if (sent && SkillsFor(runner).IsChannelled(effect))
             SendAfter(runner, Math.Max(0.35, duration), () =>

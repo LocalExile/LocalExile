@@ -94,8 +94,13 @@ internal sealed class Act6To8SideBossPolish : IEncounter
         if (magmaExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
         // The area instance outlives the player: drop the key too, or a re-entry keeps the old exposure alive.
         magmaExposures.Remove(player);
+        if (area == BathHouse && !HasLivingPlayer(player, except: player)) state?.CancelTitucius();
         return Task.CompletedTask;
     }
+
+    static bool HasLivingPlayer(Player runner, Player? except = null) =>
+        runner.Frames.Players().Any(p => p != except && p.Connection.PlayerSent && p.PlayerLife > 0
+            && ReferenceEquals(p.Instance, runner.Instance));
 
     public void Stop()
     {
@@ -159,7 +164,8 @@ internal sealed class Act6To8SideBossPolish : IEncounter
 
     sealed record PendingGiantDeath((int X, int Y) At, byte Level, bool AllDeadAtReport);
 
-    sealed record TituciusCharge(int Generation, (int X, int Y) Destination, int Tier);
+    sealed record TituciusCharge(SpawnedMonster Source, int Generation, (int X, int Y) Destination, int Tier,
+        double Arrival);
 
     sealed record MagmaPatch((int X, int Y) At, double Ends, double Radius);
 
@@ -184,22 +190,33 @@ internal sealed class Act6To8SideBossPolish : IEncounter
 
         uint tituciusId;
         TituciusCharge? tituciusCharge;
-        bool giantSpawned, cleaned, stopped;
+        bool giantSpawned, stopped;
         double nextSpecialAt, nextSecondaryAt;
         int chargeTier;
 
         public void StopAndClear()
         {
             stopped = true;
-            if (tituciusId != 0 && gameArea.Monsters.TryGetValue(tituciusId, out var t))
-            {
-                ClearTituciusShield(t);
-            }
+            if (area == BathHouse) CancelTitucius();
         }
 
         public async Task Step(Player runner, double now)
         {
             if (stopped || !Game.CurrentGameWork || runner.Paused) return;
+            if (area == BathHouse && (tituciusCharge is not null || hits.Count != 0))
+            {
+                // Hector owns the whole Bath House queue. Cancel the entire burst before any due hit can resolve,
+                // including a short freeze that would otherwise wear off before the first impact.
+                var source = tituciusCharge?.Source ?? hits[0].Source;
+                var generation = tituciusCharge?.Generation ?? hits[0].Generation;
+                if (!TituciusCurrent(source, generation, now) || runner.PlayerLife == 0 && !HasLivingPlayer(runner))
+                {
+                    ClearTituciusShield();
+                    hits.Clear();
+                    await ClearAllEffects(runner, effects);
+                    return;
+                }
+            }
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
             magma.RemoveAll(m => now >= m.Ends);
@@ -223,64 +240,87 @@ internal sealed class Act6To8SideBossPolish : IEncounter
 
         // ---- Hector Titucius (2_8_5) ----
 
+        bool TituciusCurrent(SpawnedMonster boss, int? generation, double now) =>
+            !stopped && Game.CurrentGameWork && Alive(boss) && boss.Hostile && !boss.Asleep && !boss.WorldHidden
+            && ReferenceEquals(gameArea.Monsters.GetValueOrDefault(tituciusId), boss)
+            && boss.ActionGeneration == generation && now >= boss.FlinchUntil && Game.MonsterActionFactor(boss, now) > 0;
+
+        public void CancelTitucius()
+        {
+            ClearTituciusShield();
+            hits.Clear();
+            // Stop and the last player's departure have no live sender. Retire shared creates from join replay too.
+            if (effects.Count == 0) return;
+            var ids = effects.Select(fx => fx.Id).ToArray();
+            effects.Clear();
+            void Remove(GameArea area)
+            {
+                foreach (uint id in ids) area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+            }
+            if (gameArea.Driven && !gameArea.Owned) gameArea.Defer(Remove);
+            else Remove(gameArea);
+        }
+
         async Task StepTitucius(Player runner, double now)
         {
-            var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == HectorTitucius);
-            if (entry.Value is not { } boss) return;
-            tituciusId = entry.Key;
-
-            if (!Alive(boss))
-            {
-                if (!cleaned)
-                {
-                    cleaned = true;
-                    ClearTituciusShield(boss);
-                    hits.Clear();
-                    await ClearAllEffects(runner, effects);
-                }
-                return;
-            }
-
-            var pos = boss.Walk.Position(now);
             if (tituciusCharge is { } charge)
             {
-                bool interrupted = boss.ActionGeneration != charge.Generation || boss.WorldHidden
-                    || boss.FlinchUntil > now || Game.MonsterActionFactor(boss, now) <= 0;
-                if (!interrupted && now < boss.Walk.ArrivesAt) return;
-                ClearTituciusShield(boss);
-                if (!interrupted && boss.Walk.ReachedGoal && Distance(pos, charge.Destination) <= 2)
-                    await FinishTituciusCharge(runner, boss, charge, pos, now);
+                var walk = charge.Source.Walk;
+                if (!walk.ReachedGoal || walk.Destination != charge.Destination || walk.MovementBlocked(now))
+                {
+                    ClearTituciusShield();
+                    return;
+                }
+                if (now < walk.ArrivesAt)
+                {
+                    if (walk.ArrivesAt != charge.Arrival)
+                        SetTituciusArrival(charge with { Arrival = walk.ArrivesAt }, now);
+                    return;
+                }
+                ClearTituciusShield();
+                var landing = walk.Position(now);
+                if (Distance(landing, charge.Destination) <= 2)
+                    await FinishTituciusCharge(runner, charge, landing, now);
                 return;
             }
 
+            var entry = gameArea.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == HectorTitucius);
+            if (entry.Value is not { } boss || !Alive(boss))
+            {
+                if (effects.Count != 0) await ClearAllEffects(runner, effects);
+                return;
+            }
+            tituciusId = entry.Key;
+            var pos = boss.Walk.Position(now);
             if (!CanAct(boss, now)) return;
             var target = NearestLivingTarget(runner, pos, now, maxRange: TituciusChargeReach, awakeId: tituciusId);
             if (target is null) return;
             if (nextSpecialAt == 0) { nextSpecialAt = now + 4.5; nextSecondaryAt = now + 8.0; }
 
+            // The area runner can be dead while a party member is fighting. SendMonsterAction needs a living player.
+            var sender = runner.PlayerLife == 0 ? target : runner;
             var aim = target.Walk.Position(now);
             double distance = Distance(pos, aim);
             bool charged = false;
             if (now >= nextSpecialAt && distance >= 18)
             {
                 nextSpecialAt = now + 1;
-                charged = await MoveToward(runner, tituciusId, boss, aim, now, stopRange: 7,
+                charged = await MoveToward(sender, tituciusId, boss, aim, now, stopRange: 7,
                     log: "[Titucius] Shield Charge run", requireArrival: true);
+                if (stopped || !Game.CurrentGameWork) return;
             }
             if (charged)
             {
-                double arrival = boss.Walk.ArrivesAt;
                 nextSpecialAt = now + 7.5;
-                boss.BusyUntil = arrival + 1.8;
-                tituciusCharge = new(boss.ActionGeneration, boss.Walk.Destination, chargeTier++ % 3 + 1);
-                Combat.SetEncounterProximityShield(runner.Area, boss, 16);
-                Combat.SetChargeProjectileBlock(boss, arrival);
-                runner.Area.Buffs.Set(tituciusId, new(FrontalShieldBuffRow, tituciusId, U68: Buff.Seconds(arrival - now)));
+                Combat.SetEncounterProximityShield(gameArea, boss, 16);
+                SetTituciusArrival(new(boss, boss.ActionGeneration, boss.Walk.Destination, chargeTier++ % 3 + 1,
+                    boss.Walk.ArrivesAt), now);
             }
             else if (now >= nextSecondaryAt && distance <= 28)
             {
                 await BindEffects(runner, tituciusId, boss, [TituciusComboEffect]);
-                if (await CastAction(runner, tituciusId, boss, TituciusComboEffect, aim, 3, now, "[Titucius] Combo windup") is not int gen)
+                if (await CastAction(sender, tituciusId, boss, TituciusComboEffect, aim, 3, now, "[Titucius] Combo windup",
+                    useMonsterOrder: true) is not int gen)
                     return;
                 nextSecondaryAt = now + 9.0;
                 await WarnTituciusHit(runner,
@@ -288,16 +328,26 @@ internal sealed class Act6To8SideBossPolish : IEncounter
             }
         }
 
-        void ClearTituciusShield(SpawnedMonster boss)
+        void SetTituciusArrival(TituciusCharge charge, double now)
         {
+            tituciusCharge = charge;
+            charge.Source.BusyUntil = Math.Max(charge.Source.BusyUntil, charge.Arrival + 1.8);
+            Combat.SetChargeProjectileBlock(charge.Source, charge.Arrival);
+            gameArea.Buffs.Set(tituciusId, new(FrontalShieldBuffRow, tituciusId, U68: Buff.Seconds(charge.Arrival - now)));
+        }
+
+        void ClearTituciusShield()
+        {
+            if (tituciusCharge is not { } charge) return;
             tituciusCharge = null;
-            Combat.SetEncounterProximityShield(gameArea, boss, 0);
-            Combat.SetChargeProjectileBlock(boss, 0);
+            Combat.SetEncounterProximityShield(gameArea, charge.Source, 0);
+            Combat.SetChargeProjectileBlock(charge.Source, 0);
             gameArea.Buffs.Clear(tituciusId, FrontalShieldBuffRow, tituciusId);
         }
 
-        async Task FinishTituciusCharge(Player runner, SpawnedMonster boss, TituciusCharge charge, (int X, int Y) landing, double now)
+        async Task FinishTituciusCharge(Player runner, TituciusCharge charge, (int X, int Y) landing, double now)
         {
+            var boss = charge.Source;
             boss.BusyUntil = Math.Max(boss.BusyUntil, now + 1.6);
             await WarnTituciusHit(runner, new(now + 0.5, tituciusId, boss, landing, 13,
                 PhysicalAttack(boss, 1.0 + charge.Tier * 0.15, 13), charge.Generation, TituciusImpactArt, 1.15f));
@@ -316,7 +366,13 @@ internal sealed class Act6To8SideBossPolish : IEncounter
 
         async Task WarnTituciusHit(Player runner, ScheduledHit hit)
         {
-            if (await SpawnTimedEffect(runner, effects, hit.Spot, TituciusWarningArt, hit.At, scale: (float)(hit.Radius / 14)) != 0)
+            var (x, y) = hit.Spot;
+            var layout = runner.Layout;
+            if (x < 0 || y < 0 || layout.GridW > 0 && x >= layout.GridW || layout.GridH > 0 && y >= layout.GridH
+                || layout.Walkable?.Invoke(x, y) == false) return;
+            bool Current() => TituciusCurrent(hit.Source, hit.Generation, Game.AreaTime(runner));
+            if (await SpawnTimedEffect(runner, effects, hit.Spot, TituciusWarningArt, hit.At,
+                scale: (float)(hit.Radius / 14), still: Current) != 0)
                 hits.Add(hit);
         }
 
