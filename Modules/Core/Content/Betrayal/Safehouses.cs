@@ -188,8 +188,10 @@ internal static partial class Safehouses
             && row.IntOrNull("BetrayalRanksKey") == member.Rank
             && row.TextOrNull(hardMode ? "Description2" : "Description")?.Contains("Trapped Chests", StringComparison.Ordinal) == true);
 
-    // The reward table specifies which caches are trapped. Use a single ambush of the division's own
-    // defenders, scaled to the rank of the cache. The pack size and positions are local calibration.
+    // BetrayalTraitorRewards identifies trapped caches, but does not give the relative weights
+    // of chest spells and guard waves. Use the ordinary chest daemons, or the division's guards.
+    static readonly string[] Traps = ["ChestIceNova", "ChestExplosion", "ChestFreeze", "ChestIgnite"];
+
     static async Task Ambush(Player player, BetrayalRun run, (int X, int Y) cell)
     {
         var (melee, ranged) = run.Plan.Member.Job switch
@@ -221,7 +223,11 @@ internal static partial class Safehouses
         run.Cache = 0;
         await ChestAnimations.Open(player, id);
         if (run.Plan.RewardCell is { } cell && Trapped(run.Plan.Member, LeagueFor(player).HardMode))
-            await Ambush(player, run, cell);
+        {
+            int roll = AreaRng(player).Next(Traps.Length + 1);
+            if (roll == Traps.Length || !MapStrongboxes.TriggerChestTrap(player, id, cell, Traps[roll]))
+                await Ambush(player, run, cell);
+        }
         await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank), fromChest: true);
     }
 }

@@ -89,6 +89,26 @@ public static partial class MapStrongboxes
         }
     }
 
+    // Reward chests can trigger a single trap without becoming a strongbox. Exclude skills
+    // that need a tracked strongbox's guard list or persistent zones.
+    public static bool TriggerChestTrap(Player player, uint id, (int X, int Y) at, string modId)
+    {
+        if (ItemsFor(player).Mods.ById(modId) is not { } mod
+            || GameServer.Core.ClientTables.TableOrEmpty("Mods").Row(mod.Row)?.TextOrNull("MonsterMetadata") is not { Length: > 0 } path
+            || Monsters.Find(path) is not { Supported: true } daemon) return false;
+        var effects = GameServer.Core.ClientTables.TableOrEmpty("GrantedEffects");
+        var skills = GameServer.Core.ClientTables.TableOrEmpty("MonsterVarieties").Row(daemon.Row)?.Ints("GrantedEffectsKeys") ?? [];
+        foreach (int row in skills)
+        {
+            if (effects.Row(row)?.TextOrNull("Id") is not string skill
+                || skill is not ("ChestIceNova" or "ChestExplode" or "ChestFreeze" or "ChestIgnite")) continue;
+            _ = Run(player, Areas.GetOrCreateValue(player.Instance), new Box(id, -1, at.X, at.Y, modId),
+                modId, path, skill, AreaRng(player).Next());
+            return true;
+        }
+        return false;
+    }
+
     static bool IsSpell(string skill) => skill is "ChestIceNova" or "ChestExplode" or "ChestFirestorm" or "ChestLightningStorm"
         or "ChestCausticCloud" or "ChestFreeze" or "ChestIgnite" or "StrongboxCorpseExplode" or "ChestReviveAllWithOnslaught"
         or "ChestSummonSandstormDaemon";
