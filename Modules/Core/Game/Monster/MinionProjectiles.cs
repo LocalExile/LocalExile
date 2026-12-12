@@ -24,10 +24,12 @@ public static partial class Game
         return released is not null;
     }
 
-    /// <summary>Einhar, an allied fighter no player owns: his shots need no beast or minion source. Only he: other unowned
-    /// allies (Blight tower minions) keep their old projectile rules.</summary>
+    /// <summary>Instance companions keep firing across host changes. Owned beasts and Blight tower
+    /// minions still need their own projectile source.</summary>
     static bool AllyNpc(Player player, uint id, SpawnedMonster m) =>
-        m.AlliedFighter && m.Variety?.Id == EinharMonsterType && !player.Minions.Owns(id, m);
+        m.AlliedFighter && m.Variety is { } type && !player.Minions.Owns(id, m)
+        && (type.Id == EinharMonsterType
+            || type.Chain.Contains("Metadata/Monsters/LeagueHeist/NPCAllies/NPCAlliesBase"));
 
     static bool MinionProjectileAttackCurrent(Player player, PlayerMinions.Attack attack)
     {
@@ -39,7 +41,7 @@ public static partial class Game
             || !player.Area.Monsters.TryGetValue(targetId, out var target) || !ReferenceEquals(target, targetMonster))
             return false;
         if (attack.TemporaryAllyUntil is not null) return TemporaryAllyAttackCurrent(attack, AreaTime(player));
-        // An NPC ally (Einhar) is nobody's minion: being there and fighting for the players is enough.
+        // An NPC ally is nobody's minion: being there and fighting for the players is enough.
         if (AllyNpc(player, id, m)) return m.FightsForPlayers;
         if (player.PlayerLife == 0 || !player.Minions.Fights(id) || !player.Minions.Owns(id, m)
             || player.Beasts.Active is not { } active || active.Id != id || !ReferenceEquals(active.Monster, m)
