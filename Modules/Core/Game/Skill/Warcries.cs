@@ -188,7 +188,7 @@ public static partial class Game
 
     static void RestoreEnduringCry(Player player, double now, (double Remaining, int Regeneration, double Elapsed) carry)
     {
-        if (carry.Remaining <= 0 || carry.Regeneration <= 0) return;
+        if (carry.Remaining <= 0) return;
         var gift = new WarcryGrant(player.Area, EnduringCryBuffRow, player.Id, now + carry.Remaining,
             [(Stat.LifeRegenerationRatePerMinutePct, carry.Regeneration)]) { ContinuousSince = now - carry.Elapsed };
         WarcryGrants.GetOrCreateValue(player).Add(gift);
