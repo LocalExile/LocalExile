@@ -44,6 +44,8 @@ public sealed class PortalsModule : IModule
     public void Load(IModuleContext module)
     {
         LoadData();
+        var stopping = module.Lifetime.Stopping;
+        RegisterDeviceOpener(stopping);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, TransientMapAreaFlags);
         GameEvents.ArrivalSpot.Add(module.Manifest.Id, (player, kind) =>
             kind == InstanceTransfer.TransitionTownPortal ? TownPortalSpot(player) : null);
@@ -64,6 +66,7 @@ public sealed class PortalsModule : IModule
         // The portals a player can take are their own view (each keeps its own portal state): theirs alone to see.
         GameEvents.PlayerEntered.Add(module.Manifest.Id, async player =>
         {
+            var previousView = Program.ViewOf.Value;
             Program.ViewOf.Value = player;
             try
             {
@@ -73,14 +76,14 @@ public sealed class PortalsModule : IModule
                 await SpawnTownPortals(player);
                 // A hideout's instance is gone six minutes after its last player leaves, and its device with it: a run whose
                 // portals stood there follows the character into the instance they enter now, so the portals come up below.
-                await PortalsRules.FollowDeviceToThisInstance(player);
+                await PortalsRules.FollowDeviceToThisInstance(player, stopping);
                 // Everyone in a hideout/campaign device instance sees the same run's portals; in Karui Shores, each player sees their own.
                 var open = player.Layout.Id == MapDevice.EndgameTownArea ? MapDevice.OpenOf(CharacterName(player))
                     : MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber);
                 if (open is { PortalsLeft: > 0 })
-                    await RestoreMapPortals(player, open);
+                    await RestoreMapPortals(player, open, stopping);
             }
-            finally { Program.ViewOf.Value = null; }
+            finally { Program.ViewOf.Value = previousView; }
         });
         GameEvents.ObjectUse.Add(module.Manifest.Id, async (player, use, requestedAt) =>
         {
