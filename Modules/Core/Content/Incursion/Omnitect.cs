@@ -10,7 +10,6 @@ static class Omnitect
     public const string Boss = "Metadata/Monsters/LeagueIncursion/VaalSaucerBoss";
     const string Phantasm = "Metadata/Monsters/SummonedPhantasm/SummonedPhantasmIncursionExplodeBoss";
     const string Marker = "Metadata/Monsters/LeagueIncursion/VaalSaucerMovementMarker";
-    const string Guard = "Metadata/Monsters/LightningGolem/LightningGolemStormcallerIncursionBoss";
     const string Architect = "Metadata/Monsters/VaalArchitect/TempleVaalArchitect";
     const string Atziri = "Metadata/Monsters/Atziri/AtziriIncursion";
 
@@ -49,12 +48,9 @@ static class Omnitect
     {
         if (!TempleRun.IsTemple(player) || player.Layout.Level is not { } level || MapRunOf(player) is not { } run) return;
         Fights.GetValue(player.Area, Find);
-        // IncursionRoomBossFightEvents 1 and 2 activate the boss_main.arm golems with a tier II/III minion room.
-        bool guards = level.RoomObjects.Any(m => m.SourceRoom?.Room.Path.EndsWith("/drawbackA_present_2.arm", StringComparison.OrdinalIgnoreCase) == true
-            || m.SourceRoom?.Room.Path.EndsWith("/drawbackA_present_3.arm", StringComparison.OrdinalIgnoreCase) == true);
         foreach (var spot in level.RoomObjects)
         {
-            if (spot.Type != Atziri && !(guards && spot.Type == Guard) && !IsArchitect(spot.Type)) continue;
+            if (spot.Type != Atziri && !IsArchitect(spot.Type)) continue;
             string key = $"Incursion.resident.{spot.X}.{spot.Y}";
             if (Monsters.Find(spot.Type) is not { Supported: true } variety || !player.Instance.ContentState.TryAdd(key, "1")) continue;
             if (player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values).Any(m => m.Variety?.Id == spot.Type
@@ -73,7 +69,18 @@ static class Omnitect
         if (!player.Area.Monsters.TryGetValue(fight.BossId, out var boss))
             return player.Area.DormantMonsters.ContainsKey(fight.BossId) ? Task.CompletedTask : fight.Turrets.Stop(player);
         var turrets = fight.Turrets.Tick(player, fight.BossId, boss);
-        if (!turrets.IsCompletedSuccessfully) return turrets;
+        if (!turrets.IsCompletedSuccessfully) return AfterTurrets(player, fight, boss, turrets);
+        return Phase(player, fight, boss);
+    }
+
+    static async Task AfterTurrets(Player player, Fight fight, SpawnedMonster boss, Task turrets)
+    {
+        await turrets;
+        if (IsMonsterRunner(player) && MonsterPresent(player, fight.BossId, boss)) await Phase(player, fight, boss);
+    }
+
+    static Task Phase(Player player, Fight fight, SpawnedMonster boss)
+    {
         if (fight.Finished || fight.Running || boss.LifePhases is not { } gate || gate.Completed != 0) return Task.CompletedTask;
         if (!gate.Active && !gate.Begin(boss.Life, boss.MaxLife)) return Task.CompletedTask;
         return Advance(player, fight, boss, gate);

@@ -1,6 +1,7 @@
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
+using GameServer.Data.Terrain.Generation;
 
 namespace GameServer.Modules.Incursion;
 
@@ -14,24 +15,28 @@ sealed class OmnitectTurrets
         public readonly uint Id = id;
         public readonly SpawnedMonster Actor = actor;
         public readonly MonsterAttack[] Attacks = attacks;
-        public double Next = first, Began, Pulse;
+        public double Next = first, Began, Pulse, Duration;
         public int Shot;
         public (int X, int Y) Aim;
     }
     readonly List<Gun> guns = [];
+    readonly Queue<(int X, int Y)> hatchery = [];
+    MonsterCatalog.Variety? hatchling;
+    double nextHatch;
     bool started, busy;
 
     public Task Tick(Player player, uint bossId, SpawnedMonster boss)
     {
         if (busy || (!started && !boss.Aggro && boss.Life == boss.MaxLife)
-            || (started && guns.Count == 0 && walls.Count == 0)) return Task.CompletedTask;
+            || (started && guns.Count == 0 && walls.Count == 0 && hatchery.Count == 0)) return Task.CompletedTask;
         return Update(player, bossId, boss);
     }
 
-    public Task Stop(Player player) => busy || guns.Count == 0 && walls.Count == 0 ? Task.CompletedTask : Clear(player);
+    public Task Stop(Player player) => busy || guns.Count == 0 && walls.Count == 0 && hatchery.Count == 0 ? Task.CompletedTask : Clear(player);
 
     async Task Clear(Player player)
     {
+        hatchery.Clear();
         await walls.Clear(player);
         var old = guns.ToArray();
         guns.Clear();
@@ -56,6 +61,15 @@ sealed class OmnitectTurrets
                 return;
             }
             double now = AreaTime(player);
+            if (hatchling is not null && now >= nextHatch && hatchery.TryDequeue(out var cell))
+            {
+                // [ESTIMATE] StartMonsterSpawnersOfType(..., 200, 1): one spawn per slot, 200 ms apart.
+                nextHatch = now + .2;
+                string key = HatchlingKey(cell);
+                if (player.Instance.SetState(key) && await SpawnMonster(player, hatchling, boss.Level, MonsterRarity.Normal, cell.X, cell.Y,
+                    alone: false, unrisen: false, owned: (_, m) => { m.SummonerId = bossId; m.NoRewards = true; m.Aggro = true; }) == 0)
+                    player.Instance.ClearState(key);
+            }
             await walls.Tick(player, bossId, boss, now);
             foreach (var gun in guns)
                 if (!gun.Actor.Dead && now >= gun.Pulse)
@@ -77,7 +91,8 @@ sealed class OmnitectTurrets
             }
             return 0;
         }
-        int fire = Tier('B'), lightning = Tier('C');
+        int minions = Tier('A'), fire = Tier('B'), lightning = Tier('C');
+        if (minions != 0) await StartMinions(player, boss, level, minions);
         if (lightning > 0) await walls.Start(player, boss, lightning);
         foreach (var spot in level.RoomObjects)
         {
@@ -118,16 +133,56 @@ sealed class OmnitectTurrets
             await SetMonsterStateAsync(player, id, actor, "fight", 1);
             guns.Add(new(id, actor, [.. attacks], AreaTime(player) + 1 + guns.Count * .75));
         }
-        Console.WriteLine($"[gateway] Omnitect turrets: fire tier {fire}, lightning tier {lightning}, {guns.Count} fire, {walls.Count} walls armed");
+        Console.WriteLine($"[gateway] Omnitect turrets: {hatchery.Count} hatchlings, fire tier {fire}, lightning tier {lightning}, {guns.Count} fire, {walls.Count} walls armed");
     }
 
-    // [ESTIMATE] Six-second alternating sweeps.
+    static string HatchlingKey((int X, int Y) cell) => $"Incursion.spider.{cell.X}.{cell.Y}";
+
+    async Task StartMinions(Player player, SpawnedMonster boss, ServerLevels.Level level, int tier)
+    {
+        // IncursionRoomBossFightEvents 0–2. The spawners are slots in boss_main.arm, not room objects.
+        string spider = tier == 3 ? "IncursionRobotSpiderBoss" : "IncursionSpiderBoss";
+        if (Monsters.Find("Metadata/Monsters/Spiders/" + spider) is { Supported: true } variety
+            && level.Records.SelectMany(r => r.Rooms).FirstOrDefault(r =>
+                r.Room.Path.EndsWith("/boss_main.arm", StringComparison.OrdinalIgnoreCase)) is { } room)
+        {
+            hatchling = variety;
+            foreach (var slot in room.Room.Slots)
+            {
+                if (slot?.Tag != "spider_spawner") continue;
+                var (x, y, _) = AreaObjects.Place(room, slot.Column * 23 + 11, slot.Row * 23 + 11, 0);
+                var at = player.Layout.Validated((x, y));
+                if (double.Hypot(x - at.X, y - at.Y) <= 20 && !player.Instance.HasState(HatchlingKey(at))) hatchery.Enqueue(at);
+            }
+        }
+        const string guard = "Metadata/Monsters/LightningGolem/LightningGolemStormcallerIncursionBoss";
+        if (tier < 2 || Monsters.Find(guard) is not { Supported: true } golem) return;
+        foreach (var spot in level.RoomObjects.Where(o => o.Type == guard))
+        {
+            string key = $"Incursion.resident.{spot.X}.{spot.Y}";
+            if (boss.Dead || !player.Instance.ContentState.TryAdd(key, "1")) continue;
+            uint id = await SpawnMonster(player, golem, boss.Level, MonsterRarity.Unique, spot.X, spot.Y,
+                alone: false, rotation: spot.Rotation, placement: MonsterPlacement.Established);
+            if (id == 0) player.Instance.ContentState.TryRemove(key, out _);
+        }
+    }
+
+    // GrantedEffects and GrantedEffectsPerLevel supply the sweep duration and cooldown.
+    // [ESTIMATE] A 90-degree arc, 85 cells long and five to each side, checked every 250 ms.
     static async Task FireAt(Player player, SpawnedMonster boss, Gun gun, double now)
     {
         var actor = gun.Actor;
         var from = actor.Walk.Position(now);
-        if (now >= gun.Next)
+        if (gun.Duration > 0 && now - gun.Began >= gun.Duration)
         {
+            gun.Duration = 0;
+            gun.Pulse = gun.Next;
+            await SendMonsterAction(player, gun.Id, actor, actor.ActionGeneration, () => InstanceProtocol.ActionEnded(gun.Id));
+            return;
+        }
+        if (gun.Duration == 0)
+        {
+            if (now < gun.Next) { gun.Pulse = gun.Next; return; }
             gun.Pulse = now + .25;
             var victim = player.Instance.PlayersExcept(player.Id).Prepend(player)
                 .Where(p => p.Instance == player.Instance && p.PlayerLife > 0 && !p.Closed && !p.LeavingArea && !InGracePeriod(p))
@@ -140,21 +195,29 @@ sealed class OmnitectTurrets
             var target = victim.Walk.Position(now);
             if (double.Hypot(target.X - from.X, target.Y - from.Y) > 150) return;
             gun.Aim = target;
-            var attack = gun.Attacks[gun.Shot++ % gun.Attacks.Length];
+            var attack = gun.Attacks[gun.Shot % gun.Attacks.Length];
+            if (attack.Effect is not int effect) return;
+            var catalog = SkillsFor(player);
+            int rank = catalog.MaxLevelAt(effect, boss.Level);
+            double duration = catalog.CastTimeMs(effect) / 1000d;
+            double cooldown = catalog.CooldownMs(effect, rank) / 1000d;
+            if (duration <= 0) return;
+            if (catalog.CooldownPausesWhileActive(effect)) cooldown += duration;
             if (!await SendMonsterAction(player, gun.Id, actor, ++actor.ActionGeneration,
-                () => [.. InstanceProtocol.ActionStarted(gun.Id, from.X, from.Y, target.X, target.Y,
-                    attack.SkillId, player.NextActionSequence(), 0x0408), .. InstanceProtocol.ActionEnded(gun.Id)], null)) return;
+                () => InstanceProtocol.ActionStarted(gun.Id, from.X, from.Y, target.X, target.Y,
+                    attack.SkillId, player.NextActionSequence(), 0x0408))) return;
+            gun.Shot++;
+            gun.Duration = duration;
             gun.Began = now;
-            gun.Next = now + 9;
+            gun.Next = now + Math.Max(duration, cooldown);
             gun.Pulse = now + .25;
             return;
         }
-        if (gun.Began == 0) { gun.Pulse = gun.Next; return; }
         var skill = gun.Attacks[(gun.Shot - 1) % gun.Attacks.Length];
         double elapsed = now - gun.Began;
-        gun.Pulse = elapsed < 6 ? now + .25 : gun.Next;
+        gun.Pulse = Math.Min(now + .25, gun.Began + gun.Duration);
         double angle = Math.Atan2(gun.Aim.Y - from.Y, gun.Aim.X - from.X)
-            + (skill.Effect == 8738 ? 1 : -1) * (elapsed / 6 - .5) * Math.PI / 2;
+            + (skill.Effect == 8738 ? 1 : -1) * (elapsed / gun.Duration - .5) * Math.PI / 2;
         foreach (var member in player.Instance.PlayersExcept(player.Id).Prepend(player))
         {
             MonsterHitOutcome? outcome = null;
