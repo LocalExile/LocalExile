@@ -128,6 +128,7 @@ public static class HeistPlanning
         }
         if (replaced is null || updatedProgress is null) return true;
 
+        await HeistProgress.SendState(player, updatedProgress, "after blueprint reveal");
         await SendMarkerPayments(player, items, mainPay, lockerPay);
         await PlayerOf(player).Send(
             InstanceItems.InventoryChange(PlayerInventories.InventoryId(HeistTables.BlueprintMissionRow),
@@ -136,7 +137,6 @@ public static class HeistPlanning
         await PlayerOf(player).Send(
             InstanceHeist.RevealResult(req.WingIndex, req.RoomTarget, req.RevealerRow),
             $"0x023b reveal blueprint ack (wing {req.WingIndex}, target 0x{req.RoomTarget:x2}, revealer {req.RevealerRow})");
-        await HeistProgress.SendState(player, updatedProgress, "after blueprint reveal");
         module.Log($"{PlayerOf(player).Character}: revealed blueprint wing {req.WingIndex} target 0x{req.RoomTarget:x2} for {markerCost} Markers");
         return true;
     }
