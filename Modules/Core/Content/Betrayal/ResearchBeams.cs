@@ -67,6 +67,44 @@ public sealed partial class BetrayalEncounter
         }
     }
 
+    // 6open_03, 6open_bend_03 and 8open_01 each have two Conduits. Give each
+    // reflector to the nearer one in its own room before chaining the targets.
+    static async Task<Reflectors?> PlaceReflectors(Player player, List<(uint Id, PlacedTileObject Point)> conduits,
+        IReadOnlyList<PlacedTileObject> objects)
+    {
+        var paths = new List<Reflection>();
+        uint Nearest(PlacedTileObject target)
+        {
+            uint id = 0;
+            double best = double.PositiveInfinity;
+            foreach (var (agent, point) in conduits)
+            {
+                if (!ReferenceEquals(point.SourceRoom, target.SourceRoom)) continue;
+                double distance = Distance((target.X, target.Y), (point.X, point.Y));
+                if (distance < best) (best, id) = (distance, agent);
+            }
+            return id;
+        }
+        var groups = objects.Where(o => o.Type == BeamTarget).ToLookup(Nearest);
+        foreach (var (agent, point) in conduits)
+        {
+            var remaining = groups[agent].ToList();
+            var path = new List<Pylon>();
+            var at = (point.X, point.Y);
+            while (remaining.MinBy(p => Distance(at, (p.X, p.Y))) is { } target)
+            {
+                remaining.Remove(target);
+                uint anchor = player.Instance.World.TakeObjectId();
+                if (!await SendWorldCreate(player, anchor, () => BetrayalWire.Create(anchor, BeamTarget, PylonBody(target)),
+                    "0x02bb Research reflector", wake: true, awaitBirth: false)) continue;
+                path.Add(new(anchor, target.X, target.Y));
+                at = (target.X, target.Y);
+            }
+            if (path.Count != 0) paths.Add(new(agent, [.. path]));
+        }
+        return paths.Count > 0 ? new([.. paths]) : null;
+    }
+
     static async Task<bool> AdvanceBeams(Player player, Live live, double now, bool fighting)
     {
         if (live.Beams is not { } field || fighting && now < field.CheckAt) return false;
@@ -90,8 +128,9 @@ public sealed partial class BetrayalEncounter
             bool alive = fighting && body is { Dead: false, Life: > 0, Hostile: true };
             if (path.Contact is not double at)
             {
-                if (!alive || now < path.Ready || now < body!.BusyUntil || body.ClientSwingAt != null) continue;
-                double speed = body.Ailments.ActionFactor(now);
+                if (!alive || now < path.Ready || now < body!.BusyUntil || now < body.FlinchUntil
+                    || body.ClientSwingAt != null || body.ScriptHeld) continue;
+                double speed = MonsterActionFactor(body, now);
                 if (speed <= 0) continue;
                 var origin = body.Walk.Position(now);
                 bool Near(Player p)
@@ -107,16 +146,17 @@ public sealed partial class BetrayalEncounter
                 path.Origin = origin;
                 path.Contact = now + duration * contact;
                 path.Ready = now + catalog.CooldownMs(ReflectionSkill, level) / 1000d;
-                path.Action = ++body.ActionGeneration;
+                path.Action = unchecked(++body.ActionGeneration - body.RecipientDeathInvalidations);
                 body.Walk.StopAt(now);
-                body.SwingGeneration = path.Action;
+                body.SwingGeneration = body.ActionGeneration;
                 body.BusyUntil = now + duration;
                 await SendWorldRecord(player, path.Scientist, InstanceProtocol.ActorAnimation(path.Scientist,
                     (float)duration, (byte)SkillCatalog.EffectAnimationRow(ReflectionSkill)!), "0x01d1 Research reflection");
                 changed = true;
                 continue;
             }
-            if (!alive || now >= at + field.Duration || path.Targets[0].Beam == 0 && path.Action != body!.ActionGeneration)
+            if (!alive || now >= at + field.Duration || path.Targets[0].Beam == 0
+                && path.Action != unchecked(body!.ActionGeneration - body.RecipientDeathInvalidations))
             {
                 foreach (var target in path.Targets)
                 {

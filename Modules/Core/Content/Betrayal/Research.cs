@@ -1,4 +1,5 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Terrain.Generation;
 using static GameServer.Modules.Betrayal.BetrayalTables;
 
 namespace GameServer.Modules.Betrayal;
@@ -17,8 +18,7 @@ public sealed partial class BetrayalEncounter
         if (player.Layout.Level is not { } level) return;
         var rng = AreaRng(player);
         var targets = new List<BetrayalRun.Evidence>();
-        var pylons = level.RoomObjects.Where(o => o.Type == BeamTarget).ToList();
-        var beams = new List<Reflection>();
+        var conduits = new List<(uint Id, PlacedTileObject Point)>();
         var positions = level.RoomObjects.Where(o => o.Type is Scientist + "1" or Scientist + "2").ToList();
         foreach (var marker in level.RoomObjects.Where(o => o.Type is EvidenceMarker or EvidenceMarker + "High"))
         {
@@ -43,25 +43,12 @@ public sealed partial class BetrayalEncounter
             uint agent = await SpawnMonster(player, scientist, run.Level, MonsterRarity.Normal, point.X, point.Y,
                 rotation: point.Rotation, placement: MonsterPlacement.Established);
             targets.Add(new(id, agent));
-            if (agent == 0 || scientist.GrantedEffects?.Contains(ReflectionSkill) != true) continue;
-            var path = new List<Pylon>();
-            var at = (point.X, point.Y);
-            while (pylons.Where(p => ReferenceEquals(point.SourceRoom, p.SourceRoom))
-                .MinBy(p => Distance(at, (p.X, p.Y))) is { } target)
-            {
-                pylons.Remove(target);
-                uint anchor = player.Instance.World.TakeObjectId();
-                if (!await SendWorldCreate(player, anchor, () => BetrayalWire.Create(anchor, BeamTarget, PylonBody(target)),
-                    "0x02bb Research reflector", wake: true, awaitBirth: false)) continue;
-                path.Add(new(anchor, target.X, target.Y));
-                at = (target.X, target.Y);
-            }
-            if (path.Count != 0) beams.Add(new(agent, [.. path]));
+            if (agent != 0 && scientist.GrantedEffects?.Contains(ReflectionSkill) == true) conduits.Add((agent, point));
         }
         if (targets.Count == 0) return;
-        if (beams.Count != 0) live.Beams = new([.. beams]);
+        if (conduits.Count > 0) live.Beams = await PlaceReflectors(player, conduits, level.RoomObjects);
         run.Research = new(AreaTime(player), [.. targets], 0);
-        Console.WriteLine($"[betrayal] Research: {targets.Count} evidence caches, {beams.Count} reflection paths");
+        Console.WriteLine($"[betrayal] Research: {targets.Count} evidence caches, {live.Beams?.Paths.Length ?? 0} reflection paths");
     }
 
     // BetrayalEvidence.ot has four damaged effects before destruction. Each scientist
