@@ -3729,13 +3729,15 @@ public static partial class Game
         if (suppressed && hitRolls.EnemyDamageExtraRolls >= 0)
             hitRolls = hitRolls with { EnemyDamageExtraRolls = hitRolls.EnemyDamageExtraRolls - 1 };
         int conditionalLightningRolls = StatOf(Stat.EnemiesExtraDamageRollsWithLightningDamageWhileYouAreShocked);
-        bool lightningLuckChanged = conditionalLightningRolls != 0
-            && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0;
+        long lightningRolls = StatOf(Stat.EnemiesExtraDamageRollsWithLightningDamage);
+        if (conditionalLightningRolls != 0
+            && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0)
+            lightningRolls += conditionalLightningRolls;
         bool unlucky = BoneFeederHitUnlucky(m, now);
-        var rolled = !lightningLuckChanged && !unlucky
+        var rolled = lightningRolls == 0 && !unlucky
             ? hitRolls.RollIncomingHit(hitDamage, player.IncomingHitRandom)
             : RollModifiedMonsterHit(hitDamage, player.IncomingHitRandom, hitRolls,
-                lightningLuckChanged ? conditionalLightningRolls : 0, unlucky);
+                ActorScale.Saturate(lightningRolls), unlucky);
         int baseCritPermyriad = MonsterAttackCriticalBase(player, m, a);
         long enemyCritAgainstSelf = (long)StatOf(Stat.BaseEnemyCriticalStrikeChancePlusPctAgainstSelf)
             + 20L * StatOf(Stat.EnemyCriticalStrikeChancePlusPctAgainstSelf20TimesValue);
@@ -3744,7 +3746,8 @@ public static partial class Game
             // Stun Mastery: "Hits against you Cannot be Critical Strikes if you've been Stunned Recently" folds
             // onto this stat. Only hits on the player: minions, totems and effigies use MonsterAttackCannotCrit too.
             || StatOf(Stat.NeverTakeCriticalStrike) != 0
-            || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0);
+            || StatOf(Stat.CannotBeCritIfYouHaveBeenStunnedRecently) != 0 && player.RecentEvents.Happened(StatConditions.BeenStunned, now)
+            || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.HasPoisonFrom(player, now));
         int additionalCritical = ActorScale.Saturate((long)PlayerBrittleCriticalChance(player, now)
             + (a.Secondary ? 0 : StatOf(Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf)));
         int increasedCritical = ActorScale.Saturate(enemyCritAgainstSelf + a.ProjectileFormCriticalIncreasePct
@@ -3998,6 +4001,11 @@ public static partial class Game
                 QueueMonsterFlaskChargeLossLocked(player, m);
             }
         }
+        if (spellHit && StatOf(Stat.SpellHitsAgainstYouInflictPoisonPct) is int spellPoison and not 0)
+            stats = new Dictionary<uint, int>(stats)
+            {
+                [Stat.ChanceToBePoisonedPct] = ActorScale.Saturate((long)StatOf(Stat.ChanceToBePoisonedPct) + spellPoison),
+            };
         TrimLeechLocked(player);
         var incomingAilments = MergeMonsterModAilments(a.Ailments, m);
         bool preventDamagingAilments = !blocked && BlindedEnemyModifier(player, m, now,
@@ -4082,7 +4090,7 @@ public static partial class Game
             }
         }
         // Retail PoE melee thorns (*_damage_to_return_to_melee_attacker): reflected flat damage to melee attackers on hit,
-        // including blocked hits; mitigated by monster PDR/resistances; cannot crit/leech/inflict ailments/re-reflect.
+        // including blocked hits; mitigated by monster PDR/resistances; cannot crit, inflict ailments or re-reflect.
         if (attackHit && !a.Ranged && !projectile)
         {
             ApplyMeleeThornsToMonsterLocked(player, id, m, stats, now);
