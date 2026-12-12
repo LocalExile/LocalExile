@@ -354,6 +354,10 @@ The four Incursion inputs force eligible Alva missions, add the table's 12-16 ma
 roll the Champions minimum rarity once per incursion. Timelines copies the final incursion's architect outcome once
 per map.
 Timelines randomizes the copy's tiers independently of the plan.
+Treasure Hunt enables cursed treasures. Each costs eight seconds to open.
+The additional rare rewards for killing architects guarantee one Temple modifier per item.
+The Omnitect rolls the four room bonuses for those rares independently.
+Base types and weights for these modifiers are estimates.
 
 After 12 incursions Alva offers Enter Temple and Take Temple Chronicle.
 The first option opens six portals at a free map device in the player's hideout or the Karui Shores.
@@ -379,7 +383,17 @@ At half life the Omnitect stops attacking while Energised Phantasms approach.
 Killing a phantasm prevents its share of the shield refill.
 The eight starting positions come from the boss room's movement markers.
 Wave size, shield increments and the timeout for blocked phantasms are estimates.
-The sacrifice altar, explosives and scripted turret attacks remain unfinished.
+The Forge and Lightning rooms activate attacks at the Omnitect's turret and wall positions.
+The lightning room uses its turret monster at the wall initiators. Attack timing and coverage are estimates.
+
+The Altar of Sacrifice takes one unique equipment item. Tier II and III keep its item class.
+At tier III a matching vial upgrades the unique instead. The eleven pairs come from
+`IncursionUniqueUpgradeComponents`. The equipment and vial share inventory row 32.
+Unused inputs return to the backpack on leaving when space permits.
+
+Explosives rooms place one Flashpowder Cache per tier.
+The Temple needs `IncursionTempleRules` on entry for Place Explosives to appear while carrying a keg.
+Each wall costs one keg. Leaving drops unused kegs in the Temple.
 
 The four Betrayal inputs use the supported Transportation and Intervention encounters. Available unassigned targets
 can join either supported mission; all writable Syndicate targets can reinforce it. Each member owns its kneel and
