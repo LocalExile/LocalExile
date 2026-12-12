@@ -1555,6 +1555,12 @@ public static partial class Game
             if (Get(Stat.RetaliationSkillDamagePlusPct) is int retaliation and not 0)
                 stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, Get(Stat.DamagePlusPct), retaliation);
             ApplyRetaliationAilmentDuration(stats);
+            if (Get(Stat.CounterAttacksMinimumAddedColdDamage) is int coldMin and not 0)
+                stats[Stat.GlobalMinimumAddedColdDamage] =
+                    ActorScale.Saturate((long)Get(Stat.GlobalMinimumAddedColdDamage) + coldMin);
+            if (Get(Stat.CounterAttacksMaximumAddedColdDamage) is int coldMax and not 0)
+                stats[Stat.GlobalMaximumAddedColdDamage] =
+                    ActorScale.Saturate((long)Get(Stat.GlobalMaximumAddedColdDamage) + coldMax);
         }
         // Physical Mastery: increased Physical Damage with skills whose cost includes Life (native, converted or split).
         if (Get(Stat.PhysicalDamagePlusPctIfSkillCostsLife) is int lifeCostPhysical and not 0 && SkillCostsLife(player, gem, stats, attack: skills.IsAttack(gem.Effect)))
