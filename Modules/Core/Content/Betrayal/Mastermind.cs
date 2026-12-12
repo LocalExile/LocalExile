@@ -207,9 +207,7 @@ public sealed partial class BetrayalEncounter
                     body.Walk.StopAt(now);
                     await SendWorldRecord(player, id, InstanceProtocol.InstantAction(id, skill.Id, at.X, at.Y, triggered: true),
                         $"0x01ce Volatile Skeleton 0x{id:x} detonates");
-                    foreach (var client in clients)
-                        await ArenaHazards.Hit(client, id, body, blast, pos => Distance(pos, at) <= radius,
-                            () => !body.Dead && ReferenceEquals(client.Instance, instance));
+                    await ResolveBlast(clients, instance, id, body, blast, at, radius);
                 }
             }
             using (ProjectileMutation(player))
@@ -251,5 +249,14 @@ public sealed partial class BetrayalEncounter
         await SendWorldRecord(player, run.Member, InstanceProtocol.LifeUpdate(run.Member, 0), "0x01b1 Catarina dies");
         await MonsterKilled(player, run.Member, body, byHit: false);
         await MastermindTracker(player, all);
+    }
+
+    // Animation and death are instance-wide. Only damage resolution is per player.
+    static async Task ResolveBlast(List<Player> clients, InstanceState instance, uint id, SpawnedMonster body,
+        MonsterAttack blast, (int X, int Y) at, double radius)
+    {
+        foreach (var client in clients)
+            await ArenaHazards.Hit(client, id, body, blast, pos => Distance(pos, at) <= radius,
+                () => !body.Dead && ReferenceEquals(client.Instance, instance));
     }
 }
