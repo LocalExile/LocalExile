@@ -899,7 +899,7 @@ public static partial class Game
     public static int RangedAttackRepeats(Player player, ushort skillId)
     {
         var playerStats = CharacterPlayerStats(player);
-        if (playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount) <= 0) return 0;
+        if (playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount) <= 0 && SelfAttackRepeats(playerStats) == 0) return 0;
         var gem = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         return skills.IsMelee(gem.Effect) ? 0 : AttackRepeatCount(skills, gem, playerStats);
@@ -909,12 +909,17 @@ public static partial class Game
     public static int AttackRepeats(Player player, ushort skillId) =>
         AttackRepeatCount(SkillsFor(player), SupportedSkill(player, skillId), CharacterPlayerStats(player));
 
+    static int SelfAttackRepeats(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.DisableAttackRepeats) != 0 || stats.GetValueOrDefault(Stat.DisableSkillRepeats) != 0
+            ? 0 : Math.Clamp(stats.GetValueOrDefault(Stat.AttacksYouUseYourselfRepeatCount), 0, 4);
+
     static int AttackRepeatCount(SkillCatalog skills, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats)
     {
         int Combined(uint key) => gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
         int repeats = Math.Max(0, playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount));
         bool melee = skills.IsMelee(gem.Effect);
-        if (!melee && repeats == 0) return 0;
+        int self = SelfAttackRepeats(playerStats);
+        if (!melee && repeats == 0 && self == 0) return 0;
         if (!skills.IsAttack(gem.Effect) || skills.IsChannelled(gem.Effect)
             || Combined(Stat.DisableAttackRepeats) != 0 || Combined(Stat.DisableSkillRepeats) != 0) return 0;
         if (skills.IsTravel(gem.Effect)) repeats = 0;
@@ -925,6 +930,7 @@ public static partial class Game
                 return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseAttackRepeatCount), 0, 64);
             return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) + repeats, 0, 4);
         }
+        if (!skills.IsVaal(gem.Effect)) repeats += self;
         if (repeats == 0 || !UsesProjectileRuntime(gem.Effect)
             || IsBarrageGem(effect) || ArrowRain(effect) || effect == VaalVenomGyreEffect || gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0
             || PlacedKind(gem) is not { Trap: false, Mine: false }) return 0;
