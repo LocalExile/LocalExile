@@ -375,6 +375,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
     {
         var instance = p.Instance;
 
+        bool avoided = false;
         if (box.Target is { } target)
         {
             // HeistChestRewardDisplay.ot requires two attempts. The first click cracks
@@ -386,7 +387,12 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                     new RewardDisplayData(target, OpenAttempts: 1)), $"Heist display {box.Id} cracked");
                 return;
             }
-            if (!await HeistExtraction.Take(p, plan, box.Index)) return;
+            if (plan.Blueprint)
+            {
+                int chance = HeistCrew.Bonus(p, plan, Stat.HeistBlueprintAvoidAlarmChancePct);
+                avoided = chance > 0 && AreaRng(p).Next(100) < chance;
+            }
+            if (!await HeistExtraction.Take(p, plan, box.Index, avoided)) return;
             if (plan.Quest is not null) await HeistQuest.Acquired(p, plan);
         }
         if (!instance.SetState(box.Key)) return;
@@ -394,8 +400,10 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
         if (box.Target is not null)
         {
-            await PlayerOf(p).Tell($"You have taken {ItemsFor(p).ByHash(box.Target.TypeHash)?.Name}. Escape the wing.");
-            await missions.RaiseAlert(p, plan, 1, target: true);
+            string? name = ItemsFor(p).ByHash(box.Target.TypeHash)?.Name;
+            await PlayerOf(p).Tell(avoided ? $"You have taken {name} without triggering lockdown."
+                : $"You have taken {name}. Escape the wing.");
+            if (!avoided) await missions.RaiseAlert(p, plan, 1, target: true);
         }
         else
         {
