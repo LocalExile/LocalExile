@@ -40,7 +40,7 @@ public static partial class Game
         var state = SkitterAuras.GetOrCreateValue(fighter);
         if (state.Curse != hex?.Effect)
         {
-            foreach (var monster in state.Covered) RemoveSkitterAura(fighter, monster, state.Curse);
+            foreach (var monster in state.Covered) RemoveSkitterAura(fighter, monster, state.Curse, now);
             state.Covered.Clear();
             state.Curse = hex?.Effect;
         }
@@ -55,29 +55,29 @@ public static partial class Game
             {
                 if (!ApplyCurseDataLocked(player, monster, hex.Skill, hex.Effect, hex.Gem.Stats, now,
                     aura: true, fighter.Player, casterId: fighter.Id))
-                    RemoveEmittedHex(monster, fighter.Id, hex.Effect);
+                    RemoveEmittedHex(monster, fighter.Id, hex.Effect, now);
             }
             else monster.Ailments.ApplyAura(ailment, fighter.Id, .5, now, AilmentStat, n => monster.Effects[n],
                 stated: null, coldTakenFromChill: coldTaken);
             state.Current.Add(monster);
         }
         foreach (var monster in state.Covered)
-            if (!state.Current.Contains(monster)) RemoveSkitterAura(fighter, monster, state.Curse);
+            if (!state.Current.Contains(monster)) RemoveSkitterAura(fighter, monster, state.Curse, now);
         (state.Covered, state.Current) = (state.Current, state.Covered);
         state.Current.Clear();
     }
 
-    static void RemoveSkitterAura(GolemState.Golem bot, SpawnedMonster monster, string? curse)
+    static void RemoveSkitterAura(GolemState.Golem bot, SpawnedMonster monster, string? curse, double now)
     {
-        if (curse is not null) RemoveEmittedHex(monster, bot.Id, curse);
+        if (curse is not null) RemoveEmittedHex(monster, bot.Id, curse, now);
         else monster.Ailments.RemoveAura(bot.Definition.Kind == "SkitterCold"
             ? MonsterElementalAilments.Kind.Chill : MonsterElementalAilments.Kind.Shock, bot.Id);
     }
 
-    static void ClearSkitterAuraLocked(GolemState.Golem fighter)
+    static void ClearSkitterAuraLocked(GolemState.Golem fighter, double now)
     {
         if (!SkitterAuras.TryGetValue(fighter, out var state)) return;
-        foreach (var monster in state.Covered) RemoveSkitterAura(fighter, monster, state.Curse);
+        foreach (var monster in state.Covered) RemoveSkitterAura(fighter, monster, state.Curse, now);
         SkitterAuras.Remove(fighter);
     }
 }

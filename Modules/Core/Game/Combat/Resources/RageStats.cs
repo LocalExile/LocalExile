@@ -28,7 +28,17 @@ public static class RageStats
     public static RageState.Inputs Inputs(Player player, Func<uint, int> get)
     {
         Game.ConfigureWildSavagery(player, get);
-        return Inputs(get) with { NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get) };
+        var inputs = Inputs(get);
+        int swordBonus = get(Stat.MaximumRagePerEquippedOneHandedSword);
+        if (swordBonus != 0 && WieldingSword(Game.ActiveMainHand(player)?.Type?.Class, Game.ActiveOffHand(player)?.Type?.Class))
+            inputs = inputs with { MaximumBonus = ActorScale.Saturate(inputs.MaximumBonus + (long)swordBonus) };
+        return inputs with { NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get) };
+    }
+
+    internal static bool WieldingSword(string? main, string? off)
+    {
+        static bool Sword(string? name) => name is "One Hand Sword" or "Thrusting One Hand Sword" or "Two Hand Sword";
+        return Sword(main) || Sword(off);
     }
 
     static readonly string[] ManaRegenInputs = ["gross_mana_per_min", "divisor"],

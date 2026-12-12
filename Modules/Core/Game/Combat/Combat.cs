@@ -4134,11 +4134,13 @@ public static partial class Game
             a.NonCriticalPenetration + b.NonCriticalPenetration, a.CannotPenetrateOrIgnore | b.CannotPenetrateOrIgnore,
             UnconditionalIgnoreElemental: ignoreResistances,
             IgnoreFire: Has(Stat.VirtualHitsIgnoreEnemyFireResistance),
+            IgnoreLightning: Has(Stat.VirtualHitsIgnoreEnemyLightningResistance),
             IgnoreChaos: ignoreResistances || Has(Stat.VirtualHitsIgnoreEnemyChaosResistance),
             IgnorePhysicalReduction: Has(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction),
             IgnorePhysicalReductionChance: ActorScale.Saturate((long)Value(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance)
                 + (weaponLocal?.GetValueOrDefault(Stat.LocalHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance) ?? 0)))
         {
+            IgnoreCold = Has(Stat.VirtualHitsIgnoreEnemyColdResistance),
             ElementalUsesLowestResistance = Has(Stat.ElementalDamageResistedByLowestElementalResistance),
             ChaosSelection = Has(Stat.ChaosDamageResistedByHighestResistance) ? HitResistances.ResistanceSelection.Highest
                 : Has(Stat.ChaosDamageResistedByLowestResistance) ? HitResistances.ResistanceSelection.Lowest
@@ -5062,7 +5064,7 @@ public static partial class Game
         // The lethal hit froze this decision before its notifications could yield. Consume only that exact receipt.
         bool destroyCorpse;
         tinctureKill = playerKill && byHit ? TakeTinctureKill(player, m) : null;
-        destroyCorpse = playerKill && byHit && TakeUnhingedHitKillLocked(player, m);
+        destroyCorpse = playerKill && ((byHit && TakeUnhingedHitKillLocked(player, m)) || ExorcisesOnKill(player, m));
         QueueEssenceDeathSpawnLocked(player, id, m);
         if (playerKill) QueueMadnessExplosionLocked(player, id, m);
         if (!destroyCorpse || HardcoreProgressBlocked(player) || m.Variety is null || !m.Hostile)
@@ -5102,6 +5104,7 @@ public static partial class Game
         {
             await EmitActorOnKill(player, id, m);
             WitchbaneOnKill(player, m, AreaTime(player));
+            GainMaddeningPresenceOnKill(player, m, now);
             if (MapDeathMarkDuration(player, m) is > 0 and var markMs)
                 await ApplyMapDeathMarkOnKill(player, markMs);
             await GameEvents.RunMonsterKilled(new(player, monster));

@@ -972,7 +972,11 @@ public static partial class Game
             && baseProfile.AgainstIgnited is { } againstIgnited && target.Ignites.IgnitedAt(now))
             current = againstIgnited;
         a = CurrentMinionHit(a, current);
-        if (target.HasCurses) target.Curses.Expire(now);
+        if (target.HasCurses)
+        {
+            target.Curses.Expire(now, rewardSouls: target is { Hostile: true, Dead: false, Life: > 0 });
+            GrantHexSoulsLocked(player, target, now);
+        }
         // Retail PoE 3.29: minion and golem attacks always hit and ignore evasion.
         var effects = g.Monster.Mods.Effects;
         blocked = MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now, supported.Stats);
@@ -1209,7 +1213,7 @@ public static partial class Game
                 target.PresentationChanged?.Invoke();
             }
             InflictMonsterBlind(player, id, target, now, BlindHitInput.Capture(Golem), a.Attack.Spell, critical,
-                AreaRng(player));
+                AreaRng(player), ownerStats: null);
             MinionAilmentsLocked(player, g, a, supported.Stats, id, target, critical, now, ailmentFactor,
                 controlledBlaze, recentIgnites);
             ApplyMinionDecayLocked(player, g, a, id, target, now);

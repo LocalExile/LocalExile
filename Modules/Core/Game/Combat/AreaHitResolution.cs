@@ -1011,7 +1011,7 @@ public static partial class Game
                 if (victim == 0 && hex is not null)
                 {
                     state.HexblastExpanded = true;
-                    TryConsumeHexblastHex(player, id, m, hex, state.SkillStat(global::Stat.HexblastPctChanceToNotConsumeHex));
+                    TryConsumeHexblastHex(player, id, m, hex, playerStats, skillStats, at);
                 }
             }
             if (applied is { StageStarts: true } staged)
@@ -1039,7 +1039,7 @@ public static partial class Game
                     VaalCleaveOnKillLocked(player, m, skillStats, playerStats);
                 bool fortifiedThisHit = !state.FortificationGranted && (state.FortificationGranted = FortificationOnHitLocked(player, m,
                     fortificationDamage, snap.IsMeleeSkill, playerStats, snap.FortifySkill, random: null,
-                    movement: snap.IsMovementSkill,
+                    movement: snap.IsMovementSkill, retaliation: state.Retaliation,
                     extraFortifyMs: ClusterNotableMechanics.OverlordFortifyMs(playerStats, snap.SweepWeaponClass, snap.SecondSweepWeaponClass)));
                 if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                 stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
