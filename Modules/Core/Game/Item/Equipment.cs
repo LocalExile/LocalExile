@@ -424,13 +424,16 @@ public static partial class Game
     public static IEnumerable<(uint Stat, int Value)> CosmeticStats(Player player)
     {
         var equipped = WornCosmetics(player);
-        if (equipped.Count == 0) return [];
+        // The past leagues' challenge counts, which no character can raise here, so their cosmetics' tiers can be picked.
+        var challenges = CosmeticEffects.PastLeagueChallengeStats();
+        if (equipped.Count == 0) return challenges;
         Dictionary<uint, long>? sums = null;
         void Add(uint stat, int value)
         {
             sums ??= [];
             sums[stat] = sums.GetValueOrDefault(stat) + value;
         }
+        foreach (var (stat, value) in challenges) Add(stat, value);
         // A tiered cosmetic's tier stats (Effect.TierStats) at the worn tier join its own.
         foreach (var w in equipped)
         {

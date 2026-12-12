@@ -235,6 +235,31 @@ public sealed class CosmeticEffects(string folder = "data")
     /// <c>TieredMicrotransactionsVisuals</c> row of that name (<c>Description</c>, e.g. "Chaos Orb") with <c>__col4</c>
     /// below 66 (Transmutation 42 … Annulment 56), which the Cosmetics tab tests to offer that Currency Orb Charge Effect
     /// tier. Null for a currency no tier names.</summary>
+    /// <summary>The past leagues' challenge counts, each at the highest <c>TieredMicrotransactions</c> threshold that
+    /// names it: the Cosmetics tab greys out a tier whose threshold the player's stat (<c>__col2</c>, a
+    /// <c>…_league_challenges_completed</c> count, or its <c>virtual_effective_</c> form with the base count in
+    /// <c>__col4</c>; both are sent, as the client computes no networked player stat) has not reached. Those leagues' challenges cannot be completed here, so their tiers
+    /// (Night Lotus, Chaosborn, Beastmaster, Victorious, Iridescent, Mischievous Hawker) would stay locked forever.</summary>
+    public static IReadOnlyList<(uint Stat, int Value)> PastLeagueChallengeStats() => _pastLeagueChallenges ??= LoadPastLeagueChallenges();
+
+    static IReadOnlyList<(uint Stat, int Value)>? _pastLeagueChallenges;
+
+    static IReadOnlyList<(uint Stat, int Value)> LoadPastLeagueChallenges()
+    {
+        var stats = Rows("Stats");
+        var counts = new Dictionary<uint, int>();
+        foreach (var row in Rows("TieredMicrotransactions"))
+        {
+            if (Int(row, "__col2") is not int gate || gate < 0 || gate >= stats.Count
+                || stats[gate].TextOrNull("Id")?.EndsWith("_league_challenges_completed", StringComparison.Ordinal) != true) continue;
+            int top = row.Ints("TierThresholds").DefaultIfEmpty(0).Max();
+            // The gate and, for a virtual_effective_ gate, its base: the client derives no networked player stat.
+            foreach (int stat in Int(row, "__col4") is int base_ && base_ >= 0 ? [gate, base_] : (int[])[gate])
+                counts[(uint)stat + 1] = Math.Max(counts.GetValueOrDefault((uint)stat + 1), top);
+        }
+        return [.. counts.Where(c => c.Value > 0).OrderBy(c => c.Key).Select(c => (c.Key, c.Value))];
+    }
+
     public static int? CurrencyUseBit(string currencyName) =>
         (_currencyBits ??= Rows("TieredMicrotransactionsVisuals")
             .Where(r => Int(r, "__col4") is >= 0 and < 66 && r.TextOrNull("Description") is { Length: > 0 })
