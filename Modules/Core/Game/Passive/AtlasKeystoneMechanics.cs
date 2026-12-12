@@ -446,11 +446,23 @@ public static class AtlasKeystoneMechanics
         }
         if (incremented)
         {
+            ShowPackedWithEnergy(player);
             player.PlayerSkillsCache = null;
             player.Pools = PoolsFor(player, player.Pools.Level);
             player.ApplyMovementSpeed();
             MarkPlayerStats(player, PlayerStatStep.Sources);
         }
+    }
+
+    /// <summary>Sulphite Intoxication (BuffDefinitions 1725) lasts through death. Reuse the
+    /// character's instance count on re-entry without granting another stack.</summary>
+    public static void ShowPackedWithEnergy(Player player)
+    {
+        if (player.Instance is null || !PackedEnergyByInstance.TryGetValue(player.Instance, out var map)) return;
+        int count;
+        lock (map) count = map.GetValueOrDefault(CharacterName(player))?.VeinsMined ?? 0;
+        if (count > 0 && BuffRows.Find("atlas_sulphite_mined_buff") is ushort row and > 0)
+            player.Area.Buffs.Set(player.Id, new(row, player.Id, Stacks: (ushort)count, KeepInstance: true));
     }
 
     /// <summary>Applies <c>Packed with Energy</c> per-vein buffs to the player in the map.</summary>

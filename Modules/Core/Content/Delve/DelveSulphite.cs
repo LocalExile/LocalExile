@@ -249,6 +249,7 @@ public sealed partial class DelveModule
     static async Task SyncNikoMissionFlags(Player player, SulphiteEncounter encounter)
     {
         if (encounter.Deposits.Length == 0 || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        AtlasKeystoneMechanics.ShowPackedWithEnergy(player);
         bool allMined = encounter.Deposits.All(d => player.Instance.HasState(MinedKey(d.Index)));
         if (allMined)
         {
