@@ -844,7 +844,8 @@ public sealed partial class UltimatumModule : IModule
         float remaining = choosing && players > 1 ? (float)live.Decision.Remaining : Remaining(live);
         return InstanceUltimatum.Choices(stage, remaining, players,
             (byte)Math.Min(live.Run.Completed, live.Run.Limit - 1), (byte)live.Run.Limit,
-            choosing && players > 0, selected, UltimatumTables.WireRows(live.Run.Active),
+            choosing && players > 0, stage == DecisionStage && live.Run.Offered.Count == 1 ? (byte)0 : selected,
+            UltimatumTables.WireRows(live.Run.Active),
             stage == DecisionStage ? UltimatumTables.WireRows(live.Run.Offered) : []);
     }
 
@@ -864,7 +865,9 @@ public sealed partial class UltimatumModule : IModule
             items: !active || live.Run.Current is UltimatumRun.Stage.Claimed or UltimatumRun.Stage.Failed ? [] : [new(1, 0, 0, reward)]));
         view.Preview = true;
         p.Instance.ContentState[PreviewKey(p)] = "1";
-        await channel.Send(InstanceUltimatum.RewardInventory(PreviewInventory));
+        // 0x140693cf0 resolves the first 0x16d field via inventory manager 1.
+        // 0x1406a1e50 also gates modifier selection on it being present.
+        await channel.Send(InstanceUltimatum.Progress(active ? PreviewInventory : uint.MaxValue, uint.MaxValue));
         uint npc;
         lock (p.Npcs) npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
         if (live.Altar != 0) await channel.Send(InstanceRulesets.Event("altar_wake", live.Altar));

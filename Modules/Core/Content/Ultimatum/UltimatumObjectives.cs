@@ -184,13 +184,6 @@ public sealed partial class UltimatumModule
         if (live.Total == 0) return;
         var objective = live.Run.Objective;
         var s = objective?.State;
-        (uint Current, uint Target) progress = s?.Kind switch
-        {
-            UltimatumObjective.Kind.Survival => ((uint)Math.Min(s.Target, s.Elapsed), (uint)Math.Ceiling(s.Target)),
-            UltimatumObjective.Kind.Conquer => ((uint)objective!.Captured, (uint)s.Circles.Length),
-            _ => ((uint)(s?.Kills ?? live.Total - live.Run.Living.Count), (uint)live.Total),
-        };
-        await PlayerOf(p).Send(InstanceUltimatum.Progress(progress.Current, progress.Target));
         await PlayerOf(p).Send(InstanceUltimatum.RuneArrows(s?.Kind == UltimatumObjective.Kind.Conquer
             && live.Run.Current == UltimatumRun.Stage.Fighting ? [.. s.Circles.Where(c => c.Seconds < s.Target).Select(c => ((uint)c.X, (uint)c.Y))] : []));
     }
