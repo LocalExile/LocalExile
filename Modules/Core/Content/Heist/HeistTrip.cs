@@ -142,10 +142,13 @@ static class HeistTrip
         Plans.Add(run, plan);
         module.Log($"{run.Owner}: signing Heist {plan.ContractRow} ({plan.Wings.Count} wings), {plan.Area} level {plan.AreaLevel}, seed {plan.Seed}, "
             + $"party size {plan.Wing.Crew.Count}, objective {plan.Objective}, {cost} Markers due on arrival");
-        await ChangeArea(player, new PendingTransfer(area, 0, New: true, AtSpawn: true)
+        var transfer = new PendingTransfer(area, 0, New: true, AtSpawn: true)
         {
             Map = run, Seed = seed, TransitionType = InstanceTransfer.TransitionMapPortal,
-        }, "Heist contract");
+        };
+        byte row = plan.Blueprint ? HeistTables.BlueprintMissionRow : HeistTables.ContractMissionRow;
+        if (!await HeistTravel.Sign(player, transfer, row, entry.Id, ticket[Payload]))
+            await ChangeArea(player, transfer, "Heist contract");
         return true;
     }
 

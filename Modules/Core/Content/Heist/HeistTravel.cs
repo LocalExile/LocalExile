@@ -9,7 +9,7 @@ namespace GameServer.Modules.Heist;
 /// <summary>One signed instance, reachable from the Harbour until its last open wing closes.
 /// Keep the route on the instance so a reconnect, a new Harbour copy or a module reload can
 /// recover it. An expired instance is never replaced by a new, already paid copy.</summary>
-sealed class HeistTravel(HeistMissionController missions)
+sealed partial class HeistTravel(HeistMissionController missions)
 {
     const string Roster = "Heist.invited", League = "Heist.league", Number = "Heist.instance";
 
@@ -22,10 +22,12 @@ sealed class HeistTravel(HeistMissionController missions)
     {
         public readonly ConcurrentDictionary<uint, Entrance> Portals = new();
         public double NextCheck;
+        public readonly SemaphoreSlim Gate = new(1, 1);
+        public volatile Passage? Adiyah;
     }
 
     static readonly ConcurrentDictionary<InstanceState, Route> Routes = new();
-    readonly ConditionalWeakTable<Player, Harbour> harbours = new();
+    static readonly ConditionalWeakTable<Player, Harbour> harbours = new();
     readonly ConditionalWeakTable<Player, HeistContractPlan> entering = new();
 
     public static void Invite(Player owner, Dictionary<string, string> ticket)
@@ -123,6 +125,13 @@ sealed class HeistTravel(HeistMissionController missions)
             && !HeistTrip.IsAnomaly(MapRunOf(p))
             && AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is { } hub
                 ? new PendingTransfer(hub, 0, false, AtSpawn: true) : null);
+        GameEvents.AreaQuestFlags.Add(id, p => harbours.TryGetValue(p, out var view) && view.Adiyah is not null
+            && HeistTables.IsRogueHarbour(p.Layout.Id) ? [OpenFlag] : []);
+        GameEvents.PlayerLeaving.Add(id, (p, reason) =>
+        {
+            if (harbours.Remove(p)) p.Instance.ContentState.TryRemove(PortalKey(p), out _);
+            return Task.CompletedTask;
+        });
         GameEvents.AreaTick.Add(id, start => HeistTables.IsRogueHarbour(start.Layout.Id) ? Tick : null);
         GameEvents.ObjectUse.Add(id, Use);
         GameEvents.LocalGateUsed.Add(id, async p =>
@@ -149,6 +158,9 @@ sealed class HeistTravel(HeistMissionController missions)
         double now = AreaTime(p);
         if (view.NextCheck > now) return;
         view.NextCheck = now + 1;
+        if (view.Adiyah is { } active && !Valid(p, active)) await ClosePortal(p, view, active);
+        else if (view.Adiyah is null && p.Instance.ContentState.ContainsKey(PortalKey(p)))
+            await ClosePortal(p, view, null);
         foreach (var (id, portal) in view.Portals)
         {
             if (!Available(p, portal.Trip)) await Remove(p, view, id);
@@ -161,7 +173,8 @@ sealed class HeistTravel(HeistMissionController missions)
         }
         foreach (var (_, route) in Routes)
         {
-            if (!Available(p, route) || view.Portals.Values.Any(e => e.Trip == route)) continue;
+            if (!Available(p, route) || view.Adiyah?.Trip == route || view.Portals.Values.Any(e => e.Trip == route)) continue;
+            if (view.Adiyah is null && await Offer(p, Visit(route), route)) continue;
             // Harbour instances are public. The object, label and click handler belong only to this viewer.
             int i = 0;
             (int x, int y) at;
@@ -205,7 +218,23 @@ sealed class HeistTravel(HeistMissionController missions)
 
     async Task<bool> Use(Player p, InstanceTransfer.UseSkillOnObject use, double at)
     {
-        if (harbours.TryGetValue(p, out var view) && view.Portals.TryGetValue(use.TargetId, out var portal))
+        if (harbours.TryGetValue(p, out var view) && view.Adiyah is { } native && native.Id == use.TargetId)
+        {
+            if (!await WorldOf(p).WalkUpTo(native.X, native.Y, 10, at)) return true;
+            if (p.Closed || p.LeavingArea || p.PlayerLife == 0 || p.PendingTransfer is not null || view.Adiyah != native)
+                return true;
+            if (native.Trip is { } route && await AreaInstances.Gone(p, route.Run.Area.Hash16, route.Id))
+                Routes.TryRemove(route.Instance, out _);
+            if (view.Adiyah != native || !Valid(p, native))
+            {
+                await ClosePortal(p, view, native);
+                await PlayerOf(p).Tell("That Heist is no longer available to you.");
+                return true;
+            }
+            await ChangeArea(p, native.Visit, "Heist entrance");
+            return true;
+        }
+        if (view is not null && view.Portals.TryGetValue(use.TargetId, out var portal))
         {
             if (!await WorldOf(p).WalkUpTo(portal.X, portal.Y, 10, at)) return true;
             var trip = portal.Trip;
