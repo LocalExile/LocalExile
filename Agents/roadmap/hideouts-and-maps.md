@@ -39,8 +39,8 @@ bench.
   maps against a low-tier retail completion.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
 - **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick, rewards for the
-  content anomalies; Mansion (HeistMansion9) and the Caravan Syndicate Hideout need server-generated areas. The rest of
-  the Atlas anomalies are done (see Status).
+  content anomalies; Mansion (HeistMansion9) still needs a walkable layout. The Caravan Syndicate Hideout uses the
+  combat-only anomaly path. Its convoy and reward rooms still need scripts.
 - **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;
   the map stash tab's layout (18 A5); unique maps' own mechanics (Grandmaster build fidelity,
   Mao Kun pirate conversion and ghost damage rewards,

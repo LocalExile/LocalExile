@@ -194,8 +194,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Atlas anomalies: a T16+ map (also Nightmare, Guardian, Vaal Temple) on a normal node in a Voidstone quadrant
   manifests that quadrant's anomalies, 5% each (our policy), open without an item at level 83 with the T16 tier
   block. Entering removes a normal one for the run owner; River's End, Forgotten Shrine and Gambling District stay
-  until their reward is taken (owner online). Mansion and the Caravan Syndicate Hideout are neither manifested nor
-  opened: the client cannot build their areas. Lockpick, Manor Foyer offers, Court of Chaos troves open;
+  until their reward is taken (owner online). The Caravan Syndicate Hideout opened at level 83 in 3.29.3d after
+  the Gateway retried a failed seed. Both clients saw the encounter clear after all 200 monsters, including distant
+  packs. Mansion still has no playable layout. Lockpick, Manor Foyer offers and Court of Chaos troves remain open;
   see [maps](../docs/game/maps.md#atlas-anomalies).
 - Vaal Temple Map: 10 extra Vaal Vessels (three normal guard packs each, no side-area boss), corrupted drops. The
   corruption implicits add one Exquisite Vessel with rolled `ChestSupporterVaal` mods and corrupt unique drops.
