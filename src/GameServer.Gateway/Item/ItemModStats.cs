@@ -151,25 +151,28 @@ public static class ItemModStats
                 // and takes no subject.
                 if (!local && BlockedByPresenceRequirement(row, mod, subject)) continue;
                 for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
-                    if (row.Stats[s].Local == local
-                        || !local && sourceBound && StatConditions.SourceLocalCondition(row.Stats[s].Name))
-                    {
-                        uint id = row.Stats[s].Id;
-                        if (othersAura && !IsHelmetEnemyAuraDisplay(id)) continue;
-                        string name = row.Stats[s].Name;
-                        var state = StatConditions.Of(name, subject);
-                        // Unknown source relationships retain the local view instead of leaking into a global one.
-                        if (row.Stats[s].Local && !local && state is StatConditions.State.NotModelled) continue;
-                        if (!StatConditions.Counts(state)) continue;
-                        // The condition holds: a conditional stat with no consumer of its own moves onto its plain
-                        // name, which is what the pools read (issue #504).
-                        long percent = row.Stats[s].Scalable ? basePercent + taggedBonus : basePercent;
-                        int value = IsEffectStat(row.Stats[s].Id) ? mod.Values[s]
-                            : rule?.Invoke(mod, row, s, percent) ?? Scale(mod.Values[s], percent);
-                        value = StatConditions.Counted(name, value, state, subject, statExists, out var targets);
-                        if (targets is null) yield return (id, value);
-                        else foreach (string target in targets) yield return (Stat.Of(target), value);
-                    }
+                {
+                    uint id = row.Stats[s].Id;
+                    // The release reads these modifiers from the weapon that fired, never the character sum.
+                    bool handProjectile = id is Stat.AttacksNumberOfAdditionalProjectilesWhenInOffHand
+                        or Stat.AttacksNumOfAdditionalChainsWhenInMainHand;
+                    if (row.Stats[s].Local != local
+                        && (local || !sourceBound || handProjectile || !StatConditions.SourceLocalCondition(row.Stats[s].Name))) continue;
+                    if (othersAura && !IsHelmetEnemyAuraDisplay(id)) continue;
+                    string name = row.Stats[s].Name;
+                    var state = StatConditions.Of(name, subject);
+                    // Unknown source relationships retain the local view instead of leaking into a global one.
+                    if (row.Stats[s].Local && !local && state is StatConditions.State.NotModelled) continue;
+                    if (!StatConditions.Counts(state)) continue;
+                    // The condition holds: a conditional stat with no consumer of its own moves onto its plain
+                    // name, which is what the pools read (issue #504).
+                    long percent = row.Stats[s].Scalable ? basePercent + taggedBonus : basePercent;
+                    int value = IsEffectStat(row.Stats[s].Id) ? mod.Values[s]
+                        : rule?.Invoke(mod, row, s, percent) ?? Scale(mod.Values[s], percent);
+                    value = StatConditions.Counted(name, value, state, subject, handProjectile ? null : statExists, out var targets);
+                    if (targets is null) yield return (id, value);
+                    else foreach (string target in targets) yield return (Stat.Of(target), value);
+                }
             }
         if (game?.ItemDerivedValues(item, mods) is { } derived)
             for (int i = 0; i < derived.Length; i++)
