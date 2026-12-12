@@ -62,7 +62,7 @@ public sealed partial class UltimatumModule
         int generation = ++body.ActionGeneration;
         body.Walk.StopAt(now); body.BusyUntil = now + native.Seconds;
         if (config.Kind == UltimatumTables.DaemonKind.Frost) await DaemonCharge(p, body, state.Id, 1);
-        _ = MonsterSwing(target, state.Id, body, generation, use: native);
+        else _ = MonsterSwing(target, state.Id, body, generation, use: native);
         double delay = config.Kind == UltimatumTables.DaemonKind.Frost ? config.Rank == 1 ? .5 : .25
             : config.Rank == 4 ? .5 : 1;
         live.DaemonCasts.Add(new(state.Id, state.Hash, generation, now + delay, here.X, here.Y, aim.X, aim.Y));
@@ -82,6 +82,13 @@ public sealed partial class UltimatumModule
             live.DaemonCasts.Remove(cast);
             if (!p.Area.Monsters.TryGetValue(cast.Source, out var body) || body.Dead || body.ActionGeneration != cast.Generation
                 || UltimatumTables.Daemon(cast.Hash) is not { } config) continue;
+            // FrostInfectionDaemon.act plays explode_01 with an immediate contact.
+            // Its charge is the warning. Only play the blast on release.
+            if (config.Kind == UltimatumTables.DaemonKind.Frost)
+            {
+                await DaemonCharge(p, body, cast.Source, 2);
+                _ = MonsterSwing(p, cast.Source, body, cast.Generation, use: body.Kit[0].Attack);
+            }
             var shape = DaemonGeometry(p, config, live.Level);
             var attack = DaemonAttack(p, config, live.Level, body.Kit[0].Attack.SkillId);
             bool Inside((int X, int Y) at)
@@ -96,7 +103,6 @@ public sealed partial class UltimatumModule
             foreach (var peer in Challengers(p, live))
                 await ArenaHazards.Hit(peer, cast.Source, body, attack, Inside,
                     () => !stopped && live.Run.Current == UltimatumRun.Stage.Fighting && !body.Dead);
-            if (config.Kind == UltimatumTables.DaemonKind.Frost) await DaemonCharge(p, body, cast.Source, 2);
         }
     }
 
