@@ -48,6 +48,8 @@ public sealed partial class BetrayalEncounter
         public GardenFight? GardenState;
         public int[]? CartLegs;
         public Healing? Fort;
+        public List<AmbushPoint>? Ambushes;
+        public double NextAmbushCheck;
         public bool Reinforcement;
         public Saved? Snapshot;
     }
@@ -208,7 +210,11 @@ public sealed partial class BetrayalEncounter
         if (Safehouses.Current(player) is { } raid)
         {
             var defenders = Safehouses.Place(area, raid, rng);
-            if (raid.Job == Job.Fortification && defenders.Count > 0) await PlaceFort(player, area.Level, raid: true);
+            if (defenders.Count > 0)
+            {
+                await PlaceApproach(player, defenders[0].Run);
+                if (raid.Job == Job.Fortification) await PlaceFort(player, area.Level, raid: true);
+            }
             lives.AddOrUpdate(instance, defenders);
             foreach (var defender in defenders) Persist(player, defender);
             return;
@@ -389,6 +395,8 @@ public sealed partial class BetrayalEncounter
         }
         foreach (var live in all) await AdvanceOne(player, live, seconds);
         var primary = all[0];
+        if (primary.Run.Plan.Raid?.Job is Job.Fortification or Job.Intervention && primary.Run.Current == BetrayalRun.Stage.Waiting)
+            await GuardApproach(player, primary, AreaTime(player));
         if (primary.Run.Plan is { Job: Job.Fortification, Raid: null, MastermindStage: 0 }
             && all.Any(l => l.Run.Current == BetrayalRun.Stage.Fight))
             await HealFort(player, all, AreaTime(player));
@@ -459,7 +467,8 @@ public sealed partial class BetrayalEncounter
         var run = live.Run;
         var plan = run.Plan;
         var instance = player.Instance;
-        if (run.Jun != 0)
+        if (run.Jun != 0 && plan.Raid != null) await LeaveEntrance(player, run.Jun);
+        else if (run.Jun != 0)
         {
             await CloseTalk(player, run.Jun, "Jun");
             await SendWorldRecord(player, run.Jun, InstanceEntities.HideMinimapIcon(run.Jun, 5), $"0x02bc hide Jun 0x{run.Jun:x} minimap icon");
