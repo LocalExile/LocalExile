@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Data.Terrain.Generation;
 using GameServer.Modding;
 
@@ -117,6 +118,21 @@ static class HeistTrip
         return null;
     }
 
+    static uint? Prepare(Player player, HeistContractPlan plan, MapMods mods, ushort plugin, byte[] state)
+    {
+        // A signing check must use the same generation inputs as the non-Atlas run. Even
+        // a white contract gets map_device_type. Reserving an empty context forces a new
+        // terrain seed at admission. Don't run instance hooks a second time at the Harbour.
+        var stats = ComposeMapAreaStats(mods, 0, new Dictionary<uint, int>(), new HashSet<string>(), -1);
+        // The league-wide flag and category are already frozen on the Harbour.
+        if (player.Instance.KeptAreaStats?.GetValueOrDefault(Stat.MapDeepwaterLeague) is > 0 and var deepwater)
+            stats[Stat.MapDeepwaterLeague] = deepwater;
+        int category = player.Instance.LeagueCategory(() => LeagueCategory.None);
+        uint seed = ServerLevels.PlayableSeed(plan.Area, plan.Seed, plan.AreaLevel, stats, category,
+            [(plugin, state)], LeagueFor(player).HardMode);
+        return Ready(ServerLevels.For(plan.Area, seed, plan.AreaLevel), plan) ? seed : null;
+    }
+
     public static async Task<bool> Start(IModuleContext module, Player player, HeistContractPlan plan,
         InventoryItem entry, int cost, IReadOnlyDictionary<uint, int> stats)
     {
@@ -126,11 +142,10 @@ static class HeistTrip
             || AreaTerrainPlugins.IdOf(HeistTables.HeistPluginId) is not { } plugin
             || AreaTransitionCatalog.HashOf(plan.Area) is not { } area
             || AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is null) return false;
-        uint seed = ServerLevels.PlayableSeed(plan.Area, plan.Seed, plan.AreaLevel, null, 60, [(plugin, state)]);
-        if (!Ready(ServerLevels.For(plan.Area, seed, plan.AreaLevel), plan)) return false;
+        var mods = new MapMods(stats) { MapRarity = entry.Item.Rarity, Corrupted = entry.Item.Corrupted };
+        if (Prepare(player, plan, mods, plugin, state) is not uint seed) return false;
         var destination = new MapDevice.MapArea(area, plan.Area, AreaTransitionCatalog.NameOf(area) ?? plan.Area, 0)
             { Level = plan.AreaLevel };
-        var mods = new MapMods(stats) { MapRarity = entry.Item.Rarity, Corrupted = entry.Item.Corrupted };
         var ticket = new Dictionary<string, string>
         {
             [StateKey] = Convert.ToHexString(state), [Slot] = entry.Id.ToString(), [Cost] = cost.ToString(),
@@ -140,8 +155,9 @@ static class HeistTrip
         HeistCrew.Capture(player, plan, ticket);
         var run = new MapDevice.Run(CharacterName(player), destination, mods) { Atlas = false, ContentData = ticket };
         Plans.Add(run, plan);
-        module.Log($"{run.Owner}: signing Heist {plan.ContractRow} ({plan.Wings.Count} wings), {plan.Area} level {plan.AreaLevel}, seed {plan.Seed}, "
-            + $"party size {plan.Wing.Crew.Count}, objective {plan.Objective}, {cost} Markers due on arrival");
+        int crew = plan.Wings.SelectMany(w => w.Wing.Crew).Distinct().Count();
+        module.Log($"{run.Owner}: signing Heist {plan.ContractRow} ({plan.Wings.Count} wings), {plan.Area} level {plan.AreaLevel}, "
+            + $"layout seed {plan.Seed}, terrain seed {seed}, crew {crew}, objective {plan.Objective}, {cost} Markers due on arrival");
         var transfer = new PendingTransfer(area, 0, New: true, AtSpawn: true)
         {
             Map = run, Seed = seed, TransitionType = InstanceTransfer.TransitionMapPortal,
