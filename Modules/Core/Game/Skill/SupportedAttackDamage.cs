@@ -78,13 +78,17 @@ public static class SupportedAttackDamage
     // "with Claws" (Claw + Hit, not an ailment increase). WeaponTypeDamage reads the hand's family through
     // WeaponIdentity, so a weapon that counts as all one-hand melee types (Varunastra) takes every family's row.
     public static int WeaponIncrease(SkillCatalog.Unarmed weapon, Func<uint, int> get) =>
-        WeaponIncrease(weapon, get, skillProjectileSpeed: 0);
+        WeaponIncrease(weapon, get, melee: false);
 
-    internal static int WeaponIncrease(SkillCatalog.Unarmed weapon, Func<uint, int> get, int skillProjectileSpeed)
+    public static int WeaponIncrease(SkillCatalog.Unarmed weapon, Func<uint, int> get, bool melee) =>
+        WeaponIncrease(weapon, get, skillProjectileSpeed: 0, melee: melee);
+
+    internal static int WeaponIncrease(SkillCatalog.Unarmed weapon, Func<uint, int> get, int skillProjectileSpeed, bool melee)
     {
-        int increased = WeaponTypeDamage.Any(weapon, get);
+        int increased = WeaponTypeDamage.Any(weapon, get, melee);
         if (get(Stat.ClawDamagePlusPctWhileOnLowLife) is int lowLifeClaw and not 0 && get(Stat.OnLowLife) != 0
-            && WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw"))
+            && (WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw")
+                || WeaponTypeDamage.AppliesClawDamage(weapon, get, melee)))
             increased = ActorScale.Saturate((long)increased + lowLifeClaw);
         if (weapon.Bow && get(Stat.ArrowSpeedAdditiveModifiersAlsoApplyToBowDamage) != 0)
             increased = ActorScale.Saturate((long)increased + get(Stat.ProjectileSpeedPlusPct) + skillProjectileSpeed);
@@ -107,7 +111,7 @@ public static class SupportedAttackDamage
             WithWeaponGains(new(), weapon, get), spell: false,
             melee: types.Contains(19), area: types.Contains(7), projectile: types.Contains(2), skillTypes: types,
             wieldingBow: weapon.Bow, wieldingWand: weapon.WieldingWand, retaliation: types.Contains(120),
-            additionalIncreased: WeaponIncrease(weapon, get), additional: WeaponTypeDamage.Of(weapon, get));
+            additionalIncreased: WeaponIncrease(weapon, get, types.Contains(19)), additional: WeaponTypeDamage.Of(weapon, get, types.Contains(19)));
     }
 
     // Fan of Blades' damage is "with" the attacking weapon, unlike its either-hand "while wielding" count.
@@ -218,6 +222,8 @@ public static class SupportedAttackDamage
                 ? Stat.OffHandPhysicalDamagePctToConvertToARandomElement
                 : Stat.MainHandPhysicalDamagePctToConvertToARandomElement);
         if (randomConvert > 0) conversion.AddPhysicalRandomElementConvert(randomConvert);
+        int coldOrLightningGain = weapon.LocalSources?.GetValueOrDefault(Stat.LocalPhysicalDamagePctToGainAsColdOrLightning) ?? 0;
+        if (coldOrLightningGain > 0) conversion.AddPhysicalColdOrLightningGain(coldOrLightningGain);
         if (weapon.WieldingWand && get is not null)
         {
             conversion.AddGlobal(DamageType.Physical, DamageType.Lightning, get(Stat.WandPhysicalDamagePctToConvertToLightning));

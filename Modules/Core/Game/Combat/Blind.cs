@@ -95,6 +95,14 @@ public static partial class Game
             return state.PlayerBlind.Read(now, true);
         return selfBlinded && value.Less <= 20 ? (20, double.PositiveInfinity) : value;
     }
+    static int SecondSightCriticalMore(Player player, IReadOnlyDictionary<uint, int> stats, bool melee)
+    {
+        if (!melee) return 0;
+        int more = stats.GetValueOrDefault(Stat.KeystoneBlindMonkMeleeCriticalStrikeChancePlusPctFinal);
+        if (more == 0 && stats.GetValueOrDefault(Stat.KeystoneBlindMonk) != 0) more = TimelessAndRageMasteryMechanics.SecondSightMeleeCritMorePct;
+        return more != 0 && PlayerBlindValue(player, stats).Less > 0 ? more : 0;
+    }
+
     /// <summary>Effective accuracy/evasion penalty (%) and active Blind expiry, or (0, 0) when clear.
     /// An unaffected player keeps the expiry with a zero penalty. A permanent self-Blind has infinite expiry.</summary>
     public static (int Less, double Until) PlayerBlindInfo(Player player)
@@ -642,11 +650,16 @@ public static partial class Game
         AttackCriticalChanceVsGround(player, playerStats, release, hand, extraBaseCrit: 0);
 
     internal static GroundCritical AttackCriticalChanceVsGround(Player player, IReadOnlyDictionary<uint, int> playerStats, bool release,
-        AttackHand hand, int extraBaseCrit, long extraIncreasedCrit = 0) =>
-        GroundCriticalWith(player, extra => AttackCriticalChanceWith(player, playerStats, extra + extraIncreasedCrit, release, hand, extraBaseCrit), StatOf(playerStats, VsBlindedCriticalStat), StatOf(playerStats, Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies), playerStats);
+        AttackHand hand, int extraBaseCrit, long extraIncreasedCrit = 0)
+    {
+        long increased = HandAttackCriticalIncrease(player, hand, playerStats) + extraIncreasedCrit;
+        return GroundCriticalWith(player,
+            extra => AttackCriticalChanceWith(player, playerStats, extra, release, hand, extraBaseCrit, increased),
+            StatOf(playerStats, VsBlindedCriticalStat), StatOf(playerStats, Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies), playerStats);
+    }
 
     static int? AttackCriticalChanceWith(Player player, IReadOnlyDictionary<uint, int> playerStats, long extra, bool release,
-        AttackHand hand, int extraBaseCrit = 0)
+        AttackHand hand, int extraBaseCrit = 0, long? handIncreased = null)
     {
         var weapon = WeaponProfileFor(player, activeSet: true);
         int Get(uint name) => release && IsCriticalProhibition(name) ? 0 : StatOf(playerStats, name);
@@ -654,15 +667,12 @@ public static partial class Game
             return Get(Stat.OverrideMainHandCriticalStrikeChancePctFromCriticalLink);
         int weaponBase = hand == AttackHand.Main ? weapon.Critical : HandWeaponCritical(player, hand, playerStats);
         extra += JewelRound5AttackCriticalChanceBonusPct(playerStats, hand);
-        int chance;
-        if (extraBaseCrit == 0)
-            chance = AttackBaseCriticalStrike.Chance(!weapon.Unarmed, weaponBase, player.Pools.CriticalStrikeChancePct + extra, Get);
-        else
-        {
-            int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, Get) + extraBaseCrit);
-            chance = AttackBaseCriticalStrike.ChanceOfBase(basis, player.Pools.CriticalStrikeChancePct + extra, Get);
-        }
-        return TimelessAndRageMasteryMechanics.ApplySecondSightMeleeCritChance(chance, weapon.Melee, Get);
+        bool melee = hand == AttackHand.Off && EquippedOffhandWeaponFor(player) is { } off
+            ? off.Melee : weapon.Unarmed || weapon.Melee;
+        int meleeMore = SecondSightCriticalMore(player, playerStats, melee);
+        long increased = (handIncreased ?? HandAttackCriticalIncrease(player, hand, playerStats)) + extra;
+        int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, Get) + extraBaseCrit);
+        return AttackBaseCriticalStrike.ChanceOfBase(basis, increased, Get, skill: null, meleeMore: meleeMore);
     }
 
     // A supported gem's chance against a Blinded target (its attack or spell base, the pooled and own increases).
@@ -670,9 +680,9 @@ public static partial class Game
         SupportedCriticalChanceVsBlinded(player, skillId, release, weaponCritical, 0, extraBaseCrit: 0);
 
     static int? SupportedCriticalChanceVsBlinded(Player player, ushort skillId, bool release,
-        int? weaponCritical, long extraIncrease, int extraBaseCrit = 0) =>
+        int? weaponCritical, long extraIncrease, int extraBaseCrit = 0, bool projectileContact = false) =>
         player.Pools.VsBlindedCriticalPct is not 0 and var extra
-            ? SupportedCriticalChanceFor(player, skillId, release, extra + extraIncrease, weaponCritical, extraBaseCrit) : null;
+            ? SupportedCriticalChanceFor(player, skillId, release, extra + extraIncrease, weaponCritical, extraBaseCrit, projectileContact) : null;
 
     // A passive-granted spell's chances against a target on the player's grounds, from its own chance function.
     public static GroundCritical SpellCriticalChanceVsGround(Player player, Func<long, int> with) =>
@@ -686,12 +696,13 @@ public static partial class Game
         SupportedCriticalChanceVsGround(player, skillId, release, weaponCritical, 0, extraBaseCrit: 0);
 
     static GroundCritical SupportedCriticalChanceVsGround(Player player, ushort skillId, bool release,
-        int? weaponCritical, long extraIncrease, int extraBaseCrit = 0, IReadOnlyDictionary<uint, int>? stats = null)
+        int? weaponCritical, long extraIncrease, int extraBaseCrit = 0, IReadOnlyDictionary<uint, int>? stats = null,
+        bool projectileContact = false)
     {
         var gem = SupportedSkill(player, skillId);
         var caster = stats ?? CharacterPlayerStats(player);
         return GroundCriticalWith(player, extra => SupportedCriticalChanceFor(player, gem, release,
-            extra + extraIncrease, weaponCritical, extraBaseCrit, caster),
+            extra + extraIncrease, weaponCritical, extraBaseCrit, caster, projectileContact: projectileContact),
             player.Pools.VsBlindedCriticalPct, player.Pools.VsPoisonedCriticalPct, caster);
     }
 

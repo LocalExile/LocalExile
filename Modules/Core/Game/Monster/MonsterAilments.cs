@@ -745,7 +745,7 @@ public static partial class Game
         int weaponWitherChance = 0, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
         bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, DecayContact decay = default,
         bool meleeStrike = false, bool fleeFromHitOrigin = false, bool defaultWeaponAttack = false,
-        bool weaponAllDamageChills = false, string? who = null)
+        bool weaponAllDamageChills = false, string? who = null, DamagePacket? maceChillDamage = null)
     {
         bool owned = ownHit ?? playerHit;
         if (owned && !spell && m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
@@ -757,7 +757,7 @@ public static partial class Game
             if (maximum > 0 && (charges.Effective(ChargeType.Endurance) >= maximum
                 || ChargeScaling.CountsAsMaximum(ChargeType.Endurance, playerStats.GetValueOrDefault))
                 && RandomRolls.Chance(intimidateChance, 100, random))
-                ApplyIntimidateLocked(m, now, now + 4, playerStats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+                ApplyIntimidateLocked(m, now, now + 4, playerStats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), playerStats.GetValueOrDefault);
         }
         if (owned && !spell && m.Hostile && skill is not null
             && (RandomRolls.Chance(skill.GetValueOrDefault(Stat.MainHandChanceToGainPhasingOnHitPct), 100, random)
@@ -949,8 +949,15 @@ public static partial class Game
                 + Skill(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0;
         var galvanic = playerHit ? player.ProjectileRuntime?.GalvanicShockBonus() ?? default : default;
         Func<uint, int> skillStat = Skill;
+        bool prismaticSap = false;
+        if (playerAilmentOwned && Player(Stat.PrismaticSkillsAlwaysInflictSapped) != 0)
+        {
+            int effect = sourceEffect >= 0 ? sourceEffect : sourceSkill != 0 ? SupportedSkill(player, sourceSkill).Effect : -1;
+            prismaticSap = effect >= 0 && SkillsFor(player).EffectHasGemTag(effect, "random_element");
+        }
         int Attacker(uint name)
         {
+            if (name == Stat.VirtualAlwaysInflictSapped && prismaticSap) return 1;
             int value = Player(name) + PanelStats.Of(name, skillStat);
             if (name == Stat.ChillMinimumSlowPct)
                 value = Math.Max(value, Player(Stat.ChillMinimumSlowPctFromMastery) + Skill(Stat.ChillMinimumSlowPctFromMastery));
@@ -1025,7 +1032,7 @@ public static partial class Game
         var added = m.Ailments.Inflict(taken, critical, AilmentThresholdOf(m), now, Attacker, name => m.Effects[name], random,
             AilmentArea(Player, Skill, spell), coldTakenFromChill: Player(Stat.KeystoneColdPurist) != 0
                 || Attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0,
-            freezeDamageMultiplier: Math.Max(0, 1 + glacialFreezeMore / 100.0), rules: MonsterHitAilmentRules(Attacker));
+            freezeDamageMultiplier: Math.Max(0, 1 + glacialFreezeMore / 100.0), rules: MonsterHitAilmentRules(Attacker), maceChillDamage: maceChillDamage);
         if (!spell && m.Hostile && !m.Dead && m.Life > 0 && !m.Invulnerable
             && Skill(Stat.LocalChillOnHitMsIfInOffHand) is > 0 and var chillMs
             && !MonsterElementalAilments.CannotInflict("chill", Attacker)

@@ -24,7 +24,7 @@ public static partial class Game
         var ownCostStats = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported));
         var merged = MergeSkillStats(playerStats, ownCostStats, SkillsFor(player).IsChannelled(supported.Effect),
             SkillCostMore(player, supported.Stats), SkillCostScopeFor(SkillsFor(player), supported));
-        int lifeCostChaos = PayableLifeCostAddedChaos(player, supported.Effect, ownCostStats, merged);
+        int lifeCostChaos = PayableLifeCostDamage(player, supported.Effect, ownCostStats, merged, Stat.AddedChaosDamagePctLifeCostIfPayable);
         Func<uint, int> rawGet = lifeCostChaos <= 0 ? get : stat =>
             stat is Stat.GlobalMinimumAddedChaosDamage or Stat.GlobalMaximumAddedChaosDamage
                 ? ActorScale.Add(stat, get(stat), lifeCostChaos)

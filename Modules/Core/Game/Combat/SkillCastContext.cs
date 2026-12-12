@@ -28,6 +28,8 @@ public static partial class Game
         public bool? Melee { get; init; }
         public int? RadiusOverride { get; init; }
         public double RadiusMore { get; init; } = 1;
+        public ImmolationChargeAdmission? ImmolationUse { get; init; }
+        public int FistArea { get; init; }
         public bool NearbyOnly { get; init; }
         public bool AllowMeleeSplash { get; init; } = true;
         public bool OffHandWeapon { get; init; }
@@ -149,6 +151,10 @@ public static partial class Game
         public SpiderDamageSource? SweepOffSpider { get; init; }
         public double MainHandMore { get; init; } = 1;
         public double DualWieldMore { get; init; } = 1;
+        public bool PrimaryChills { get; init; }
+        public bool SplitChill { get; init; }
+        public SweepHandHits? AlternateBurningHands { get; init; }
+        public SweepHandHits? AlternateBlindedBurningHands { get; init; }
         public int SweepMultiplier { get; init; }
         public AttackAccuracyProfile Accuracy { get; init; }
         public AttackAccuracyProfile OffHandAccuracy { get; init; }
@@ -349,6 +355,7 @@ public static partial class Game
         public List<(uint Id, SpawnedMonster M)> Targets = [];
         public Dictionary<uint, double> SplashMore = [];
         public Dictionary<int, double>? SplashIndexMore;
+        public bool ColdOnlySplash;
         public bool Ring;
         public bool TravellingSweep;
         public TectonicFissureUse? Tectonic;
@@ -389,7 +396,7 @@ public static partial class Game
         public bool BloodSpell;
         public bool Reap;
         public int Landed;
-        public bool GainedImmolationCharge;
+        public ImmolationChargeAdmission? ImmolationUse;
         public bool PrimaryChargeUsed;
         public string? ImpactArt;
         public readonly List<(uint Id, SpawnedMonster M)> Deaths = [];

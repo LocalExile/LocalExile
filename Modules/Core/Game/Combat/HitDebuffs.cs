@@ -18,7 +18,7 @@ public static partial class Game
         {
             if (!player.Area.Monsters.TryGetValue(id.Value, out var monster) || !monster.Hostile
                 || monster.Dead || monster.Life == 0 || monster.Invulnerable || Dist(monster.Walk.Position(now), at) > radius) continue;
-            ApplyIntimidateLocked(monster, now, now + HitDebuffSeconds, stunDurationPct);
+            ApplyPlayerIntimidateLocked(player, monster, now, now + HitDebuffSeconds, stunDurationPct);
         }
     }
 
@@ -28,8 +28,7 @@ public static partial class Game
         // Every native Ruthless Support level has a positive more multiplier on its Ruthless Blow.
         if (ruthlessMore <= 1 || playerStats.GetValueOrDefault(Stat.RuthlessHitsIntimidateEnemiesFor4Seconds) == 0
             || !monster.Hostile || monster.Dead || monster.Life == 0) return;
-        monster.IntimidatedUntil = Math.Max(monster.IntimidatedUntil, now + HitDebuffSeconds);
-        monster.PresentationChanged?.Invoke();
+        ApplyIntimidateLocked(monster, now, now + HitDebuffSeconds, 0, playerStats.GetValueOrDefault);
     }
 
     public const double HitDebuffSeconds = 4;
@@ -179,8 +178,19 @@ public static partial class Game
     }
 
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> IntimidateStunDurations = new();
+    static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> IntimidateAttackTaken = new();
+    static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> IntimidateDamageReduction = new();
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> MaimDotTaken = new();
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> StrongMaims = new();
+    static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> MaimCriticalChance = new();
+    static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> MaimCannotCrit = new();
+
+    internal static int MaimCriticalChanceMore(SpawnedMonster monster, double now) =>
+        monster.MaimedUntil > now && MaimCriticalChance.TryGetValue(monster, out var effect) ? effect.Strongest(now) : 0;
+
+    static bool MaimPreventsCritical(SpawnedMonster monster, double now) =>
+        monster.MaimedUntil > now && MaimCannotCrit.TryGetValue(monster, out var effect) && effect.Strongest(now) > 0;
+
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> HinderRegeneration = new();
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> HinderChaosTaken = new();
 
@@ -218,7 +228,7 @@ public static partial class Game
             && (holdingShield ?? WeaponProfileFor(player, activeSet: true).Shield))
         {
             ApplyIntimidateLocked(attacker, now, now + HitDebuffSeconds,
-                stats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+                stats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), stats.GetValueOrDefault);
             changed = true;
         }
         return changed;
@@ -347,7 +357,7 @@ public static partial class Game
             || m.EntranceGrace || BanditChoices.IsProtectedLeader(player, m)) return true;
         switch (debuff)
         {
-            case "intimidated": ApplyIntimidateLocked(m, now, now + seconds, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct)); break;
+            case "intimidated": ApplyIntimidateLocked(m, now, now + seconds, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), get); break;
             case "unnerved": m.UnnervedUntil = Math.Max(m.UnnervedUntil, now + seconds); break;
             case "crushed": m.CrushedUntil = Math.Max(m.CrushedUntil, now + seconds); break;
             case "hindered":
@@ -358,7 +368,7 @@ public static partial class Game
             case "covered_in_frost": m.CoveredInFrostUntil = Math.Max(m.CoveredInFrostUntil, now + seconds / m.RecipientDebuffRate); break;
             case "maimed":
                 TryApplyMaimLocked(m, 100, Math.Max(0, get(Stat.SupportMaimedEnemiesPhysicalDamageTakenPlusPct)), now, AreaRng(player),
-                    dotTaken: get(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct), seconds: seconds);
+                    dotTaken: get(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct), seconds: seconds, get: get);
                 return true;
             case "blinded":
                 if (id != 0) InflictMonsterBlind(player, id, m, now,
@@ -389,7 +399,7 @@ public static partial class Game
         if (m.Dead || m.Life == 0) return;
         bool fullLife = targetWasFullLife || ConsumeFullLifeHitMark(m, now);
         if (fullLife && get(Stat.PermanentlyIntimidateEnemiesYouHitOnFullLife) != 0)
-            ApplyIntimidateLocked(m, now, double.PositiveInfinity, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+            ApplyIntimidateLocked(m, now, double.PositiveInfinity, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), get);
         if (fullLife && get(Stat.CrushOnHitMsVsFullLifeEnemies) is > 0 and var crushMs)
         {
             m.CrushedUntil = Math.Max(m.CrushedUntil, now + crushMs / 1000.0);
@@ -403,7 +413,7 @@ public static partial class Game
         }
         var (intimidate, unnerve) = HitDebuffRolls(get, spell, critical, random);
         if (intimidate)
-            ApplyIntimidateLocked(m, now, now + HitDebuffSeconds, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+            ApplyIntimidateLocked(m, now, now + HitDebuffSeconds, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), get);
         if (unnerve) { m.UnnervedUntil = Math.Max(m.UnnervedUntil, now + HitDebuffSeconds); m.PresentationChanged?.Invoke(); }
         if (RandomRolls.Chance(get(Stat.ChanceToCrushOnHitPct), 100, random))
             { m.CrushedUntil = Math.Max(m.CrushedUntil, now + CrushSeconds); m.PresentationChanged?.Invoke(); }
@@ -413,7 +423,7 @@ public static partial class Game
                     + (critical ? get(Stat.MaimOnCritPctWithAttacks) : 0)
                     + (m.Poisons.Stacks(now) > 0 ? get(Stat.MaimOnHitPctVsPoisonedEnemies) : 0)));
         TryApplyMaimLocked(m, maim, Math.Max(0, get(Stat.SupportMaimedEnemiesPhysicalDamageTakenPlusPct)),
-            now, random, get(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct));
+            now, random, get(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct), get: get);
         int spellHinder = spell ? ActorScale.Saturate((long)get(Stat.SpellsChanceToHinderOnHitPct)
             + (chaosSpell ? get(Stat.ChaosSkillChanceToHinderOnHitPct) : 0)) : 0;
         if (spellHinder > 0 && RandomRolls.Chance(spellHinder, 100, random))
@@ -429,17 +439,35 @@ public static partial class Game
         }
     }
 
-    static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct)
+    static void ApplyPlayerIntimidateLocked(Player player, SpawnedMonster monster, double now, double until, int stunDurationPct) =>
+        ApplyIntimidateLocked(monster, now, until, stunDurationPct, CharacterPlayerStats(player).GetValueOrDefault);
+
+    static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct, Func<uint, int> get)
     {
         monster.IntimidatedUntil = Math.Max(monster.IntimidatedUntil, until);
-        if (stunDurationPct > 0)
-        {
-            var modifiers = IntimidateStunDurations.GetOrCreateValue(monster);
-            modifiers.ForgetEnded(now);
-            modifiers.Add(now, until, stunDurationPct);
-        }
+        AddTimedEnemyModifier(IntimidateStunDurations, monster, now, until, stunDurationPct);
+        bool gaze = get(Stat.AbyssalGazeMeleeAbyssJewelsNeeded) is > 0 and var needed
+            && get(Stat.NumberOfMeleeAbyssJewels) >= needed;
+        int taken = get(Stat.IntimidateYouApplyCausesAttackDamageTakenPlusPct)
+            + (gaze ? get(Stat.AbyssalGazeIntimidateYouApplyCausesAttackDamageTakenPlusPctIfEnoughMeleeAbyssJewels) : 0);
+        int dealt = get(Stat.IntimidateYouApplyCausesDamagePlusPctFinal)
+            + (gaze ? get(Stat.AbyssalGazeIntimidateYouApplyCausesDamagePlusPctFinalIfEnoughMeleeAbyssJewels) : 0);
+        AddTimedEnemyModifier(IntimidateAttackTaken, monster, now, until, taken);
+        AddTimedEnemyModifier(IntimidateDamageReduction, monster, now, until, -Math.Max(-100, dealt));
         monster.PresentationChanged?.Invoke();
     }
+
+    static void AddTimedEnemyModifier(RuleTable<SpawnedMonster, TimedEnemyModifier> table, SpawnedMonster monster,
+        double now, double until, int magnitude)
+    {
+        if (magnitude <= 0) return;
+        var modifiers = table.GetOrCreateValue(monster);
+        modifiers.ForgetEnded(now);
+        modifiers.Add(now, until, magnitude);
+    }
+
+    static double IntimidateOutgoingFactor(SpawnedMonster monster, double now) =>
+        IntimidateDamageReduction.TryGetValue(monster, out var effect) ? 1 - effect.Strongest(now) / 100d : 1;
 
     internal static void ApplyHinderLocked(SpawnedMonster monster, double now, bool fromTotem = false, int regeneration = 0,
         double seconds = HinderSeconds, int chaosTaken = 0)
@@ -463,12 +491,16 @@ public static partial class Game
     public static bool TryMaimOnHitLocked(SpawnedMonster m, int chance, int physicalTaken, double now, Random random,
         int dotTaken) => m.Hostile && TryApplyMaimLocked(m, chance, physicalTaken, now, random, dotTaken);
 
+    static bool TryMaimOnHitLocked(SpawnedMonster m, int chance, int physicalTaken, double now, Random random,
+        Func<uint, int> get) => m.Hostile && TryApplyMaimLocked(m, chance, physicalTaken, now, random,
+            get(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct), get: get);
+
     /// <summary>Whether the player avoids an incoming Maim (immune_to_maim or Garukhan's avoid_maim_%_chance).</summary>
     public static bool PlayerAvoidsMaim(Func<uint, int> get, Random random) =>
         get(Stat.ImmuneToMaim) != 0 || RandomRolls.Chance(get(Stat.AvoidMaimPctChance), 100, random);
 
     static bool TryApplyMaimLocked(SpawnedMonster m, int chance, int physicalTaken, double now, Random random, int dotTaken = 0,
-        double seconds = MaimSeconds)
+        double seconds = MaimSeconds, Func<uint, int>? get = null)
     {
         if (m.Dead || m.Life == 0) return false;
         if (m.Effects[Stat.ImmuneToMaim] != 0 || RandomRolls.Chance(m.Effects[Stat.AvoidMaimPctChance], 100, random))
@@ -483,7 +515,19 @@ public static partial class Game
             var modifiers = MaimDotTaken.GetOrCreateValue(m);
             modifiers.Add(now, now + seconds, dotTaken);
         }
-        m.MaimedUntil = Math.Max(m.MaimedUntil, now + seconds);
+        double until = now + seconds;
+        m.MaimedUntil = Math.Max(m.MaimedUntil, until);
+        if (get is not null)
+        {
+            bool gaze = get(Stat.AbyssalGazeRangedAbyssJewelsNeeded) is > 0 and var needed
+                && get(Stat.NumberOfRangedAbyssJewels) >= needed;
+            int crit = get(Stat.MaimYouApplyCausesEnemyCriticalStrikeChancePlusPctFinalAgainstSelf)
+                + (gaze ? get(Stat.AbyssalGazeMaimYouApplyCausesEnemyCriticalStrikeChancePlusPctFinalAgainstSelfIfEnoughRangedAbyssJewels) : 0);
+            AddTimedEnemyModifier(MaimCriticalChance, m, now, until, crit);
+            if (get(Stat.MaimYouApplyCausesCannotDealCriticalStrikes) != 0
+                || gaze && get(Stat.AbyssalGazeMaimYouApplyCausesCannotDealCriticalStrikesIfEnoughRangedAbyssJewels) != 0)
+                AddTimedEnemyModifier(MaimCannotCrit, m, now, until, 1);
+        }
         m.PresentationChanged?.Invoke();
         physicalTaken = Math.Max(0, physicalTaken);
         if (physicalTaken > 0 && (physicalTaken >= m.MaimedPhysicalTakenPct || m.MaimedPhysicalTakenUntil <= now))
@@ -920,8 +964,13 @@ public static partial class Game
 
     /// <summary>The increased damage a hit takes from them at <paramref name="now"/>: Intimidate's on an attack, Unnerve's
     /// on a spell.</summary>
-    public static int HitDebuffTaken(SpawnedMonster m, bool spell, double now) =>
-        ((spell ? m.UnnervedUntil : m.IntimidatedUntil) > now
-            || (spell && m.HasCurses && m.Curses.UnnerveUntil(now) > now)
-            || TargetStateSnapshot.HasPlayerAura(m, spell ? UnnervedBuffRow : IntimidatedBuffRow)) ? HitDebuffTakenPct : 0;
+    public static int HitDebuffTaken(SpawnedMonster m, bool spell, double now)
+    {
+        if (spell)
+            return m.UnnervedUntil > now || (m.HasCurses && m.Curses.UnnerveUntil(now) > now)
+                || TargetStateSnapshot.HasPlayerAura(m, UnnervedBuffRow) ? HitDebuffTakenPct : 0;
+        if (m.IntimidatedUntil <= now)
+            return TargetStateSnapshot.HasPlayerAura(m, IntimidatedBuffRow) ? HitDebuffTakenPct : 0;
+        return HitDebuffTakenPct + (IntimidateAttackTaken.TryGetValue(m, out var effect) ? effect.Strongest(now) : 0);
+    }
 }

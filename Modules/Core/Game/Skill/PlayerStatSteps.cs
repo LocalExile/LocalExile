@@ -277,7 +277,9 @@ public static partial class Game
             // EnsureConditionalItemPools); the new pools mark the Pools input, so the panel follows on the next stat step.
             var (rechargeEvasion, rechargeExpiry) = RechargeEvasionWindow(player, sources, now);
             if (rechargeExpiry is double pastRecharge) StatsChangeIn(pastRecharge - now);
-            var (retaliationArmour, retaliationExpiry) = RetaliationArmourWindow(player, sources, now);
+            var (retaliationArmour, distinctRetaliations, retaliationExpiry) = RetaliationArmourWindow(player, sources, now);
+            if (GetIn(stats, Stat.TrackNumberOfRetaliationSkillsUsedInPast10Seconds) != 0)
+                stats[Stat.NumUniqueRetaliationSkillsUsedInPast10Seconds] = distinctRetaliations;
             if (retaliationExpiry is double pastRetaliation) StatsChangeIn(pastRetaliation - now);
             if (MasteryWindowPoolsStale(player, rechargeEvasion, retaliationArmour))
                 MarkLaterStep(player, PlayerStatStep.ClassAttributes);
@@ -581,7 +583,16 @@ public static partial class Game
         Step(PlayerStatStep.VaalPrevention, (player, stats, _) => WithVaalPrevention(player, stats));
         Step(PlayerStatStep.VaalAura, (player, stats, _) => WithTemporaryAuraStats(player, stats));
         Step(PlayerStatStep.SpiritLeadership, (player, stats, _) => AddSpiritLeadershipStats(player, stats));
-        Step(PlayerStatStep.TotemAura, (player, stats, _) => AddTotemAuraStats(player, stats));
+        Step(PlayerStatStep.TotemAura, (player, stats, _) =>
+        {
+            AddTotemAuraStats(player, stats);
+            const uint conjoinedSpire = Stat.DamageTakenPlusPctFinalIfYouHaveAnActiveTotemFromAbyssBloodline;
+            if (stats.GetValueOrDefault(conjoinedSpire) == 0) return;
+            double now = AreaTime(player);
+            double until = player.Totems.Living(now).Select(totem => totem.Until).DefaultIfEmpty(now).Max();
+            if (until > now) StatsChangeAt(until, () => AreaTime(player));
+            else stats[conjoinedSpire] = 0;
+        });
         Step(PlayerStatStep.Rage, (player, stats, _) => WithRage(player, stats));
         Step(PlayerStatStep.Blind, (player, stats, _) => WithBlind(player, stats));
         Step(PlayerStatStep.UsingFlask, (player, stats, _) => WithUsingFlask(player, stats));

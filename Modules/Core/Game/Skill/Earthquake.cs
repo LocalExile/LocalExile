@@ -85,11 +85,12 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) centre, ushort sequence, AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical,
         SkillCriticalRoll critical, double now, double radiusMore, double damageMore, RuthlessUse ruthlessUse, bool cryExerted,
-        bool seismicExerted, int? rallyingDamage, (uint Id, (int X, int Y) At)? mirage = null)
+        bool seismicExerted, int? rallyingDamage, (uint Id, (int X, int Y) At)? mirage = null,
+        IReadOnlyDictionary<uint, int>? areaStats = null)
     {
         var session = ProjectilesFor(player);
         if (mirage is null && session.EarthquakePending) return;
-        var (seconds, radius, hitMore, ailmentMore) = EarthquakeAftershock(player, admitted);
+        var (seconds, radius, hitMore, ailmentMore) = EarthquakeAftershock(player, admitted, areaStats);
         var source = CaptureExertedAreaAttack(player, skillId, admitted, hand, weapon, offCritical,
             hitMore * damageMore, ailmentMore * damageMore, "aftershock",
             cryExerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage, critical);
