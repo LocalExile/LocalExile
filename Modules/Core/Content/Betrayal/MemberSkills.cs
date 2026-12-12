@@ -23,6 +23,9 @@ internal static class MemberSkills
 
         Bind("EmptyActionAttackAislinBackflip", ("dagger_left", "BetrayalAislinKnifeLeft"), ("dagger_right", "BetrayalAislinKnifeRight"));
         Bind("EmptyActionAttackAislinBombThrow", ("contact", "BetrayalAislinBombMortar"));
+        Bind("EmptyActionSpellCameriaOrbShatter", ("contact", "BetrayalCameriaIceShard"));
+        Bind("EmptyActionBetrayalBreachProjectile", ("projectile1", "BetrayalBreachProjectile2"), ("projectile2", "BetrayalBreachProjectile3"));
+        Bind("EmptyActionAttackBreachCombo", ("projectile", "BetrayalBreachProjectile4"), ("stomp", "BetrayalBreachSlamHand"));
         Bind("EmptyActionAttackGraviciusCombo", ("contact", "BetrayalGraviciusComboSlam"), ("throw", "BetrayalGraviciusWeaponThrow"));
         Bind("EmptyActionAttackGrennCombo1", ("trigger1", "BetrayalGrennCombo1"), ("trigger2", "BetrayalGrennCombo2"), ("trigger3", "BetrayalGrennCombo3"));
         Bind("EmptyActionSpellKeemaMortar", ("mortar", "BetrayalKeemaMortar"));
@@ -63,6 +66,46 @@ internal static class MemberSkills
             return animation == null || catalog.MonsterContactPool(variety.Id, animation) != null;
         }
         var allowed = effects.Where(Playable).ToArray();
-        return allowed.Length == effects.Count ? null : BossKits.KitFromEffects(player, variety, level, allowed, modifiers);
+        if (allowed.Length == effects.Count && !allowed.Any(e => e is 6281 or 6930 or 6931)) return null;
+        var kit = BossKits.KitFromEffects(player, variety, level, allowed, modifiers);
+        return kit.Select(k => k with { Attack = Shape(k.Effect, k.Attack) }).ToArray();
+
+        MonsterAttack Shape(int effect, MonsterAttack attack)
+        {
+            if (attack.ComboSteps is { Count: > 0 } steps)
+                return attack with { ComboSteps = steps.Select(s => s with { ChildAttack = Shape(s.ChildEffect, s.ChildAttack) }).ToArray() };
+            // Some child effects share generic monster action classes. An unshaped
+            // ranged spell would otherwise fall through to the ordinary arrow flight.
+            if (SkillCatalog.ActionTypeId(effect) is "GeometrySpell" or "GeometryAttack"
+                && ClientTables.Table("GeometryAttack").By("Id")[catalog.BehaviourVariation(effect)].SingleOrDefault() is { Table: not null } row
+                && row.IntOrNull("__col6") is > 0 and var radius && row.Int("__col4") == 1)
+            {
+                var stats = catalog.EffectStats(effect, catalog.MaxLevelAt(effect, level));
+                return attack with
+                {
+                    AreaRadius = SkillArea.Radius(radius, key => stats.FirstOrDefault(s => s.Item1 == key).Item2, attack.Spell),
+                    AreaHitsAllPlayers = true,
+                };
+            }
+            if (effect == 6281 && catalog.Projectile("Metadata/Projectiles/ShieldThrowBetrayalGrenn") is { } shield)
+            {
+                var shot = new SkillCatalog.MonsterProjectileInfo(shield.Id, shield.Speed, false,
+                    catalog.ProjectileContactCells(shield.Id) ?? 2) { AnimationKey = "ThrowOff" };
+                return attack with { Projectile = shot, ReleaseEffect = effect,
+                    Release = MonsterReleaseFor(player, variety, effect, level, shot) };
+            }
+            if (effect == 1830 && GeometryShot(catalog, effect) is { } shard)
+                return attack with { Projectile = shard, Ranged = true };
+            return attack;
+        }
+    }
+
+    internal static SkillCatalog.MonsterProjectileInfo? GeometryShot(SkillCatalog catalog, int effect)
+    {
+        var row = ClientTables.Table("GeometryProjectiles").By("Id")[catalog.BehaviourVariation(effect)].Single();
+        var metadata = ClientTables.Table("Projectiles")[row.Int("Projectile")].Text("Id");
+        if (metadata == null || catalog.Projectile(metadata) is not { } art) return null;
+        return new(art.Id, art.Speed, false, catalog.ProjectileContactCells(metadata) ?? 2)
+            { Count = Math.Max(1, row.Int("__col3")), SpreadRadians = Math.Tau };
     }
 }

@@ -172,6 +172,7 @@ public static partial class Game
         {
             "Metadata/Projectiles/ChattersShieldThrow" => "Metadata/Projectiles/ChattersShieldThrowSecondary",
             "Metadata/Projectiles/BloodwingShieldThrow" => "Metadata/Projectiles/BloodwingShieldThrowSecondary",
+            "Metadata/Projectiles/ShieldThrowBetrayalGrenn" => "Metadata/Projectiles/ShieldThrowSecondaryBetrayalGrenn",
             _ => null,
         };
         if (shieldShard is not null && SkillStat(Stat.ThrownShieldNumAdditionalProjectiles) is > 0 and var shards)
