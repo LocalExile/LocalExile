@@ -606,6 +606,8 @@ public static partial class Game
             }
             if (SkillsFor(player).IsSpell(effect) && !SkillsFor(player).IsAttack(effect) && Stat.SpellCriticalStrikeChance is var critKey)
                 stats[critKey] = SupportedCriticalChance(player, id);
+            // Its tooltip's Reservation (ReservationDisplayStats.cs).
+            AddReservationDisplayStats(player, id, stats);
             // The skill effects worn in the gem's Cosmetics tab slots: their stats (skill_art_variation …) on this skill only.
             bool appliedSkillCosmetic = false;
             foreach (var (key, worn) in skillCosmetics)
