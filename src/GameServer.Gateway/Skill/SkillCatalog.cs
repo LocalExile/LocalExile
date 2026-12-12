@@ -1389,6 +1389,11 @@ public sealed class SkillCatalog
         /// SkillID: 183 for the Sand Spitter's, 55 for a Cannibal's ThrowFire); 0 for any other projectile, for the spell
         /// forms (<c>monster_mortar</c>, not traced) and for the skills whose SkillID is row 0.</summary>
         public int Variation { get; init; }
+        /// <summary>The MonsterMortar row (GrantedEffects SkillID) of a spell-form mortar (<c>monster_mortar</c>: the Tide
+        /// Strider's 181, <c>WaterElementalMortar</c>). Its client action draws the row the record's
+        /// skill_behaviour_variation names, row 0 (<c>MortarMolten</c>) without it, so the record carries this row and the
+        /// server's simulated shot stays hidden. 0 for any other projectile, and for a shot the server must draw itself.</summary>
+        public int SpellMortarRow { get; init; }
         /// <summary>The skill's <c>projectile_minimum_range</c> in grid cells (0x141b6c630; the Spitter's 50).</summary>
         public int MinimumRange { get; init; }
         public int SpreadRadius { get; init; }
@@ -1971,6 +1976,8 @@ public sealed class SkillCatalog
             .ToDictionary(a => a.i, a => a.r.Text("Id") == "monster_mortar_attack");
         int groundMortarSkill = active.Select((r, i) => (r, i))
             .Where(a => a.r.TextOrNull("Id") == "mortar_with_ground_effects").Select(a => (int?)a.i).FirstOrDefault() ?? -1;
+        int spellMortarSkill = active.Select((r, i) => (r, i))
+            .Where(a => a.r.TextOrNull("Id") == "monster_mortar").Select(a => (int?)a.i).FirstOrDefault() ?? -1;
         var spellProjectileSkills = active.Select((r, i) => (r, i))
             .Where(a => a.r.TextOrNull("Id") is "monster_projectile_spell" or "monster_projectile_spell_self"
                 or "monster_projectile_spell_lightning" or "monster_projectile_spell_ally")
@@ -2001,6 +2008,7 @@ public sealed class SkillCatalog
             string? classAnimationKey;
             bool lobbed;
             int variation;
+            int spellMortarRow = 0;
             string? effectAnim = e.IntOrNull("Animation") is int ea && ea >= 0 && ea < animationIds.Count && animationIds[ea].Length > 0
                 ? animationIds[ea] : null;
             if (mortarSkills.TryGetValue(activeRow, out bool attackForm))
@@ -2019,6 +2027,7 @@ public sealed class SkillCatalog
                         if (own >= 0) projectileRow = own;
                     }
                 }
+                spellMortarRow = !attackForm && activeRow == spellMortarSkill ? skill : 0;
             }
             else if (spellProjectileSkills.Contains(activeRow))
             {
@@ -2069,7 +2078,7 @@ public sealed class SkillCatalog
                 : (includeWeaponAttacks && equipmentProjectileSkills.Contains(activeRow) && !string.Equals(animationKey, "SpellProjectile", StringComparison.Ordinal)
                     ? "SpellProjectile" : null);
             result[row] = new(p.Id, p.Speed, lobbed, Math.Max(1, p.Radius))
-                { AnimationKey = animationKey, FallbackAnimationKey = fallbackKey, Variation = variation };
+                { AnimationKey = animationKey, FallbackAnimationKey = fallbackKey, Variation = variation, SpellMortarRow = spellMortarRow };
         }
         return result;
     }

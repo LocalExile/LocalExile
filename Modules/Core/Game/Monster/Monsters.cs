@@ -187,6 +187,9 @@ public static partial class Game
         if (attack.Projectile is { Variation: > 0 } mortar)
             own = [.. own, (Stat.SkillBehaviourVariation, mortar.Variation), (Stat.TotalNumberOfProjectilesToFire, mortar.Count),
                 (Stat.VirtualTotalNumberOfProjectiles, mortar.Count), (Stat.VirtualTotalNumberOfArrows, mortar.Count)];
+        // A spell-form mortar's action draws its shot too, from the same stat (row 0, MortarMolten, without it).
+        else if (attack.Projectile is { SpellMortarRow: > 0 } spellMortar)
+            own = [.. own, (Stat.SkillBehaviourVariation, spellMortar.SpellMortarRow)];
         var taken = own.Select(s => s.Item1).ToHashSet();
         foreach (uint key in MonsterSkillStatsNotSent) taken.Add(key);
         return [.. SkillsFor(player).EffectStats(effect, level).Where(s => !taken.Contains(s.Item1)), .. own];
