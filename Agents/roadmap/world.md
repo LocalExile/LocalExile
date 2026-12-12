@@ -68,7 +68,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   - Heist generates contracts, quests and multi-wing blueprints. Client 3.29.3d matched 27 regular,
     34 quest and 58 blueprint samples. Compare rare branch placement retries against additional layouts.
     Curio rolls now use 169 rewards weighted by 29,287 recorded offers in `world.db`. Job weights, guard
-    density and alert timing still need comparison with recorded runs. See [Heist planning](../docs/protocol/21-hideouts.md#heist-planning-rogue-state-planningnpcs-and-alert-hud).
+    density and alert timing still need comparison with recorded runs. Check the scripted boss
+    rotations, phase thresholds and hazard radii against live encounters. See [Heist planning](../docs/protocol/21-hideouts.md#heist-planning-rogue-state-planningnpcs-and-alert-hud).
   - Synthesis (24): the memories (`Synthesis_Main*`, `Synthesis_Single*`).
   - Incursion (10): the temples (`Incursion_Temple*`); the client needs the room hash of the opened and upgraded
     rooms ("Unknown Incursion Temple room hash").

@@ -719,6 +719,13 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
   `heist_contracts` in world.db weights the bases. The Atlas modifies equal starting weights for eligible jobs
   and targets [ESTIMATE]. Bare bases and Adiyah's `EndlessHeistContracts` shop remain unsupported.
 
+Heist finales use the arena room’s own mapboss points. The crew and arena actors are shared.
+For timing, use the cast and cooldown from each granted effect and the contact events in its
+`monster_contact_clips` profile. For example, Darnaw’s 5 s wave starts at 1.318 s and moves
+at 2.671 s. Kurai’s execution takes 6 s. The last twin waits at 1% life only when Kurai can
+perform the action. The floor, Nashta’s half-life charge, Tarollo’s phase thresholds, opening
+sequence and hazard dimensions are estimates. The supplied data has no server AI script.
+
 ### Horticrafting Station (recipe browser and execution)
 
 HideoutScene places `Metadata/MiscellaneousObjects/Harvest/CraftingSilo_Hideout` beside the ordinary bench on clear floor in every selected hideout. The object has Positioned (blocking size 8), BaseEvents, Animated, MinimapIcon and InteractionAction, with no HideoutDoodad or StateMachine payload. Its built-in Animated model is harvest_workbench.ao. The Gateway registers a blocker and handles its 0x24 interaction separately from the ordinary bench.
