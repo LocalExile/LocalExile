@@ -58,12 +58,13 @@ public sealed class IncursionTemple
 
     readonly Graph _graph;
     readonly Dictionary<int, int> _rooms = [];
+    IReadOnlyDictionary<int, int>? _completed;
     readonly Dictionary<(int, int), bool> _closed = [];
     readonly List<int> _levels = [];
     readonly HashSet<int> _killed = [];
 
     /// <summary>Slot node → IncursionRooms row.</summary>
-    public IReadOnlyDictionary<int, int> Rooms => _rooms;
+    public IReadOnlyDictionary<int, int> Rooms => IsOpen ? _completed ??= CompletedRooms() : _rooms;
     /// <summary>The temple's slots in the graph's reading order; the room a slot holds is <see cref="Rooms"/>[slot].</summary>
     public IReadOnlyList<int> Slots => _graph.Slots;
     /// <summary>Incursions finished.</summary>
@@ -122,7 +123,7 @@ public sealed class IncursionTemple
     public int? Family(int slot) => IncursionTables.AllRooms[_rooms[slot]].ArchitectKey;
 
     /// <summary>The slot's room tier.</summary>
-    public int Tier(int slot) => IncursionTables.AllRooms[_rooms[slot]].Tier;
+    public int Tier(int slot) => IncursionTables.AllRooms[Rooms[slot]].Tier;
 
     HashSet<int> FamiliesPresent() => [.. _rooms.Keys.Select(Family).OfType<int>()];
 
@@ -194,8 +195,7 @@ public sealed class IncursionTemple
     {
         int slot = pick.Slot;
         // An open temple is finished: later runs change nothing.
-        if (IsOpen) return _rooms[slot];
-        Done++;
+        if (IsOpen) return Rooms[slot];
         _levels.Add(areaLevel);
         int? first = killed.Count > 0 ? killed[0] : null;
         if (first is { } dead) _killed.Add(dead);
@@ -214,7 +214,48 @@ public sealed class IncursionTemple
         else if (first is not null)
             _rooms[slot] = IncursionTables.TempleFamilies[first == pick.First ? pick.Second!.Value : pick.First][1];
         if (Family(slot) is { } survivor) _killed.Remove(survivor);
-        return _rooms[slot];
+        Done++;
+        return Rooms[slot];
+    }
+
+    // Keep the original v1 assignments in the save. The completed panel, device and Alva all
+    // resolve the same choices, including for older completed plans, without compounding on reload.
+    IReadOnlyDictionary<int, int> CompletedRooms()
+    {
+        if (!_rooms.Values.Any(row => Empowering(IncursionTables.AllRooms[row]))) return _rooms;
+        var result = new Dictionary<int, int>(_rooms);
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(ToJson()));
+        Empower(result, new Random(BitConverter.ToInt32(hash)));
+        return result;
+    }
+
+    static bool Empowering(IncursionTables.Room room) => room.Id.StartsWith("EmpoweringRoom", StringComparison.Ordinal);
+
+    // IncursionRooms 30/52/74: one or two random connected neighbours, or every adjacent
+    // room at tier III. Filler rooms and finished tier III rooms have no upgrade link.
+    void Empower(Dictionary<int, int> rooms, Random rng)
+    {
+        foreach (var slot in Slots)
+        {
+            var room = IncursionTables.AllRooms[rooms[slot]];
+            if (!Empowering(room)) continue;
+            var choices = new List<(int Node, int Upgrade)>();
+            foreach (var edge in _graph.Edges)
+            {
+                if (edge.A != slot && edge.B != slot || room.Tier < 3 && _closed[edge]) continue;
+                int node = edge.A == slot ? edge.B : edge.A;
+                if (rooms.TryGetValue(node, out int row) && IncursionTables.AllRooms[row].RoomUpgrade is { } up)
+                    choices.Add((node, up));
+            }
+            int count = room.Tier == 3 ? choices.Count : Math.Min(room.Tier, choices.Count);
+            for (int i = 0; i < count; i++)
+            {
+                int index = rng.Next(choices.Count);
+                var (node, upgrade) = choices[index];
+                rooms[node] = upgrade;
+                choices.RemoveAt(index);
+            }
+        }
     }
 
     /// <summary>The closed doors of a slot, by the past room's direction names (graph +y is map +y [ESTIMATE]).</summary>
@@ -236,6 +277,7 @@ public sealed class IncursionTemple
                 && Direction(slot, edge.A == slot ? edge.B : edge.A) == direction)
             {
                 _closed[edge] = false;
+                _completed = null;
                 return true;
             }
         return false;
@@ -260,18 +302,20 @@ public sealed class IncursionTemple
 
     public IncursionTempleData ItemData(int areaLevel, Random rng, bool randomizeTiers)
     {
-        var rooms = new List<ushort>();
-        foreach (int slot in ClientSlots)
+        var rooms = Rooms;
+        if (randomizeTiers)
         {
-            int row = _rooms[slot];
-            if (randomizeTiers && Family(slot) is { } family && IncursionTables.TempleFamilies.TryGetValue(family, out var tiers))
+            var copy = new Dictionary<int, int>(_rooms);
+            foreach (int slot in ClientSlots)
             {
+                if (Family(slot) is not { } family || !IncursionTables.TempleFamilies.TryGetValue(family, out var tiers)) continue;
                 var available = tiers.Where(t => t.Key is >= 1 and <= 3).OrderBy(t => t.Key).Select(t => t.Value).ToArray();
-                if (available.Length > 0) row = available[rng.Next(available.Length)];
+                if (available.Length > 0) copy[slot] = available[rng.Next(available.Length)];
             }
-            rooms.Add(IncursionTables.RoomHash16(row));
+            Empower(copy, rng);
+            rooms = copy;
         }
-        return new((uint)Math.Clamp(areaLevel, 1, 100), rooms, Connections);
+        return new((uint)Math.Clamp(areaLevel, 1, 100), [.. ClientSlots.Select(slot => IncursionTables.RoomHash16(rooms[slot]))], Connections);
     }
 
     public const int SaveVersion = 1;
