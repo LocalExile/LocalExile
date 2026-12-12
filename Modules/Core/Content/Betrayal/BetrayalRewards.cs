@@ -316,7 +316,8 @@ internal static class BetrayalRewards
                 Console.WriteLine($"[betrayal] no eligible reward for {run.Plan.Member.Id} at level {run.Level}");
                 continue;
             }
-            var at = player.Layout.Near((cell.X + rng.Next(-5, 6), cell.Y + rng.Next(-5, 6)));
+            var at = ScatterDropPosition(player, cell, rng);
+            if (player.Barrier.Contains(at)) at = cell;
             var ground = new WorldItemObject(at.X, at.Y, GameEvents.PrepareGroundItem(player, item));
             uint id = player.Instance.Ground.Add(ground, player);
             string label = $"{run.Plan.Member.Id} rewards {items.ByHash(item.TypeHash)?.Name} 0x{id:x} at ({at.X}, {at.Y})";

@@ -216,13 +216,15 @@ internal static partial class Safehouses
                 "Metadata/Monsters/LeagueBetrayal/BetrayalOriathBlackguardRanged"),
         };
         var layout = player.Layout;
+        bool Floor(int x, int y) => (uint)x < layout.GridW && (uint)y < layout.GridH
+            && layout.WalkableFor(x, y, 1) && !player.Barrier.Contains((x, y));
         int count = 2 + run.Plan.Member.Rank;
         for (int i = 0; i < count; i++)
         {
             if (Monsters.Find(i % 2 == 0 ? melee : ranged) is not { Supported: true } guard) continue;
             double angle = Math.Tau * i / count;
-            var at = layout.Near((cell.X + (int)(Math.Cos(angle) * 9), cell.Y + (int)(Math.Sin(angle) * 9)));
-            if (layout.WalkableFor(at.X, at.Y, 1))
+            var target = (cell.X + (int)Math.Round(Math.Cos(angle) * 9), cell.Y + (int)Math.Round(Math.Sin(angle) * 9));
+            if (BetrayalPlan.Snap(Floor, target, 6) is { } at)
                 await SpawnMonster(player, guard, run.Level, MonsterRarity.Normal, at.X, at.Y);
         }
     }
