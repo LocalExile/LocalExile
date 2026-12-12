@@ -161,12 +161,43 @@ internal static class Safehouses
         else await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank));
     }
 
+    internal static bool Trapped(Member member, bool hardMode) =>
+        ClientTables.TableOrEmpty("BetrayalTraitorRewards").Any(row =>
+            row.IntOrNull("BetrayalTargetsKey") == member.Row && row.IntOrNull("BetrayalJobsKey") == (int)member.Job
+            && row.IntOrNull("BetrayalRanksKey") == member.Rank
+            && row.TextOrNull(hardMode ? "Description2" : "Description")?.Contains("Trapped Chests", StringComparison.Ordinal) == true);
+
+    // The reward table specifies which caches are trapped. Use a single ambush of the division's own
+    // defenders, scaled to the rank of the cache. The pack size and positions are local calibration.
+    static async Task Ambush(Player player, BetrayalRun run, (int X, int Y) cell)
+    {
+        const string prefix = "Metadata/Monsters/LeagueBetrayal/";
+        var (melee, ranged) = run.Plan.Member.Job switch
+        {
+            Job.Fortification => ("BetrayalSkeletonMeleeSiegeGuard", "BetrayalSkeletonRangedSiegeGuard"),
+            Job.Research => ("LaboratoryScientist1Safehouse_", "LaboratoryScientist2Safehouse"),
+            _ => ("BetrayalOriathBlackguardMelee1", "BetrayalOriathBlackguardRanged"),
+        };
+        var layout = player.Layout;
+        int count = 2 + run.Plan.Member.Rank;
+        for (int i = 0; i < count; i++)
+        {
+            if (Monsters.Find(prefix + (i % 2 == 0 ? melee : ranged)) is not { Supported: true } guard) continue;
+            double angle = Math.Tau * i / count;
+            var at = layout.Near((cell.X + (int)(Math.Cos(angle) * 9), cell.Y + (int)(Math.Sin(angle) * 9)));
+            if (layout.WalkableFor(at.X, at.Y, 1))
+                await SpawnMonster(player, guard, run.Level, MonsterRarity.Normal, at.X, at.Y);
+        }
+    }
+
     internal static async Task OpenChest(Player player, BetrayalRun run)
     {
         uint id = run.Cache;
         if (id == 0 || run.Plan.Raid == null) return;
         run.Cache = 0;
         await ChestAnimations.Open(player, id);
+        if (run.Plan.RewardCell is { } cell && Trapped(run.Plan.Member, LeagueFor(player).HardMode))
+            await Ambush(player, run, cell);
         await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank), fromChest: true);
     }
 }
