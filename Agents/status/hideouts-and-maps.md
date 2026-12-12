@@ -378,7 +378,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Timers, opened caches and Catarina rune progress survive module reloads. Death or departure ends a started timer.
   Trapped caches cast eight kinds of spells or summon guards. Members use all 49 equipment upgrades.
   Party members share takedown experience and record ranked victories. The owner keeps Atlas upgrades and makes board choices.
-  The live Mastermind fight progressed through four runes to execution and a single payout.
+  In a two-client run the guest entered first, both players charged Catarina's four runes and only the owner
+  could execute her for one payout. Research conduits project beams through destructible evidence rooms.
+  Both clients saw the beams stop on victory and the caches expire on failure across a module reload.
 
 - Sacred Grove (Harvest): the map rolls it from the composed area stats (Atlas, scarabs, sextants, Idols), on `.dgr`
   and `.tgr` maps; its `link` rooms are a gate each way inside the map instance where the league runs Harvest, and map
