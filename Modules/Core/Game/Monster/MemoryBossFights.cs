@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
@@ -292,6 +293,8 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
     static readonly ushort[] SpearLines = [21193, 21194];
     const double VoiceGap = 7;
 
+    const string BarrageImpact = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/CleansingFire/ao/bug_impact.ao";
+    const string BarrageProjectile = "Metadata/Projectiles/AngerBossBeamBarrage";
     const string FissureDaemon = "Metadata/Monsters/InvisibleFire/InvisibleFireMoveDaemonAngerSlam";
 
     sealed record FissureTravel(uint Id, SpawnedMonster Body, (int X, int Y) End, double Arrives,
@@ -334,6 +337,7 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
     readonly Dictionary<Player, ArenaHazards.Exposure> beamExposures = [];
     readonly Dictionary<Player, ArenaHazards.Exposure> exposures = [];
 
+    bool barrageLeft = true;
     readonly List<SolarOrb> solarOrbs = [];
 
     internal enum SolarOrbPhase { Dormant, Aimed, Primed, Detonated }
@@ -662,17 +666,8 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
         beamTickAt = now;
         beamAngle = Math.Atan2(playerAt.Y - pos.Y, playerAt.X - pos.X);
         const int barrages = 3;
-        var mortar = Attack(player, AtlasBosses.FearBeamBarrageEffect);
-        var rng = AreaRng(player);
-        for (int i = 0; i < barrages * 2; i++)
-        {
-            double angle = beamAngle + (i % 2 == 0 ? -1 : 1) * (0.25 + 0.15 * (i / 2));
-            double reach = 12 + rng.Next(22);
-            var at = player.Layout.Near(((int)(pos.X + Math.Cos(angle) * reach), (int)(pos.Y + Math.Sin(angle) * reach)));
-            double lands = now + 0.4 + 0.5 * (i / 2);
-            await Effect(player, at, AimBeamArt, lands - now, 0.8f);
-            pending.Add((lands, at, 7, mortar, SolarPulseArt));
-        }
+        for (int i = 0; i < barrages; i++)
+            StartBarrage(player, pos, playerAt, 0.4 + 0.5 * i);
     }
 
     const double BeamCharge = 1.0, BeamSeconds = 3.0, BeamLength = 70, BeamWidth = 5;
@@ -762,6 +757,56 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
             if (await SpawnSolarOrb(player, orbVariety, at) is not { } orb) continue;
             orbs.Add((orb.Id, orb.At));
             await PlayBasic(player, orb.Id, at, "Emerge");
+        }
+    }
+
+    internal static (int X, int Y) BarrageCell((int X, int Y) from, (int X, int Y) aim,
+        bool left, int index, int count, double widthDegrees, double near, double far)
+    {
+        double fraction = count > 1 ? (double)index / (count - 1) : .5;
+        double facing = Math.Atan2(aim.Y - from.Y, aim.X - from.X);
+        double turn = (left ? -1 : 1) * (fraction + .25) / 1.25 * widthDegrees * Math.PI / 180;
+        double radius = near + (far - near) * fraction;
+        return (from.X + (int)Math.Round(Math.Cos(facing + turn) * radius),
+            from.Y + (int)Math.Round(Math.Sin(facing + turn) * radius));
+    }
+
+    void StartBarrage(Player player, (int X, int Y) from, (int X, int Y) aim, double delay)
+    {
+        bool left = barrageLeft;
+        barrageLeft = !barrageLeft;
+        var pattern = ClientTables.TableOrNull("GeometryTrigger")?.Row(left ? 453 : 454);
+        int count = Math.Clamp(pattern?.Int("__col11") ?? 4, 1, 16);
+        double width = pattern?.Int("__col9") ?? 60;
+        double near = pattern?.Int("__col6") ?? 12;
+        double far = pattern?.Int("__col7") ?? 25;
+        int speed = SkillsFor(player).Projectile(BarrageProjectile) is (_, int nativeSpeed) ? nativeSpeed : 750;
+        int radius = ClientTables.TableOrNull("MonsterMortar")?.Row(221)?.Int("__col10") ?? 10;
+        var missile = new SkillCatalog.MonsterProjectileInfo(BarrageProjectile, speed, Lobbed: true, 2)
+            { Count = 1, AreaRadius = radius };
+        const int effect = AtlasBosses.FearBeamBarrageEffect;
+        var hit = NativeFireAttack(player, effect) with { Spell = true };
+        int action = boss.ActionGeneration;
+        var session = ProjectilesFor(player);
+        session.Advance();
+        long start = session.Runtime.Now;
+        var instance = player.Instance;
+        for (int shot = 0; shot < count; shot++)
+        {
+            var aimCell = player.Layout.Near(BarrageCell(from, aim, left, shot, count, width, near, far));
+            ushort sequence = player.NextActionSequence();
+            session.Schedule(start + ProjectileRuntime.Time(delay + shot * .14),
+                () => MonsterActionCurrent(player, id, boss, action),
+                () =>
+                {
+                    var use = MonsterProjectileUse(session, id, boss, hit, missile, action,
+                        orderedAim: aimCell, sequence: sequence, releasedFrom: from);
+                    return use.Payload is HostileProjectileOffense offense
+                        ? use with { Payload = offense with { OnEnd = at =>
+                            LiveAreaPlayer(player, instance) is { } runner && !boss.Dead
+                                ? Effect(runner, at, BarrageImpact, .8) : Task.CompletedTask } }
+                        : use;
+                });
         }
     }
 
