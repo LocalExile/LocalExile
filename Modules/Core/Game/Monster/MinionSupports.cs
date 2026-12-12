@@ -77,6 +77,21 @@ public static partial class Game
         return scaled;
     }
 
+    // The host keeps pending actions across a module reload, but their hit profiles belong to this load.
+    // Each fighter has its own original abilities and can run only one repeat sequence at a time.
+    sealed record MinionEcho(int Count, int DoubleChance);
+    static readonly RuleTable<GolemState.Ability, MinionEcho> MinionEchoes = new();
+
+    static bool MinionEchoCurrent(Player player, GolemState.Golem fighter, GolemState.Action action)
+    {
+        if (action.RepeatCriticalRoll is null) return true;
+        if (action.Original is not { } original || !MinionEchoes.TryGetValue(original, out var echo)) return false;
+        int Own(uint n) => GolemStat(fighter.Own, n);
+        // Eligibility of the original effect is fixed for this load. The linked supports can change.
+        return echo.DoubleChance == Own(Stat.SpellEchoPlusChanceDoubleDamagePctFinal)
+            && echo.Count == SpellRepeats(player, original.Effect, Own);
+    }
+
     static GolemState.Ability MinionSupportAction(Player player, GolemState.Golem fighter, GolemState.Action action)
     {
         var original = action.Original ?? action.Ability;
@@ -85,6 +100,7 @@ public static partial class Game
         {
             if (action.RepeatIndex == 0 && MinionSpellEchoRepeats(player, original.Effect, Own) is > 0 and int repeats)
             {
+                MinionEchoes.AddOrUpdate(original, new(repeats, Own(Stat.SpellEchoPlusChanceDoubleDamagePctFinal)));
                 action.Original = original;
                 action.RepeatsRemaining = repeats;
                 action.RepeatCriticalRoll = AreaRng(player).Next(10_000);
@@ -141,7 +157,7 @@ public static partial class Game
         int Own(uint n) => GolemStat(fighter.Own, n);
         if (repeat.Generation != fighter.Monster.ActionGeneration || repeat.RepeatsRemaining <= 0 || repeat.Original is not { } a
             || Own(Stat.DisableSkillRepeats) != 0) return false;
-        if (a.Attack.Spell ? MinionSpellEchoRepeats(player, a.Effect, Own) <= 0
+        if (a.Attack.Spell ? !MinionEchoCurrent(player, fighter, repeat)
             : Own(Stat.BaseMeleeAttackRepeatCount) <= 0 || Own(Stat.DisableAttackRepeats) != 0) return false;
         var at = fighter.Monster.Walk.Position(now);
         var target = player.Area.MonstersNear(at, a.Attack.Range).Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0

@@ -156,7 +156,9 @@ public static partial class Game
         GolemPulsesLocked(player, g, now);
         if (g.Pending is { } pending)
         {
-            if (pending.Generation != m.ActionGeneration)
+            if (pending.Generation != m.ActionGeneration
+                || pending.Started && now >= pending.At && pending.RepeatCriticalRoll.HasValue
+                    && !MinionDamageScalings.TryGetValue(pending.Ability, out _))
             {
                 g.Pending = null;
                 if (double.IsPositiveInfinity(m.BusyUntil)) m.BusyUntil = now;
@@ -381,7 +383,7 @@ public static partial class Game
         double now = LockstepOrderStart(player, AreaTime(player));
         if (!MinionPowered(player, g, now)) return null;
         double rate = MonsterActionFactor(g.Monster, now);
-        if (rate == 0)
+        if (rate == 0 || !MinionEchoCurrent(player, g, pending))
         {
             g.Pending = null;
             g.Monster.BusyUntil = now;
