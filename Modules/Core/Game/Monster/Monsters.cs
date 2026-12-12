@@ -4074,7 +4074,7 @@ public static partial class Game
             }
         }
         // Retail PoE melee thorns (*_damage_to_return_to_melee_attacker): reflected flat damage to melee attackers on hit,
-        // including blocked hits; mitigated by monster PDR/resistances; cannot crit/leech/inflict ailments/re-reflect.
+        // including blocked hits; mitigated by monster PDR/resistances; cannot crit, inflict ailments or re-reflect.
         if (attackHit && !a.Ranged && !projectile)
         {
             ApplyMeleeThornsToMonsterLocked(player, id, m, stats, now);

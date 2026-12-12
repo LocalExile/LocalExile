@@ -73,7 +73,7 @@ public static partial class Game
         }
 
         // Reflected thorns damage: mitigated by monster resistances (no penetration), PDR/armour, and damage taken;
-        // does not crit, trigger leech, inflict ailments, or re-reflect.
+        // cannot crit, inflict ailments or re-reflect. Only explicit reflected damage leech applies.
         var resisted = MitigateMonsterHit(m, raw, now, default);
         int totalDamage = MonsterTakesMitigated(m, resisted, spell: false, now);
         if (totalDamage <= 0) return;
@@ -83,13 +83,20 @@ public static partial class Game
         int afterShell = AbsorbSomaticShell(m, totalDamage, ref chaosDamage, now, bypassesShell: false);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterShell, chaosDamage, now);
         uint before = m.Life;
+        bool stageStarts = false;
+        if (lifeDamage > 0) (m.Life, stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
+        long removed = (long)before - m.Life;
+        if (shieldBefore > 0) removed += (long)shieldBefore - MonsterEnergyShieldOf(m).Current;
+        if (removed > 0 && player.PlayerLife > 0 && m.Effects[Stat.CannotHaveLifeLeechedFrom] == 0
+            && m.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0
+            && PlayerStat(player, Stat.DamageReflectedToEnemiesPctGainedAsLife) is > 0 and var leechPct)
+            LeechFromOwnedDamageLocked(player, m, removed * (leechPct / 100d), now);
         if (lifeDamage <= 0)
         {
             ReportMonsterHitLocked(player, id, m, totalDamage, 0, initialChaosDamage, before, shieldBefore,
                 critical: false, directPlayerHit: true, reflected: true, now, breakdown: resisted);
             return;
         }
-        (m.Life, bool stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
         if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life);
         if (stageStarts) CommitBossStage(player, id, m, now);
         if (m.Life == 0)
