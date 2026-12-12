@@ -272,6 +272,12 @@ static class TempleRewards
                     await Release(player, cache);
                 return true;
             }
+            if (cache.Kind is "Sacrifice" or VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt
+                && !TempleDevices.ActiveOwner(player))
+            {
+                await PlayerOf(player).Tell("You must be the map owner to do this."); // ClientStrings ItemErrorNotTheMapOwner
+                return true;
+            }
             if (cache.Kind == "Sacrifice")
             {
                 await TempleSacrifice.Open(player, use.TargetId, at, cache.Chest.Size);
