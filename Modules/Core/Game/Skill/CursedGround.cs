@@ -36,7 +36,8 @@ public static partial class Game
         var toadSupport = hex.Supports.FirstOrDefault(s => s.Effect.Id == "SupportHextoad");
         var child = toadSupport is null ? null
             : SupportCompanionSourceLocked(player, hex, toadSupport, HextoadEffect, "HungryLoopSupportedByHextoad");
-        ProjectilesFor(player).PlaceCursedGround(skill, hex, effect, source, playerStats, aim, radius, now, duration, child);
+        ProjectilesFor(player).PlaceCursedGround(skill, hex, effect, source, playerStats, aim, radius, now, duration,
+            child, DoomBlastForCastLocked(player, hex));
         return true;
     }
 
@@ -44,7 +45,8 @@ public static partial class Game
     {
         sealed record CursedGround(GameArea Area, uint Id, ushort Skill, SupportedGem Hex, string Effect,
             GemSourceLifetimes.SourceLifetime Source, IReadOnlyDictionary<uint, int> Stats,
-            (int X, int Y) Centre, int Radius, long Ends, PlayerSkillSource? Toad, long ToadInterval)
+            (int X, int Y) Centre, int Radius, long Ends, PlayerSkillSource? Toad, long ToadInterval,
+            MonsterCurses.EndTrigger? DoomBlast)
         {
             public readonly HashSet<SpawnedMonster> Recipients = [];
             public long NextToad;
@@ -56,14 +58,14 @@ public static partial class Game
 
         internal void PlaceCursedGround(ushort skill, SupportedGem hex, string effect, GemSourceLifetimes.SourceLifetime source,
             IReadOnlyDictionary<uint, int> stats, (int X, int Y) centre, int radius, double now, double duration,
-            PlayerSkillSource? toad)
+            PlayerSkillSource? toad, MonsterCurses.EndTrigger? doomBlast)
         {
             if (!Active) return;
             ClearCursedGround();
             long at = ProjectileRuntime.Time(now);
             long interval = ProjectileRuntime.Time(hex.Stats.GetValueOrDefault(Stat.HexZoneTriggerHextoadEveryXMs) / 1000d);
             var ground = new CursedGround(Player.Area, Player.TakeObjectId(), skill, hex, effect, source, stats,
-                centre, radius, at + ProjectileRuntime.Time(duration), toad, interval)
+                centre, radius, at + ProjectileRuntime.Time(duration), toad, interval, doomBlast)
                 { NextToad = interval > 0 ? at + interval : long.MaxValue };
             cursedGround = ground;
             if (interval > 0)
@@ -118,9 +120,8 @@ public static partial class Game
                         (nearest, nearestDistance) = (monster, distance);
                 }
                 if (zone.Recipients.Contains(monster) && monster.Curses.All.ContainsKey((zone.Id, zone.Effect))) continue;
-                var doomBlast = DoomBlastForCastLocked(Player, zone.Hex);
                 if (ApplyCurseDataLocked(Player, monster, zone.Skill, zone.Effect, zone.Hex.Stats, now, aura: true,
-                    zone.Stats, auraSource: zone.Id, endTrigger: doomBlast, buffCaster: Player.Id)) zone.Recipients.Add(monster);
+                    zone.Stats, auraSource: zone.Id, endTrigger: zone.DoomBlast, buffCaster: Player.Id)) zone.Recipients.Add(monster);
             }
             if (toadDue)
             {
@@ -154,7 +155,7 @@ public static partial class Game
         static void RemoveCursedGroundHex(Player owner, CursedGround zone, SpawnedMonster monster, double now)
         {
             if (!monster.HasCurses || !monster.Curses.All.ContainsKey((zone.Id, zone.Effect))) return;
-            monster.Curses.Remove(zone.Id, zone.Effect);
+            monster.Curses.Remove(zone.Id, zone.Effect, now);
             monster.PresentationChanged?.Invoke();
             ReleaseEndedDoomBlastsLocked(owner, monster, now);
         }

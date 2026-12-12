@@ -166,7 +166,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The device refuses a map below the node's tier (T16 with a Voidstone), no bonus objective below it; Astrolabes and
   Memory Threads are refused on Nightmare and unique nodes. With a Voidstone acquired, Standard completions also
   complete every normal and unique map node of the same or lower tier, with bonus objectives and points when the run
-  met its own bonus, announced node by node ([maps](../docs/game/maps.md#in-this-server-today)) (robot-checked).
+  met its own bonus, announced node by node ([maps](../docs/game/maps.md#in-this-server-today)). In 3.29.3d, picking
+  up a stone without socketing it and carrying one from an older save both qualified. A corrupted rare Strand with
+  the stone removed granted 16 catch-up points. Repeating the same grant and relogging did not duplicate points.
 
 - **Settlers of Kalguur / Kingsmarch (`Modules/Core/Content/Settlers`, verified live in 3.29.3d):** Karui Shores
   Johan/Faustus intro & tutorial quests, native `kingsmarch.arm` `0x02bb` hub (349 objects, zero client patches),
@@ -192,8 +194,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Atlas anomalies: a T16+ map (also Nightmare, Guardian, Vaal Temple) on a normal node in a Voidstone quadrant
   manifests that quadrant's anomalies, 5% each (our policy), open without an item at level 83 with the T16 tier
   block. Entering removes a normal one for the run owner; River's End, Forgotten Shrine and Gambling District stay
-  until their reward is taken (owner online). Mansion and the Caravan Syndicate Hideout are neither manifested nor
-  opened: the client cannot build their areas. Lockpick, Manor Foyer offers, Court of Chaos troves open;
+  until their reward is taken (owner online). The Caravan Syndicate Hideout opened at level 83 in 3.29.3d after
+  the Gateway retried a failed seed. Both clients saw the encounter clear after all 200 monsters, including distant
+  packs. Mansion still has no playable layout. Lockpick, Manor Foyer offers and Court of Chaos troves remain open;
   see [maps](../docs/game/maps.md#atlas-anomalies).
 - Vaal Temple Map: 10 extra Vaal Vessels (three normal guard packs each, no side-area boss), corrupted drops. The
   corruption implicits add one Exquisite Vessel with rolled `ChestSupporterVaal` mods and corrupt unique drops.
@@ -222,8 +225,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Grasping Vines, Drowning Orbs, Marked Ground, Final Gasp rares and Bloodstained Sawblades; sizes estimated
   ([maps](../docs/game/maps.md#nightmare-map-mechanics)).
 - Labyrinth Hazards: pop-up totems with Temporal Chains, +50% damage taken and movement-skill damage auras; they
-  revive after 6 s and give no rewards. The shield twins are not spawned.
-- Not done on Nightmare maps: Runes of the Searing Exarch, Shaper-Touched rares, Maven follower.
+  revive after 6 s and give no rewards. The three shield variants protect nearby monsters while alive.
+- Nightmare maps support Searing Runes and Shaper-Touched rares. The Maven follower remains open.
 - Nightmare maps take only Chaos, Vaal and Delirium Orbs, chisels and Wisdom scrolls; corrupted ones take none.
 - Unidentified non-unique maps: +30% item quantity, explicit mod lines hidden ([maps](../docs/game/maps.md)).
 - Map and Atlas modifiers govern scarab drops, monster combat and player recovery, skill area, defences, accuracy and aura effect.
@@ -315,6 +318,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   Adaptation enhances each essence's difficulty and ordinary loot; its extra coefficient uses local balance (#505).
   Not right yet: crystal/statue visuals (`rig.ao` state-1 shards).
 - Twist of Fate rerolls eligible map openings. Paths Not Taken and Plenty use the map's resolved card sources.
+- A monster's Massive Shrine aura now updates the life pool, retained maximum life and actor size for new
+  observers. If a spirit has marked the monster, its saved stat update is refreshed too. Checked with two
+  3.29.3d clients joining the same instance after possession and aura removal.
+- Possession and touch rebuild the ordinary and boss AI skills from the same inputs as spawn, retaining
+  skill slots and cooldowns. Live monsters retain the inputs across module reloads. Verified the hit and
+  timing of both Massier skills with a T16 Strand boss
+  damage/speed modifier and a fresh spawn carrying the same modifiers. Also checked a rare Noxious Crawler.
 - Tormented Spirits in maps and the campaign: touch, possession, rewards, the Torment scarabs, the Atlas tree's stats
   and the Idols' once they reach maps (#1091) (name plate update: [14](../docs/protocol/14-monster-packs.md) §5).
   Not yet: the spirits' and Grips' own skills (#1129).
@@ -326,11 +336,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   `Game.MapModsOf`.
   Not yet: specialised Beyond boss spell kits and Ghorr's Debilitate on hit.
 
+- Ventor's Strongbox in the Gambling District now shows its native unique model, price and remaining reopens.
+  Live 3.29.3d checks covered re-entry after payment, a rejected payment, the fifth reward and a repeat click.
+  The Lockpick quick action is visible. Its free attempt still needs a verified input path.
 - Harbingers in maps (#1157): CoreLeagues spawning, invulnerable avatars with repeat-wave summoning
   (`skill_repeat_count`) and permyriad life loss on wave kills, Harbinger/King-helper/Empowered-Obelisk skills and
   auras (mortars, ball lightning, cold beam, warp flame, minion buffs, curse auras, obelisk damage-reduction and haste
   auras), King Harbinger bosses with helper avatars, Empowered Obelisks, the 11 active 3.29 currency shards
   (full-stack conversion and full-orb upgrades), all four Harbinger scarabs, and composed Atlas/Idol map stats.
+  Under a Massive Shrine the encounter still uses 10,000 points. One wave death left 9,802 points,
+  displayed as 15,684 of 16,000 life and restored to 9,802 of 10,000 when the aura ended on 3.29.3d.
   Not yet: the sky beam, flameblast and upheaval land once instead of as their trigger cascade, the ball lightning
   hits once instead of zapping as it flies, The Beachhead unique map portal encounter and Harbinger unique piece
   assembly.
@@ -617,7 +632,10 @@ Part of [Status](../Status.md); what to build next in this area is in
     Server transactions have automated coverage; live purchases remain unverified because the current balance is zero.
     Delve areas receive equipment stats and depths (`0x0228`). In-mine Flare/Dynamite throwing (`0x0190` /
     `0x022f`) is wired. Darkness stacks, life loss and recovery of light were checked live with generated rails.
-    Flares, Dynamite, depth scaling and monster immunity await live checks. Fractured Walls remain partial.
+    Live 3.29.3d checks cover a Flare suppressing Darkness until expiry and Dynamite opening a Fractured Wall.
+    On a three-cell trip the same walk stopped before the wall, then passed through after detonation. A missed
+    throw leaves the barrier intact. A broken wall stays open on re-entry to the same instance. Depth scaling,
+    monster immunity and the loot behind the wall still need checks.
   - Delve chart routes now persist completed points/edges and the last successful checkpoint per account/league.
     The entrance layout is used only for the first trip; later edges connect two mine checkpoint rooms in the selected
     direction. Later trips generate fresh native Mines windows with new seeds, varied rooms and authored rail shapes;
@@ -649,7 +667,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     `DelveGeneration.cs` covers ten biomes, cross-biome seams, city chambers, boss sub-areas, obstructions, DarkChest
     corridors, drill shafts and outer sealing. Biomes 0–6 use depth weights. Rail extraction uses 426 rooms in
     `client.db`. The first mine matched the 3.29.3d client at seed 1. Two additional two-cell windows failed to
-    generate in local checks. Biome-specific encounters and Fractured Walls remain partial.
+    generate in local checks. Biome-specific encounters and walled chest rewards remain partial.
   - The Crawler stands on the rails by the mine entrance at (408, 310), facing 90°, on every entry (placed live
     2026-10-30); the stash and the guild stash stand at hub.arm's own lines, (357, 294) and (347, 292).
   - `/stash_place` and `/guild_stash_place <x> <y> <degrees>` move the stash and the guild stash of any area until the

@@ -159,6 +159,11 @@ public static partial class Game
         if (enemy && player.PlayerLife > 0) TriggerMaxLifeAoeFireWhenHitLocked(player, stats, now);
         if (critical)
         {
+            if (enemy && damaged && player.PlayerLife > 0)
+            {
+                int vines = stats.GetValueOrDefault(Stat.GainXGraspingVinesWhenYouTakeACriticalStrike);
+                if (vines > 0) AddHitGraspingVinesLocked(player, vines, now);
+            }
             player.LastCritTakenAt = now;
             player.RecentEvents.Record(LabBootEnchantMechanics.TakenCritRecently, now);
         }

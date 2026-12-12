@@ -330,18 +330,25 @@ static class AtlasBosses
     internal const string ZanaBubbleArt = "Metadata/Effects/Spells/masters/strdexint/zanasupershield.ao";
     internal const string ZanaElderChannelArt = "Metadata/Effects/Environment/AOW/Elder/ZanaChannel/rig.ao";
 
-    const string SirusArt = "Metadata/Effects/Spells/monsters_effects/atlasexiles/orion/";
+    const string SirusArt = "Metadata/Effects/Spells/monsters_effects/AtlasExiles/Orion/";
     internal const string SirusBeamBlastArt = SirusArt + "spam_beam.ao";
     internal const string SirusCorridorArt = SirusArt + "corridor_nuke.ao";
     internal const string SirusNukeBeamArt = SirusArt + "nuke_beam_blast.ao";
     internal const string SirusCarpetArt = SirusArt + "death_carpeting.ao";
-    internal const string SirusTripleBeamArt = SirusArt + "triplebeam/triple_beam_01.ao";
-    internal const string SirusTripleBeam2Art = SirusArt + "triplebeam/triple_beam_02.ao";
+    // `MiscAnimated` 3702-3713: four elements, three thicknesses. The client's own path is `TripleBeam`
+    // (capital T and B); the GGPK lookup is exact, so the old lower-case `triplebeam/` never resolved.
+    internal const string SirusTripleBeamArt = SirusArt + "TripleBeam/triple_beam_01.ao";
+    internal const string SirusTripleBeam2Art = SirusArt + "TripleBeam/triple_beam_02.ao";
     internal const string SirusMeteorArt = SirusArt + "meteor/meteor_150.ao";
     internal const string SirusMeteorImpactArt = SirusArt + "destruction_assets/meteors/impact_medium.ao";
     internal const string SirusMeteorGroundArt = SirusArt + "destruction_assets/meteors/meteor_ground.ao";
     internal const string SirusShieldArt = SirusArt + "immunity_shield.ao";
     internal const string SirusShieldOffArt = SirusArt + "warp_down.ao";
+    /// <summary>The arena band (`Orion_Arena.ao`, an infinite point emitter of `arenaedge.fmt` on the `line` bone group at
+    /// scale 1214.29): the fight's safe zone, drawn round him in every phase but the last.</summary>
+    internal const string SirusArenaArt = SirusArt + "Orion_Arena.ao";
+    /// <summary>The maze's exit flare (`MiscAnimated` 3733 `AtlasExileOrionCircleMazeGateway`, `ExitHere.ao`).</summary>
+    internal const string SirusMazeExitArt = SirusArt + "ExitHere.ao";
     internal const string SirusTeleportArt = SirusArt + "teleporting/orion_teleport.ao";
     internal const string SirusDoomGeyserArt = SirusArt + "doom_geyser.ao";
 
@@ -465,9 +472,14 @@ static class AtlasBosses
         FlickerSlamEffect, RetreatEffect, BulletHellEffect];
     internal static readonly int[] ElderEffects = [ElderMeleeEffect, SiphonEffect, SuperSiphonEffect, SlammingTentaclesEffect,
         ExpandingNovaEffect, DoomProjectileEffect, ProjectileSpellcastEffect];
-    internal static readonly int[] SirusEffects = [SirusBeamBlastEffect, SirusCorridorBlastEffect, SirusCircleMazeEffect,
-        SirusCircleMaze2Effect, SirusCircleMaze3Effect, SirusCircleMaze4Effect, SirusCircleMaze5Effect, SirusMultiBeamEffect,
-        SirusMultiBeam2Effect, SirusCloneBeamEffect, SirusMeteorEffect, SirusMeteorGroundEffect, SirusBeamBombEffect];
+    /// <summary>The client's `MonsterVarieties` 8376 `GrantedEffectsKeys`, in order. The wire skill id is
+    /// `0x4000 + index` and the client resolves an action's skill by that id, so this list has to be the client's
+    /// list exactly: one missing entry shifts every later skill onto the wrong one and the client plays a
+    /// different `.act` entry (or none) than the controller meant. `Sirus.Native.BodyEffects` holds the same
+    /// order and produces the cast id; keep the two identical.</summary>
+    internal static readonly int[] SirusEffects = [7008, 7012, 10948, 10949, 6809, 8098, 7019, 7020, 7021, 7022,
+        7023, 7024, 7025, 7026, 7027, 7028, 7029, 7030, 7031, 9851, 10147, 8100, 10950, 10951, 10952, 10953,
+        10973, 9690, 10141, 10945, 8099, 10991, 8101, 10974, 7013, 7014];
     internal static readonly int[] HungerEffects = [UniqueMeleeEffect, HungerSlamCastEffect, HungerSlamEffect,
         HungerVomitChannelEffect, HungerVomitMortarEffect, HungerDrillChargeEffect, HungerStompEffect, HungerSumoSlamEffect, HungerGooEruptionEffect];
     internal static readonly int[] BlackStarEffects = [UniqueMeleeEffect, BlackStarSpawnCasterEffect, BlackStarSpawnMeleeEffect,
@@ -541,8 +553,13 @@ static class AtlasBosses
         FragDreadDelayedBlastEffect, FragDreadDivineChargeEffect, FragDreadBallLightningEffect, FragDreadOffsetProjEffect,
         FragDreadDivineCallEffect, FragDreadDivineBeamEffect, FragDreadKillZoneEffect];
 
+    // Standalone rows drop teleport and two utility skills and append the death barrage and projectile.
+    static int[] SirusKit(MonsterCatalog.Variety variety) =>
+        variety.Id is SirusStandalone or SirusStandaloneMirage && variety.GrantedEffects is { } effects
+            ? [.. effects] : SirusEffects;
+
     internal static int[] EffectsFor(MonsterCatalog.Variety variety) =>
-        IsSirus(variety) ? SirusEffects
+        IsSirus(variety) ? SirusKit(variety)
         : IsElder(variety) ? ElderEffects
         : IsShaper(variety) ? ShaperEffects
         : IsInfiniteHunger(variety) ? HungerEffects
@@ -561,10 +578,15 @@ static class AtlasBosses
         : IsFragmentOfDread(variety) ? FragDreadEffects
         : ShaperEffects;
 
+    /// <summary>Sirus needs a band of his own: the client registers every variety's granted effects at `0x4000 + index`
+    /// itself, and his list is 36 long, so `0x4020..0x4043` would run into the client's own `0x4020..0x4023` (its
+    /// entries 32-35) and into Infinite Hunger's band. `0x4200` is free: above the bands, above the blight towers'
+    /// `0x4100+`, below the combo children's `0x4400+`. The controller itself casts through `Sirus.Native` at
+    /// `0x4000 + index`, which is the client's own registration; this band only serves the throne and the kit table.</summary>
     internal static ushort SkillBaseFor(MonsterCatalog.Variety variety) =>
         IsShaper(variety) ? (ushort)0x4000
         : IsElder(variety) ? (ushort)0x4010
-        : IsSirus(variety) ? (ushort)0x4020
+        : IsSirus(variety) ? (ushort)0x4200
         : IsInfiniteHunger(variety) ? (ushort)0x4040
         : IsBlackStar(variety) ? (ushort)0x4050
         : IsEaterOfWorlds(variety) ? (ushort)0x4060

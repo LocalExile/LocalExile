@@ -459,9 +459,17 @@ public static class CurrencyEffects
         && int.TryParse(action[prefix.Length..], out int n) && n > 0 ? n : null;
 
     /// <summary>Apply a CurrencyItems.Action. True when this action is implemented (the item may still be null because
-    /// the target was refused). Id constants stay only as a fallback when the table has no Action.</summary>
+    /// the target was refused). Id constants stay only as a fallback when the table has no Action. No league limits;
+    /// the overload with <see cref="LeagueRules"/> applies them.</summary>
     public static bool TryAction(ItemCatalog items, ItemRolls rolls, Item target, ItemCatalog.BaseType currency,
         Random random, out Item? result, UniqueCatalog.StatRoll? uniqueRolls = null)
+        => TryAction(items, rolls, target, currency, random, out result, uniqueRolls, null);
+
+    /// <summary>The TryAction above with the character's league rules <paramref name="league"/>, for currencies that
+    /// create a gem (null: no league limits). A separate overload so mods compiled against the one above keep
+    /// binding.</summary>
+    public static bool TryAction(ItemCatalog items, ItemRolls rolls, Item target, ItemCatalog.BaseType currency,
+        Random random, out Item? result, UniqueCatalog.StatRoll? uniqueRolls, LeagueRules? league)
     {
         result = null;
         if (items.CurrencyAction(currency) is not { } action || !HandlesAction(action)) return false;
@@ -479,7 +487,7 @@ public static class CurrencyEffects
             "add_weapon_quality" => Whetstone(target, random, items.Mods),
             "add_flask_quality" => Glassblower(target, random, items.Mods),
             "add_gem_quality" => Gemcutter(target),
-            "reroll_basic_gem" => targetType is not null ? GemcuttersLens(items, target, targetType, random) : null,
+            "reroll_basic_gem" => targetType is not null ? GemcuttersLens(items, target, targetType, random, league) : null,
             "corrupt_item" or "special_corrupt_item" => targetType is not null
                 ? Vaal(target, targetType, items.Requirements(targetType), rolls, random) : null,
             "reroll" => Chaos(target, rolls, random),
@@ -636,14 +644,23 @@ public static class CurrencyEffects
     /// other ordinary gem of the same kind (support or skill) and colour, as its normal variant. The pool is the gems a
     /// player can obtain (<see cref="GemSources.DropPool"/>: no Graft, item-granted, legacy or placeholder rows) that are
     /// not Vaal, Awakened or exceptional (white gems and gems that stop below level 20 included); quality is kept, the level
-    /// too, capped at the new gem's maximum, and the experience when it gives that level in the new gem.</summary>
+    /// too, capped at the new gem's maximum, and the experience when it gives that level in the new gem. The result is never
+    /// a gem the character's league does not allow (<see cref="LeagueRules.AllowsGemBase"/>, as its gem drops; null: no
+    /// league limits); refused when no gem is left.</summary>
     public static Item? GemcuttersLens(ItemCatalog items, Item item, ItemCatalog.BaseType type, Random random)
+        => GemcuttersLens(items, item, type, random, null);
+
+    /// <summary><see cref="GemcuttersLens(ItemCatalog, Item, ItemCatalog.BaseType, Random)"/> with the league's gem
+    /// limits (a separate overload so mods compiled against the one without keep binding).</summary>
+    public static Item? GemcuttersLens(ItemCatalog items, Item item, ItemCatalog.BaseType type, Random random,
+        LeagueRules? league)
     {
         if (item.Corrupted || item.Mirrored || items.Gem(type) is not { } gem) return null;
         var all = GemcuttersLensPool(items, gem.IsSupport);
         if (!all.Any(t => t.Name == type.Name)) return null; // only an ordinary obtainable gem, not a Graft or Vaal one
         // "Of the same type": the wiki's example is a strength skill gem staying a strength skill gem, so same colour too.
-        var pool = all.Where(t => t.Name != type.Name && items.Gem(t)!.Colour == gem.Colour).ToList();
+        var pool = all.Where(t => t.Name != type.Name && items.Gem(t)!.Colour == gem.Colour
+            && league?.AllowsGemBase(t.Id) != false).ToList();
         if (pool.Count == 0) return null;
         var target = pool[random.Next(pool.Count)];
         var targetGem = items.Gem(target)!;

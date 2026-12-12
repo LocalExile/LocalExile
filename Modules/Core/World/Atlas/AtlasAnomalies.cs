@@ -225,10 +225,8 @@ public static partial class AtlasAnomalies
     public const int MinMapTier = 16;
 
     /// <summary>Whether the Anomaly's area is in world.db's generated list (ServerLevels.Supported, whether or not
-    /// Game_SERVER_LEVELS turns generation off). The client cannot build the two others from what the server sends:
-    /// Mansion (HeistMansion9) stops on "No walkable area in the level" and the Syndicate Hideout's Caravan
-    /// (BetrayalSafeHouseCaravan) on "Could not find matching overlap tile" (live 2026-12-07), so they are neither
-    /// discovered nor opened.</summary>
+    /// Game_SERVER_LEVELS turns generation off). Mansion (HeistMansion9) has no walkable
+    /// area, so it is neither discovered nor opened.</summary>
     static bool Playable(AnomalyDef anomaly) => ServerLevels.Supported.Contains(anomaly.AreaId);
 
     /// <summary>Atlas Anomalies manifest after a T16+ map completes in a quadrant a socketed Voidstone elevates.</summary>
@@ -545,6 +543,8 @@ public static partial class AtlasAnomalies
             StateMachine = sm,
             Model = info.AnimatedModel,
         };
+        if (path == VentorsStrongboxPath)
+            obj = VentorAppearance(player, obj, BoxForDisplay(player));
         await global::Game.SendWorldCreate(player, id,
             () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(path), obj.Blob()),
             $"0x02bb create Anomaly object {path.Split('/')[^1]} 0x{id:x} at ({x}, {y})", wake: true);
@@ -697,9 +697,8 @@ public static partial class AtlasAnomalies
         if (player.Layout.Id is PerandusArea or VaalTraderArea or NamelessSeerArea
             or VentorsStrongboxArea or ReflectingMistArea or VaalSacrificeArea)
             return;
-        bool anyHostileAlive = player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values)
-            .Any(m => m.Hostile && !m.Dead && m.Life > 0);
-        if (anyHostileAlive) return;
+        // Distant packs may still be waiting for a player to approach. Use the area counter's exclusions.
+        if (global::Game.LivingMonstersLocked(player) != 0) return;
         state.Cleared = true;
         await ClearInstanceAnomaly(player, state);
     }

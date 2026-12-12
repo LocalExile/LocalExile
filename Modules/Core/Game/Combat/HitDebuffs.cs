@@ -362,7 +362,8 @@ public static partial class Game
                 return true;
             case "blinded":
                 if (id != 0) InflictMonsterBlind(player, id, m, now,
-                    (100, get(Stat.BlindEffectPlusPct), seconds * Math.Max(0, 1 + get(Stat.BlindDurationPlusPct) / 100.0)));
+                    (100, get(Stat.BlindEffectPlusPct), seconds * Math.Max(0, 1 + get(Stat.BlindDurationPlusPct) / 100.0)),
+                    random: null, ownerStats: who == CombatActors.Self ? PlayerStatValues(player) : null);
                 return true;
             case "withered":
                 double baseSeconds = get(Stat.SupportWitheredBaseDurationMs) is > 0 and var ms ? ms / 1000.0 : seconds;
@@ -511,7 +512,8 @@ public static partial class Game
     {
         if (!monster.HasCurses || monster.Curses[Stat.DebilitateSelfForXMillisecondsOnHit] <= 0
             || monster is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }) return;
-        monster.Curses.Expire(now);
+        monster.Curses.Expire(now, rewardSouls: true);
+        GrantHexSoulsLocked(player, monster, now);
         int milliseconds = monster.Curses[Stat.DebilitateSelfForXMillisecondsOnHit];
         if (milliseconds > 0)
             ApplyDebilitateLocked(player, monster.ObjectId, monster, now, milliseconds / 1000d);

@@ -34,9 +34,64 @@ public static partial class AtlasAnomalies
         public uint Cost => NextCost == 0 ? BoxFirstCost : NextCost;
     }
 
-    static BoxProgress LoadBox(AccountStash stash)
+    // UniqueChests supplies the name, model and four modifiers. The cost and remaining reopens
+    // describe this particular contraption, so replace those two rolls with its saved progress.
+    static QuestObject VentorAppearance(Player player, QuestObject obj, BoxProgress box)
     {
-        try { return stash.ModuleData(BoxKey) is { Length: > 0 } json ? JsonSerializer.Deserialize<BoxProgress>(json) ?? new() : new(); }
+        if (StrongboxCatalog.FindUnique("VentorsStrongbox") is not { } unique) return obj;
+        int remaining = Math.Max(0, BoxMaxOpens - 1 - box.Opens);
+        int cost = checked((int)box.Cost);
+        var mods = new List<ItemMod>();
+        foreach (int row in unique.ModRows)
+        {
+            if (ItemsFor(player).Mods.Row(row) is not { } mod) continue;
+            var roll = mod.Roll(ModSection.Explicit, Random.Shared);
+            mods.Add(mod.Id switch
+            {
+                "VentorsStrongboxGoldCost" => roll with { Values = [cost] },
+                "VentorsStrongboxReopenNumTime" => roll with { Values = [remaining] },
+                _ => roll,
+            });
+        }
+        return obj with
+        {
+            Model = unique.Model, NameWords = [unique.NameWord], Rarity = 3, Identified = true, Mods = mods,
+            Stats = [(Stat.StrongboxGoldCostToOpen, cost), (Stat.StrongboxCanReopenXTimes, remaining)],
+        };
+    }
+
+    static async Task UpdateVentorAppearance(Player player, EncounterState state, BoxProgress box)
+    {
+        if (QuestObjectTypes.Find(VentorsStrongboxPath) is not { } info) return;
+        int index = info.Components.ToList().IndexOf("ObjectMagicProperties");
+        if (index < 0) return;
+        var obj = VentorAppearance(player, new QuestObject(state.ObjX, state.ObjY, info.Components), box);
+        if (obj.Mods.Count == 0) return;
+        uint id = state.InteractiveObjectId;
+        var magic = new BlobWriter();
+        MagicProperties.Write(magic, obj.Rarity, obj.Identified, obj.Mods, obj.NameWords);
+        magic.U8(0);
+        await global::Game.SendWorldRecords(player, id, () =>
+        [
+            InstanceEntities.StatsUpdate(id, obj.Stats),
+            InstanceEntities.ComponentUpdate(id, (byte)index, magic.ToArray()),
+        ], $"Ventor's Strongbox: {box.Opens} opens, next cost {box.Cost}");
+    }
+
+    static BoxProgress BoxForDisplay(Player viewer)
+    {
+        if (RunOwner(viewer) is { } owner) return LoadBox(PersonalStashOf(owner));
+        // A guest can enter first while the owner is offline or between areas.
+        if (MapOwnerOf(viewer) is not { Length: > 0 } name) return new();
+        var key = AccountStash.Key(CharacterSaves.AccountOf(name) ?? name, viewer.Character.League);
+        return ReadBox(Saves.LoadStash(key)?.ModuleData?.GetValueOrDefault(BoxKey));
+    }
+
+    static BoxProgress LoadBox(AccountStash stash) => ReadBox(stash.ModuleData(BoxKey));
+
+    static BoxProgress ReadBox(string? json)
+    {
+        try { return json is { Length: > 0 } ? JsonSerializer.Deserialize<BoxProgress>(json) ?? new() : new(); }
         catch (JsonException) { return new(); }
     }
 
@@ -156,6 +211,7 @@ public static partial class AtlasAnomalies
             await FinishVentorsBox(player, owner, state);
             return;
         }
+        await UpdateVentorAppearance(player, state, new(opens, next));
         await tell.Tell($"The box gives up a reward ({opens} of {BoxMaxOpens} opens). The next open costs {next:N0} Gold.");
     }
 
