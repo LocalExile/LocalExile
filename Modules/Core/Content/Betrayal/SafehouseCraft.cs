@@ -41,6 +41,9 @@ public sealed partial class BetrayalEncounter
         };
     }
 
+    static ItemCatalog.BaseType? BenchType(Player player) => ItemsOf(player).Items(CraftSlot) is [var slot]
+        ? ItemsFor(player).ByHash(slot.Item.TypeHash) : null;
+
     // 0x142169dd0 kind 0x23 -> 0x140391ac0 (object, inventory id, BYOCrafting row).
     // 0x140391eb0 binds the supplied inventory to a 2x4 grid. Use the general bench slot so non-veiled items can be inserted.
     internal static async Task<bool> OpenCraft(Player player, BetrayalRun run)
@@ -52,9 +55,7 @@ public sealed partial class BetrayalEncounter
         }
         bool ruthless = LeagueFor(player).HardMode;
         var craft = CraftFor(run.Plan.Member, ruthless);
-        bool supportGem = run.Plan.Member.Id == "Tora" && ItemsOf(player).Items(CraftSlot) is [var slot]
-            && ItemsFor(player).ByHash(slot.Item.TypeHash) is { } type && ItemsFor(player).Gem(type)?.IsSupport == true;
-        var timed = TimedFor(run.Plan.Member, ruthless, supportGem);
+        var timed = TimedFor(run.Plan.Member, ruthless, BenchType(player));
         if (craft == null && timed == null) return false;
         player.BenchOpen = false;
         player.ModuleWindow = CraftWindow + run.Cache;
@@ -136,7 +137,7 @@ public sealed partial class BetrayalEncounter
                     RewardReach(run.Plan.Member, LeagueFor(player).HardMode))
                 || !GameEvents.AllowsLoot(player)) return true;
             bool ruthless = LeagueFor(player).HardMode;
-            if (TimedFor(run.Plan.Member, ruthless) is { } reward)
+            if (TimedFor(run.Plan.Member, ruthless, BenchType(player)) is { } reward)
             {
                 await StartTimer(player, live, reward);
                 return true;

@@ -16,6 +16,7 @@ public sealed partial class BetrayalEncounter
     internal sealed record TimedReward(int Rank, int? Spree, string[] Currency)
     {
         public int EssenceTier { get; init; }
+        public bool JewelCraft { get; init; }
         public uint Duration => (uint)(5000 + Rank * 5000);
         public byte[] Window(uint id) => Spree is int row
             ? InstanceWaypoints.OpenUi(0x24, id, (uint)row + 1, PlayerInventories.InventoryId(CraftSlot), Duration)
@@ -27,6 +28,7 @@ public sealed partial class BetrayalEncounter
         {
             if (Spree is not int row || ClientTables.TableOrEmpty("CraftingSpreeType").Row(row) is not { } recipe
                 || items.ByHash(item.TypeHash) is not { } type) return false;
+            if (JewelCraft && (JewelKind(type) == null || item.Rarity > ItemRarity.Rare)) return false;
             int mask = recipe.Int("__col6");
             if (mask != 0 && (mask & (1 << (int)item.Rarity)) == 0) return false;
             int[] classes = recipe.Ints("ItemClass");
@@ -35,7 +37,17 @@ public sealed partial class BetrayalEncounter
         }
     }
 
-    internal static TimedReward? TimedFor(Member member, bool ruthless, bool supportGem = false)
+    // Cameria's three jewel series have no ItemClass filters. Keep the ordinary craft
+    // to the same basic jewels as the drop pool, excluding Timeless and Prismatic bases.
+    static string? JewelKind(ItemCatalog.BaseType? type) => type switch
+    {
+        { Class: "AbyssJewel" } when !type.Tags.Contains("abyss_jewel_special") => "AbyssJewel",
+        { Class: "Jewel", Cluster: not null } => "DeliriumJewel",
+        { Class: "Jewel" } when ItemDrops.Droppable(type) => "Jewel",
+        _ => null,
+    };
+
+    internal static TimedReward? TimedFor(Member member, bool ruthless, ItemCatalog.BaseType? input = null)
     {
         if (member.Rank is < 1 or > 3) return null;
         int rank = member.Rank;
@@ -62,8 +74,8 @@ public sealed partial class BetrayalEncounter
         {
             string key = id switch
             {
-                "Essences" when rank == 1 => id,
-                "GemReroll" => id + rank + (supportGem ? "Support" : "Skill"),
+                "Essences" or "Jewel" or "AbyssJewel" or "DeliriumJewel" when rank == 1 => id,
+                "GemReroll" => id + rank + (input != null && Items.Gem(input)?.IsSupport == true ? "Support" : "Skill"),
                 _ => id + rank,
             };
             return ClientTables.TableOrEmpty("CraftingSpreeType").First("Id", key) is { } row
@@ -71,6 +83,10 @@ public sealed partial class BetrayalEncounter
         }
         return (member.Job, member.Id) switch
         {
+            (Job.Research, "Cameria") => Craft(JewelKind(input) ?? "Jewel", CurrencyEffects.OrbOfTransmutation,
+                CurrencyEffects.OrbOfAlteration, CurrencyEffects.OrbOfAugmentation, CurrencyEffects.RegalOrb,
+                CurrencyEffects.OrbOfScouring, CurrencyEffects.OrbOfAlchemy, CurrencyEffects.ChaosOrb) is { } jewels
+                ? jewels with { JewelCraft = true } : null,
             (Job.Research, "Vorici") => Craft("ChanceScour", CurrencyEffects.OrbOfChance, CurrencyEffects.OrbOfScouring),
             (Job.Research, "Korell") => Craft("Essences") is { } spree ? spree with { EssenceTier = rank + 4 } : null,
             (Job.Research, "Elreon") => Craft("TaintedCurrency", CurrencyEffects.TaintedChaosOrb,
@@ -100,6 +116,7 @@ public sealed partial class BetrayalEncounter
     // know which item the supplied currencies can actually modify before starting the timer.
     internal static string? CraftInput(Member member) => (member.Job, member.Id) switch
     {
+        (Job.Research, "Cameria") => "a modifiable basic, Abyss or Cluster Jewel",
         (Job.Research, "Elreon") => "a corrupted rare item",
         (Job.Research, "ItThatFled") => "a corrupted item with sockets",
         (Job.Research, "Haku") => "a modifiable item for Hinekora's Lock",
