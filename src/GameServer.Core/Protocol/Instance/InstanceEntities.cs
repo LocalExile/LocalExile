@@ -971,7 +971,7 @@ public static partial class InstanceInventories
         if (subTabKey is ulong key) w.RawU64(key);
         if (blockedRect is var (left, top, right, bottom)) w.U32(left).U32(top).U32(right).U32(bottom);
         InstanceProtocol.CompactUInt(w, (uint)(items?.Count ?? 0));
-        foreach (var it in items ?? []) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(it.Item.Wire());
+        foreach (var it in items ?? []) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(InstanceItems.InInventory(it.Item, inventoryId, manager).Wire());
         return w.U8(0).U8(0).ToArray();
     }
 
