@@ -226,13 +226,13 @@ public sealed partial class BetrayalEncounter
                 var skill = body.SkillIds.FirstOrDefault(s => catalog.EffectId(s.Effect) == "BetrayalCatarinaVolatileExplode");
                 if (skill.Id != 0)
                 {
-                    var blast = BossKits.AttackFor(player, body.Variety, body.Level, skill.Effect, skill.Id);
+                    var blast = BossKits.AttackFor(player, body.Variety, body.Level, skill.Effect, skill.Id) with { Effect = skill.Effect };
                     // Use the common contact blast estimate when the geometry action supplies no radius.
                     double radius = BossKits.AreaRadius(catalog, skill.Effect, body.Level) ?? 15;
                     body.Walk.StopAt(now);
                     await SendWorldRecord(player, id, InstanceProtocol.InstantAction(id, skill.Id, at.X, at.Y, triggered: true),
                         $"0x01ce Volatile Skeleton 0x{id:x} detonates");
-                    await ResolveBlast(clients, instance, id, body, blast, at, radius);
+                    await ResolveBlast(clients, instance, id, body, blast, at, radius, DamageToMinions(catalog, skill.Effect, body.Level));
                 }
             }
             using (ProjectileMutation(player))
@@ -280,10 +280,10 @@ public sealed partial class BetrayalEncounter
 
     // Animation and death are instance-wide. Only damage resolution is per player.
     static async Task ResolveBlast(List<Player> clients, InstanceState instance, uint id, SpawnedMonster body,
-        MonsterAttack blast, (int X, int Y) at, double radius)
+        MonsterAttack blast, (int X, int Y) at, double radius, double minionFactor)
     {
         foreach (var client in clients)
             await ArenaHazards.Hit(client, id, body, blast, pos => Distance(pos, at) <= radius,
-                () => !body.Dead && ReferenceEquals(client.Instance, instance));
+                () => !body.Dead && ReferenceEquals(client.Instance, instance), minionFactor);
     }
 }

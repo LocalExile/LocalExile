@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Modules.Betrayal;
@@ -151,20 +152,71 @@ public sealed partial class BetrayalEncounter
             var target = (garden.X, garden.Y);
             await SetMonsterStateAsync(p, run.Member, body, "staff_pre_empower", 0);
             await SetMonsterStateAsync(p, run.Member, body, "staff_empower", 1);
-            var hit = BossKits.AttackFor(p, body.Variety!, body.Level, effect, 0);
-            double radius = BossKits.AreaRadius(catalog, effect, body.Level) ?? 15;
-            int vsMinions = catalog.EffectStats(effect, catalog.MaxLevelAt(effect, body.Level))
-                .FirstOrDefault(s => s.Item1 == Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions).Item2;
-            var instance = p.Instance;
-            foreach (var c in clients)
-                await ArenaHazards.Hit(c, run.Member, body, hit, pos => pulse
-                    ? OnSegment(origin, target, pos, 9) : Distance(pos, target) <= radius,
-                    () => !body.Dead && ReferenceEquals(c.Instance, instance), Math.Max(0, 1 + vsMinions / 100d));
+            var hit = BossKits.AttackFor(p, body.Variety!, body.Level, effect, 0) with { Effect = effect };
+            if (!pulse) LaunchStaffSpark(catalog, clients, run.Member, body, hit, effect, target);
+            else
+            {
+                double factor = DamageToMinions(catalog, effect, body.Level);
+                var instance = p.Instance;
+                foreach (var c in clients)
+                    await ArenaHazards.Hit(c, run.Member, body, hit, pos => OnSegment(origin, target, pos, 9),
+                        () => !body.Dead && ReferenceEquals(c.Instance, instance), factor);
+            }
             await EndWarning(p, garden);
             garden.Strike++;
             garden.NextAttack = now + 3;
         }
         garden.Save(p);
+    }
+
+    static double DamageToMinions(SkillCatalog catalog, int effect, byte level)
+    {
+        var stats = catalog.EffectStats(effect, catalog.MaxLevelAt(effect, level));
+        int penalty = stats.FirstOrDefault(s => s.Item1 == Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions).Item2;
+        return Math.Max(0, 1 + penalty / 100d);
+    }
+
+    // The staff's Spark is independent of Catarina's current attack. The hostile runtime
+    // tracks one player's contacts. Give every session the same seeded nova and publish
+    // the flights only once to the shared area.
+    static void LaunchStaffSpark(SkillCatalog catalog, List<Player> clients, uint id, SpawnedMonster body,
+        MonsterAttack attack, int effect, (int X, int Y) origin)
+    {
+        if (catalog.SkillArtProjectile(effect) is not { } art) return;
+        var stats = catalog.EffectStats(effect, catalog.MaxLevelAt(effect, body.Level));
+        int Get(uint key) => stats.FirstOrDefault(s => s.Item1 == key).Item2;
+        var shot = new SkillCatalog.MonsterProjectileInfo(art.Id, art.Speed, false, art.CollisionRadius)
+        {
+            Count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles),
+            SpreadRadians = Math.Tau,
+        };
+        double life = Get(Stat.BaseSkillEffectDuration) / 1000d;
+        int variation = Get(Stat.SparkRandomDurationPct);
+        ushort sequence = body.NextSequence();
+        var hit = attack with { Projectile = shot };
+        var sessions = clients.Where(c => Current(c) && c.PlayerLife > 0 && !InGracePeriod(c)).Select(ProjectilesFor).ToArray();
+        if (sessions.Length == 0) return;
+        foreach (var session in sessions) session.Advance();
+        long release = sessions.Max(s => s.Runtime.Now);
+        foreach (var session in sessions)
+        {
+            bool hidden = session != sessions[0];
+            session.Schedule(release, () => !body.Dead && body.Hostile && Current(session.Player), () =>
+            {
+                var use = MonsterProjectileUse(session, id, body, hit, shot, body.ActionGeneration,
+                    orderedAim: (origin.X + 20, origin.Y), sequence: sequence, releasedFrom: origin, hideVisual: hidden);
+                double speed = use.Profile.Speed;
+                return use with
+                {
+                    Profile = use.Profile with
+                    {
+                        Legs = i => new SparkLegs(sequence, i, id, life, variation, speed),
+                        LegLeash = 150,
+                        HitRule = new(ProjectileHitScope.Emission, ProjectileRepeat.Window, ProjectileRuntime.Time(.66)),
+                    },
+                };
+            });
+        }
     }
 
     static bool OnSegment((int X, int Y) a, (int X, int Y) b, (int X, int Y) p, double radius)
