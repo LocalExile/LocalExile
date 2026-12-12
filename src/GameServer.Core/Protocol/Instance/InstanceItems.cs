@@ -241,6 +241,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// the seed, area level, objective, job and crew counts, job pairs and crew rows as one hex blob.</summary>
     public const string HeistContractContentKey = "HeistContract";
 
+    /// <summary>HeistObjective (writer 0x1424f06a0, reader 0x1424f0710). Hex-encoded u8 +0x18 and
+    /// little-endian i16 +0x1c in ContentData. The constructor 0x1424f0620 clears both fields.</summary>
+    public const string HeistObjectiveContentKey = "HeistObjective";
+
     /// <summary><see cref="ContentData"/> key holding the SanctumKey component's bytes (hex), as the module that owns the
     /// item wrote them; absent: an empty component.</summary>
     public const string SanctumKeyContentKey = "SanctumKey";
@@ -272,7 +276,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
-    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "Imprint", "CapturedMonster", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey", "CocoonedItem"];
+    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "Imprint", "CapturedMonster", "HeistObjective", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey", "CocoonedItem"];
 
     /// <summary>The character level the item requires, sent in the Mods component (+0x2bc). The client keeps the byte
     /// it receives (it only recomputes it, 0x1421e6d40, when an item's mods change on its side) and shows it in the
@@ -491,6 +495,13 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     break;
                 case "HeistContract":
                     w.Bytes(ContractBytes() ?? throw new ArgumentException("Missing or invalid HeistContract data"));
+                    break;
+                case "HeistObjective":
+                    if (ContentData?.GetValueOrDefault(HeistObjectiveContentKey) is { Length: 6 } objective
+                        && objective.All(char.IsAsciiHexDigit))
+                        w.Bytes(Convert.FromHexString(objective));
+                    else
+                        w.U8(0).U16(0);
                     break;
                 case "HeistBlueprint":
                     (HeistBlueprint ?? new HeistBlueprintState(0, 1, 1, false, [])).Write(w);
