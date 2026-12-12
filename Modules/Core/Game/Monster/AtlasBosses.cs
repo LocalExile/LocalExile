@@ -227,6 +227,7 @@ static class AtlasBosses
     internal const int DreadShrinkingNovaEffect = 7649;
     internal const int DreadEyebeamIceEffect = 7650;
     internal const int DreadTeleSlamEffect = 7661;
+    internal const int DreadEmberTendrilsEffect = 9905;
     // The casts that own the clips (GrantedEffects.Animation through SpectacularDemonBoss.act); the effects above with no
     // Animation are the sub-skills they land.
     internal const int DreadAltMeleeEffect = 12695;        // BenevolenceAltMelee: OffMelee attack_01, cascadeslam at 1.91 s
@@ -521,7 +522,7 @@ static class AtlasBosses
         DreadShrinkingNovaEffect, DreadEyebeamIceEffect, DreadTeleSlamEffect, DreadAltMeleeEffect, DreadEyebeamCastEffect,
         DreadHarnessMemoryEffect, DreadTeleSlamCastEffect, DreadBulletHellStartColdEffect, DreadBulletHellStartFireEffect,
         DreadChaosOrbSummonEffect, DreadChaosOrbExplosionEffect, DreadChaosBlastEffect, DreadEmberTendrilEffect,
-        DreadChaosShotEffect, DreadCentipedeTendrilEffect];
+        DreadChaosShotEffect, DreadCentipedeTendrilEffect, DreadEmberTendrilsEffect];
     /// <summary>Kit effects the boss's actor plays that its own GrantedEffects do not list: they belong to what it makes
     /// (the volatile orb's BenevolenceBossChaosBallSpawnSuicideExplosion; GSBenevolenceBossEmberTendrilTrigger, which its
     /// SOBenevolenceBossEmberTendrils 9905 triggers) and the server draws them from the boss.</summary>
