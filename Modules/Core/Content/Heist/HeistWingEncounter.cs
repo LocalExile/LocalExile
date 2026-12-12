@@ -11,7 +11,7 @@ namespace GameServer.Modules.Heist;
 sealed class HeistWingEncounter(HeistMissionController missions, byte contractRules)
 {
     sealed record Display(string Type, string? Model, IReadOnlyList<string> Components, StateMachineData Machine, int Kind, int Weight);
-    sealed record Case(uint Id, int X, int Y, Display Display, string Reward, int Job, int Index, Item? Target, string Key);
+    sealed record Case(uint Id, int X, int Y, Display Display, string Reward, int Room, int Job, int Index, Item? Target, string Key);
     sealed class State
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
@@ -251,7 +251,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                         $"Heist wing {plan.WingIndex} {def.Type} 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false)) continue;
                     instance.ContentState[objectKey] = id.ToString();
                 }
-                state.Cases[id] = new(id, x, y, def, reward, job, index, target, key);
+                state.Cases[id] = new(id, x, y, def, reward, i, job, index, target, key);
             }
         }
     }
@@ -407,7 +407,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
             if (alarm == 2)
                 foreach (var other in state.Cases.Values)
                     if (!instance.HasState(other.Key)) await UpdateCase(p, plan, other, 2, false);
-            await HeistRewards.Chest(p, plan, box.Reward, box.X, box.Y, rewardRoom: box.Display.Kind == 1);
+            await HeistRewards.Chest(p, plan, box.Reward, box.X, box.Y, rewardRoom: box.Display.Kind == 1 ? box.Room : null);
         }
     }
 }

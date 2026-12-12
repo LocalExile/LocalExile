@@ -18,13 +18,38 @@ static class HeistRewards
         if (plan.Quest is { Index: not 0 } || !type.Components.Contains("HeistObjective")) return target;
         float scale = (float)ClientTables.Table("HeistConstants")[5].Real("Value");
         float value = (float)ClientTables.Table("HeistObjectives")[plan.Objective].Real("ValueMulti");
-        float baseValue = (float)ClientTables.Table("HeistBalancePerLevel")[plan.AreaLevel - 1].Real("__col18");
-        int quantity = (int)((1 + (plan.Wing.Jobs[0].Level - 1) * scale) * value * baseValue
-            * (100 + HeistCrew.Bonus(p, plan, Stat.MapHeistContractPrimaryTargetValuePlusPctFinal)) / 100f);
+        float job = 1 + (plan.Wing.Jobs[0].Level - 1) * scale;
+        int increased = HeistCrew.Bonus(p, plan, Stat.HeistContractPrimaryTargetValuePlusPct);
+        int more = HeistCrew.Bonus(p, plan, Stat.MapHeistContractPrimaryTargetValuePlusPctFinal);
+        return Price(target, job * value, increased, more);
+    }
+
+    static Item Price(Item target, float multiplier, int increased = 0, int more = 0)
+    {
+        float price = multiplier * (float)ClientTables.Table("HeistBalancePerLevel")[target.ItemLevel - 1].Real("__col18");
+        if (increased != 0) price *= Math.Max(0, 100 + increased) / 100f;
+        int quantity = (int)(price * (100 + more) / 100f);
         Span<byte> payload = stackalloc byte[3];
-        payload[0] = plan.AreaLevel;
+        payload[0] = target.ItemLevel;
         BinaryPrimitives.WriteInt16LittleEndian(payload[1..], (short)Math.Clamp(quantity, 1, short.MaxValue));
         return target with { ContentData = new Dictionary<string, string> { [Item.HeistObjectiveContentKey] = Convert.ToHexString(payload) } };
+    }
+
+    // Tullina's perk names secret reward rooms. A bonus chest in that room cannot
+    // roll a second target. The six unnamed clients are the only sellable targets
+    // outside the regular contract pool. Their equal weights are inferred.
+    static Item? SecondaryTarget(Player p, HeistContractPlan plan, int room, Random rng)
+    {
+        int chance = HeistCrew.Bonus(p, plan, Stat.HeistContractGenerateSecondaryObjectivesChancePct);
+        if (chance <= 0 || !p.Instance.SetState($"Heist.secondary.{plan.WingIndex}.{room}")
+            || !RandomRolls.Chance(chance, 100, rng)) return null;
+        var pool = ClientTables.Table("HeistObjectives").Where(row =>
+            row.Real("ValueMulti") > 0 && string.IsNullOrEmpty(row.TextOrNull("Client"))).ToArray();
+        if (pool.Length == 0) return null;
+        var row = pool[rng.Next(pool.Length)];
+        if (ItemsFor(p).Row(row.Int("BaseItemType")) is not { Supported: true } type
+            || !type.Components.Contains("HeistObjective")) return null;
+        return Price(ItemCatalog.Create(type) with { ItemLevel = plan.AreaLevel }, (float)row.Real("ValueMulti"));
     }
 
     public static async Task Sold(Player p, IReadOnlyList<InventoryItem> offered, IReadOnlyList<Item> rewards)
@@ -287,7 +312,7 @@ static class HeistRewards
         if (count > 0) roll.Stacks.Add((coin.Id, count));
     }
 
-    static List<Item> ChestLoot(Player p, HeistContractPlan plan, string kind, bool rewardRoom, Random rng)
+    static List<Item> ChestLoot(Player p, HeistContractPlan plan, string kind, int? rewardRoom, Random rng)
     {
         if (kind.StartsWith("HardMode", StringComparison.Ordinal)) kind = kind["HardMode".Length..];
         int Get(uint stat) => HeistCrew.Bonus(p, plan, stat);
@@ -300,9 +325,10 @@ static class HeistRewards
         int count = quantity / 100 + (rng.Next(100) < quantity % 100 ? 1 : 0);
         var loot = new List<Item>();
         for (int i = 0; i < count; i++) Add(kind);
-        if (rewardRoom)
+        if (rewardRoom.HasValue)
             foreach (string extra in HeistTrinket.ExtraRewards(p, rng)) Add(extra);
         if (rng.Next(100) < Get(Stat.ChanceForDoubleItemsFromHeistChestsPct)) loot.AddRange(loot);
+        if (rewardRoom is int room && SecondaryTarget(p, plan, room, rng) is { } target) loot.Add(target);
         return loot;
 
         void Add(string category)
@@ -344,7 +370,7 @@ static class HeistRewards
         }
     }
 
-    public static async Task Chest(Player p, HeistContractPlan plan, string kind, int x, int y, bool rewardRoom)
+    public static async Task Chest(Player p, HeistContractPlan plan, string kind, int x, int y, int? rewardRoom)
     {
         if (!GameEvents.AllowsLoot(p) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
         // Stage the complete roll before publishing. Disconnecting after the

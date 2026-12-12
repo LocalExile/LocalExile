@@ -109,8 +109,10 @@ static class HeistExtraction
         data.CompletedContracts++;
         if (plan.AreaLevel < RevealLevel(Progression.LevelFor(p.Character.Experience, CharacterStats.LevelStarts))) return;
         int reveals = 1 + HeistCrew.Bonus(p, plan, Stat.MapHeistContractAdditionalRevealsGranted);
-        byte Add(byte old) => (byte)Math.Clamp(old + reveals, 0, byte.MaxValue);
-        data.WhakanoReveals = Add(data.WhakanoReveals);
+        int chance = HeistCrew.Bonus(p, plan, Stat.HeistContractAdditionalWhakanoIntelligenceChanceOnCompletionPct);
+        int extra = chance > 0 && RandomRolls.Chance(chance, 100, AreaRng(p)) ? 1 : 0;
+        byte Add(byte old, int bonus = 0) => (byte)Math.Clamp(old + reveals + bonus, 0, byte.MaxValue);
+        data.WhakanoReveals = Add(data.WhakanoReveals, extra);
         if (plan.Wing.Crew.Contains((byte)1)) data.NilesReveals = Add(data.NilesReveals);
         if (plan.Wing.Crew.Contains((byte)7)) data.GiannaReveals = Add(data.GiannaReveals);
     }
