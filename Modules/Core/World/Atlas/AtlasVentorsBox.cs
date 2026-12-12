@@ -21,6 +21,22 @@ public static partial class AtlasAnomalies
     /// percentages alone would give 7 to 13).</summary>
     public const int BoxCostFactorMin = 6, BoxCostFactorMax = 12;
     const string BoxKey = "atlas.ventorsBox";
+    const string BoxSpent = "Atlas/ventorsBoxSpent";
+
+    // A module reload drops the encounter store, but the area still has the original chest and its updates.
+    static EncounterState VentorEncounter(Player player, InstanceState instance) =>
+        Instances.GetValue(instance, area =>
+        {
+            uint type = InstanceEntities.ObjectTypeHash(VentorsStrongboxPath);
+            var id = player.Area.Objects.SnapshotCreates().FirstOrDefault(c => c.TypeHash == type).Id;
+            if (id == 0 || player.Area.Objects.StaticPosition(id, new HashSet<uint> { type }) is not { } at)
+                return new EncounterState();
+            return new EncounterState
+            {
+                Spawned = true, Cleared = area.HasState(BoxSpent), AnomalyLqf = ResolveInstanceAnomalyLqf(player),
+                InteractiveObjectId = id, ObjPath = VentorsStrongboxPath, ObjX = at.X, ObjY = at.Y,
+            };
+        });
 
     static readonly string[] MemoryThreadIds =
     [
@@ -32,8 +48,16 @@ public static partial class AtlasAnomalies
     /// <summary>What a box has done so far: the opens taken and what the next one costs (0 = the first cost).</summary>
     public sealed record BoxProgress(int Opens = 0, uint NextCost = 0)
     {
-        public uint Cost => NextCost == 0 ? BoxFirstCost : NextCost;
+        public uint Cost => Opens >= BoxMaxOpens ? 0 : NextCost == 0 ? BoxFirstCost : NextCost;
+        // All runs of one discovery share progress. Legacy saves and their runs both lack this id.
+        public string? Discovery { get; init; }
     }
+
+    static void ResetVentorsBox(AccountStash stash) =>
+        stash.ChangeModuleData(BoxKey, _ => JsonSerializer.Serialize(new BoxProgress { Discovery = Guid.NewGuid().ToString("N") }));
+
+    static bool CurrentBox(Player player, BoxProgress box) =>
+        MapDevice.ForInstance(player)?.ContentData?.GetValueOrDefault(BoxKey) == box.Discovery;
 
     // UniqueChests supplies the name, model and four modifiers. The cost and remaining reopens
     // describe this particular contraption, so replace those two rolls with its saved progress.
@@ -76,7 +100,8 @@ public static partial class AtlasAnomalies
         [
             InstanceEntities.StatsUpdate(id, obj.Stats),
             InstanceEntities.ComponentUpdate(id, (byte)index, magic.ToArray()),
-        ], $"Ventor's Strongbox: {box.Opens} opens, next cost {box.Cost}");
+        ], $"Ventor's Strongbox: {box.Opens} opens, next cost {box.Cost}",
+            still: () => state.Cleared == (box.Opens >= BoxMaxOpens));
     }
 
     static BoxProgress BoxForDisplay(Player viewer)
@@ -148,13 +173,14 @@ public static partial class AtlasAnomalies
         if (state.Cleared) return;
         if (await LiveAnomalyOwner(player, state) is not { } owner) return;
         var stash = PersonalStashOf(player);
-        var ownerStash = PersonalStashOf(owner);
-        var box = LoadBox(ownerStash);
+        var box = LoadBox(PersonalStashOf(owner));
+        if (!CurrentBox(player, box)) return;
         var rng = Random.Shared;
         if (box.Opens >= BoxMaxOpens)
         {
-            // The fifth payment was saved but the box never finished (a crash): finish it now.
-            await FinishVentorsBox(player, owner, state);
+            // Recover a fifth payment saved by an older server before the box was closed.
+            if (CommitBoxOpen(player, owner, state, box, payment: null, next: null))
+                await FinishVentorsBox(player, state, dropping: false);
             return;
         }
         var tell = PlayerOf(player);
@@ -177,43 +203,15 @@ public static partial class AtlasAnomalies
             await tell.Tell("The box is empty.");
             return;
         }
-        uint next = NextBoxCost(cost, rng);
         int opens = box.Opens + 1;
-        bool paid = false, gone = false;
-        Saves.Atomically(() =>
-        {
-            // The Anomaly and the progress are read again inside the transaction: another click, or the box's end in
-            // another instance, may have come in the meantime.
-            if (!ownerStash.LeagueQuestFlags.Contains(state.AnomalyLqf)) { gone = true; return; }
-            var now = LoadBox(ownerStash);
-            if (now.Opens != box.Opens || now.Cost != cost || stash.TrySpendGold(cost) is null) return;
-            ownerStash.ChangeModuleData(BoxKey, _ => JsonSerializer.Serialize(new BoxProgress(opens, next)));
-            paid = true;
-        });
-        if (gone)
-        {
-            state.Cleared = true;
-            await tell.Tell("This Anomaly is no longer open on its owner's Atlas.");
-            return;
-        }
-        if (!paid)
-        {
-            await tell.Tell($"Opening the box costs {cost:N0} Gold.");
-            return;
-        }
-        state.ConfirmedCosts.Clear();
-        // The last open ends the box before its reward drops, so no click meanwhile finishes it a second time.
-        if (opens >= BoxMaxOpens) state.Cleared = true;
+        var next = opens < BoxMaxOpens ? box with { Opens = opens, NextCost = NextBoxCost(cost, rng) } : null;
+        if (!CommitBoxOpen(player, owner, state, box, stash, next)) return;
+        if (next is null) await FinishVentorsBox(player, state, dropping: true);
+        else await UpdateVentorAppearance(player, state, next);
         await Send(player, InstanceEntities.Gold(stash.Gold), "0x026e Ventor's Strongbox gold balance");
         await DropBoxReward(player, state, reward);
-        if (opens >= BoxMaxOpens)
-        {
-            await tell.Tell("The box is spent.");
-            await FinishVentorsBox(player, owner, state);
-            return;
-        }
-        await UpdateVentorAppearance(player, state, new(opens, next));
-        await tell.Tell($"The box gives up a reward ({opens} of {BoxMaxOpens} opens). The next open costs {next:N0} Gold.");
+        await tell.Tell(next is null ? "The box is spent."
+            : $"The box gives up a reward ({opens} of {BoxMaxOpens} opens). The next open costs {next.Cost:N0} Gold.");
     }
 
     // 3.29.3d: 0x140c93610 sends the WorldObjectQuickActions row (LockPick = 0) and the chest id.
@@ -223,8 +221,9 @@ public static partial class AtlasAnomalies
     static async Task<bool> TryLockpick(Player player, byte[] bytes)
     {
         if (bytes.Length != 7 || bytes[2] != 0 || player.Layout.Id != VentorsStrongboxArea
-            || player.Instance is not { } instance || !Instances.TryGetValue(instance, out var state)
-            || state.ObjPath != VentorsStrongboxPath || state.InteractiveObjectId == 0
+            || player.Instance is not { } instance) return false;
+        var state = VentorEncounter(player, instance);
+        if (state.ObjPath != VentorsStrongboxPath || state.InteractiveObjectId == 0
             || BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(3)) != state.InteractiveObjectId) return false;
         if (state.Cleared || player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
         // Only the run owner can abandon all remaining paid opens (local policy).
@@ -234,39 +233,47 @@ public static partial class AtlasAnomalies
             await PlayerOf(player).Tell("Only the owner of this Anomaly can pick the lock.");
             return true;
         }
-        if (!await WorldOf(PlayerOf(player)).WalkUpTo(state.ObjX, state.ObjY, 4, AreaTime(player))
-            || player.Closed || player.LeavingArea || player.PlayerLife == 0 || state.Cleared) return true;
-
         var box = LoadBox(PersonalStashOf(owner));
-        if (box.Opens >= BoxMaxOpens) return true;
+        if (!CurrentBox(player, box) || box.Opens >= BoxMaxOpens) return true;
+        if (!await WorldOf(player).WalkUpTo(state.ObjX, state.ObjY, 4, AreaTime(player)) || state.Cleared) return true;
         // ESTIMATED: the action promises a possible item, but the success rate is not in the client tables.
         bool success = Random.Shared.Next(2) == 0;
         var reward = success ? RollBoxReward(player, Random.Shared) : null;
         if (success && reward is null) return true;
-        if (!await FinishVentorsBox(player, owner, state, box, success)) return true;
+        if (!CommitBoxOpen(player, owner, state, box, payment: null, next: null)) return true;
+        await FinishVentorsBox(player, state, success);
         if (reward is not null) await DropBoxReward(player, state, reward);
         await PlayerOf(player).Tell(success ? "You pick the lock. The box is spent." : "The lock breaks. The box is spent.");
         return true;
     }
 
-    // Compare and consume in one transaction. A concurrent paid open invalidates the pending free attempt.
-    static async Task<bool> FinishVentorsBox(Player player, Player owner, EncounterState state,
-        BoxProgress? expected = null, bool dropping = true)
+    // Lockpick snapshots progress before walking. A competing payment invalidates that attempt.
+    // Both terminal actions clear the flag and progress together, including any final Gold charge.
+    static bool CommitBoxOpen(Player player, Player owner, EncounterState state, BoxProgress expected,
+        AccountStash? payment, BoxProgress? next)
     {
-        var ownerStash = PersonalStashOf(owner);
-        bool spent = false;
-        Saves.Atomically(() =>
+        var stash = PersonalStashOf(owner);
+        bool committed = Saves.Atomically(() =>
         {
-            if (!ownerStash.LeagueQuestFlags.Contains(state.AnomalyLqf)
-                || (expected is not null && LoadBox(ownerStash) != expected)) return;
-            ownerStash.ChangeModuleData(BoxKey, _ => "");
-            ownerStash.ChangeLeagueQuestFlags([state.AnomalyLqf], false);
-            spent = true;
+            if (state.Cleared || player.Closed || player.LeavingArea || player.PlayerLife == 0
+                || !Instances.TryGetValue(player.Instance, out var current) || current != state
+                || RunOwner(player) != owner || !stash.LeagueQuestFlags.Contains(state.AnomalyLqf)
+                || LoadBox(stash) != expected) return false;
+            if (payment is not null && payment.TrySpendGold(expected.Cost) is null) return false;
+            stash.ChangeModuleData(BoxKey, _ => next is null ? "" : JsonSerializer.Serialize(next));
+            if (next is null) stash.ChangeLeagueQuestFlags([state.AnomalyLqf], false);
+            return true;
         });
-        if (!spent) return false;
+        if (committed) state.ConfirmedCosts.Clear();
+        return committed;
+    }
+
+    static async Task FinishVentorsBox(Player player, EncounterState state, bool dropping)
+    {
         state.Cleared = true;
-        state.ConfirmedCosts.Clear();
+        player.Instance.SetState(BoxSpent);
         await ClearInstanceAnomaly(player, state);
+        await UpdateVentorAppearance(player, state, new(BoxMaxOpens));
         if (QuestObjectTypes.Find(VentorsStrongboxPath) is { } boxInfo && boxInfo.Components.ToList().IndexOf("StateMachine") is var smIdx and >= 0)
         {
             var openedSm = VentorsStateMachine().Set("opened", 1).Set("started", 1).Set("dropping_item", dropping ? 1 : 0).Set("complete", 1);
@@ -274,6 +281,5 @@ public static partial class AtlasAnomalies
                 InstanceEntities.StateMachineUpdate(state.InteractiveObjectId, (byte)smIdx, openedSm),
                 $"0x02bc VentorsStrongbox 0x{state.InteractiveObjectId:x} opened=1 started=1");
         }
-        return true;
     }
 }
