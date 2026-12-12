@@ -66,6 +66,7 @@ internal static class Investigation
         if (player.Closed || player.LeavingArea || Candidates.Count != Slots) return false;
         board ??= Load(player);
         if (board.Roster.Count != Slots) return false;
+        await Send(player, Safehouses.Availability(player, board), "0x0252 Safehouse access by division");
         await Send(player, Packet(board), $"0x024a Syndicate Investigation revision {board.Revision}");
         return true;
     }

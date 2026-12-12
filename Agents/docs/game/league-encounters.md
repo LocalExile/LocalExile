@@ -361,7 +361,10 @@ Jun's Investigation uses the game's board and choice windows. The 3.29.3d client
 `0x024a` and four bytes after `0x0248` (target, partner, action, division). The board places four six-byte divisions
 before 14 nine-byte members, three two-byte prisoners at offset 150 and two-bit relationships at offset 161.
 The choice buttons reply with `0x0249` (target, first option, release). The client requests the board with `0x024c`
-and a safehouse with `0x024f` (BetrayalJobs row). The map owner decides. The character's first board imports
+and a safehouse with `0x024f` (BetrayalJobs row). The board also needs `0x0252` (five little-endian u32
+access results, including row zero, reader `0x1421bb9a0`). A full intelligence bar alone leaves the button
+disabled. `0x0253` returns the one-byte result of the request. Zero means success in both messages.
+The map owner decides. The character's first board imports
 `Betrayal.ranks.v1`. Unassigned prisoners from that save lack a division and earn no retroactive intelligence.
 
 The client calculates intelligence from rank, leadership and the area's intelligence modifier. Interrogation lasts

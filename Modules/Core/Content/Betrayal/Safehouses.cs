@@ -1,6 +1,7 @@
 using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Protocol.Login;
 using GameServer.Modding;
 using static GameServer.Modules.Betrayal.BetrayalTables;
 
@@ -24,47 +25,65 @@ internal static class Safehouses
         };
     }
 
+    enum Access : byte { Ready, NotOwner, NoJun, Town, Insufficient, NoRoom, Locked }
+
+    static Access Location(Player player)
+    {
+        if (InTown(player)) return Access.Town;
+        if (!OwnHideout(player)) return Access.NotOwner;
+        if (MapDeviceHere(player) is null || MapDevice.OpenPortalsFromDevice is null) return Access.Locked;
+        lock (player.Npcs)
+            if (!player.Npcs.Values.Any(n => n.Npc.Id == "Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout"))
+                return Access.NoJun;
+        return MapDevice.OpenOf(CharacterName(player)) is { Left.Count: > 0 } ? Access.NoRoom : Access.Ready;
+    }
+
+    static bool Eligible(BetrayalBoard board, Job job) => board.Intelligence.GetValueOrDefault(job) >= 100
+        && board.Free(board.Leaders.GetValueOrDefault(job));
+
+    // 0x1421bb9a0 reads five native u32 values. The board looks up the job row, including row 0.
+    internal static byte[] Availability(Player player, BetrayalBoard board)
+    {
+        var location = Location(player);
+        var data = new BlobWriter().U32((uint)Access.Locked);
+        for (var job = Job.Fortification; job <= Job.Research; job++)
+            data.U32((uint)(location != Access.Ready ? location : !Eligible(board, job) ? Access.Insufficient
+                : Area(job) is null ? Access.Locked : Access.Ready));
+        return new LoginWriter().U16(0x0252).Fixed(data.ToArray(), data.Length).ToArray();
+    }
+
     // The native button sends a BetrayalJobs row. Keep the earned intelligence until the leader is actually dealt with.
     public static async Task<bool> Open(Player player, byte[] bytes)
     {
         if (bytes is not [_, _, >= 1 and <= 4] || player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
         var job = (Job)bytes[2];
-        var user = PlayerOf(player);
-        if (!OwnHideout(player) || MapDeviceHere(player) is null || MapDevice.OpenPortalsFromDevice is not { } open)
+        async Task<bool> Reply(Access result)
         {
-            await user.Tell("Speak to Jun in your hideout with a Map Device to raid a Safehouse.");
+            await Send(player, new LoginWriter().U16(0x0253).U8((byte)result).ToArray(), $"0x0253 {job} raid: {result}");
             return true;
         }
-        lock (player.Npcs)
-            if (!player.Npcs.Values.Any(n => n.Npc.Id == "Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout")) return true;
-        if (Area(job) is not { } area)
-        {
-            await user.Tell(ServerLevels.UnsupportedMessage);
-            return true;
-        }
-        if (MapDevice.OpenOf(CharacterName(player)) is { Left.Count: > 0 })
-        {
-            await user.Tell("Your Map Device already has open portals.");
-            return true;
-        }
+        var access = Location(player);
+        if (access != Access.Ready) return await Reply(access);
+        if (MapDevice.OpenPortalsFromDevice is not { } open || Area(job) is not { } area)
+            return await Reply(Access.Locked);
         var board = BetrayalBoard.Load(player);
-        int leader = board.Leaders.GetValueOrDefault(job);
-        if (board.Intelligence.GetValueOrDefault(job) < 100 || !board.Free(leader)) return true;
+        if (!Eligible(board, job)) return await Reply(Access.Insufficient);
+        int leader = board.Leaders[job];
         var members = board.Available().Where(m => m.Job == job).OrderByDescending(m => m.Row == leader).ToArray();
         if (members.Length == 0 || members[0].Row != leader || members.Any(m => Monsters.Find(m.Variety) is not { Supported: true }))
-            return true;
+            return await Reply(Access.Locked);
         var raid = new Raid(Guid.NewGuid(), job, leader, members);
         if (!BetrayalBoard.Change(player, b =>
         {
             if (b.Revision != board.Revision) return false;
             b.RaidToken = raid.Token;
             return true;
-        })) return true;
+        })) return await Reply(Access.Insufficient);
         var data = new Dictionary<string, string> { [Key] = JsonSerializer.Serialize(raid) };
         if (await open(player, area, MapMods.None, data, MapDevice.PortalCount) is null)
-            await user.Tell("Unable to open Safehouse portals.");
-        else
-            await user.Tell("Defeat the Safehouse leader to unlock the reward chests.");
+            return await Reply(Access.NoRoom);
+        await Reply(Access.Ready);
+        await PlayerOf(player).Tell("Defeat the Safehouse leader to unlock the reward chests.");
         return true;
     }
 

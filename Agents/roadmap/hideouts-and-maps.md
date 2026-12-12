@@ -31,6 +31,7 @@ bench.
 ### Betrayal
 
 Verify Jun's gossip milestones, leader succession, offer weights and reward rates against retail encounters.
+Check raid access from maps after Jun's encounters and safehouse re-entry with a party.
 Resolve member-specific room generation, traps, Cadiro trades, interactive crafts, Ruthless reward tables and
 equipment-triggered skills. Match Catarina's sculpted totems, staff attacks and phase timing.
 
