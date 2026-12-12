@@ -73,10 +73,14 @@ area; the Ruthless row in a HardMode league), the map's league stats, then `map_
 defence or stone-circle row, picked by the four objective chance stats.
 The Trialmaster, altar and runes have scoped connection views; trial progress, spawned actors and banked rewards belong to the instance.
 The NPC's native `in_area` state shows choices, hides him during combat and restores him at the result.
-Confirmed `0x016b` choices start a wave; `0x016a` takes rewards from completed rounds once.
+Confirmed `0x016b` choices start a wave. Early withdrawal uses `0x016a`. The last wave pays automatically
+because the client disables the decision buttons without a next reward.
 Leaving or dying during a started trial forfeits that challenger's rewards; survivors continue the shared trial.
 
-The native preview is a manager-1 inventory, created before its ruleset binding and altar-wake event.
+The client binds the HUD during area entry. Include ruleset 114 in the initial area message.
+`0x016d` names two manager-1 inventories, next reward first and earned rewards second. An absent inventory
+uses 0xffffffff. In `0x016f`, a selection other than 0xff locks subsequent choices in this area. Only a forced
+choice should set it. Voluntary votes use `0x0170`.
 Removing an inventory before its first create throws in the client's `0x141d65a40` path.
 Modifier vectors carry raw little-endian zero-based `UltimatumModifiers` rows after big-endian counts.
 The client's `0x14232db30` bounds-checks the index and multiplies by the `0xee` row size; HASH16 entries resolve to null
