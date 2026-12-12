@@ -25,7 +25,8 @@ internal static class Safehouses
         };
     }
 
-    enum Access : byte { Ready, NotOwner, NoJun, Town, Insufficient, NoRoom, Locked }
+    // The client indexes its error table by result + 1 (0x14039a820).
+    enum Access : byte { Ready, Busy, NotOwner, NoJun, Town, Insufficient, NoRoom, Locked = 10 }
 
     static Access Location(Player player)
     {
@@ -35,7 +36,7 @@ internal static class Safehouses
         lock (player.Npcs)
             if (!player.Npcs.Values.Any(n => n.Npc.Id == "Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout"))
                 return Access.NoJun;
-        return MapDevice.OpenOf(CharacterName(player)) is { Left.Count: > 0 } ? Access.NoRoom : Access.Ready;
+        return MapDevice.OpenOf(CharacterName(player)) is { Left.Count: > 0 } ? Access.Busy : Access.Ready;
     }
 
     static bool Eligible(BetrayalBoard board, Job job) => board.Intelligence.GetValueOrDefault(job) >= 100
