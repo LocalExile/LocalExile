@@ -20,6 +20,7 @@ public sealed class BetrayalModule : IModule
     public static void LoadData()
     {
         BetrayalTables.LoadGameData();
+        BetrayalSpawners.Load();
         terrainAvailable = File.Exists(GamePack.DefaultFile) && GamePack.Default.TryRead("Data/BetrayalJobs.datc64") is not null
             && GamePack.Default.TryRead("Data/BetrayalForts.datc64") is not null;
     }
