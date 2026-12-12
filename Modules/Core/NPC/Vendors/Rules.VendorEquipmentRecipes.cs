@@ -109,12 +109,15 @@ sealed partial class VendorRecipes
                 foreach (var (tag, name) in new[] { ("physical", "Lithomancer's"), ("fire", "Flame Shaper's"), ("cold", "Frost Singer's"),
                              ("lightning", "Thunderhand's"), ("chaos", "Mad Lord's") })
                 {
-                    // The gems' element comes from their own GemTags (see GemHasTag); one gem of 40% quality is enough.
-                    var gems = QualitySubset(pool.Where(i => i.Left > 0 && i.Item.Quality > 0 && GemHasTag(i.Type, i.Item.GemVariant, tag)).ToList());
+                    // At least two skill gems must contribute to the shared damage tag and quality total.
+                    var gems = QualitySubset(pool.Where(i => i.Left > 0 && i.Item.Quality > 0 && _catalog.Gem(i.Type) is { IsSupport: false }
+                        && _gemFamilies.HasTag(i.Type.Row, i.Item.GemVariant, tag)).ToList());
                     var mod = _catalog.Mods.All.FirstOrDefault(m => m.Name == name && m.Domain == 1 && m.WeightFor(weapon.Type.Tags) > 0
-                        && m.Stats.Count > 0 && m.RangeAt(0).Min == 1 && m.RangeAt(0).Max == 1);
-                    if (gems is not { Count: >= 1 } || mod is null) continue;
-                    rewards.Add(WithMod(weapon, mod)); Consume("+1 spell gem weapon", [weapon, .. gems]); break;
+                        && m.Stats.Count > 0);
+                    if (gems is not { Count: >= 2 } || mod is null) continue;
+                    var rolled = WithMod(weapon, mod);
+                    rolled = rolled with { Mods = rolled.Mods.Select(m => m.Hash == mod.Hash ? m with { Values = m.Values.Select(_ => 1).ToArray() } : m).ToArray() };
+                    rewards.Add(rolled); Consume("+1 spell gem weapon", [weapon, .. gems]); break;
                 }
             if (weapon.Left == 0) continue;
             if (has("Blacksmith's Whetstone", 1))
