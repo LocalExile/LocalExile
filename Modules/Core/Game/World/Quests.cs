@@ -252,6 +252,17 @@ public static partial class Game
             ? rows[bonus - 1] : null;
     }
 
+    public static string MapTrialOffering(Player player) =>
+        RollTrialOffering(MapTrialOrigin(player)?.TrialUpgradeChance ?? 0, AreaRng(player));
+
+    static string RollTrialOffering(int upgradeChance, Random rng)
+    {
+        const string normal = "Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess";
+        if (upgradeChance <= 0 || rng.Next(100) >= upgradeChance) return normal;
+        int count = GameServer.Core.ClientTables.TableOrEmpty("LabyrinthBonusItems").Count;
+        return count > 0 && LabyrinthBonusItem(rng.Next(count) + 1) is { } bonus ? bonus.Id : normal;
+    }
+
     static int LabyrinthMinLevel(int tier)
     {
         if (_labyrinthMinLevels is null)

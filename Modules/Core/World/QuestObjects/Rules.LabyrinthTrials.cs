@@ -1963,7 +1963,7 @@ static partial class QuestobjectsRules
 
     static async Task DropOfferingToTheGoddess(Player player, (int X, int Y) at)
     {
-        const string offeringId = "Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess";
+        string offeringId = global::Game.MapTrialOffering(player);
         if (ItemsFor(player).Find(offeringId) is not { Supported: true } type || type.Id != offeringId)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} drop {offeringId} from map Labyrinth trial: not in the item data");

@@ -281,6 +281,11 @@ public static partial class Game
 
         if (gate.SourceType != LabyrinthTrials.MapTrialGate || player.InstanceNumber == 0) return false;
         ushort destination = gate.DestinationHash16;
+        // The trial has no map run of its own. Keep the opener's chance with the shared return
+        // origin, so another player can trigger the plaque after the opener has left.
+        var mods = MapModsOf(player);
+        int upgrade = mods?.Get(Stat.MapLabyrinthTrialGivesUpgradedOffering) > 0 ? 100
+            : mods?.Get(Stat.MapUpgradeLabyrinthTrialChancePct) ?? 0;
         var visit = LinkedAreaVisits.GetValue(player.Instance, _ => new()).GetOrAdd(destination, _ => new());
         ushort parentArea = player.Layout.Hash;
         ulong parentInstance = player.InstanceNumber;
@@ -350,7 +355,7 @@ public static partial class Game
                         ulong inst = response.Ok ? response.Instance : 0;
                         if (inst != 0)
                             RecordCustomReturnOrigin(destination, inst, parentArea, parentInstance,
-                                returnAt.X, returnAt.Y, placeEntrancePortal: false);
+                                returnAt.X, returnAt.Y, placeEntrancePortal: false, trialUpgradeChance: upgrade);
                         CompleteInFlight(inst);
                     },
                 };

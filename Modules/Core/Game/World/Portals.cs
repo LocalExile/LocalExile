@@ -319,7 +319,8 @@ public static partial class Game
         public bool InFlight;
     }
 
-    sealed record CustomReturnOrigin(ushort Area, ulong Instance, int X, int Y, string? Owner, ushort? Variation, DateTimeOffset RecordedAt, bool PlaceEntrancePortal);
+    sealed record CustomReturnOrigin(ushort Area, ulong Instance, int X, int Y, string? Owner, ushort? Variation, DateTimeOffset RecordedAt,
+        bool PlaceEntrancePortal, int TrialUpgradeChance);
     sealed record CustomReturnKey(ushort Area, ulong Instance);
 
     static readonly Store<Player, System.Collections.Concurrent.ConcurrentDictionary<uint, CustomPortal>> CustomPortals = new();
@@ -330,7 +331,8 @@ public static partial class Game
         CustomPortals.TryGetValue(player, out var portals) && portals.ContainsKey(id);
 
     internal static void RecordCustomReturnOrigin(ushort targetArea, ulong targetInstance,
-        ushort originArea, ulong originInstance, int originX, int originY, string? owner = null, ushort? variation = null, bool placeEntrancePortal = true)
+        ushort originArea, ulong originInstance, int originX, int originY, string? owner = null, ushort? variation = null,
+        bool placeEntrancePortal = true, int trialUpgradeChance = 0)
     {
         var now = DateTimeOffset.UtcNow;
         if (CustomReturnOrigins.Count >= 64)
@@ -341,7 +343,7 @@ public static partial class Game
                     CustomReturnOrigins.TryRemove(entry.Key, out _);
         }
         CustomReturnOrigins[(targetArea, targetInstance)] =
-            new CustomReturnOrigin(originArea, originInstance, originX, originY, owner, variation, now, placeEntrancePortal);
+            new CustomReturnOrigin(originArea, originInstance, originX, originY, owner, variation, now, placeEntrancePortal, trialUpgradeChance);
     }
 
     internal static bool HasCustomReturnOrigin(ushort targetArea, ulong targetInstance) =>
