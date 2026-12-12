@@ -71,8 +71,10 @@ internal static class MemberSkills
                 "GeometryAttack" => "GroundSlam",
                 // The untimed Riker and Aisling bomb novas have no Animation override.
                 // A standalone cast asks their rigs for SpellProjectile (absent).
-                "GeometrySpell" => "SpellProjectile",
-                "MonsterMortar" => catalog.MonsterProjectile(effect)?.AnimationKey ?? "SpellProjectile",
+                // A mortar's release art can name another clip, but without
+                // GrantedEffects.Animation its action starts SpellProjectile
+                // (confirmed on Riker 10056 despite SpellProjectileLightning).
+                "GeometrySpell" or "MonsterMortar" => "SpellProjectile",
                 _ => null,
             });
             return animation == null || catalog.MonsterContactPool(variety.Id, animation) != null;
