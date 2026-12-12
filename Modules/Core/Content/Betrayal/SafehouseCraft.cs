@@ -40,7 +40,7 @@ public sealed partial class BetrayalEncounter
     // 0x140391eb0 binds the supplied inventory to a 2x4 grid. Use the general bench slot so non-veiled items can be inserted.
     internal static async Task<bool> OpenCraft(Player player, BetrayalRun run)
     {
-        if (Windows.TryGetValue(player, out _))
+        if (Timer(player) != null)
         {
             await PlayerOf(player).Tell("Complete the current crafting or stash timer first.");
             return true;

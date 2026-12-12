@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -45,59 +47,107 @@ public sealed partial class BetrayalEncounter
     // A temporary manager-0 view. Never insert these stacks in PlayerInventories, where
     // they could be taken, saved or spent on something other than the submitted item.
     const uint RewardInventory = 0x7b24;
+    sealed record SavedStack(uint Id, byte X, byte Y, CharacterSaves.SavedItem Item);
+    sealed record SavedTimer(uint Station, uint Input, double End, int X, int Y, uint Revision, SavedStack[] Stock);
+
     sealed class TimedWindow(InstanceState instance, uint station, uint input, double end, (int X, int Y) at, InventoryItem[] offers)
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
+        public readonly string Panel = CraftWindow + station;
         public readonly uint Input = input;
         public readonly List<InventoryItem> Stock = [.. offers];
         public uint Revision;
         public bool Active(Player player) => player.Instance == instance && Current(player) && player.PlayerLife > 0
-            && player.ModuleWindow == CraftWindow + station && AreaTime(player) < end
+            && player.ModuleWindow == Panel && AreaTime(player) < end && (Input != 0 || Stock.Count != 0)
             && PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), at, ChoiceReach);
+
+        // A module reload discards the typed store. Keep the same offer ids, quantities, revision
+        // and absolute deadline for the still-open window. A new connection has no such panel.
+        public void Save(ItemCatalog catalog)
+        {
+            var saved = new SavedTimer(station, Input, end, at.X, at.Y, Revision, [.. Stock.Select(i =>
+                new SavedStack(i.Id, i.X, i.Y, CharacterSaves.ToSaved(i.Item, catalog.Mods)))]);
+            instance.ContentState[Panel] = JsonSerializer.Serialize(saved, Json);
+        }
+
+        public void Forget() => instance.ContentState.TryRemove(Panel, out _);
     }
     static readonly Store<Player, TimedWindow> Windows = new();
 
+    static TimedWindow? Timer(Player player)
+    {
+        if (Windows.TryGetValue(player, out var active)) return active;
+        if (player.ModuleWindow is not { } panel || !panel.StartsWith(CraftWindow, StringComparison.Ordinal)
+            || !player.Instance.ContentState.TryGetValue(panel, out string? data) || Owner(player) != player
+            || JsonSerializer.Deserialize<SavedTimer>(data, Json) is not { } state || panel != CraftWindow + state.Station)
+            return null;
+        var catalog = ItemsFor(player);
+        return Windows.GetValue(player, _ => new TimedWindow(player.Instance, state.Station, state.Input, state.End,
+            (state.X, state.Y), [.. state.Stock.Select(i => new InventoryItem(i.Id, i.X, i.Y,
+                CharacterSaves.FromSaved(i.Item, catalog)))]) { Revision = state.Revision });
+    }
+
     internal static void RegisterTimedRewards(string id)
     {
-        GameEvents.AreaTick.Add(id, p => Safehouses.Current(p) == null ? null : Expire);
+        GameEvents.AreaTick.Add(id, p => Safehouses.IsRaid(p) ? Expire : null);
         GameEvents.PlayerLeaving.Add(id, (p, _) => CloseReward(p, departing: true));
         GameEvents.PlayerDied.Add(id, (p, _) => CloseReward(p));
-        GameEvents.RowHoldsItems.Add(id, (p, row) => row == CraftSlot && Windows.TryGetValue(p, out var active)
-            && active.Input != 0 && active.Active(p));
+        GameEvents.RowHoldsItems.Add(id, (p, row) => row == CraftSlot && Timer(p) is { Input: not 0 } active && active.Active(p));
+        GameEvents.Packet(InstanceBench.CloseId).Add(id, async (p, bytes) =>
+        {
+            if (InstanceBench.ReadClose(bytes).UiKind is not (0x23 or 0x24 or 0x25)
+                || p.ModuleWindow?.StartsWith(CraftWindow, StringComparison.Ordinal) != true) return false;
+            await CloseReward(p);
+            return true;
+        });
         GameEvents.Packet(InstanceItems.PickUpItemId).Add(id, (p, bytes) =>
         {
-            if (!Windows.TryGetValue(p, out _)) return Task.FromResult(false);
+            if (!Safehouses.IsRaid(p)) return Task.FromResult(false);
             var pick = InstanceItems.ReadPickUpItem(bytes);
             return pick.InventoryId == RewardInventory ? Take(p, pick.ItemId) : Task.FromResult(false);
         });
         GameEvents.Packet(InstanceItems.UseItemOnId).Add(id, (p, bytes) =>
         {
-            if (!Windows.TryGetValue(p, out _)) return Task.FromResult(false);
+            if (!Safehouses.IsRaid(p)) return Task.FromResult(false);
             var use = InstanceItems.ReadUseItemOn(bytes);
             return use.InventoryId == RewardInventory ? Spend(p, use) : Task.FromResult(false);
         });
         GameEvents.Packet(InstanceItems.UseItemTypeOnId).Add(id, (p, bytes) =>
         {
-            if (!Windows.TryGetValue(p, out var active)) return Task.FromResult(false);
+            // 0x72 also embeds the source inventory after its flag byte. A late shift-repeat
+            // from expired supplies must not fall through and consume the player's own stack.
+            if (BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(15)) != RewardInventory) return Task.FromResult(false);
             var use = InstanceItems.ReadUseItemTypeOn(bytes);
-            if (use.TargetInventoryId != PlayerInventories.InventoryId(CraftSlot) || active.Input != use.TargetId)
-                return Task.FromResult(false);
-            // A repeated use must never fall through to a stack in the player's own bag.
             return Spend(p, new(RewardInventory, 0, use.TargetInventoryId, use.TargetId), use.TypeHash);
         });
     }
 
-    static Task Expire(Player p, double _) => Windows.TryGetValue(p, out var active) && !active.Active(p)
+    static Task Expire(Player p, double _) => Timer(p) is { } active && !active.Active(p)
         ? CloseReward(p) : Task.CompletedTask;
 
     static async Task CloseReward(Player player, bool departing = false)
     {
-        if (!Windows.TryGetValue(player, out var active)) return;
+        if (Timer(player) is not { } active)
+        {
+            if (player.ModuleWindow?.StartsWith(CraftWindow, StringComparison.Ordinal) == true)
+            {
+                if (Owner(player) == player) player.Instance.ContentState.TryRemove(player.ModuleWindow, out _);
+                player.ModuleWindow = null;
+                player.ModuleWindowAnchor = null;
+            }
+            return;
+        }
         await active.Gate.WaitAsync();
         try
         {
             if (!Windows.TryGetValue(player, out var current) || current != active) return;
             Windows.Remove(player);
+            active.Forget();
+            if (player.ModuleWindow == active.Panel)
+            {
+                player.ModuleWindow = null;
+                player.ModuleWindowAnchor = null;
+            }
             if (!departing && Current(player))
                 await Send(player, InstanceInventories.RemoveInventory(RewardInventory), "0x00c1 end safehouse timer");
         }
@@ -130,7 +180,7 @@ public sealed partial class BetrayalEncounter
     // inventory (2x4 at 0x140394dd0) or the steal grid (12x5 at 0x140398110).
     async Task StartTimer(Player player, Live live, TimedReward reward)
     {
-        if (!GameEvents.AllowsLoot(player) || Windows.TryGetValue(player, out _)) return;
+        if (!GameEvents.AllowsLoot(player) || Timer(player) != null) return;
         var run = live.Run;
         if (run.Plan.RewardCell is not { } at) return;
         var items = ItemsOf(player);
@@ -160,6 +210,7 @@ public sealed partial class BetrayalEncounter
         if (Windows.GetValue(player, _ => session) != session) return;
         run.Cache = 0;
         Persist(player, live);
+        session.Save(ItemsFor(player));
         await Send(player, supply, $"0x00c0 safehouse {stock.Length} temporary stacks");
         await Send(player, new LoginWriter().U16(0x025a).U32(id).U32(RewardInventory).ToArray(),
             $"0x025a start {run.Plan.Member.Id} reward 0x{id:x}");
@@ -179,7 +230,7 @@ public sealed partial class BetrayalEncounter
 
     static async Task<bool> Spend(Player player, InstanceItems.UseItemOn use, uint? repeat = null)
     {
-        if (!Windows.TryGetValue(player, out var active)) return true;
+        if (Timer(player) is not { } active) return true;
         await active.Gate.WaitAsync();
         try
         {
@@ -199,7 +250,9 @@ public sealed partial class BetrayalEncounter
                 active.Stock[index] = orb with { Item = orb.Item with { StackSize = (ushort)(orb.Item.StackSize - 1) } };
                 update = [active.Stock[index]];
             }
-            await Send(player, InstanceItems.InventoryChange(RewardInventory, ++active.Revision, [orb.Id], update),
+            active.Revision++;
+            active.Save(ItemsFor(player));
+            await Send(player, InstanceItems.InventoryChange(RewardInventory, active.Revision, [orb.Id], update),
                 "0x00bf safehouse currency spent");
             await ShowResult(player, changed);
             await Send(player, InstanceItems.CurrencyUseEffect(0, 0, 2, 4, orb.Item.TypeHash, use.TargetInventoryId),
@@ -211,7 +264,7 @@ public sealed partial class BetrayalEncounter
 
     static async Task<bool> Take(Player player, uint itemId)
     {
-        if (!Windows.TryGetValue(player, out var active)) return true;
+        if (Timer(player) is not { } active) return true;
         await active.Gate.WaitAsync();
         try
         {
@@ -224,7 +277,9 @@ public sealed partial class BetrayalEncounter
             var held = items.Put(cursor, choice with { X = 0, Y = 0 });
             uint[] removed = [.. active.Stock.Select(i => i.Id)];
             active.Stock.Clear();
-            await Send(player, InstanceItems.InventoryChange(RewardInventory, ++active.Revision, removed, []),
+            active.Revision++;
+            active.Save(ItemsFor(player));
+            await Send(player, InstanceItems.InventoryChange(RewardInventory, active.Revision, removed, []),
                 "0x00bf trapped stash claimed");
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(cursor), items.NextRevision(cursor), [], [held]),
                 "0x00bf take one trapped stash item");

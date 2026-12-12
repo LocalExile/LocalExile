@@ -117,6 +117,8 @@ internal static partial class Safehouses
         return true;
     }
 
+    internal static bool IsRaid(Player player) => MapRunOf(player)?.ContentData?.ContainsKey(Key) == true;
+
     internal static Raid? Current(Player player) =>
         MapRunOf(player)?.ContentData?.GetValueOrDefault(Key) is { } text ? JsonSerializer.Deserialize<Raid>(text) : null;
 
