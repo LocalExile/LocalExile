@@ -8,7 +8,7 @@ public sealed partial class AbyssEncounter
 
     /// <summary>Whether the final pit opens the Abyssal Depths: the scarab's stat, or the natural roll of a level 78+ area. The roll is
     /// made once (from the encounter's seed) and kept on the state; the Depths area itself (<c>state.DepthArea</c>) matches the
-    /// encounter's monster family (Ulaman or Amanamu) without spawning a map Stygian Spire or map Consort.</summary>
+    /// encounter's monster family for Ulaman and Amanamu. Blackblooded pits draw one of those two Depths.</summary>
     static bool OpensDepths(Player player, State state)
     {
         if (!state.Final) return false;
