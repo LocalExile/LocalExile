@@ -164,13 +164,14 @@ public static partial class Game
         player.ApplyMovementSpeedAt(at, forceRelay: true, movementPctOverride: publishedPct);
     }
 
-    // Predictive can send its next charge after travel but before the server finishes the bash.
+    // Predictive can send its next charge before the server finishes the bash. A stationary
+    // bash has no travel or arrival event, but uses the same end-attack timer.
     // Keep just the last aim until that bash ends. Re-enter normal admission (target, cost and
     // attack timer) only if nothing else has taken over. Never buffer through travel or a pause.
     static bool QueueChargeAfterBash(Player player, ushort skill, byte[]? ground = null, InstanceTransfer.UseSkillOnObject? target = null)
     {
         if (player.Connection.LockstepClient || player.Paused || !ShieldChargeRuns.TryGetValue(player, out var run)
-            || skill != run.SkillId || !run.Arrived || run.Interrupted || !PlayerActionCurrent(player, run.ActionToken))
+            || skill != run.SkillId || run.Traveling || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || !PlayerActionCurrent(player, run.ActionToken))
             return false;
         double left = player.NextAttackAt - AreaTime(player);
         if (left <= 0 || left > run.EndAttackSeconds) return false;
