@@ -77,7 +77,7 @@ static partial class Sirus
     {
         var at = SceneOf(c).Centre;
         if (Monsters.Find(Throne) is not { Supported: true } v) return;
-        await SpawnMonster(c, v, 84, MonsterRarity.Unique, at.X, at.Y,
+        await SpawnMonster(c, v, (byte)LevelFor(c), MonsterRarity.Unique, at.X, at.Y,
             rotation: 3 * MathF.PI / 2, scripted: true, owned: (_, m) => { m.NoRewards = true; m.EntranceGrace = true; });
     }
 }
