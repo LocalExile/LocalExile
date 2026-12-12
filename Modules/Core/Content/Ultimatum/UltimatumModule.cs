@@ -136,16 +136,10 @@ public sealed partial class UltimatumModule : IModule
         GameEvents.HitReceived.Add(id, ReceiveRuin);
         GameEvents.Packet(InstanceUltimatum.ChoiceId).Add(id, Choose);
         GameEvents.Packet(InstanceUltimatum.WithdrawId).Add(id, Withdraw);
-        GameEvents.Drops.Add(id, drop =>
-        {
-            if (Of(drop.Player) is { } live && live.Members.ContainsKey(drop.Monster.ObjectId))
-            {
-                if (drop.Player.Area.Monsters.TryGetValue(drop.Monster.ObjectId, out var body) && body.Variety?.Id == UltimatumTables.Boss) return;
-                drop.Cancel = true; drop.Gold = 0;
-            }
-        });
+        GameEvents.Drops.Add(id, TrialDrops);
         module.Lifetime.Own(MonsterModEffects.HandOverMore(
-            [Stat.Of("ultimatum_monster_life_+%_final")], [Stat.Of("ultimatum_monster_damage_+%_final")], []));
+            [Stat.UltimatumMonsterLifePlusPctFinal],
+            [Stat.UltimatumMonsterDamagePlusPctFinal, Stat.UltimatumMonsterDamagePlusPctFinalFromAtlas]));
         GameEvents.PlayerDied.Add(id, (p, _) => Fail(p, deferIfBusy: true));
         GameEvents.PlayerLeaving.Add(id, async (p, _) =>
         {
@@ -192,7 +186,13 @@ public sealed partial class UltimatumModule : IModule
 
     static IReadOnlyDictionary<uint, int> Stats(Player p) => p.Instance.KeptAreaStats ?? AreaLeagueStats(p);
     static int S(Player p, string id) => Stats(p).GetValueOrDefault(Stat.Of(id));
-    static bool FaridunModifiers(Player p) => Stats(p).GetValueOrDefault(Stat.MapUltimatumFaridunSpecialModifiersEnabled) > 0;
+    static UltimatumTables.OfferRules OfferRules(Player p)
+    {
+        var stats = Stats(p);
+        return new(stats.GetValueOrDefault(Stat.MapUltimatumFaridunSpecialModifiersEnabled) > 0,
+            stats.GetValueOrDefault(Stat.MapUltimatumModifiersStart1TierHigher) > 0,
+            stats.GetValueOrDefault(Stat.MapUltimatumModifiersAreChosenForYou) > 0);
+    }
     static bool ReadyClient(Player peer, InstanceState instance) =>
         peer.HasClient && peer.Connection.PlayerSent && !peer.Closed && !peer.LeavingArea
         && ReferenceEquals(peer.Instance, instance);
@@ -282,6 +282,14 @@ public sealed partial class UltimatumModule : IModule
         return percent > 0 && (percent >= 100 || new Random(seed ^ NaturalRollSalt).Next(100) < percent);
     }
 
+    static bool RollsTrialmaster(byte level, IReadOnlyDictionary<uint, int> stats, Random rng)
+    {
+        if (stats.GetValueOrDefault(Stat.MapUltimatumTrialmasterCannotSpawn) != 0) return false;
+        if (stats.GetValueOrDefault(Stat.MapUltimatumLeadsToBoss) > 0) return true;
+        // The 3.23 level gate is public. The 3% base chance is a community estimate (poewiki.net/wiki/Ultimatum).
+        return level >= 81 && rng.Next(10_000) < 3L * (100L + stats.GetValueOrDefault(Stat.MapUltimatumTrialmasterSpawnChancePlusPct));
+    }
+
     async Task Place(IModuleContext module, AreaPopulated area)
     {
         var p = area.Player;
@@ -290,11 +298,12 @@ public sealed partial class UltimatumModule : IModule
         if (Npcs.Find(UltimatumTables.Trialmaster) is not { Supported: true }
             || UltimatumTables.Monsters.Count == 0 || UltimatumTables.MonsterChoices.Count < 3) return;
         if (AreaPopulation.EncounterSpot(area, area.Taken, rng) is not { } at) return;
-        var run = new UltimatumRun(area.Seed, S(p, "map_ultimatum_lasts_13_rounds") > 0 ? 13 : 10,
-            S(p, "map_ultimatum_leads_to_boss") > 0 && S(p, "map_ultimatum_trialmaster_cannot_spawn") == 0);
         var preview = Reward(p, area.Level, 1, rng);
         var encounter = UltimatumTables.PickEncounter(rng, id => S(p, id));
         if (preview is null || encounter is null || !ObjectivesSupported()) return;
+        var stats = Stats(p);
+        var run = new UltimatumRun(area.Seed, stats.GetValueOrDefault(Stat.MapUltimatumLasts13Rounds) > 0 ? 13 : 10,
+            RollsTrialmaster(area.Level, stats, rng));
         var saved = new Kept(CharacterName(p), at.X, at.Y, area.Level, encounter.Row, 0, CharacterSaves.ToSaved(preview), run.Save());
         var live = runs.GetValue(p.Instance, _ => new(saved, run));
         Keep(p, live);
@@ -369,7 +378,7 @@ public sealed partial class UltimatumModule : IModule
                 }
                 if (!live.Party.Any) return true;
                 await Greet(p, views.GetValue(p, _ => new()));
-                live.Run.Open(live.Encounter, FaridunModifiers(p)); BeginDecision(live); Keep(p, live);
+                live.Run.Open(live.Encounter, OfferRules(p)); BeginDecision(live); Keep(p, live);
                 await Pause(p, live); await Publish(p, live);
             }
             else if (Active(p, live)) await Present(p, live);
@@ -480,6 +489,11 @@ public sealed partial class UltimatumModule : IModule
         }
     }
 
+    static int ScaledPopulation(int count, int percent) => (int)Math.Clamp(count * (100L + percent) / 100, 1, 200);
+
+    static int WavePopulation(Player p) =>
+        ScaledPopulation(24, Stats(p).GetValueOrDefault(Stat.MapUltimatumMonsterQuantityPlusPct));
+
     async Task BuildWave(Player p, Live live, bool replenish = false)
     {
         var rng = new Random(unchecked(live.Run.Seed ^ (live.Run.Completed + 1) * 7919 ^ live.Batches++ * 2017));
@@ -487,14 +501,21 @@ public sealed partial class UltimatumModule : IModule
         var mods = WaveModifiers(p, live);
         // Server population calibration; the original server's kill quota is not exported in client tables.
         var kind = ObjectiveKind(live);
-        int count = live.Run.BossRound ? 1 : kind == UltimatumObjective.Kind.Exterminate
-            ? Math.Clamp((int)(24L * Math.Max(0L, 100L + S(p, "map_ultimatum_exterminate_encounter_monsters_required_+%")) / 100), 1, 200)
-            : 24;
-        if (replenish) count = Math.Max(0, 24 - live.Run.Living.Count);
+        int quota = live.Run.BossRound ? 1 : kind == UltimatumObjective.Kind.Exterminate
+            ? ScaledPopulation(24, Stats(p).GetValueOrDefault(Stat.MapUltimatumExterminateEncounterMonstersRequiredPlusPct)) : 24;
+        int count = live.Run.BossRound ? 1 : WavePopulation(p);
+        if (replenish) count = Math.Max(0, count - live.Run.Living.Count);
+        // Ordinary monster kits filter some special attacks. Keep only guards whose native hit can apply Ruin.
+        var ruin = !live.Run.BossRound && Stats(p).GetValueOrDefault(Stat.MapUltimatumAlwaysRuinMonsters) > 0
+            ? UltimatumTables.RuinGuards.Select(guard => (Guard: guard, Kit: BossKits.KitFromEffects(p, guard,
+                live.Level, guard.GrantedEffects ?? [], mods.Effects)))
+                .Where(pair => pair.Kit.Any(s => s.Attack.Ailments.SourceStats?.Invoke(Stat.ApplyUltimatumRuinOnHit) > 0))
+                .ToArray() : [];
         for (int i = 0; i < count && !stopped; i++)
         {
-            var pool = kind == UltimatumObjective.Kind.Defense ? UltimatumTables.Defenders : UltimatumTables.Monsters;
-            var variety = live.Run.BossRound ? Monsters.Find(UltimatumTables.Boss) : pool.Count > 0 ? pool[rng.Next(pool.Count)] : null;
+            var special = ruin.Length > 0 ? ruin[rng.Next(ruin.Length)] : default;
+            var variety = live.Run.BossRound ? Monsters.Find(UltimatumTables.Boss)
+                : special.Guard ?? (UltimatumTables.Monsters is { Count: > 0 } pool ? pool[rng.Next(pool.Count)] : null);
             if (variety is not { Supported: true }) break;
             var proposed = (live.X + rng.Next(-30, 31), live.Y + rng.Next(-30, 31));
             var at = p.Layout.Near(proposed);
@@ -504,7 +525,8 @@ public sealed partial class UltimatumModule : IModule
                 && live.Run.Active.Any(h => UltimatumTables.Find(h)?.Id == "MonsterExtraRareModifiers")
                 ? LethalRareModifiers(variety, live.Level, rng.Next(), S(p, "map_rare_monster_num_additional_modifiers")) : null;
             var controlledKit = live.Run.BossRound ? TrialmasterKit(p, variety, live.Level)
-                : kind == UltimatumObjective.Kind.Defense ? BossKits.KitFromEffects(p, variety, live.Level, variety.GrantedEffects ?? []) : null;
+                : special.Kit ?? (kind == UltimatumObjective.Kind.Defense
+                    ? BossKits.KitFromEffects(p, variety, live.Level, variety.GrantedEffects ?? [], mods.Effects) : null);
             uint id = await SpawnMonster(p, variety, live.Level, rarity,
                 at.Item1, at.Item2, mods: rareMods, extraMods: mods, instanceOwned: true,
                 scripted: live.Run.BossRound || kind == UltimatumObjective.Kind.Defense, extraKit: controlledKit,
@@ -526,8 +548,9 @@ public sealed partial class UltimatumModule : IModule
         if (replenish) live.Run.Replenished(spawned);
         else
         {
-            live.Total = spawned.Count;
-            live.Run.Spawned(spawned, MakeObjective(p, live, kind, spawned.Count));
+            // Extra monsters increase the population, not the kill requirement. Terrain can limit actual spawns.
+            live.Total = Math.Min(quota, spawned.Count);
+            live.Run.Spawned(spawned, MakeObjective(p, live, kind, live.Total));
             live.LastTick = AreaTime(p); live.NextRefill = live.LastTick + 2;
             await ShowAllObjectives(p, live);
         }
@@ -567,6 +590,8 @@ public sealed partial class UltimatumModule : IModule
             }
         }
         stats[Stat.MonsterSlainExperiencePlusPct] = S(p, "map_ultimatum_monster_experience_+%");
+        int atlasDamage = Stats(p).GetValueOrDefault(Stat.MapUltimatumMonsterDamagePlusPctFinal);
+        if (atlasDamage != 0) stats[Stat.UltimatumMonsterDamagePlusPctFinalFromAtlas] = atlasDamage;
         return new(mods, [], new(stats));
     }
 
@@ -655,7 +680,7 @@ public sealed partial class UltimatumModule : IModule
                 else if (live.Run.Objective?.Replenishes == true && now >= live.NextRefill)
                 {
                     live.NextRefill = now + 2;
-                    if (live.Run.Living.Count <= 12) await BuildWave(p, live, replenish: true);
+                    if (live.Run.Living.Count <= WavePopulation(p) / 2) await BuildWave(p, live, replenish: true);
                 }
                 if (!changed && now >= live.NextProgress)
                 {
@@ -690,7 +715,7 @@ public sealed partial class UltimatumModule : IModule
         if (!live.Run.Ready) return;
         bool defeatedTrialmaster = live.Run.BossRound;
         await RemoveFighters(p, live);
-        if (!live.Run.Finish(live.Preview, live.Encounter, FaridunModifiers(p))) return;
+        if (!live.Run.Finish(live.Preview, live.Encounter, OfferRules(p))) return;
         if (defeatedTrialmaster)
         {
             var eligible = p.Frames.Players()

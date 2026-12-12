@@ -23,7 +23,7 @@ public static partial class UltimatumTables
     static readonly Dictionary<ushort, RuneConfig> lightningRunes = [];
     public static RuneConfig? LightningRune(ushort hash) => lightningRunes.GetValueOrDefault(hash);
     public static IReadOnlyList<MonsterCatalog.Variety> Monsters { get; private set; } = [];
-    public static IReadOnlyList<MonsterCatalog.Variety> Defenders { get; private set; } = [];
+    public static IReadOnlyList<MonsterCatalog.Variety> RuinGuards { get; private set; } = [];
     public sealed record TrialmasterAudioLine(string Id, int Variant, int StreakMin, int StreakMax,
         ushort NpcRow, ushort TextAudioRow, int RoundsMin, int RoundsMax);
     public static IReadOnlyList<TrialmasterAudioLine> TrialmasterAudio { get; private set; } = [];
@@ -73,7 +73,7 @@ public static partial class UltimatumTables
         MonsterChoices = [.. Modifiers.Where(m => m.Id.StartsWith("Monster", StringComparison.Ordinal)
             && m.Mods.Count > 0 && m.Mods.All(row => Items.Mods.Row(row) is { } mod
                 && mod.Stats.All(s => MonsterModCatalog.Modelled.Contains(s.Id) || s.Id == Stat.Of("resist_all_%"))))];
-        string[] excluded = ["Spectre", "AllFlame", "Weak", "Clone", "Ruin"];
+        string[] excluded = ["Spectre", "AllFlame", "Weak", "Clone"];
         bool Eligible(string id)
         {
             if (!id.StartsWith("Metadata/Monsters/LeagueUltimatum/Guard/", StringComparison.Ordinal)) return false;
@@ -82,11 +82,12 @@ public static partial class UltimatumTables
             return true;
         }
         var guards = new List<MonsterCatalog.Variety>();
+        var ruin = new List<MonsterCatalog.Variety>();
         foreach (var row in ClientTables.TableOrEmpty("MonsterVarieties"))
             if (row.TextOrNull("Id") is { } id && Eligible(id) && global::Game.Monsters.Find(id) is { Supported: true } guard)
-                guards.Add(guard);
+                (id.Contains("Ruin", StringComparison.Ordinal) ? ruin : guards).Add(guard);
         Monsters = guards;
-        Defenders = Monsters;
+        RuinGuards = ruin;
         playerBuffs.Clear();
         string[] supported = ["PlayerDebuffRecoveryReduction1", "PlayerDebuffRecoveryReduction2",
             "PlayerDebuffAreaAndProjectileSpeed", "PlayerDebuffBuffsExpireFaster", "PlayerDebuffCooldownSpeed",
@@ -193,7 +194,9 @@ public static partial class UltimatumTables
         return Choices.Where(m => !m.FilteredTypes.Any(types.Contains) && m.RequiredTypes.All(types.Contains));
     }
 
-    public static IReadOnlyList<ushort> Offers(IReadOnlyList<ushort> active, int seed, int wave, byte encounter = 0, bool faridun = false)
+    public readonly record struct OfferRules(bool Faridun, bool HigherTier = false, bool ChosenForYou = false);
+
+    public static IReadOnlyList<ushort> Offers(IReadOnlyList<ushort> active, int seed, int wave, byte encounter, OfferRules rules)
     {
         var used = new HashSet<int>();
         foreach (ushort hash in active)
@@ -203,8 +206,12 @@ public static partial class UltimatumTables
                 tier = tier.Previous is int previous ? Modifiers[previous] : null;
         }
         var rng = new Random(unchecked(seed ^ wave * 0x554c5449));
-        return [.. EligibleChoices(encounter, faridun).Where(m => !used.Contains(m.Row)
-                && (m.Previous is null || used.Contains(m.Previous.Value)))
-            .OrderBy(_ => rng.Next()).Take(3).Select(m => m.Hash)];
+        var eligible = EligibleChoices(encounter, rules.Faridun).ToArray();
+        // Only a new chain starts higher. Never bypass an encounter filter or skip an upgrade on an active chain.
+        var options = eligible.Where(m => !used.Contains(m.Row) && (m.Previous is null || used.Contains(m.Previous.Value)));
+        if (rules.HigherTier)
+            options = options.Select(m => m.Previous is null ? eligible.FirstOrDefault(next => next.Previous == m.Row) ?? m : m);
+        // A single seeded offer still lets each player continue or withdraw and survives re-entry by index.
+        return [.. options.OrderBy(_ => rng.Next()).Take(rules.ChosenForYou ? 1 : 3).Select(m => m.Hash)];
     }
 }

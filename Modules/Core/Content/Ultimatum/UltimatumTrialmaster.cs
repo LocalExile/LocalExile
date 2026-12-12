@@ -294,8 +294,14 @@ public sealed partial class UltimatumModule
     {
         int effect = BossEffect(name);
         var stats = BossStats(p, name, boss.Level);
-        return BossKits.AttackFor(p, boss.Variety!, boss.Level, effect, skill) with
-        { Effect = effect, NoContact = false, Ailments = IncomingAilmentSettings(stats.GetValueOrDefault) };
+        // Scripted impacts are built after spawn, outside the ordinary monster kit's damage scaling.
+        var attack = BossKits.AttackFor(p, boss.Variety!, boss.Level, effect, skill);
+        int atlasDamage = boss.Effects[Stat.UltimatumMonsterDamagePlusPctFinalFromAtlas];
+        return attack with
+        {
+            Effect = effect, NoContact = false, Ailments = IncomingAilmentSettings(stats.GetValueOrDefault),
+            Damage = atlasDamage == 0 ? attack.Damage : attack.Damage.Scale(Math.Max(0, 1 + atlasDamage / 100d)),
+        };
     }
 
     async Task TickBossCasts(Player p, TrialmasterFight fight, SpawnedMonster boss, double now)

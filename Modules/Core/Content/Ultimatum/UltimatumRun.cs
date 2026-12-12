@@ -30,16 +30,16 @@ public sealed class UltimatumRun
         Seed = seed; Limit = Math.Clamp(limit, 1, 13); HasBoss = boss;
     }
 
-    public bool Open(byte encounter = 0, bool faridun = false)
+    public bool Open(byte encounter = 0, UltimatumTables.OfferRules rules = default)
     {
         if (Current != Stage.Waiting) return false;
         Current = Stage.Choosing;
-        OfferRound(encounter, faridun);
+        OfferRound(encounter, rules);
         return true;
     }
 
-    void OfferRound(byte encounter, bool faridun) => offered.AddRange(UltimatumTables.Offers(active, Seed, Completed,
-        BossRound ? UltimatumTables.BossEncounter : encounter, faridun));
+    void OfferRound(byte encounter, UltimatumTables.OfferRules rules) => offered.AddRange(UltimatumTables.Offers(active, Seed, Completed,
+        BossRound ? UltimatumTables.BossEncounter : encounter, rules));
 
     public ushort? Accept(byte index, bool confirmed)
     {
@@ -85,13 +85,13 @@ public sealed class UltimatumRun
         Fail();
     }
 
-    public bool Finish(CharacterSaves.SavedItem reward, byte encounter = 0, bool faridun = false)
+    public bool Finish(CharacterSaves.SavedItem reward, byte encounter = 0, UltimatumTables.OfferRules rules = default)
     {
         if (!Ready) return false;
         living.Clear();
         rewards.Add(reward); Completed++;
         Current = Completed == Limit ? Stage.Complete : Stage.Choosing;
-        if (Current == Stage.Choosing) OfferRound(encounter, faridun);
+        if (Current == Stage.Choosing) OfferRound(encounter, rules);
         return true;
     }
 
