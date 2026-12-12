@@ -97,7 +97,7 @@ public static partial class Game
         || get(Stat.ColdDamagePctToAddAsFirePer1PctChillEffectOnEnemy) != 0
         || get(Stat.ColdDamagePctToAddAsFireVsFrozenEnemies) != 0
         || ShieldedEnemyChaosMore(get) != 0
-        || get(Stat.DamagePlusPctToRareAndUniqueEnemies) != 0
+        || get(Stat.DamagePlusPctToRareAndUniqueEnemies) != 0 || get(Stat.DamageDealtPlusPctToBeasts) != 0
         || get(Stat.DamagePlusPctVsRareMonsters) != 0 || get(Stat.DamagePlusPctVsMagicMonsters) != 0
         || get(Stat.DamagePlusPctVsIgnitedEnemies) != 0 || get(Stat.DamagePlusPctVsFrozenEnemies) != 0
         || get(Stat.DamageVsShockedEnemiesPlusPct) != 0 || get(Stat.DamagePlusPctVsHinderedEnemies) != 0
@@ -172,6 +172,8 @@ public static partial class Game
         long ailment = Get(Stat.HitAndAilmentDamagePlusPctVsEnemiesAffectedByAilments);
         if (ailment != 0 && !chilled && !HasDamageAilment(target, at)) ailment = 0;
         if (isIgnited) ailment += ignited;
+        if (Get(Stat.DamageDealtPlusPctToBeasts) is int vsBeasts and not 0 && target.Variety is { } beast
+            && MonsterModRolls.HasVarietyTag(beast.Row, "beast")) ailment += vsBeasts;
         int hindered = Get(Stat.DamagePlusPctVsHinderedEnemies);
         if (hindered != 0 && (target.HinderedUntil > at || target.TotemHinderedUntil > at
             || target.Effects[Stat.IsHindered] != 0 || SpiderHinder(target, at) > 0 || StormbindHinder(player.Area, target, at) > 0

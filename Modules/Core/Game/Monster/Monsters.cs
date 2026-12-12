@@ -3827,8 +3827,11 @@ public static partial class Game
             && GameServer.Core.World.RandomRolls.Chance(halfAreaChance, 100, player.IncomingHitRandom);
         double reservationFactor = ReservationHitTakenFactor(player, m, now, StatOf) * RavenousTakenFactor(player, m);
         double windDancer = WindDancerHitFactor(player, attackHit, now, stats) * InfusedChannellingHitFactor(player, now);
-        int beastPhysicalTaken = StatOf(Stat.PhysicalDamageTakenPlusVsBeasts) is int beastFlat and not 0
-            && m.Variety is { } beast && MonsterModRolls.HasVarietyTag(beast.Row, "beast") ? beastFlat : 0;
+        int beastFlat = StatOf(Stat.PhysicalDamageTakenPlusVsBeasts);
+        int beastFinal = StatOf(Stat.DamageTakenPlusPctFromBeastsFinal);
+        bool fromBeast = (beastFlat != 0 || beastFinal != 0) && m.Variety is { } beast && MonsterModRolls.HasVarietyTag(beast.Row, "beast");
+        int beastPhysicalTaken = fromBeast ? beastFlat : 0;
+        double beastFactor = fromBeast ? DamageFactor(beastFinal) : 1;
         double spellTakenFinal = spellHit && StatOf(Stat.RareMonsterModSpellDamageTakenPlusPctFinal) is int spellFinal and not 0
             ? Math.Max(0, 1.0 + spellFinal / 100.0) : 1.0;
         foreach (var (type, range) in mitigated.Components)
@@ -3856,7 +3859,7 @@ public static partial class Game
             double unblockedRaw = value * prideFactor * PlayerAilmentDamageTakenFactor(player, now,
                     extraTakenPct + PlayerDamageTaken.IncreasedPct(type, melee: !a.Ranged && attackHit, StatOf, spell: spellHit, projectile: projectile))
                 * reservationFactor * ReservationTypedHitTakenFactor(player, type, now, StatOf) * windDancer * opportunisticFactor
-                * spellTakenFinal * focalPointFactor * (halfAreaDamage ? 0.5 : 1.0);
+                * spellTakenFinal * focalPointFactor * beastFactor * (halfAreaDamage ? 0.5 : 1.0);
             value = (int)Math.Round(unblockedRaw * (blocked ? PlayerDamageTaken.BlockedPct(type, StatOf) / 100.0 : 1));
             int unblockedValue = blocked ? (int)Math.Round(unblockedRaw) : value;
             // Suppression prevents calculated damage. Armour must see the unsuppressed hit, and flat taken damage

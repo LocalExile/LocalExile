@@ -41,6 +41,7 @@ public sealed class BestiaryModule : IModule
     public static void LoadData()
     {
         BestiaryTables.LoadGameData();
+        DeadlyPrey.Load();
         BestiaryRecipes.LoadGameData();
     }
 
@@ -102,6 +103,7 @@ public sealed class BestiaryModule : IModule
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
         GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.Leaving(player));
         GameEvents.Kill.Add(id, encounter.Killed);
+        GameEvents.Drops.Add(id, DeadlyPrey.Drops);
         // Right-click an Imprinted Bestiary Orb: the beast goes back to the Bestiary (ClientStrings ItemDescriptionItemisedCapturedMonster).
         GameEvents.ItemUse.Add(id, BestiaryItemise.Use);
         // The Bestiary's itemise (C→S 0x221) needs QuestFlags ThisIsMyHideout (0x1407f42f0): the Menagerie is the player's own.

@@ -244,13 +244,7 @@ public sealed partial class BestiaryEncounter
         int additional = mapSources.GetValueOrDefault(Stat.MapBestiaryBeastsXAdditionalModifiers);
         int preserve = mapSources.GetValueOrDefault(Stat.MapBeastPctChanceToNotBeConsumed);
         int rageStacks = Math.Clamp(mapSources.GetValueOrDefault(Stat.MapBestiaryBeastHasXBestialRage), 0, 100);
-        MonsterModSet? rageMods = rageStacks == 0 ? null : new([], [], new MonsterModEffects(new Dictionary<uint, int>
-        {
-            [Stat.BaseActorScalePlusPct] = 10 * rageStacks,
-            [Stat.BaseMovementVelocityPlusPct] = 5 * rageStacks,
-            [Stat.AttackSpeedPlusPct] = 10 * rageStacks,
-            [Stat.DamagePlusPct] = 20 * rageStacks,
-        }));
+        var rageMods = DeadlyPrey.BeastMods(rageStacks);
         MonsterModSet? RedMods(MonsterCatalog.Variety variety, MonsterRarity rarity, string family)
         {
             if (additional <= 0 && preserve <= 0) return null;
@@ -316,7 +310,11 @@ public sealed partial class BestiaryEncounter
     public async Task Entered(Player player)
     {
         var run = LiveOf(player)?.Run;
-        if (run is not null) await SyncTracker(player, run);
+        if (run is not null)
+        {
+            DeadlyPrey.Enter(player);
+            await SyncTracker(player, run);
+        }
         await SyncFlags(player, run);
     }
 
@@ -325,7 +323,11 @@ public sealed partial class BestiaryEncounter
     {
         var live = LiveOf(player);
         if (player.Instance is { } instance && live is not null) Keep(instance, live);
-        if (live is not null) await SyncTracker(player, null);
+        if (live is not null)
+        {
+            DeadlyPrey.Leave(player);
+            await SyncTracker(player, null);
+        }
         await SyncFlags(player, null);
     }
 
@@ -719,6 +721,7 @@ public sealed partial class BestiaryEncounter
             if (live.Run.Kill(kill.Monster) is not { } accepted) return;
             capture = accepted;
             CreditCapture(kill.Player, live, capture, kill.At);
+            DeadlyPrey.Grant(kill.Player);
             if (capture.Last) live.CompletedAt ??= live.Clock;
             Keep(kill.Player.Instance, live);
         }
