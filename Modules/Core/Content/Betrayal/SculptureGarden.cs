@@ -72,6 +72,43 @@ public sealed partial class BetrayalEncounter
         return live.GardenState = fight;
     }
 
+    const string GraveyardGround = "Metadata/Monsters/LeagueBetrayal/CatarinaArenaObjects/GraveyardGroundSpawner";
+    const string GraveyardTomb = "Metadata/Monsters/LeagueBetrayal/CatarinaArenaObjects/GraveyardTombSpawner";
+
+    // boss_arena.arm has three groups of ground spawners around each rune and three
+    // tombs. Assigning each one to its nearest rune and starting it at channel time
+    // is encounter tuning. TableMonsterSpawners 198-201 own delay, count and variety.
+    void RaiseGraves(Player player, Live live, GardenFight garden, int wave)
+    {
+        var points = new List<Wave>(live.Waves);
+        var rng = AreaRng(player);
+        double now = AreaTime(player);
+        foreach (var point in player.Layout.Level!.RoomObjects)
+        {
+            if (point.Type is not (GraveyardGround or GraveyardGround + "2" or GraveyardGround + "Epic" or GraveyardTomb)) continue;
+            if (garden.Corners.MinBy(c => double.Hypot(c.X - point.X, c.Y - point.Y)) != garden.Corners[wave]) continue;
+            AddPoint(points, point.Type, live.Run.Level, (point.X, point.Y), now, rng);
+        }
+        live.Waves = [.. points];
+        Persist(player, live);
+    }
+
+    // These skeletons, zombies and phantasms have an Emerge clip without a
+    // Transitionable component. Use the basic action alone. Tomb defenders
+    // have a different WalkEmerge and join the chase on foot.
+    static Task GraveyardEmerge(Player player, uint id, MonsterCatalog.Variety variety)
+    {
+        if (Emerges.SkillId is not { } skill || Emerges.ClipIndex(variety) == null
+            || player.Area.Monsters.GetValueOrDefault(id) is not { Dead: false } body) return Task.CompletedTask;
+        double now = AreaTime(player), duration = Emerges.Seconds(variety);
+        var at = body.Walk.Position(now);
+        body.BusyUntil = Math.Max(body.BusyUntil, now + duration);
+        EmergeStartsLocked(player, body, duration);
+        return SendWorldRecord(player, id,
+            InstanceProtocol.ActionStartedNow(id, at.X, at.Y, at.X, at.Y, skill, body.NextSequence(), 0x0800, id),
+            $"0x01ab Graveyard monster 0x{id:x} emerges for {duration:0.00}s");
+    }
+
     static async Task Channel(Player p, BetrayalRun run, SpawnedMonster body, GardenFight garden, int wave)
     {
         var corner = garden.Corners[wave];

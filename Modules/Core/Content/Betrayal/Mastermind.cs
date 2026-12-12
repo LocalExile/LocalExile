@@ -12,12 +12,6 @@ public sealed partial class BetrayalEncounter
     const string Entrance = "Metadata/Monsters/LeagueBetrayal/CatarinaArenaObjects/ArenaMiddle";
     const string Garden = "Metadata/Monsters/LeagueBetrayal/CatarinaArenaObjects/ArenaMiddle2";
     const string Volatile = "Metadata/Monsters/LeagueBetrayal/BetrayalCatarinaHalfSkeleton";
-    static readonly (string Id, int Offset)[] ReinforcementWave =
-    [
-        ("Metadata/Monsters/LeagueBetrayal/BetrayalNecromancerCatarina", -5),
-        ("Metadata/Monsters/LeagueBetrayal/BetrayalOssuaryWitchCatarina", 5),
-        (Volatile, 0),
-    ];
     const string WaveKey = "Betrayal.Catarina.wave";
 
     // The entrance, gauntlet and Sculpture Garden are separate walk grids joined by generated transitions.
@@ -92,7 +86,11 @@ public sealed partial class BetrayalEncounter
     {
         var run = live.Run;
         bool last = run.Plan.MastermindStage == 2;
-        if (last && run.Current == Stage.Fight) await AdvanceVolatiles(player);
+        if (last && run.Current == Stage.Fight)
+        {
+            if (live.Waves.Length != 0) await AdvanceGuards(player, live, AreaTime(player));
+            await AdvanceVolatiles(player);
+        }
         if (run.Current >= Stage.Defeated) return;
         var all = AllOf(player);
         if (run.Current == Stage.Waiting)
@@ -136,15 +134,14 @@ public sealed partial class BetrayalEncounter
                 var point = player.Layout.Level?.RoomObjects.Where(o => o.Type == "Metadata/MiscellaneousObjects/BossTargetMarkerSerialized")
                     .ElementAtOrDefault(wave);
                 var centre = point == null ? run.Plan.MemberCell : (X: point.X, Y: point.Y);
-                foreach (var (kind, offset) in ReinforcementWave)
-                    if (Monsters.Find(kind) is { Supported: true } add)
-                    {
-                        var at = player.Layout.Near((centre.X + offset, centre.Y));
-                        if (kind == Volatile)
-                            await SpawnMonster(player, add, run.Level, MonsterRarity.Normal, at.X, at.Y,
-                                scripted: true, owned: (_, skeleton) => skeleton.NoRewards = true);
-                        else await SpawnMonster(player, add, run.Level, MonsterRarity.Normal, at.X, at.Y);
-                    }
+                if (garden != null && wave < garden.Corners.Count)
+                    RaiseGraves(player, live, garden, wave);
+                if (Monsters.Find(Volatile) is { Supported: true } add)
+                {
+                    var at = player.Layout.Near(centre);
+                    await SpawnMonster(player, add, run.Level, MonsterRarity.Normal, at.X, at.Y,
+                        scripted: true, owned: (_, skeleton) => skeleton.NoRewards = true);
+                }
             }
             finally
             {
@@ -160,7 +157,11 @@ public sealed partial class BetrayalEncounter
         }
         if (!run.Advance(Stage.Fight)) return;
         if (garden != null) await EndGarden(player, run, body, garden);
-        if (last) await AdvanceVolatiles(player, retire: true);
+        if (last)
+        {
+            await ClearGuards(player, live);
+            await AdvanceVolatiles(player, retire: true);
+        }
         if (!last)
         {
             await SetMonsterStateAsync(player, run.Member, body, "finished", 1);

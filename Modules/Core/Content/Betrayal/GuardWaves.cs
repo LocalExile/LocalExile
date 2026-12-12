@@ -123,9 +123,12 @@ public sealed partial class BetrayalEncounter
                         body.NoRewards = body.ExcludedFromRemaining = true;
                     }
                     body.Aggro = true;
-                    Protect(body, 0, run.Plan.Job == Job.Intervention);
+                    if (wave.Type != GraveyardTomb) Protect(body, 0, run.Plan.Job == Job.Intervention);
                 });
-            if (id != 0) return new(id, variety, now);
+            if (id == 0) return null;
+            if (run.Plan.MastermindStage == 2 && wave.Type != GraveyardTomb)
+                await GraveyardEmerge(player, id, add);
+            return new(id, variety, now);
         }
         return null;
     }
@@ -144,7 +147,7 @@ public sealed partial class BetrayalEncounter
                 if (GuardBody(player, run, guard) is { } body)
                 {
                     active++;
-                    Protect(body, now - guard.Born, assassin);
+                    if (wave.Type != GraveyardTomb) Protect(body, now - guard.Born, assassin);
                 }
             if (wave.Left <= 0 || now < wave.Next) continue;
             if (BetrayalSpawners.For(wave.Type, run.Level) is not { } rule || rule.Limit > 0 && active >= rule.Limit) continue;
