@@ -31,8 +31,18 @@ static class HeistWingGuards
             _ => -1
         };
         if (group < 0)
-            return marker.StartsWith("Metadata/Monsters/LeagueHeist/Robot/", StringComparison.Ordinal)
-                || marker is "Metadata/Monsters/LeagueHeist/Military/MilitaryCaster1EliteGuard"
+            // Direct room posts only. Bosses, drones summoned by skills and
+            // alternate-area variants share this folder but are not guard posts.
+            return marker is "Metadata/Monsters/LeagueHeist/Robot/RobotClockworkGolem"
+                    or "Metadata/Monsters/LeagueHeist/Robot/RobotClockworkGolemCold"
+                    or "Metadata/Monsters/LeagueHeist/Robot/RobotDrone"
+                    or "Metadata/Monsters/LeagueHeist/Robot/RobotForgeHoundElite"
+                    or "Metadata/Monsters/LeagueHeist/Robot/RobotMannequin"
+                    or "Metadata/Monsters/LeagueHeist/Robot/RobotSkitterbot"
+                    or "Metadata/Monsters/LeagueHeist/Robot/RobotStormcallerGolemElite"
+                    or "Metadata/Monsters/LeagueHeist/Robot/RobotTotem"
+                    or "Metadata/Monsters/LeagueHeist/Robot/RobotTotemCold"
+                    or "Metadata/Monsters/LeagueHeist/Military/MilitaryCaster1EliteGuard"
                     or "Metadata/Monsters/LeagueHeist/Military/MilitaryMelee4EliteGuard" ? Monsters.Find(marker) : null;
         var entries = ClientTables.Table("MonsterGroupEntries").By("MonsterGroupNamesId")[group];
         int count = entries.Count();
@@ -179,6 +189,31 @@ static class HeistWingGuards
         }, $"Heist rogue 0x{id:x} follows to ({to.X}, {to.Y})");
     }
 
+    // Update both existing sentries and the escape patrols. Keep the replay
+    // origin in sync for a later viewer, just as the Legion reveal does.
+    public static async Task Alert(Player player, bool abandoned = false)
+    {
+        var instance = player.Instance;
+        instance.ContentState.TryGetValue(CompanionSlot, out var rogue);
+        uint.TryParse(rogue, out var companion);
+        foreach (var (id, monster) in player.Area.Monsters.ToArray())
+        {
+            if (instance != player.Instance || player.LeavingArea) return;
+            if (monster.Dead || (monster.States ?? monster.Variety?.StateMachine) is not { } states) continue;
+            if (abandoned && id != companion) continue;
+            if (!abandoned && (!states.TryGet("heist_alert", out int alarm) || alarm == 1)) continue;
+            int component = monster.Variety?.ComponentsOrBase.ToList().IndexOf("StateMachine") ?? -1;
+            if (component < 0) continue;
+            states = abandoned ? states.Set("abandoned", 1) : states.Set("heist_alert", 1);
+            if (!abandoned && states.TryGet("is_robot", out int robot) && robot == 1)
+                states = states.Set("fight", 2).Set("bot_buff", 2);
+            monster.States = states;
+            if (instance.World.MonsterOrigins.TryGetValue(id, out var origin))
+                instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = states } };
+            await SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)component, states), null);
+        }
+    }
+
     public static async Task Populate(Player player, HeistContractPlan plan, bool lockdown)
     {
         var instance = player.Instance;
@@ -203,6 +238,7 @@ static class HeistWingGuards
             if (player.Connection.LockstepClient) await Task.WhenAll(guards.Select(Spawn));
             else foreach (var guard in guards) await Spawn(guard);
         }
+        if (Current() && lockdown) await Alert(player);
         if (Current()) await SendRemainingMonsters(player);
     }
 }

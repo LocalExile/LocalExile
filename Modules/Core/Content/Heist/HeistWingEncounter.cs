@@ -21,7 +21,7 @@ sealed class HeistWingEncounter(HeistMissionController missions)
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public readonly Dictionary<uint, Case> Cases = [];
-        public bool Shown;
+        public volatile bool Shown;
     }
     static readonly ConditionalWeakTable<InstanceState, State> States = new();
     static readonly Lazy<Dictionary<int, List<Display>>> Displays = new(LoadDisplays);
@@ -104,6 +104,7 @@ sealed class HeistWingEncounter(HeistMissionController missions)
             if (!state.Shown)
             {
                 var rooms = HeistTrip.Rooms(p);
+                var mission = missions.For(p);
                 int goal = plan.Route.Rooms.TakeWhile(r => r.Reward < 0).Count() - 1;
                 for (int i = goal; i < rooms.Count; i++)
                 {
@@ -111,15 +112,18 @@ sealed class HeistWingEncounter(HeistMissionController missions)
                     if ((i != goal && reward <= 0) || Resolve(Area(plan), plan.Wing.Jobs[0].Row, reward) is not { } def) continue;
                     if (instance.HasState(i == goal ? Taken : $"Heist.chest.{i}")) continue;
                     var room = rooms[i];
-                    string marker = i == goal ? "HeistChestMarker" : "HeistChestMarkerRewardRoom";
-                    var point = room.Room.Points.FirstOrDefault(pt => pt.Name == "Metadata/Terrain/Leagues/Heist/Objects/" + marker);
+                    string marker = i == goal ? "Metadata/Terrain/Leagues/Heist/Objects/HeistChestMarker"
+                        : "Metadata/Terrain/Leagues/Heist/Objects/HeistChestMarkerRewardRoom";
+                    var point = room.Room.Points.FirstOrDefault(pt => pt.Name == marker);
                     var (x, y, angle) = point is not null ? AreaObjects.Place(room, point.X, point.Y, point.Angle)
                         : ((room.X * 2 + room.Width) * 23 / 2, (room.Y * 2 + room.Height) * 23 / 2, 0f);
                     if (point is null) (x, y) = p.Layout.Near((x, y));
                     var target = i == goal ? ItemCatalog.Create(Objective(p, plan)!) with { ItemLevel = plan.AreaLevel } : null;
                     var obj = new QuestObject(x, y, def.Components, angle, Model: def.Model)
                     {
-                        StateMachine = def.Machine, InteractionFlags = 1,
+                        StateMachine = ChestStates(def, instance.HasState(Taken) || mission.LockdownFinished ? 2
+                            : mission.LockdownActive ? 1 : 0),
+                        InteractionFlags = 1,
                         RewardDisplay = target is null ? null : new RewardDisplayData(target),
                     };
                     uint id = instance.World.TakeObjectId();
@@ -134,6 +138,37 @@ sealed class HeistWingEncounter(HeistMissionController missions)
         finally { state.Gate.Release(); }
         await HeistWingGuards.Populate(p, plan, instance.HasState(Taken) || missions.For(p).LockdownFinished);
     }
+
+    // An admitted crew has already met this room's job requirement. The actual
+    // opening action still checks that crew, the player's position and the alarm.
+    static StateMachineData ChestStates(Display display, int alarm, bool opened = false) =>
+        display.Machine.Set("heist_alert", alarm).Set("perception_hidden", 0)
+            .Set("heist_locked", alarm == 2 && !opened ? 2 : 0).Set("opened", opened ? 1 : 0);
+
+    static async Task UpdateCase(Player player, Case box, int alarm, bool opened)
+    {
+        var parts = box.Display.Components.ToList();
+        int machine = parts.IndexOf("StateMachine");
+        if (machine >= 0)
+            await SendWorldRecord(player, box.Id, InstanceEntities.StateMachineUpdate(box.Id, (byte)machine,
+                ChestStates(box.Display, alarm, opened)), $"Heist case {box.Room} alert {alarm} opened {opened}");
+        int display = parts.IndexOf("HeistRewardDisplay");
+        if (opened && display >= 0)
+            await SendWorldRecord(player, box.Id, InstanceEntities.RewardDisplayUpdate(box.Id, (byte)display,
+                RewardDisplayData.Empty), "Heist emptied target display");
+    }
+
+    // Cases are immutable once Shown is published. The timeout runs on the area tick
+    // and must never wait on a job that is itself awaiting area time.
+    static async Task Alarm(Player player, State state, int stage)
+    {
+        foreach (var box in state.Cases.Values)
+            if (!player.Instance.HasState(box.Key)) await UpdateCase(player, box, stage, false);
+    }
+
+    public static Task Timeout(Player player) =>
+        States.TryGetValue(player.Instance, out var state) && state.Shown && !player.Instance.HasState(Taken)
+            ? Alarm(player, state, 2) : Task.CompletedTask;
 
     async Task<bool> Use(Player p, InstanceTransfer.UseSkillOnObject use, double at)
     {
@@ -159,10 +194,12 @@ sealed class HeistWingEncounter(HeistMissionController missions)
             await PlayerOf(p).Send(InstanceChat.ChatLine($"{HeistTables.Rogues[crew].Name} is opening the display."), "Heist job");
             await AreaDelay(p, Math.Clamp(1 + Bonus(p, plan, Stat.HeistContractObjectiveCompletionTimePlusPct) / 100.0, 0.1, 10));
             if (!Ready() || missions.For(p).LockdownFinished || !instance.SetState(box.Key)) return true;
+            await UpdateCase(p, box, missions.For(p).LockdownActive ? 1 : 0, true);
             await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
             if (box.Target is not null)
             {
                 await missions.RaiseAlert(p, 1);
+                await Alarm(p, state, 2);
                 await PlayerOf(p).Send(InstanceChat.ChatLine($"You have taken {Objective(p, plan)!.Name}. Escape to the Rogue Harbour."), "Heist target taken");
                 await HeistWingGuards.Populate(p, plan, true);
             }
@@ -171,6 +208,7 @@ sealed class HeistWingEncounter(HeistMissionController missions)
                 float alert = 0.35f * Math.Max(0, 100 + Bonus(p, plan, Stat.HeistContractAlertLevelPlusPct)
                     + Bonus(p, plan, Stat.HeistContractAlertLevelFromChestsPlusPct)) / 100;
                 await missions.RaiseAlert(p, alert);
+                if (missions.For(p).LockdownActive) await Alarm(p, state, 1);
                 await Reward(p, plan, box);
             }
         }
@@ -264,7 +302,12 @@ sealed class HeistWingEncounter(HeistMissionController missions)
 
     public static async Task Leave(Player p)
     {
-        if (HeistTrip.Current(p) is not { } plan || !Earned(p) || p.PlayerLife == 0) return;
+        if (HeistTrip.Current(p) is not { } plan || p.PlayerLife == 0) return;
+        if (!Earned(p))
+        {
+            if (HeistTrip.IsOwner(p) && !p.Instance.HasState(Paid)) await HeistWingGuards.Alert(p, abandoned: true);
+            return;
+        }
         var job = plan.Wing.Jobs[0];
         var crew = plan.Wing.Crew[0];
         if (!HeistTables.TryFindRogueJobSlot(crew, job.Row, out int slot, out _)) return;
