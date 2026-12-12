@@ -79,20 +79,29 @@ public static class AttackBaseCriticalStrike
 
     public static int Chance(bool weaponInMainHand, int weaponBase, long increasedPct, Func<uint, int> raw,
         Func<uint, int>? skill = null) =>
-        ChanceOfBase(OfMainHand(weaponInMainHand, weaponBase, raw), increasedPct, raw, skill);
+        Chance(weaponInMainHand, weaponBase, increasedPct, raw, skill, 0);
+
+    internal static int Chance(bool weaponInMainHand, int weaponBase, long increasedPct, Func<uint, int> raw,
+        Func<uint, int>? skill, int meleeMore) =>
+        ChanceOfBase(OfMainHand(weaponInMainHand, weaponBase, raw), increasedPct, raw, skill, meleeMore);
 
     /// <summary>The selected attack's resolved intrinsic base, with actor and own BASE before global/own INC.</summary>
     public static int ChanceOfBase(int intrinsic, long increasedPct, Func<uint, int> raw,
-        Func<uint, int>? skill = null)
+        Func<uint, int>? skill = null) =>
+        ChanceOfBase(intrinsic, increasedPct, raw, skill, 0);
+
+    internal static int ChanceOfBase(int intrinsic, long increasedPct, Func<uint, int> raw,
+        Func<uint, int>? skill, int meleeMore)
     {
         int Own(uint name) => skill?.Invoke(name) ?? 0;
         if (raw(Stat.GlobalCannotCrit) != 0 || raw(Stat.VirtualGlobalCannotCrit) != 0
             || raw(Stat.CannotCriticalStrikeWithAttacks) != 0 || Own(Stat.GlobalCannotCrit) != 0
             || Own(Stat.VirtualGlobalCannotCrit) != 0 || Own(Stat.CannotCriticalStrikeWithAttacks) != 0) return 0;
-        return AddedBaseCriticalStrike.Chance(intrinsic, increasedPct, spell: false, raw, skill);
+        return AddedBaseCriticalStrike.Chance(intrinsic, increasedPct, spell: false, raw, skill, meleeMore);
     }
 
     public static bool IsInput(uint name) => name is WeaponOverrideStat or UnarmedBaseStat
+        or Stat.KeystoneBlindMonk or Stat.KeystoneBlindMonkMeleeCriticalStrikeChancePlusPctFinal
         or Stat.ModifiersToClawCriticalStrikeChanceAlsoAffectUnarmedMeleeCriticalStrikeChance
         or Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating
         or AddedBaseCriticalStrike.Generic or AddedBaseCriticalStrike.Attack or AddedBaseCriticalStrike.Spell
