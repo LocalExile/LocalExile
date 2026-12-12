@@ -1015,6 +1015,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     void TiliseInjected(RoomDef room, int o, int x, int y, int height, ExtraFeatureRow feature)
     {
         var (w, h) = Orientation.Size(o, room.Width, room.Height);
+        // 0x1420f69b9: a mission tile consumes the row when the room is tilised, after it leaves the queue.
+        pool.PlacedRows.Add(feature);
         _injectedRooms.Add(Featured(new PlacedRoom(room, x, y, w, h, [], o), feature));
         for (int v = 0; v < h; v++)
             for (int u = 0; u < w; u++)
