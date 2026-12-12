@@ -6,6 +6,10 @@ public static partial class Game
 {
     const int FlaskNearbyRadius = 30;
     const uint FlaskShockHolder = 0x4653_484B; // 'FSHK'
+    const uint FlaskPetrifyHolder = 0x4650_4554; // 'FPET'
+    // BuffDefinitions 614 = flask_petrification ("Replica Rumi's Concoction", Stats is_petrified and
+    // base_additional_physical_damage_reduction_%), verified in data/client.db.
+    const ushort FlaskPetrificationBuffRow = 614;
 
     sealed class DivinationBuffState
     {
@@ -265,6 +269,37 @@ public static partial class Game
             player.Area.Buffs.Clear(player.Id, b.Row, player.Id, tag: b.Tag);
             return true;
         });
+    }
+
+    /// <summary>Replica Rumi's Concoction, "Petrified during Effect": action speed reduced by 100% as a freeze does (it is
+    /// not one: freeze immunity does not stop it), so the player cannot move or use skills until the effect ends; an
+    /// action-speed floor (Kaom's Roots, Unstoppable, One Step Ahead) lifts it (poewiki, Replica Rumi's Concoction).</summary>
+    internal static void SyncFlaskPetrificationLocked(Player player, double now)
+    {
+        double until = now;
+        foreach (var effect in player.UtilityFlaskEffects.All())
+            if (effect.Started <= now && effect.Ends > now
+                && effect.LocalStats?.GetValueOrDefault(Stat.LocalFlaskIsPetrified) > 0)
+                until = Math.Max(until, effect.Ends);
+        double previousAction = player.ElementalAilments.ActionFactor(now);
+        player.ElementalAilments.HoldActionStop(FlaskPetrifyHolder, until, now);
+        PlayerAilmentsChangedLocked(player, previousAction, now);
+    }
+
+    /// <summary>The Petrified icon (BuffDefinitions flask_petrification, named after the flask) for an effect that
+    /// petrifies, beside the flask's own buff and with its time. It grants no physical damage reduction: the icon no
+    /// longer states it (poewiki version history).</summary>
+    internal static void ShowFlaskPetrification(UtilityFlasks.Active effect, Player player)
+    {
+        if (effect.LocalStats?.GetValueOrDefault(Stat.LocalFlaskIsPetrified) is not > 0) return;
+        double seconds = (effect.Ends - effect.Started) * effect.ExpiryRate;
+        player.Area.Buffs.Set(player.Id, new(FlaskPetrificationBuffRow, player.Id, U68: Buff.Seconds(seconds), Tag: effect.Buff));
+    }
+
+    internal static void EndFlaskPetrification(UtilityFlasks.Active effect, Player player)
+    {
+        if (effect.LocalStats?.GetValueOrDefault(Stat.LocalFlaskIsPetrified) is > 0)
+            player.Area.Buffs.Clear(player.Id, FlaskPetrificationBuffRow, player.Id, tag: effect.Buff);
     }
 
     internal static IEnumerable<UtilityFlasks.Source> DynamicUniqueFlaskSources(Player player, double now)
