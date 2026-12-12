@@ -1044,7 +1044,7 @@ public sealed class IncursionEncounter
 
     public void Drops(DropRoll roll)
     {
-        TempleRewards.Omnitect(roll);
+        TempleRewards.OmnitectDrops(roll);
         if (LiveOf(roll.Player) is not { } live || !live.Run.TakeDrop(roll.Monster.ObjectId)) return;
         roll.Quantity *= Math.Max(0, 1 + (MapModsOf(roll.Player)?.Get(Stat.MapIncursionItemQuantityPlusPct) ?? 0) / 100d);
         if (roll.Monster.VarietyId == FleshMerchant
@@ -1287,7 +1287,7 @@ public sealed class IncursionEncounter
             if (player.Instance.Ground.Take(id) is not null) await SendWorldRemoval(player, id);
     }
 
-    static bool DetachRoomMonster(Player player, uint id)
+    internal static bool DetachRoomMonster(Player player, uint id)
     {
         bool alive = false;
         if (player.Area.Monsters.Remove(id, out var m)) { alive = !m.Dead; m.Dead = true; m.Life = 0; m.ActionGeneration++; }

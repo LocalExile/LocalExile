@@ -166,9 +166,9 @@ static class TempleRewards
 
     // WorldAreas assigns the Omnitect to boss_main.arm's mapboss point. Its rooms contribute Vial weights
     // (the nine tier-three values total about 10,000). [ESTIMATE] One roll, with the balance yielding no Vial.
-    public static void Omnitect(DropRoll roll)
+    public static void OmnitectDrops(DropRoll roll)
     {
-        if (roll.Monster.VarietyId != "Metadata/Monsters/LeagueIncursion/VaalSaucerBoss" || !TempleRun.IsTemple(roll.Player)
+        if (roll.Monster.VarietyId != Omnitect.Boss || !TempleRun.IsTemple(roll.Player)
             || MapRunOf(roll.Player) is not { } run) return;
         int choice = AreaRng(roll.Player).Next(Math.Max(10000, Vials.Sum(v => run.Mods.Get(v.Stat))));
         foreach (var (stat, suffix) in Vials)
