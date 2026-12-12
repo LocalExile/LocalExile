@@ -90,7 +90,7 @@ sealed class OmnitectWalls
             return Math.Max(Math.Abs(at.X - target.X), Math.Abs(at.Y - target.Y)) <= 120;
         }
         // A vacant arena must not save up simultaneous shots for the next portal user.
-        if (!InArena(player) && !player.Instance.PlayersExcept(player.Id).Any(InArena))
+        if ((!boss.Aggro && !boss.ScriptHeld) || (!InArena(player) && !player.Instance.PlayersExcept(player.Id).Any(InArena)))
         {
             lastActive = double.NegativeInfinity;
             checkAt = now + .5;
@@ -113,7 +113,6 @@ sealed class OmnitectWalls
             if (!wall.Charging)
             {
                 wall.Next = now + .5;
-                if (!boss.Aggro && !boss.ScriptHeld) continue;
                 if (!await SendWorldRecord(player, id, () => InstanceEntities.TransitionableUpdate(id, 2, 2),
                     "Omnitect wall charge", () => !boss.Dead)) continue;
                 wall.Charging = true;
@@ -132,7 +131,7 @@ sealed class OmnitectWalls
             ushort sequence = source.NextSequence();
             foreach (var peer in player.Instance.PlayersExcept(player.Id).Prepend(player))
             {
-                if (peer.Area != area || peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
+                if (peer.Area != area || !InArena(peer)) continue;
                 var session = ProjectilesFor(peer);
                 session.Advance();
                 bool hideVisual = hide;
