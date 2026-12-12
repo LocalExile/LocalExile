@@ -78,6 +78,12 @@ public static partial class Game
     }
 
     // Both accuracy checks use the same target context. Only the first check consumes the defender's entropy.
+    static AttackAccuracyProfile WithSwordMeleeAccuracy(Player player, AttackAccuracyProfile profile,
+        IReadOnlyDictionary<uint, int> stats, bool melee) =>
+        melee && !profile.CannotBeEvaded && stats.GetValueOrDefault(global::Stat.MeleeHitsCannotBeEvadedWhileWieldingSword) != 0
+            && WeaponProfileFor(player, activeSet: true).Sword
+            ? profile with { CannotBeEvaded = true } : profile;
+
     public static int AttackHitChanceAt(Player player, uint id, SpawnedMonster target, double at,
         AttackAccuracyProfile profile, IReadOnlyDictionary<uint, int>? playerStats = null) =>
         AttackHitChanceAt(player, id, target, at, profile, playerStats, ownerAttack: true);
@@ -829,7 +835,8 @@ public static partial class Game
                     || MapEssences.ProximityShieldBlocksLocked(player, m, null)
                     || MonsterProximityShieldBlocksLocked(player, m, null))
                     return true;
-                var effectiveAccuracy = AccuracyAgainst(player, targetId, contactAt, accuracy);
+                var effectiveAccuracy = AccuracyAgainst(player, targetId, contactAt,
+                    WithSwordMeleeAccuracy(player, accuracy, playerStats, weapon.Melee));
                 int hitChance = AttackHitChanceAt(player, targetId, m, contactAt, effectiveAccuracy, playerStats);
                 if (!effectiveAccuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, contactAt, player.AttackAccuracyRandom))
                 {

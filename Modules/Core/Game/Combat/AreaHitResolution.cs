@@ -681,7 +681,8 @@ public static partial class Game
             if (snap.IsMeleeSkill)
                 contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m, contactHit, hitAt);
 
-            var effectiveAccuracy = AccuracyAgainst(player, id, ProjectileWorldTime(player), snap.Accuracy);
+            var effectiveAccuracy = AccuracyAgainst(player, id, ProjectileWorldTime(player),
+                WithSwordMeleeAccuracy(player, snap.Accuracy, playerStats, !state.Spell && (overlay.Melee ?? snap.IsMeleeSkill) && state.OwnerContact));
             int hitChance = state.Spell || sunderShockwave ? 100 : AttackHitChanceAt(player, id, m,
                 ProjectileWorldTime(player), effectiveAccuracy, playerStats, state.OwnerContact);
             if (!state.Spell && !sunderShockwave && !effectiveAccuracy.CannotBeEvaded && overlay.Hammer?.CannotBeEvaded != true
