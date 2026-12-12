@@ -460,6 +460,9 @@ public sealed partial class BetrayalEncounter
             var upgrades = Upgrades.Where(u => equipment.Contains(u.Row)).ToArray();
             run.Casts = GearCasts(upgrades, AreaTime(player));
             var effects = GearEffects(upgrades, AreaRng(player));
+            if (MapModsOf(player) is { } mods)
+                effects = effects.Plus(Stat.BaseItemFoundRarityPlusPct, mods.Get(Stat.MapBetrayalTargetItemDropRarityPlusPct)
+                    + upgrades.Length * mods.Get(Stat.MapBetrayalItemRarityPlusPctPerUpgrade));
             var lifeMods = new MonsterModSet([], [], effects.Plus(MonsterModCatalog.EncounterLifeStat, MoreLife(run.Level)));
             uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, cell.X, cell.Y, rotation: (float)plan.MemberRotation,
                 owned: (_, m) => m.LifePhases = new LifePhaseGate([KneelLifePercent]), extraMods: lifeMods);
@@ -613,11 +616,12 @@ public sealed partial class BetrayalEncounter
         if (RulesetPayload(AllOf(player)) is { } payload && AssassinationRules is { } row)
             await Broadcast(player, InstanceRulesets.Data(row, [payload]), $"0x02c9 JobAssassinationRules {payload}");
         await SayMember(player, live, CueDefeated, "defeated");
+        if (!body.Dead && body.Life > 0) await DefeatRewards(player, body, cell);
         if (plan.Raid == null && MapModsOf(player) is { } mods)
         {
             int drops = AreaRng(player).Next(100) < mods.Get(Stat.MapBetrayalTargetsDropVeiledItemChancePct) ? 1 : 0;
-            if (mods.Get(Stat.MapBetrayalLeadersDropAdditionalVeiledRareOfTheirType) > 0 && Owner(player) is { } master
-                && BetrayalBoard.Load(master).Leaders.ContainsValue(plan.Member.Row)) drops++;
+            if (mods.Get(Stat.MapBetrayalLeadersDropAdditionalVeiledRareOfTheirType) > 0
+                && BetrayalBoard.ForInstance(player).Leaders.ContainsValue(plan.Member.Row)) drops++;
             if (drops > 0) await BetrayalRewards.Drop(player, run, drops);
         }
         if (AllOf(player).All(l => l.Run.Current >= BetrayalRun.Stage.Defeated))
@@ -639,6 +643,34 @@ public sealed partial class BetrayalEncounter
             };
             await SayJun(player, readyLine, $"choices ready ({plan.Job})");
         }
+    }
+
+    // A member stops at the kneel floor, so the death pipeline never awards normal loot or XP.
+    // Use the same nearby party split and player queues without running kill hooks or creating a corpse.
+    static async Task DefeatRewards(Player runner, SpawnedMonster body, (int X, int Y) cell)
+    {
+        if (body.Variety is not { } variety || MonsterGivesNoRewards(body)) return;
+        var instance = runner.Instance;
+        var credited = body.LastHitBy is { Closed: false, LeavingArea: false } attacker && attacker.Instance == instance
+            ? attacker : runner;
+        int chance = MapModsOf(runner)?.Get(Stat.MapBetrayalTargetDoubleExperienceChancePct) ?? 0;
+        bool twice = chance > 0 && AreaRng(runner).Next(100) < chance;
+        var monster = ModMonster(body, cell);
+        foreach (var share in PartyExperienceShares(runner, cell))
+        {
+            async Task Award(Player p)
+            {
+                if (p.Closed || p.LeavingArea || p.Instance != instance || p.PlayerLife == 0 || HardcoreProgressBlocked(p)) return;
+                var (xp, gems) = ComputeKillExperience(p, body, variety, monster, share.Multiplier);
+                uint Amount(uint n) => twice ? (uint)Math.Min(uint.MaxValue, n * 2L) : n;
+                if (gems > 0) await GainGemExperience(p, Amount(gems));
+                if (xp > 0) await GainExperience(p, Amount(xp), $"Syndicate member {body.Label} defeated");
+            }
+            if (share.Player == runner) await Award(runner);
+            else share.Player.KillShares.Enqueue(Award);
+        }
+        if (!credited.Closed && !credited.LeavingArea && credited.Instance == instance)
+            await DropLoot(credited, body, cell);
     }
 
     /// <summary>The member's states change: the update, and the instance's copy for whoever enters later.</summary>
@@ -815,7 +847,9 @@ public sealed partial class BetrayalEncounter
                         Choice.Scarabs => BetrayalRun.Due.Scarabs,
                         _ => BetrayalRun.Due.Reward,
                     };
-                    int count = 1 + Math.Clamp(mods?.Get(Stat.MapBetrayalItemRewardsDropXAdditionalTimes) ?? 0, 0, 10);
+                    // ClientStrings 4418–4422 distinguish single uniques/maps from bundles of currency, veils and scarabs.
+                    int bundle = choice is Choice.UniqueItem or Choice.Map ? 1 : 2;
+                    int count = bundle * (1 + Math.Clamp(mods?.Get(Stat.MapBetrayalItemRewardsDropXAdditionalTimes) ?? 0, 0, 10));
                     for (int i = 0; i < count; i++) run.After(1, reward);
                 }
                 if (run.Plan.Raid != null)

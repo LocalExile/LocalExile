@@ -62,6 +62,20 @@ internal static class BetrayalRewards
         _ => null,
     };
 
+    // Restrict the normal weighted scarab roll to this member's family. Scarabs.Items contains
+    // the active bases (including non-consecutive suffixes), not the old rusted/winged series.
+    internal static Item? FamilyScarab(ItemDrops drops, Random rng, int level, string family)
+    {
+        string prefix = "Metadata/Items/Scarabs/Scarab" + family;
+        bool Match(ItemCatalog.BaseType type) => type.Id.StartsWith(prefix, StringComparison.Ordinal)
+            && int.TryParse(type.Id.AsSpan(prefix.Length), out _);
+        if (drops.ScarabByFilter(rng, level, Match) is { } eligible) return eligible.Item;
+        // In Ruthless Elreon's promised Titanic family has only one enabled base, level 78.
+        // Preserve the guaranteed family in the level 73 safehouse without enabling disabled scarabs.
+        return drops.ScarabByFilter(rng, 0, Match) is { } guaranteed
+            ? guaranteed.Item with { ItemLevel = (byte)level } : null;
+    }
+
     internal const string Key = "Metadata/Items/MapFragments/CurrencyMastermindsLair";
 
     // MapDeviceRecipes.MastermindsLair consumes a single Syndicate Medallion. The rate is server calibration.
@@ -76,10 +90,21 @@ internal static class BetrayalRewards
 
     internal static QuestObjectTypes.Info? Chest(Member member, bool hardMode = false)
     {
-        string theme = hardMode ? RuthlessRewards.Theme(member) : Scarab(member) is { } family ? "Scarab" + family.Replace("New", "") : member.Id switch
+        string theme = hardMode ? RuthlessRewards.Theme(member) : Scarab(member) switch
         {
-            "Gravicius" => "DivinationCard", "Tora" => "QualityGems", "Vorici" => "SocketCurrency",
-            "Korell" => "Essence", "Cameria" => "Jewels", "Guff" => "RegularCurrency", _ => "Generic",
+            "Mercenaries" => "MercenaryScarabs", "LegionNew" => "LegionScarabs",
+            string family => "Scarab" + family.Replace("New", ""),
+            _ => (member.Job, member.Id) switch
+            {
+                (Job.Transportation, "Gravicius") => "DivinationStack",
+                (Job.Transportation, "Elreon") => "Fragments",
+                (Job.Transportation, "Aisling") => "VeiledRareMasterMods",
+                (Job.Fortification, "Rin") => "UniqueMap",
+                (Job.Fortification, "Guff") => "WellRolledRares",
+                (Job.Research, "Guff" or "Jorgin") => "Jewellery",
+                (_, "Gravicius") => "DivinationCard", (_, "Tora") => "QualityGems", (_, "Vorici") => "SocketCurrency",
+                (_, "Korell") => "Essence", (_, "Cameria") => "Jewels", (_, "Guff") => "RegularCurrency", _ => "Generic",
+            },
         };
         string prefix = "Metadata/Chests/BetrayalChests/" + (hardMode ? "HardMode" : "BetrayalChest");
         string rank = Math.Clamp(member.Rank, 1, 3).ToString();
@@ -98,7 +123,7 @@ internal static class BetrayalRewards
     {
         Item? ById(string id) => items.ById(id) is { Supported: true } type ? ItemCatalog.Create(type) : null;
         Item? Currency(string suffix) => ById("Metadata/Items/Currency/" + suffix);
-        if (Scarab(member) is { } family) return ById($"Metadata/Items/Scarabs/Scarab{family}1");
+        if (Scarab(member) is { } family) return FamilyScarab(drops, rng, level, family);
         int rank = Math.Clamp(member.Rank, 1, 3);
         var job = member.Job;
         var id = member.Id;

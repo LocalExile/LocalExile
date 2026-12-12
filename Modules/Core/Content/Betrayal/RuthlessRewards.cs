@@ -50,7 +50,7 @@ internal static class RuthlessRewards
     public static Item? Roll(ItemCatalog items, ItemRolls rolls, ItemDrops drops, Member member, int level, Random rng)
     {
         Item? ById(string id) => items.ById(id) is { Supported: true } type ? ItemCatalog.Create(type) : null;
-        if (Scarab(member) is { } scarab) return ById($"Metadata/Items/Scarabs/Scarab{scarab.Family}1");
+        if (Scarab(member) is { } scarab) return BetrayalRewards.FamilyScarab(drops, rng, level, scarab.Family);
         string theme = Theme(member);
         if (theme == "QualityCurrency") return ById(Quality[rng.Next(Quality.Length)]);
         if (theme == "Currency") return drops.CurrencyDrop(level, rng, excludeScrolls: true)?.Item;
