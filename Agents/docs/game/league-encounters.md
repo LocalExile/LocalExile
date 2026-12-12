@@ -446,17 +446,22 @@ a successful purchase triggers his trade-complete dialogue. The stock size and r
 GoldPriceFromItemLevel are server tuning. Scarabs use family weights and Ruthless eligibility.
 Chest quantities and the split between traps and guards are estimates. A trapped cache can summon
 division guards, freeze, ignite, explode, curse or cast Ice Nova, Firestorm, Lightning Storm or Caustic Cloud.
-The statue uses the skill's four-second lifetime and three-second petrification with
-the player statue's estimated three half-second pulses. Ruthless uses the second reward column.
+The statue's four-second gaze starts pulsing at SpellBuff's 666 ms event.
+Three consecutive pulses half a second apart are an estimate. Breaking the gaze resets only that player's count.
+Unholy Relics emerge for two seconds and explode once at the spell contact. Killing a relic cancels its blast.
+Ruthless uses the second reward column. Jorgin's Delve bases and Guff's tier cutoff are local rolls.
 In a live Fortification raid (seed 403595024) Vagan's statue petrified the player for three seconds.
 His stash froze the player and dropped three Enshrouded uniques. Leo's and Guff's stashes cast Ice Nova.
 
 A cleared safehouse awards a Syndicate Medallion. MapDeviceRecipes row 65 opens the Mastermind's Lair with one.
-QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution. Only execution rolls
-the boss pool and makes the Bloodline sculpture available to those present. The four add waves use
-the Sculpture Garden's target markers. Each channel locks the next life interval until a player charges
-the active corner. The instance keeps partial charge and the active life gate across a module reload.
-Thresholds, charge duration and staff and pillar attack timing are estimates.
+QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution.
+Execution records Bloodline witnesses and rolls loot. BetrayalCatarinaFinal.ot delays drops by 13 seconds.
+Chest and boss drops enter the instance before their animations finish so a disconnect cannot reroll them.
+Each rune locks the next life interval until a player charges it. Partial charge survives a module reload.
+The Garden groups ground and tomb spawners by nearest rune. TableMonsterSpawners 198–201 supply the waves.
+GeometryAttack IDs 165 and 167 give the volatile radius (20) and pillar delay (850 ms).
+The pillar uses MiscAnimated 2724 and treats the rectangle's 50 cells as full width over 110 cells of travel.
+Wave grouping, thresholds, charge duration and attack cadence are estimates.
 
 The Allflame scarab multiplies the client table's pack substitution
 counts; Ember-specific reward and behaviour scripts are separate from this count effect.

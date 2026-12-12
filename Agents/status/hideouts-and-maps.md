@@ -375,7 +375,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Research supports Cadiro deals. Rank-specific benches offer socket, card and talisman crafts.
   Fifteen Standard and ten Ruthless rewards use timed crafting supplies.
   Riker's Fortification stash lets the owner take one item.
-  Timers and Catarina rune progress survive module reloads. Death or departure ends a started timer.
+  Timers, opened caches and Catarina rune progress survive module reloads. Death or departure ends a started timer.
   Trapped caches cast eight kinds of spells or summon guards. Members use all 49 equipment upgrades.
   Party members share takedown experience and record ranked victories. The owner keeps Atlas upgrades and makes board choices.
   The live Mastermind fight progressed through four runes to execution and a single payout.
