@@ -49,10 +49,6 @@ static partial class Sirus
         return stats;
     }
     sealed record Deferred(double At, int Generation, (int X, int Y) From, (int X, int Y) Aim);
-    /// <summary>A child skill the parent action spawns at its own contact time (the Die volley's three
-    /// GeometrySpell beams). Sent as its own 0x1ab so the client plays that child's clip and draws its art.
-    /// It carries no action generation: the parent action has already been sent, so its blasts still play
-    /// when the controller starts the next action.</summary>
     sealed record TimedAnimation(double At, int Generation, byte Animation, float Seconds);
     sealed record Hit(double At, int Generation, int Effect, (int X, int Y) From, (int X, int Y) To,
         double Radius, bool Beam = false, bool ApparitionHit = false, bool ServerVisual = false,
@@ -91,6 +87,8 @@ static partial class Sirus
         /// <summary>Set for the storm an intermission creates at his feet, so only that one swells and the arena's
         /// six standing storms keep their authored size.</summary>
         public bool Forming;
+        public double Growth(double now) => Forming ? Math.Clamp((now - Born) / Fight.StormFormSeconds, 0, 1) : 1;
+        public double Radius(double now) => 14 + Growth(now) * 24;
         public bool Mobile => Monster.Variety?.Id == Storm;
     }
     sealed record Patch((int X, int Y) At, double From, double Until, double Radius, int Effect)
@@ -121,6 +119,7 @@ static partial class Sirus
         readonly List<Quad> quads = [];
         readonly List<CloneActor> cloneActors = [];
         double cloneTrackUntil;
+        Player? cloneTarget;
         (int X, int Y) cloneLockedAim;
         // Only Step drains these on the area clock, under Gate. A viewer leaving cannot orphan a cast.
         readonly PriorityQueue<Func<Player, Task>, double> pending = new();
@@ -165,7 +164,7 @@ static partial class Sirus
         /// eight `AtlasOrionDeathZoneShockwave` stages that drive this growth and each carries `CastTime` 1000, so the
         /// live fight spends eight seconds on it. That is also the player's escape window: at 2.4 s the cloud closed
         /// on them before they could move (live 2026-12-11).</summary>
-        const double StormFormSeconds = 8;
+        internal const double StormFormSeconds = 8;
         /// <summary>How long the carpet bombing's burning ground stays. `volatile_idle` is a loop, so the patch
         /// lasts as long as the object does; the live cast leaves fire standing long enough to cut off a lane
         /// (player, 2026-12-11).</summary>
@@ -183,7 +182,12 @@ static partial class Sirus
         uint ringFx;
         (int X, int Y) ringAt;
         double specialUntil, lastGround, corridorOpenUntil;
-        void CancelCombat() { hits.Clear(); deferred.Clear(); animations.Clear(); pending.Clear(); special = 0; corridorOpenUntil = 0; cloneActors.Clear(); cloneTrackUntil = 0; if (body is not null) { body.ActionGeneration++; body.SwingGeneration = null; } }
+        void CancelCombat()
+        {
+            hits.Clear(); deferred.Clear(); animations.Clear(); pending.Clear();
+            special = 0; corridorOpenUntil = 0; cloneActors.Clear(); cloneTarget = null; cloneTrackUntil = 0;
+            if (body is not null) { body.ActionGeneration++; body.SwingGeneration = null; }
+        }
         void RegisterStorm(uint key, SpawnedMonster m, double now, bool forming = false)
         {
             // Already tracked. `Initialize` re-scans every storm on every call, so `Born` must not be refreshed
@@ -207,30 +211,21 @@ static partial class Sirus
             c.Instance.World.MonsterOrigins.TryRemove(actor, out _);
             await Remove(actor);
         }
-        /// <summary>The formation knockback. A storm charges for its first 3 s and pulses, shoving everyone
-        /// inside the new storm's footprint outward (the wiki's "a pulsating knockback pushes players away
-        /// until it reaches full size"); after that it drifts instead. Client side this is the eight
-        /// `AtlasOrionDeathZoneShockwave` rows 7074-7081, one step of `active_skill_area_of_effect_radius_+%_final`
-        /// per pulse, so the ring grows as it goes.
-        ///
-        /// The pulse is a hit, not a shove: it carries a small amount of damage, so it triggers leech, on-hit
-        /// recovery and "when hit" effects the way the live game does. It is deliberately small — the storm's
-        /// own degeneration is what kills — and it is sent as one `CommitMonsterHitLocked` per pulse so the
-        /// client shows a hit rather than a silent teleport.</summary>
+        // The shockwave rows carry knockback. The aura rows deal degeneration, never a direct hit.
         async Task StormPulses(Player c, double now)
         {
             if (now < stormPulseAt) return;
             stormPulseAt = now + .6;
-            foreach (var s in storms.Where(s => s.Mobile).ToArray())
+            foreach (var s in storms.Where(s => s.Mobile && s.Forming).ToArray())
             {
                 var at = s.Monster.Walk.Position(now);
                 // The formation takes `StormFormSeconds`, not a couple of seconds. `GrantedEffects` 7074-7081 are the
                 // eight `AtlasOrionDeathZoneShockwave` stages that carry this expansion and each has `CastTime` 1000,
                 // so the live fight spends eight seconds growing the cloud — which is also the window the player is
                 // meant to use to run out of it. Compressing that into 2.4 s left no escape at all (live 2026-12-11).
-                double formed = Math.Clamp((now - s.Born) / StormFormSeconds, 0, 1);
-                int step = (int)Math.Round(formed * 7);
-                double radius = 14 + step * 3;
+                double formed = s.Growth(now);
+                double radius = s.Radius(now);
+                if (formed >= 1) s.Forming = false;
                 // The storm does not simply appear at full size: it swells slowly while it charges, then snaps out
                 // to its real footprint just before it starts drifting. Two different numbers matter here and mixing
                 // them up is what made the cloud fill the screen: `AtlasExile5DeathZoneMobile.ot` authors
@@ -253,10 +248,6 @@ static partial class Sirus
                     var to = p.Layout.Near((at.X + (int)(Math.Cos(a) * radius), at.Y + (int)(Math.Sin(a) * radius)));
                     p.Walk.Teleport(to.X, to.Y, now);
                     await SendWorldRecord(p, p.Id, InstanceProtocol.Teleport(p.Id, to.X, to.Y), "[Sirus] storm formation knockback");
-                    // The small hit that goes with the shove. `6833` is the storm's own degeneration row, so the
-                    // pulse reads as part of the same hazard rather than as a separate spell.
-                    var push = new Hit(now, s.Monster.ActionGeneration, 6833, at, pa, radius);
-                    await Damage(p, push);
                 }
             }
         }
@@ -313,7 +304,7 @@ static partial class Sirus
         }
         async Task KeepRing(Player c, double now)
         {
-            if (Round >= 3 || stage is not (3 or 4))
+            if (Round >= 3 || stage is not (3 or 4) || stage == 3 && body?.LifePhases is { Active: true, Completed: 2 })
             {
                 await RemoveRing(c);
                 return;
@@ -353,12 +344,12 @@ static partial class Sirus
             // its six (live 2026-12-06). `corridorOpenUntil` is the volley's own end.
             if (special == 1 && now >= corridorOpenUntil && Distance(c.Walk.Position(now), Position(now)) < 10)
             {
-                CancelCombat(); body!.LifePhases!.DamageTakenPercent = BaselineDamage(c);
+                special = 0; body!.LifePhases!.DamageTakenPercent = BaselineDamage(c, body);
                 await Basic(c, id, "ChangeToStance" + (Round == 3 ? "2Immediate" : "1Immediate"), now, .1);
                 await ClearWalls(c); ready = now + 1; return;
             }
             if (special != 0 && now >= specialUntil)
-            { special = 0; body!.LifePhases!.DamageTakenPercent = BaselineDamage(c); }
+            { special = 0; body!.LifePhases!.DamageTakenPercent = BaselineDamage(c, body); }
             if (now < ready || special != 0 || InGracePeriod(c))
             {
                 // `Sirus_Trace=1`: the gate is why a skill can be missing for minutes (a phase that never ends, or a
@@ -375,13 +366,14 @@ static partial class Sirus
             int slot = rotation++ % cycle.Length;
             int kind = cycle[slot];
             bool stormRerouted = (kind is 2 or 3)
-                && storms.Any(s => Distance(Position(now), s.Monster.Walk.Position(now)) < 90);
+                && (storms.Any(s => Distance(Position(now), s.Monster.Walk.Position(now)) < 90)
+                    || c.Area.Monsters.TryGetValue(apparition, out var projection) && projection.BusyUntil > now);
             if (stormRerouted) kind = 1;
             if (Trace)
                 Console.WriteLine($"[Sirus] pick: round {Round + 1} slot {slot}/{cycle.Length} -> kind {kind}"
                     + $"{(stormRerouted ? " (storm reroute)" : "")}, storms {storms.Count}");
             var from = Position(now); var aim = c.Walk.Position(now);
-            body!.LifePhases!.DamageTakenPercent = BaselineDamage(c);
+            body!.LifePhases!.DamageTakenPercent = BaselineDamage(c, body);
             if (kind == 0)
             {
                 // The client's own level-85 twins: `7013` is `AtlasExileOrionSpammableBeamBlastUber` and
@@ -498,7 +490,7 @@ static partial class Sirus
             int rings = Math.Clamp(Stat(c, effect, body!.Level, global::Stat.OrionCircleMazeNumberOfCircles), 1, 3);
             double duration = (Stat(c, effect, body.Level, global::Stat.BaseSkillEffectDuration)
                 + rings * Stat(c, effect, body.Level, global::Stat.BaseSecondarySkillEffectDuration)) / 1000d;
-            double runSeconds = Math.Max(2.8, duration);
+            double runSeconds = duration;
             special = 2; specialUntil = ready = now + runSeconds + 1.2;
             // In P4 (`Round == 3`) the apparition is merged (`apparition == 0`), so the centre is Sirus's own position;
             // in P1-P3 the apparition hovers at the throne (`ringAt`), so use Sirus's combat position inside the ring.
@@ -571,9 +563,6 @@ static partial class Sirus
             FxAt(mazeCentre, Art + "maze_meteor_impact.ao", started + runSeconds, 2.0, clip: 0, scale: .85f + rings * .25f);
             hits.Add(new(started + runSeconds, generation, effect,
                 mazeCentre, mazeCentre, MazeRingRadius[Math.Clamp(rings - 1, 0, MazeRingRadius.Length - 1)]));
-            // Uber's Desolation of the Awakener (`10945`, the same ground the apparition's meteors leave)
-            // is not cleared by the maze: it keeps burning under the arena for the rest of the phase
-            // (a phase cannot outlast this, and Ascend's ClearTemporary is what ends it).
             if (Uber(c)) Desolation(mazeCentre, started + runSeconds);
         }
         void Desolation((int X, int Y) at, double contact)
@@ -701,7 +690,7 @@ static partial class Sirus
             // end is pulled back until it is inside the arena and off the storms: a corridor whose far end left the
             // arena put its walls (and the orbs that run the whole length) into the boundary, where the terrain stopped
             // them and they burst (live 2026-12-05).
-            double span = Math.Sqrt(Math.Pow(origin.X - mouth.X, 2) + Math.Pow(origin.Y - mouth.Y, 2)) + 75;
+            double span = 75;
             var end = origin;
             while (span > 40)
             {
@@ -719,7 +708,7 @@ static partial class Sirus
             // most of a minute after the corridor had ended, casting nothing (live 2026-12-06).
             special = 1;
             specialUntil = ready = corridorOpenUntil = now + 7.5;
-            body!.LifePhases!.DamageTakenPercent = 20;
+            body!.LifePhases!.DamageTakenPercent = BaselineDamage(c, body) / 5;
             double started = await Cast(c, id, 10948, origin, now);
             await Voice(5678);
             int generation = body.ActionGeneration;
@@ -901,6 +890,7 @@ static partial class Sirus
             cloneActors.Clear();
             cloneActors.Add(new(id, at));
             cloneLockedAim = aim;
+            cloneTarget = c;
             // `trap_beam_01` has `StartFaceEventType` at 0.0 s and `EndFaceEventType` at 3.742 s (`identify`):
             // all 12 figures in the ring turn to face the player during the pre-aim window, and at 3.742 s (`end_face`)
             // the target position is locked (`cloneLockedAim`) and stops changing before the beam fires at 4.141 s.
@@ -949,33 +939,25 @@ static partial class Sirus
             if (length == 0 || distance < 1e-6) return target;
             return (caster.X + (int)Math.Round(dx / distance * length), caster.Y + (int)Math.Round(dy / distance * length));
         }
+        static int DetachedSweep(Player c, double distance) =>
+            Pick(c, 10967, 10970) + (distance < 34.5 ? 0 : distance < 57.5 ? 1 : 2);
         async Task ApparitionAttack(Player c, double now)
         {
-            if (!c.Area.Monsters.ContainsKey(apparition)) return;
+            if (!c.Area.Monsters.TryGetValue(apparition, out var projection)) return;
             // In P1-P3 the giant projection hovers over the arena / throne (`ThronePosition`), not on top of the
             // ground body: teleporting it onto `Position(now)` every cast dragged its dark storm effects right into
             // the player's combat ring.
             var seen = c.Walk.Position(now); var from = ThronePosition(c, now);
             await Teleport(c, apparition, from, now);
             // A sweep interrupts the rain, geyser, carpet rotation without consuming its next slot.
-            bool sweeping = AreaRng(c).NextDouble() < .3;
+            bool detached = projection.Variety?.Id == Detached;
+            bool sweeping = detached || AreaRng(c).NextDouble() < .3;
             int kind = sweeping ? 0 : apparitionRotation++ % 3;
             int pickName = sweeping ? 3 : kind;
             if (Trace) Console.WriteLine($"[Sirus] apparition pick: {new[] { "rain of stars", "lava fountains", "ground fire", "sweep" }[pickName]}");
-            // `10145 AtlasExilesOrionMeteorRectangle` is the full-size rain and the only one whose clip carries a
-            // landing point: the apparition's `.act` binds `SpellAreaOfEffectLightning` (34) to `meteor_shower_01`,
-            // whose `contact` event is `position [0, -401, 0]` — 401 client units in front of the caster. That
-            // forward point is what lets the client walk the impacts outward; `10956`'s `meteor_shower_small_01`
-            // has the same contact time but no position, so it can only land on the caster. 8379
-            // (`...ApparitionDetached`) does not grant 10145 at all; 8378 does.
-            // The kit decides which rows exist for this actor, and it changed under us: 8379
-            // (`...ApparitionDetached`) grants the no-blast sweeps `10967`-`10972` and the small geyser `10954`,
-            // while 8378 (`...Apparition`) grants neither. It grants `10941 AtlasOrionBeamSweep` (the full sweep,
-            // with the final blast), `10144 AtlasExilesOrionGeyserCascade` and `10140`'s carpet instead. Naming a row
-            // the actor does not own plays nothing — the `0x1ab` went out with `awake=1` and the client simply had
-            // no clip for it, which is why the sweep and the geyser both went silent after the switch to 8378
-            // (live 2026-12-11).
-            int sweep = sweeping ? 10941 : kind == 0 ? 10145 : kind == 1 ? 10144 : 10140;
+            // 8379 owns the variable-length sweeps. Only 8378 owns the full sweep and its final blast.
+            int sweep = detached ? DetachedSweep(c, Distance(from, seen))
+                : sweeping ? 10941 : kind == 0 ? 10145 : kind == 1 ? 10144 : 10140;
             // The client does not aim these arms at the player. Slot 31 (`0x141d1ad80`) reads `skill_art_variation` to
             // pick a length L — short 23, medium 46, long 69 cells — and **re-anchors the far end at caster +
             // direction × L**. The direction is the cast's own, taken once; the player's later position never enters
@@ -1000,7 +982,8 @@ static partial class Sirus
                 for (int i = 0; i < 5; i++)
                     hits.Add(new(started + arrive + i * step, c.Area.Monsters[apparition].ActionGeneration,
                         sweep, from, aim, 9, Beam: true, ApparitionHit: true));
-                double boom = started + 3.43;
+                if (detached) return;
+                double boom = started + 3.431;
                 FxAt(aim, Art + "nuke_beam_blast.ao", boom, 1.2);
                 hits.Add(new(boom, c.Area.Monsters[apparition].ActionGeneration, sweep, aim, aim,
                     35, ApparitionHit: true));
@@ -1208,8 +1191,6 @@ static partial class Sirus
                     // `10945` is the permanent ground fire (`infinite_skill_effect_duration`); `10946` is the same
                     // fire with `base_skill_effect_duration` 6000. Leaving 10945 on every landing cell put a
                     // permanent firestorm under the arena, which is why the ground has to be the timed row.
-                    // 8378 grants `10945` (the permanent ground fire) but not `10946`, so the timed behaviour has to
-                    // come from the patch's own `Until` rather than from the row's `base_skill_effect_duration`.
                     patches.Add(new(at, contact, contact + MeteorGroundSeconds, Math.Max(8, radius), 10946));
                     if (kind != 1)
                         FxAt(at, Art + "destruction_assets/meteors/meteor_ground.ao", contact, MeteorGroundSeconds, clip: 1);
@@ -1235,7 +1216,7 @@ static partial class Sirus
             // repelled from the safe ring (`ringAt`, radius 70 -> kept >= 82 cells out) and from Sirus himself during
             // combat (`stage is 3 or 4`).
             var combatSafe = stage is 3 or 4 ? (ringAt == default ? Position(now) : ringAt) : ((int X, int Y)?)null;
-            foreach (var s in storms.Where(s => s.Mobile && now > s.Born + StormFormSeconds && now >= s.Next).ToArray())
+            foreach (var s in storms.Where(s => s.Mobile && !s.Forming && now >= s.Next).ToArray())
             {
                 var at = s.Monster.Walk.Position(now);
                 double a;
@@ -1302,7 +1283,8 @@ static partial class Sirus
             // pre-aim position before the beam fires at 4.141 s.
             if (cloneActors.Count > 0 && now <= cloneTrackUntil)
             {
-                cloneLockedAim = c.Walk.Position(now);
+                if (cloneTarget is null || !Present.Contains(cloneTarget) || !Eligible(cloneTarget)) cloneTarget = Target(now);
+                if (cloneTarget is not null) cloneLockedAim = cloneTarget.Walk.Position(now);
                 foreach (var ca in cloneActors.ToArray())
                 {
                     float yaw = (float)(Math.Atan2(cloneLockedAim.Y - ca.At.Y, cloneLockedAim.X - ca.At.X) + Math.PI / 2);
@@ -1369,12 +1351,16 @@ static partial class Sirus
             await StormPulses(c, now);
             if (now - lastGround < .25) return;
             double seconds = Math.Clamp(now - lastGround, 0, 1); lastGround = now;
-            foreach (var p in Present.ToArray()) await GroundDamage(p, now, seconds);
+            foreach (var p in Present.ToArray())
+            {
+                if (p.PlayerLife == 0) { await RemoveExposure(p); continue; }
+                await GroundDamage(p, now, seconds);
+            }
         }
         async Task Damage(Player p, Hit hit)
         {
             uint actor = hit.ApparitionHit ? apparition : id;
-            if (body is null || !p.Area.Monsters.TryGetValue(actor, out var caster)) return;
+            if (body is null || p.PlayerLife == 0 || !p.Area.Monsters.TryGetValue(actor, out var caster)) return;
             MonsterHitOutcome? outcome = null;
             var attack = Attack(p, caster.Variety!, caster.Level, hit.Effect);
             // A corridor orb, a geyser or a storm tick hits for part of the skill's row rather than all of it.
@@ -1383,7 +1369,7 @@ static partial class Sirus
             await SendWorldRecord(p, actor, [], null, atGate: () =>
             {
                 double now = Math.Max(AreaTime(p), ProjectileWorldTime(p));
-                bool activeStage = stage == 4 || (stage is 5 or 6 && (hit.ApparitionHit || hit.Effect == 6833));
+                bool activeStage = stage == 4 || (stage is 5 or 6 && (hit.ApparitionHit));
                 if (stopped || !CurrentGameWork || !activeStage || p.Closed || p.LeavingArea || p.Paused || InGracePeriod(p)) return null;
                 var ma = attack with { Damage = attack.Damage.Scale(Math.Max(0, 1 + Stat(p, hit.Effect, body.Level,
                     global::Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d)) };

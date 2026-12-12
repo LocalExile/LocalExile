@@ -30,11 +30,11 @@ static partial class Sirus
         DamagePacket Ground(Player c, (int X, int Y) at, bool minion, double now)
         {
             var packet = DamagePacket.Empty;
-            if (storms.Any(s => Distance(at, s.Monster.Walk.Position(now)) < 38)) packet = packet.Add(Dot(c, minion ? 10981 : 6833, minion));
-            if (storms.Any(s => Distance(at, s.Monster.Walk.Position(now)) < 13)) packet = packet.Add(Dot(c, minion ? 10982 : 6834, minion));
+            if (storms.Any(s => Distance(at, s.Monster.Walk.Position(now)) < s.Radius(now))) packet = packet.Add(Dot(c, minion ? 10981 : 6833, minion));
+            if (storms.Any(s => Distance(at, s.Monster.Walk.Position(now)) < 13 * s.Radius(now) / 38)) packet = packet.Add(Dot(c, minion ? 10982 : 6834, minion));
             // The rotating arms turn about the core at `q.Pivot`, where the four clones converged (`OrionBeamBomb`
             // attaches `SleepableBeamEffect` to `+0x130` and rotates `OrionBeamBomb.ot` there).
-            if (quads.Any(q => now >= q.From && Enumerable.Range(0, q.Arms).Any(i =>
+            if (quads.Any(q => now >= q.From && now < q.Until && Enumerable.Range(0, q.Arms).Any(i =>
                 KitavaActTen.LineDistance(at, q.Pivot, (q.Pivot.X + (int)(Math.Cos(q.Angle + (now - q.From) * QuadSpin + i * Math.Tau / q.Arms) * 80),
                     q.Pivot.Y + (int)(Math.Sin(q.Angle + (now - q.From) * QuadSpin + i * Math.Tau / q.Arms) * 80))) < 3)))
                 packet = packet.Add(Dot(c, Uber(c) ? 10974 : 10973, minion));

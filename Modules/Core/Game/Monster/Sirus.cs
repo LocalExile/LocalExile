@@ -17,6 +17,13 @@ static partial class Sirus
     }
     internal static async Task Leaving(Player c)
     {
+        if (c.Layout.Id != Area) return;
+        if (Fights.TryGetValue(c.Instance, out var fight))
+        {
+            await fight.Gate.WaitAsync();
+            try { fight.Unbind(c); }
+            finally { fight.Gate.Release(); }
+        }
         await RemoveExposure(c);
     }
     internal static IDisposable CleanupOnUnload() => new Cleanup();
@@ -34,6 +41,7 @@ static partial class Sirus
         readonly List<Player> players = [];
         readonly HashSet<Player> bound = [];
         readonly Scene scene;
+        readonly GameArea area;
         SpawnedMonster? body;
         uint id, throne, apparition;
         bool initialized, stopped;
@@ -100,41 +108,69 @@ static partial class Sirus
         public Fight(Player c)
         {
             scene = SceneOf(c);
+            area = c.Area;
+            outsideAscentUsed = c.Instance.HasState(Flag("OutsideAscent"));
             foreach (var (key, m) in c.Area.Monsters)
             {
                 if (m.Variety?.Id == Body) { id = key; body = m; }
                 if (m.Variety?.Id == Throne) throne = key;
-                if (m.Variety?.Id == Apparition) apparition = key;
+                if (m.Variety?.Id is Apparition or Detached) apparition = key;
             }
             if (body?.LifePhases is { } phases)
                 for (int n = phases.Completed + 1; n <= 3 && c.Instance.HasState(Flag("Phase" + n)); n++)
                 { phases.Begin((uint)((ulong)body.MaxLife * (uint)phases.NextPercent / 100), body.MaxLife); phases.Finish(); }
             stage = c.Instance.HasState(Flag("Won")) ? 8
                 : body?.Dead == true ? 7
-                : body?.LifePhases?.Active == true ? 6
+                : body?.LifePhases?.Active == true || c.Instance.HasState(Flag("Intermission")) ? 6
                 : c.Instance.HasState(Flag("Started")) ? 4 : c.Instance.HasState(Flag("IntroDone")) ? 2 : 0;
+        }
+        public void Unbind(Player p)
+        {
+            if (!players.Remove(p)) return;
+            bound.Remove(p);
+            if (cloneTarget == p) cloneTarget = null;
+            foreach (var fx in visuals) DropVisual(p, fx);
+            foreach (var key in carry.Keys.Where(k => k.Item1 == p).ToArray()) carry.Remove(key);
         }
         public async Task Bind(Player c)
         {
-            players.RemoveAll(p => p.Closed || p.LeavingArea);
-            if (!players.Contains(c)) { players.Add(c); foreach (var fx in visuals) await CreateFx(c, fx); }
-            if (body is not null && bound.Add(c) && Awake(c, id) && SkillsFor(c, body.Variety!, body.Level) is { } skills)
-                await SendWorldRecord(c, id,
-                    InstanceEntities.PlayerSkillsChange(id, skills, []), "[Sirus] native skills");
+            if (stopped || c.Closed || c.LeavingArea) return;
+            for (int i = players.Count - 1; i >= 0; i--)
+                if (players[i].Closed || players[i].LeavingArea) Unbind(players[i]);
+            if (!players.Contains(c))
+            {
+                players.Add(c);
+                foreach (var fx in visuals) await CreateFx(c, fx);
+            }
+            if (body is null || bound.Contains(c) || !Awake(c, id) || SkillsFor(c, body.Variety!, body.Level) is not { } skills) return;
+            var previous = Program.ViewOf.Value;
+            Program.ViewOf.Value = c;
+            try
+            {
+                await SendWorldRecord(c, id, InstanceEntities.PlayerSkillsChange(id, skills, []), "[Sirus] native skills");
+                bound.Add(c);
+            }
+            finally { Program.ViewOf.Value = previous; }
+        }
+        Player? Target(double now)
+        {
+            var centre = stage switch
+            {
+                0 or 1 => scene.Trigger ?? scene.Centre,
+                2 => scene.Centre,
+                5 or 6 when area.Monsters.TryGetValue(throne, out var seat) => seat.Walk.Position(now),
+                _ => Position(now),
+            };
+            return Present.Where(Eligible).MinBy(p => Distance(p.Walk.Position(now), centre));
         }
         async Task All(uint actor, byte[] bytes, bool awake = false) => await All(actor, new[] { bytes }, awake);
         async Task All(uint actor, byte[][] records, bool awake = false)
         {
-            if ((Present.Where(p => !awake || Awake(p, actor)).ToArray()).FirstOrDefault() is { } p)
-            {
-                await SendWorldRecords(p, actor, () => records.Select(r => r.ToArray()).ToArray(), null,
-                    still: () => CurrentGameWork && !stopped && !p.Closed && !p.LeavingArea);
-            }
+            await SendToAreaMembers(Present.Where(p => !awake || Awake(p, actor)).ToArray(), p =>
+                SendWorldRecords(p, actor, () => records.Select(r => r.ToArray()).ToArray(), null,
+                    still: () => CurrentGameWork && !stopped && !p.Closed && !p.LeavingArea));
         }
-        async Task Remove(uint actor)
-        {
-            if (Present.FirstOrDefault() is { } p) { await SendWorldRemoval(p, actor); }
-        }
+        Task Remove(uint actor) => SendToAreaMembers(Present.ToArray(), p => SendWorldRemoval(p, actor));
         async Task Voice(ushort line, ushort speaker = 407)
         {
             foreach (var p in Present.ToArray()) { await Send(p, InstanceNpcs.TextAudio(0, speaker, line), $"[Sirus] NPCTextAudio {line}"); }
@@ -177,6 +213,7 @@ static partial class Sirus
         }
         async Task Initialize(Player c, double now)
         {
+            if (stage == 8) { initialized = true; return; }
             if (throne == 0) throne = await Actor(c, Throne, scene.Centre);
             if (apparition == 0 && Round < 3 && body?.Dead != true) apparition = await Actor(c, Apparition, scene.Centre);
             if (body is null)
@@ -186,10 +223,26 @@ static partial class Sirus
                 await Teleport(c, id, scene.Centre, now);
             }
             body.LifePhases ??= Phases(body.Variety!);
+            if (body.LifePhases is { } gate) gate.DamageTakenPercent = BaselineDamage(c, body);
             foreach (var (key, m) in c.Area.Monsters)
                 if (m.Variety?.Id is Storm or StationaryStorm) { m.EntranceGrace = true; m.NoRewards = true; RegisterStorm(key, m, now); }
-            if (stage == 4) { body.EntranceGrace = false; await State(c, id, ("norendering", 0)); await State(c, throne, ("human", 0), ("visible", 0), ("point_light", 0)); await Bar(c, true); ready = now + 1; }
-            if (stage == 6) { body.EntranceGrace = true; deadline = now + 4; }
+            if (stage == 4)
+            {
+                CampaignBossHelpers.SetInvulnerable(c, id, body, false);
+                body.EntranceGrace = false;
+                ringAt = ThronePosition(c, now);
+                await State(c, id, ("norendering", 0), ("throne", 0));
+                await State(c, throne, ("human", 0), ("visible", 0), ("point_light", 0));
+                await Bar(c, true);
+                ready = now + 1;
+                nextApparition = now + 7;
+            }
+            if (stage == 6)
+            {
+                body.EntranceGrace = true;
+                CampaignBossHelpers.SetInvulnerable(c, id, body, true);
+                await State(c, throne, ("human", 1), ("visible", 1), ("point_light", 1));
+            }
             if (stage == 0 && Distance(c.Walk.Position(now), scene.Centre) < 220)
             {
                 c.Instance.SetState(Flag("IntroDone")); stage = 2;
@@ -210,13 +263,13 @@ static partial class Sirus
         {
             if (stopped || !CurrentGameWork || c.Paused) return;
             if (!initialized) await Initialize(c, now);
-            await Maintenance(c, now);
             if (stage == 8) return;
             if (body!.Dead || body.Life == 0)
             {
                 if (stage != 7)
                 {
                     CancelCombat(); stage = 7; deadline = now + 6.5;
+                    await ClearWalls(c);
                     await Bar(c, false); await Voice(5698); await State(c, throne, ("human", 0), ("visible", 0), ("point_light", 0));
                     await Retire(c, apparition); apparition = 0;
                     foreach (var p in Present.ToArray()) await RemoveExposure(p);
@@ -225,8 +278,14 @@ static partial class Sirus
                 if (now >= deadline) { c.Instance.SetState(Flag("Won")); stage = 8; await ClearHazards(); }
                 return;
             }
-            var target = Present.FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p));
-            if (target is null) return;
+            if (stage == 4 && body.LifePhases!.Begin(body.Life, body.MaxLife)) await Ascend(c, now);
+            await Maintenance(c, now);
+            var target = Target(now);
+            if (target is null || stage >= 3 && Distance(target.Walk.Position(now), scene.Centre) >= 220)
+            {
+                outsideSince = 0;
+                return;
+            }
             var player = target.Walk.Position(now);
             if (stage is 0 or 1) { await Intro(c, target, now); return; }
             if (stage == 2)
@@ -249,29 +308,29 @@ static partial class Sirus
                         await State(c, throne, ("visible", 0));
                     }
                 }
-                await PlaceRing(c, ringAt == default ? Position(now) : ringAt, now);
+                c.Instance.ClearState(Flag("Intermission"));
+                await KeepRing(c, now);
                 body.EntranceGrace = false; stage = 4; ready = now + .8; nextApparition = now + 7;
                 await Bar(c, true); Console.WriteLine($"[Sirus] phase {Round + 1}, life {body.Life}/{body.MaxLife}, ring at {ringAt}");
             }
             if (stage == 4)
             {
-                if (body.LifePhases!.Begin(body.Life, body.MaxLife)) { await Ascend(c, now); return; }
                 // The safe zone is the fixed ring (`ringAt`, radius 70) anchored when Sirus descended for this phase.
                 // Leaving it before the final awakened phase (`Round < 3`) forces one extra intermission without
                 // advancing `Round`, up to once per fight (3 normal health transitions + 1 out-of-ring = max 4).
                 var safeCentre = ringAt == default ? scene.Centre : ringAt;
-                if (Round < 3 && !outsideAscentUsed && Distance(player, safeCentre) > 70)
+                if (Round < 3 && !outsideAscentUsed && !Present.Any(p => Eligible(p) && Distance(p.Walk.Position(now), safeCentre) <= 70))
                     outsideSince = outsideSince == 0 ? now : outsideSince;
                 else outsideSince = 0;
                 if (outsideSince != 0 && now - outsideSince > 3 && Round < 3 && !outsideAscentUsed)
                 {
-                    outsideSince = 0; outsideAscentUsed = true;
+                    outsideSince = 0; outsideAscentUsed = true; c.Instance.SetState(Flag("OutsideAscent"));
                     Console.WriteLine($"[Sirus] player left safe ring {safeCentre}; extra intermission triggered");
                     await Ascend(c, now); return;
                 }
                 if (Distance(player, Position(now)) > 140) return;
                 await Combat(target, now);
-                if (Round < 3 && now >= nextApparition) { await ApparitionAttack(target, now); nextApparition = now + 9; }
+                if (Round < 3 && special == 0 && now >= nextApparition) { await ApparitionAttack(target, now); nextApparition = now + 9; }
             }
             if (stage == 5)
             {
@@ -317,6 +376,13 @@ static partial class Sirus
         {
             bool final = body!.LifePhases is { Active: true, Completed: 2 };
             var landed = c.Layout.Near(ThronePosition(c, now));
+            if (stage == 6)
+            {
+                CancelCombat();
+                await ClearTemporary(c);
+                await Retire(c, apparition);
+                apparition = final ? 0 : await Actor(c, Apparition, landed);
+            }
             ringAt = landed;
             await Teleport(c, throne, landed, now);
             await Teleport(c, id, landed, now);
@@ -335,7 +401,8 @@ static partial class Sirus
         }
         async Task Ascend(Player c, double now)
         {
-            CancelCombat(); outsideSince = 0; body!.LifePhases!.DamageTakenPercent = BaselineDamage(c);
+            CancelCombat(); outsideSince = 0; body!.LifePhases!.DamageTakenPercent = BaselineDamage(c, body);
+            c.Instance.SetState(Flag("Intermission"));
             var at = ringAt == default ? Position(now) : ringAt;
             stage = 5; throneDriftFrom = at; throneAscendAt = now; throneMoving = false;
             throneGoal = PickThroneGoal(c, at, now);
@@ -344,7 +411,9 @@ static partial class Sirus
             await Bar(c, false); await RemoveRing(c); await ClearTemporary(c);
             await Teleport(c, throne, at, now);
             await Teleport(c, id, at, now);
-            await Teleport(c, apparition, at, now);
+            await Retire(c, apparition);
+            apparition = await Actor(c, Detached, at);
+            nextApparition = now + 4;
             await State(c, id, ("throne", 1)); await State(c, throne, ("human", 1), ("visible", 1), ("point_light", 1));
             await Basic(c, id, "Emerge2", now, 8); await Basic(c, throne, "Emerge2", now, 8);
             await Voice((ushort)(5681 + Math.Min(2, Round)));
@@ -364,7 +433,10 @@ static partial class Sirus
         }
         public void Stop()
         {
+            if (stopped) return;
             stopped = true; CancelCombat(); actionEnds.Clear(); ClearAllExposure();
+            if (body is not null && body.DamageImmune)
+                CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, body);
             foreach (var p in players)
                 foreach (var fx in visuals)
                 {
@@ -375,7 +447,7 @@ static partial class Sirus
                     if (!p.Closed && !p.LeavingArea)
                         p.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(fx.Id), null, WorldId: fx.Id, RemovesObject: true));
                 }
-            visuals.Clear(); patches.Clear(); quads.Clear(); carry.Clear();
+            visuals.Clear(); patches.Clear(); quads.Clear(); carry.Clear(); bound.Clear(); players.Clear();
         }
         void ClearAllExposure()
         {

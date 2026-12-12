@@ -36,7 +36,7 @@ static partial class Sirus
                 }
             var point = c.Layout.Level?.RoomObjects.FirstOrDefault(p => p.Type == type);
             if (point is null || Monsters.Find(type) is not { Supported: true } v) return 0;
-            uint key = await SpawnMonster(c, v, 84, MonsterRarity.Normal,
+            uint key = await SpawnMonster(c, v, (byte)LevelFor(c), MonsterRarity.Normal,
                 point.X, point.Y, friendly: true, rotation: point.Rotation, scripted: true,
                 owned: (_, m) => { m.NoRewards = true; m.EntranceGrace = true; });
             if (c.MinionOrigins.TryRemove(key, out var origin)) c.Instance.World.MonsterOrigins[key] = origin;
@@ -50,11 +50,7 @@ static partial class Sirus
             if (SkipIntro || scene.Trigger is not { } trigger)
             {
                 c.Instance.SetState(Flag("IntroDone")); stage = 2;
-                if (SkipIntro)
-                {
-                    foreach (var p in Present.ToArray()) await UpdateShownTransitions(p, "Sirus fled to Oriath");
-                    Console.WriteLine("[Sirus] intro skipped (Sirus_SkipIntro)");
-                }
+                foreach (var p in Present.ToArray()) await UpdateShownTransitions(p, "Sirus fled to Oriath");
                 return;
             }
             if (stage == 0)
@@ -87,7 +83,7 @@ static partial class Sirus
             }
             if (now - introAt < 58) return;
             c.Instance.SetState(Flag("IntroDone")); stage = 2;
-            await Remove(introSirus);
+            if (visuals.RemoveAll(fx => fx.Id == introSirus) > 0) await Remove(introSirus);
             foreach (var p in Present)
             {
                 await UpdateShownTransitions(p, "Sirus fled to Oriath");
