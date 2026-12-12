@@ -18,7 +18,7 @@ public sealed class CosmeticsModule : IModule
         {
             return CosmeticsFeature.SpawnPets(player);
         });
-        // Every Currency Orb Charge Effect tier offered (CosmeticCurrencyOrbs.cs).
+        // The Currency Orb Charge Effect tiers of the currencies the account has used (CosmeticCurrencyOrbs.cs).
         GameEvents.PlayerEntered.Add(module.Manifest.Id, CosmeticCurrencyOrbs.Send);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) =>
         {

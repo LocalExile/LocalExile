@@ -231,15 +231,18 @@ public sealed class CosmeticEffects(string folder = "data")
     /// <summary>The Cosmetics tab slot with this MicrotransactionSlot Id, or null.</summary>
     public Slot? SlotOf(byte id) => _data.Slots.GetValueOrDefault(id);
 
-    /// <summary>Every currency bit a <c>TieredMicrotransactionsVisuals</c> row names (<c>__col4</c> below 66), set: the
-    /// Player component's +0x1e8, which the Cosmetics tab reads to offer a Currency Orb Charge Effect tier.</summary>
-    public static byte[] CurrencyUseBits()
-    {
-        var bits = new byte[9];
-        foreach (var row in Rows("TieredMicrotransactionsVisuals"))
-            if (Int(row, "__col4") is int bit and >= 0 and < 66) bits[bit >> 3] |= (byte)(1 << (bit & 7));
-        return bits;
-    }
+    /// <summary>The Player component's used-currency bit (+0x1e8) for a currency, by its name: the
+    /// <c>TieredMicrotransactionsVisuals</c> row of that name (<c>Description</c>, e.g. "Chaos Orb") with <c>__col4</c>
+    /// below 66 (Transmutation 42 … Annulment 56), which the Cosmetics tab tests to offer that Currency Orb Charge Effect
+    /// tier. Null for a currency no tier names.</summary>
+    public static int? CurrencyUseBit(string currencyName) =>
+        (_currencyBits ??= Rows("TieredMicrotransactionsVisuals")
+            .Where(r => Int(r, "__col4") is >= 0 and < 66 && r.TextOrNull("Description") is { Length: > 0 })
+            .GroupBy(r => r.TextOrNull("Description")!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => Int(g.First(), "__col4")!.Value, StringComparer.Ordinal))
+        .TryGetValue(currencyName, out int bit) ? bit : null;
+
+    static Dictionary<string, int>? _currencyBits;
 
     static (Dictionary<uint, Effect>, Dictionary<byte, Slot>) Load(string folder)
     {

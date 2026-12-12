@@ -2091,6 +2091,7 @@ public static partial class Game
                 taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used" + (taken.Left is { } now ? $", {now.Item.StackSize} left" : ", stack empty"));
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+        await NoteCurrencyUsed(player, item.Item.TypeHash);
         if (type.Name == RegretBook) await SendSkillBookUseEffect(player);
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({use.ItemId}): {refunds} refund point(s)");
@@ -2119,6 +2120,7 @@ public static partial class Game
                 taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+        await NoteCurrencyUsed(player, item.Item.TypeHash);
         await SendAtlasSlots(player, "Orb of Unmaking");
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}): {respec} Atlas respec point(s)");
         return true;
@@ -2154,6 +2156,7 @@ public static partial class Game
             consumed.Left is { } remaining ? [remaining] : [],
             consumed.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied" : $"0x00bf stash tab {tab}: {type.Name} now {consumed.Left.Item.StackSize}");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
+        await NoteCurrencyUsed(player, item.Item.TypeHash);
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: {consumed.Points} refund point(s)");
         return true;
@@ -2187,6 +2190,7 @@ public static partial class Game
             consumed.Left is { } remaining ? [remaining] : [],
             consumed.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied" : $"0x00bf stash tab {tab}: {type.Name} now {consumed.Left.Item.StackSize}");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
+        await NoteCurrencyUsed(player, item.Item.TypeHash);
         await SendAtlasSlots(player, "Orb of Unmaking");
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: {consumed.Respec} Atlas respec point(s)");
         return true;
@@ -2251,6 +2255,7 @@ public static partial class Game
         await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id],
             taken.Left is { } left ? [left] : []), $"0x00bf inventory {inventoryId}: {type.Name} consumed");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+        await NoteCurrencyUsed(player, item.Item.TypeHash);
         await DropDrawnCard(player, card);
         return true;
     }
@@ -2273,6 +2278,7 @@ public static partial class Game
         await SendTabChange(player, stash, tab, [taken.Left?.Id ?? item.Id], taken.Left is { } remaining ? [remaining] : [],
             taken.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied" : $"0x00bf stash tab {tab}: {type.Name} now {taken.Left.Item.StackSize}");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
+        await NoteCurrencyUsed(player, item.Item.TypeHash);
         await DropDrawnCard(player, card);
         return true;
     }
@@ -2320,6 +2326,7 @@ public static partial class Game
             InstanceItems.InventoryChange(destInvId, items.NextRevision(result.DestRow), result.Removed, result.Added),
             $"0x00bf inventory {destInvId}: {type.Name} drew one");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
+        await NoteCurrencyUsed(player, item.Item.TypeHash);
         string cardName = ItemsFor(player).ByHash(card.TypeHash)?.Name ?? $"0x{card.TypeHash:x8}";
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: drew {cardName} -> row {result.DestRow}");
         if (announce) await SendCardDrawn(player, card);
@@ -2381,6 +2388,7 @@ public static partial class Game
                 $"0x00bf inventory {destInvId}: {type.Name} drew one");
         }
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, sourceInvId, item.Id), $"0x0263 {type.Name} used");
+        await NoteCurrencyUsed(player, item.Item.TypeHash);
         string cardName = ItemsFor(player).ByHash(card.TypeHash)?.Name ?? $"0x{card.TypeHash:x8}";
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}): drew {cardName} -> row {result.DestRow}");
         if (announce) await SendCardDrawn(player, card);
@@ -2442,6 +2450,7 @@ public static partial class Game
         await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id], taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+        await NoteCurrencyUsed(player, item.Item.TypeHash);
         await SendSkillBookUseEffect(player);
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}, {type.Id}): +1 passive point, {extra} extra in all");
@@ -3119,6 +3128,7 @@ public static partial class Game
         bool effect = changed is not null && useEffect;
         if (effect && effectFirst) await SendEffect();
         await Send(player, InstanceItems.ItemUsed(currencyTypeHash, srcInvId, used.Id), $"0x0263 {name} used");
+        await NoteCurrencyUsed(player, currencyTypeHash);
         if (changed is null) return;
         if (effect && !effectFirst) await SendEffect();
         // S→C 0x0174 (0x1402dfad0 -> 0x1416d92e0) plays the ItemRevealFlash* slot shimmer; retail only triggers
