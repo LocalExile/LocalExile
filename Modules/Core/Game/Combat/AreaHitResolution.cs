@@ -119,6 +119,11 @@ public static partial class Game
                 capturedGem: state.AdmittedGem, projectile: false, addedChaos: 0, totem: false, projectileTotemLife: null,
                 meleeSplash: forceArea)
             : null;
+        if (forceArea && state.ColdOnlySplash)
+        {
+            capturedInputs = capturedInputs with { AilmentSourceType = DamageType.Cold };
+            if (offInputs is not null) offInputs = offInputs with { AilmentSourceType = DamageType.Cold };
+        }
         WeaponHitTrigger[]? weaponTriggers = null;
         if (state.OwnerContact && attackContact && !capturedInputs.Secondary
             && (weaponAttack || sourceWeapon.Melee && SkillsFor(player).IsMelee(gem.Effect)))
@@ -497,6 +502,7 @@ public static partial class Game
                     return new(null, 0, 0, false, null, null, null, "", "", default, null, StopLoop: true);
             }
             var snap = state.Snapshot;
+            bool coldSplash = isSplashVictim && state.ColdOnlySplash;
             if (isSplashVictim)
             {
                 if (!SplashAreaSnapshots.TryGetValue(snap, out var splashSnap))
@@ -549,7 +555,8 @@ public static partial class Game
                 var conditionalDamage = ContactDamage(player, m, hitAt, spider.Stats, spider.Local, state.ViperStrike)
                     with { AddedPhysical = addedPhysical };
                 var woven = SpiderDamageProfile(effectiveSpider, webs, blindedAtContact, targetIgnited, bleeding,
-                    lowLife, maimed, close, conditionalDamage, evaluatedEffects: tsEffects, random: AreaRng(player));
+                    lowLife, maimed, close, conditionalDamage, evaluatedEffects: tsEffects, random: AreaRng(player),
+                        ailmentSourceType: coldSplash ? DamageType.Cold : null);
                 var conditionalHit = snap.MainHandMore == 1 ? woven.Hit : woven.Hit.Scale(snap.MainHandMore);
                 PlacedSkills.DamageProfile? offWoven = null;
                 if (snap.SweepOffSpider is { } off)
@@ -562,7 +569,8 @@ public static partial class Game
                     var offEffects = TargetStateModifiers.Evaluate(in tsSnapshot, offContext, off.Stats, null, off.Local);
                     offWoven = SpiderDamageProfile(effectiveOff, webs, blindedAtContact, targetIgnited, bleeding,
                         lowLife, maimed, close, ContactDamage(player, m, hitAt, off.Stats, off.Local, state.ViperStrike)
-                            with { AddedPhysical = addedPhysical }, evaluatedEffects: offEffects, random: AreaRng(player));
+                            with { AddedPhysical = addedPhysical }, evaluatedEffects: offEffects, random: AreaRng(player),
+                        ailmentSourceType: coldSplash ? DamageType.Cold : null);
                     conditionalHit = conditionalHit.Add(offWoven.Hit);
                 }
                 var handHits = snap.SplitChill && offWoven is not null
@@ -740,6 +748,9 @@ public static partial class Game
             var resonance = WithResonanceHitLocked(player, skillStats, rolled, snap.ResistMods,
                 snap.Penetration.ResolveTarget(blindedAtContact), at);
             rolled = resonance.Packet;
+            // Winter Burial splashes only the cold component after conversion. The direct hit retains every type.
+            if (coldSplash)
+                rolled = DamagePacket.Empty.Add(DamageType.Cold, rolled[DamageType.Cold]);
             int witheredElemental = WitheredElementalHitTaken(m, player.Id, at, playerStats);
             bool cannotSuppress = TargetStateModifiers.CannotBeBlockedOrSuppressed(m, at, player.Id, playerStats, skillStats);
             (int damage, string? resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, rolled, critical,

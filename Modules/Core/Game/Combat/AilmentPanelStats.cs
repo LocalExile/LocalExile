@@ -34,6 +34,7 @@ public static class AilmentPanelStats
     public readonly record struct Context(string Hand, bool Spell, bool Melee = false, string? Skill = null)
     {
         public long PoisonOnlyIncrease { get; init; }
+        internal DamageType? AilmentSourceType { get; init; }
         internal int PoisonDotMultiplierPlus { get; init; }
         public bool Attack => Hand is "main_hand" or "off_hand";
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
@@ -119,6 +120,7 @@ public static class AilmentPanelStats
             get(context.Hand == "off_hand" ? Stat.OffHandWeaponType : Stat.MainHandWeaponType)), get);
         var rows = new List<(uint, int)>();
         var paths = conversion.Trace(raw).ToList();
+        if (context.AilmentSourceType is { } sourceType) paths.RemoveAll(path => path.Type != sourceType);
         double more = ChargeEffects.DamageMore(get, context.Spell, ailment: true)
             * DamageStats.ElementalMore(get(Stat.EnfeebleDamagePlusPctFinal));
         int DamageRow(double damage, int percent)

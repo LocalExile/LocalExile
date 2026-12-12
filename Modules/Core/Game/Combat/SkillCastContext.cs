@@ -355,6 +355,7 @@ public static partial class Game
         public List<(uint Id, SpawnedMonster M)> Targets = [];
         public Dictionary<uint, double> SplashMore = [];
         public Dictionary<int, double>? SplashIndexMore;
+        public bool ColdOnlySplash;
         public bool Ring;
         public bool TravellingSweep;
         public TectonicFissureUse? Tectonic;

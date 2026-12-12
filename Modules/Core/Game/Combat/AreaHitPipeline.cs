@@ -930,9 +930,16 @@ public static partial class Game
             {
                 var merged = SkillAreaStats(player, SupportedSkill(player, skillId).Stats, gem.Effect);
                 int SplashStat(uint key) => merged.GetValueOrDefault(key);
-                if (state.ElementalHit) state.ElementalHitSplash = MeleeSplash.Settings(SplashStat);
-                else if (MeleeSplash.Settings(SplashStat) is { } splash)
+                var ordinarySplash = MeleeSplash.Settings(SplashStat);
+                if (state.ElementalHit) state.ElementalHitSplash = ordinarySplash;
+                else if (ordinarySplash is { } splash)
                     SetPendingMeleeSplash(state, splash);
+                else if (state.EffectId == "GlacialHammer" && SplashStat(global::Stat.GlacialHammerMeleeSplashWithColdDamage) != 0
+                    && MeleeSplash.Settings(SplashStat, inherentDamagePct: 0) is { } coldSplash)
+                {
+                    state.ColdOnlySplash = true;
+                    SetPendingMeleeSplash(state, coldSplash);
+                }
             }
         }
 
