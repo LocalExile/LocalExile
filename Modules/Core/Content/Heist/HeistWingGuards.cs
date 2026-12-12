@@ -395,6 +395,18 @@ static partial class HeistWingGuards
     {
         var instance = player.Instance;
         var duty = Watch(player, plan);
+        // An active wing can outlive its module without another PlayerEntered.
+        bool Current() => instance == player.Instance && !player.LeavingArea && !player.Closed;
+        if (!duty.Recovered)
+        {
+            if (!duty.Posted && instance.HasState(Posted(plan))) await Populate(player, plan, false);
+            if (!Current()) return;
+            if (duty.Waves is null && instance.ContentState.ContainsKey(Alarm(plan))) await Populate(player, plan, true);
+            if (!Current()) return;
+        }
+        // The signer may have left partway through broadcasting the alarm.
+        if (duty.Waves is not null && !duty.Alerted) await Alert(player, plan);
+        if (!Current()) return;
         SupportCrew(player, plan, duty, dt);
         await Step(player, plan, duty, dt);
         if (instance != player.Instance || instance != leader.Instance || player.LeavingArea || leader.LeavingArea) return;
@@ -434,28 +446,90 @@ static partial class HeistWingGuards
         }, $"Heist rogue 0x{id:x} follows to ({to.X}, {to.Y})");
     }
 
-    // Update both existing sentries and the escape patrols. Keep the replay
-    // origin in sync for a later viewer, just as the Legion reveal does.
+    static string Posted(HeistContractPlan plan) => $"Heist.posted.{plan.WingIndex}";
+    static string Alarm(HeistContractPlan plan) => $"Heist.waves.{plan.WingIndex}";
+
+    // HeistMinibossBase owns a hidden icon with a 250-cell view distance.
+    // Nenet reveals it through heist_scouted. Patrol leaders without that
+    // component use the ordinary monster minimap stat.
+    static bool NativeScout(Guard guard) => guard.Icon > 0 && guard.Type.StateMachine?.IndexOf("heist_scouted") >= 0;
+
+    static MonsterCatalog.Variety Initial(Guard guard, bool reinforcement)
+    {
+        var type = guard.Type;
+        if (type.StateMachine is not { } state) return type;
+        if (guard.Patrol) state = state.Set("patrolling", 1);
+        if (NativeScout(guard)) state = state.Set("heist_scouted", 1);
+        // The caster's spawned hook lights up a reinforcement on creation.
+        // A posted caster instead toggles the effect when it enters combat.
+        if (reinforcement)
+            state = state.Set("spawned", 1).Set("heist_alert", 1).Set("fight", 2).Set("bot_buff", 2);
+        return ReferenceEquals(state, type.StateMachine) ? type : type with { StateMachine = state };
+    }
+
+    static bool Caster(int row) => row is 8813 or 8819 or 8823;
+
+    // One wing can enter lockdown while the party is still exploring another.
+    // NPCAlliesBase brightens the rogue's light at 2. HeistMonsterBase wakes at 1.
     public static async Task Alert(Player player, HeistContractPlan plan, bool abandoned = false)
     {
         var instance = player.Instance;
-        var companions = Watch(player, plan).Following.Select(r => CompanionId(player, plan, r)).ToHashSet();
-        foreach (var (id, monster) in player.Area.Monsters.ToArray())
+        var duty = Watch(player, plan);
+        foreach (var hired in duty.Following)
         {
-            if (instance != player.Instance || player.LeavingArea) return;
-            if (monster.Dead || (monster.States ?? monster.Variety?.StateMachine) is not { } states) continue;
-            if (!companions.Contains(id) && (abandoned || HeistTrip.WingAt(player, monster.Walk.Position(AreaTime(player)))?.WingIndex != plan.WingIndex))
+            if (instance != player.Instance || player.LeavingArea || player.Closed) return;
+            uint id = CompanionId(player, plan, hired);
+            if (!player.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead) continue;
+            if (abandoned) await SetMonsterStateAsync(player, id, ally, "abandoned", 1);
+            else await SetMonsterStateAsync(player, id, ally, "heist_alert", 2);
+        }
+        if (abandoned) return;
+        foreach (var (id, guard) in duty.Roster)
+        {
+            if (instance != player.Instance || player.LeavingArea || player.Closed) return;
+            if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.States is not { } state
+                || state.TryGet("spawned", out int spawned) && spawned == 1) continue;
+            await SetMonsterStateAsync(player, id, m, [("heist_alert", 1), ("fight", 2), ("patrolling", 0),
+                ("bot_buff", 2), ("alert_visuals", Caster(guard.Type.Row) ? 1 : 0)]);
+        }
+        duty.Alerted = duty.Posted;
+    }
+
+    // Read the committed swing so a cancelled cast, a sleeping actor or a
+    // runner change cannot strand temporary effects on the replayed monster.
+    static async Task Visuals(Player player, Duty duty)
+    {
+        var instance = player.Instance;
+        double now = AreaTime(player);
+        foreach (var (id, guard) in duty.Roster)
+        {
+            if (instance != player.Instance || player.LeavingArea || player.Closed) return;
+            if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead)
+            {
+                duty.Roster.TryRemove(id, out _);
                 continue;
-            if (!abandoned && (!states.TryGet("heist_alert", out int alarm) || alarm == 1)) continue;
-            int component = monster.Variety?.ComponentsOrBase.ToList().IndexOf("StateMachine") ?? -1;
-            if (component < 0) continue;
-            states = abandoned ? states.Set("abandoned", 1) : states.Set("heist_alert", 1);
-            if (!abandoned && states.TryGet("is_robot", out int robot) && robot == 1)
-                states = states.Set("fight", 2).Set("bot_buff", 2);
-            monster.States = states;
-            if (instance.World.MonsterOrigins.TryGetValue(id, out var origin))
-                instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = states } };
-            await SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)component, states), null);
+            }
+            if (m.States is not { } states) continue;
+            int row = guard.Type.Row;
+            if (duty.Waves is null && states.TryGet("fight", out int fight))
+            {
+                bool active = m.Aggro && !m.Asleep;
+                int next = active ? 2 : 0;
+                if (fight != next)
+                    await SetMonsterStateAsync(player, id, m, [("fight", next), ("alert_visuals", active && Caster(row) ? 1 : 0)]);
+            }
+            if (row is not (8832 or 8834 or 8935 or 8951)) continue;
+            if (instance != player.Instance || player.LeavingArea || player.Closed) return;
+            int? effect = !m.Asleep && m.SwingGeneration == m.ActionGeneration && m.SwingOrderedAt <= now && m.BusyUntil > now
+                ? m.Attack?.Effect : null;
+            // ScienceUnarmedGasTime leaves the gas leak until death. The Pyre
+            // sweep and Crucible buildup belong only to their casting action.
+            if (row is 8832 or 8834 && effect == 8185)
+                await SetMonsterStateAsync(player, id, m, "enraged", 2);
+            else if (row == 8935)
+                await SetMonsterStateAsync(player, id, m, "beaming", effect == 8192 ? 1 : 0);
+            else if (row == 8951)
+                await SetMonsterStateAsync(player, id, m, "ping_epk", effect is 9703 or 9705 or 9707 ? 1 : 0);
         }
     }
 
@@ -469,11 +543,11 @@ static partial class HeistWingGuards
             Following = introduction is byte recruit && !Hired.Contains(recruit) ? [.. Hired, recruit] : Hired;
         }
 
-        public readonly ConcurrentDictionary<uint, (int X, int Y)> Patrol = new();
+        public readonly ConcurrentDictionary<uint, Guard> Roster = new();
         public Guard[][]? Waves;
         public int Next;
-        public double Remaining, Walk, Refresh, NextBuff;
-        public bool Reverse, Casting, Recovered;
+        public double Remaining, Walk, Refresh, NextBuff, NextVisual;
+        public bool Reverse, Casting, Recovered, Posted, Alerted;
         public Support[]? Crew;
     }
 
@@ -490,14 +564,10 @@ static partial class HeistWingGuards
         var instance = p.Instance;
         double now = AreaTime(p);
         duty.Reverse = !duty.Reverse;
-        foreach (var (id, post) in duty.Patrol)
+        foreach (var (id, post) in duty.Roster)
         {
             if (p.Closed || p.LeavingArea || instance != p.Instance || duty.Waves is not null) return;
-            if (!p.Area.Monsters.TryGetValue(id, out var m) || m.Dead)
-            {
-                duty.Patrol.TryRemove(id, out _);
-                continue;
-            }
+            if (!post.Patrol || !p.Area.Monsters.TryGetValue(id, out var m) || m.Dead) continue;
             bool Idle() => m.Hostile && !m.Aggro && !m.Asleep && !m.Dead && m.BusyUntil <= now
                 && m.Target is null && !m.Walk.Moving(now);
             if (!Idle()) continue;
@@ -525,6 +595,13 @@ static partial class HeistWingGuards
 
     static async Task Step(Player player, HeistContractPlan plan, Duty duty, double dt)
     {
+        var instance = player.Instance;
+        if ((duty.NextVisual -= dt) <= 0)
+        {
+            duty.NextVisual = .1;
+            await Visuals(player, duty);
+            if (player.Closed || player.LeavingArea || instance != player.Instance) return;
+        }
         if (duty.Waves is not { } waves)
         {
             if ((duty.Walk -= dt) > 0) return;
@@ -536,14 +613,18 @@ static partial class HeistWingGuards
         // Estimated stagger. Queue one room at a time from the target back
         // towards the exit, never another full alarm wave on host handoff.
         duty.Remaining = 0.8;
-        var instance = player.Instance;
-        await Spawn(player, plan, duty, waves[duty.Next]);
+        await Spawn(player, plan, duty, waves[duty.Next], reinforcement: true);
         if (player.Closed || player.LeavingArea || instance != player.Instance) return;
-        await Alert(player, plan);
-        duty.Next++;
+        instance.ContentState[Alarm(plan)] = (++duty.Next).ToString();
     }
 
-    static async Task Spawn(Player player, HeistContractPlan plan, Duty duty, IEnumerable<Guard> guards)
+    static void Recover(InstanceState instance, Duty duty, Guard guard)
+    {
+        if (instance.ContentState.TryGetValue(guard.Slot + ".id", out var prior) && uint.TryParse(prior, out uint id))
+            duty.Roster.TryAdd(id, guard);
+    }
+
+    static async Task Spawn(Player player, HeistContractPlan plan, Duty duty, IEnumerable<Guard> guards, bool reinforcement = false)
     {
         var instance = player.Instance;
         bool Current() => !player.Closed && !player.LeavingArea && ReferenceEquals(instance, player.Instance);
@@ -552,23 +633,20 @@ static partial class HeistWingGuards
         async Task Admit(Guard guard)
         {
             bool Available() => Current() && !instance.HasState(guard.Slot);
-            string PatrolKey() => guard.Slot + ".id";
             if (!Available())
             {
-                if (guard.Patrol && instance.ContentState.TryGetValue(PatrolKey(), out var prior)
-                    && uint.TryParse(prior, out var id)) duty.Patrol.TryAdd(id, (guard.X, guard.Y));
+                Recover(instance, duty, guard);
                 return;
             }
             var (x, y) = player.Layout.Validated((guard.X, guard.Y));
             if (Math.Abs(x - guard.X) > 20 || Math.Abs(y - guard.Y) > 20) return;
-            await SpawnEncounterMonster(player, guard.Type, plan.AreaLevel, guard.Rarity, x, y,
+            await SpawnEncounterMonster(player, Initial(guard, reinforcement), plan.AreaLevel, guard.Rarity, x, y,
                 guard.Mods, Available, id =>
                 {
                     instance.SetState(guard.Slot);
-                    if (!guard.Patrol) return;
-                    instance.ContentState[PatrolKey()] = id.ToString();
-                    duty.Patrol.TryAdd(id, (x, y));
-                }, guard.Icon > 0 ? [(Stat.MonsterMinimapIcon, guard.Icon)] : null);
+                    instance.ContentState[guard.Slot + ".id"] = id.ToString();
+                    duty.Roster.TryAdd(id, guard with { X = x, Y = y });
+                }, guard.Icon > 0 && !NativeScout(guard) ? [(Stat.MonsterMinimapIcon, guard.Icon)] : null);
         }
         using (HoldMonstersRemaining(player))
         {
@@ -593,7 +671,17 @@ static partial class HeistWingGuards
             {
                 var waves = Guards(player, plan, true).GroupBy(g => g.Room).OrderByDescending(g => g.Key)
                     .Select(g => g.ToArray()).ToArray();
-                Interlocked.CompareExchange(ref duty.Waves, waves, null);
+                lock (duty)
+                {
+                    if (duty.Waves is null)
+                    {
+                        int.TryParse(instance.ContentState.GetOrAdd(Alarm(plan), "0"), out int completed);
+                        duty.Next = Math.Clamp(completed, 0, waves.Length);
+                        for (int i = 0; i < duty.Next; i++)
+                            foreach (var guard in waves[i]) Recover(instance, duty, guard);
+                        duty.Waves = waves;
+                    }
+                }
             }
             await Alert(player, plan);
             return;
@@ -604,5 +692,11 @@ static partial class HeistWingGuards
             await Companion(player, plan, hired);
         }
         if (Current()) await Spawn(player, plan, duty, Guards(player, plan, false));
+        if (Current())
+        {
+            duty.Posted = true;
+            instance.SetState(Posted(plan));
+            if (duty.Waves is not null) await Alert(player, plan);
+        }
     }
 }
