@@ -59,6 +59,7 @@ public sealed class IncursionModule : IModule
         GameEvents.AreaPopulated.Add(id, encounter.Populated);
         GameEvents.BeforeEnterMessages.Add(id, encounter.EntryMessages);
         GameEvents.PlayerEntered.Add(id, encounter.Entered);
+        TempleDevices.Register(id);
         GameEvents.PlayerEntered.Add(id, TempleRewards.Entered);
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
         GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.Leaving(player));

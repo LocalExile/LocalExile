@@ -83,6 +83,8 @@ static class TempleRewards
         {
             foreach (var cache in Plan(level, MapRunOf(player)!.Area.Level, player.Seed, LeagueFor(player).HardMode))
                 await Present(player, state, cache);
+            foreach (var (at, info, currency) in TempleDevices.Plan(level))
+                if (!player.Instance.ChestOpened(at.X, at.Y)) await Present(player, state, new(at, info, currency));
         }
         finally { state.Gate.Release(); }
     }
@@ -116,8 +118,13 @@ static class TempleRewards
         await state.Gate.WaitAsync();
         try
         {
-            if (player.Closed || player.LeavingArea || player.Instance != instance || player.PlayerLife == 0
-                || !state.Closed.TryRemove(use.TargetId, out _) || !instance.OpenChest(at.X, at.Y)) return true;
+            if (player.Closed || player.LeavingArea || player.Instance != instance || player.PlayerLife == 0) return true;
+            if (cache.Kind is VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt)
+            {
+                await TempleDevices.Open(player, use.TargetId, at, cache.Chest.Size, cache.Kind);
+                return true;
+            }
+            if (!state.Closed.TryRemove(use.TargetId, out _) || !instance.OpenChest(at.X, at.Y)) return true;
             await ChestAnimations.Open(player, use.TargetId);
             if (Roll(player, cache.Kind) is { } drop)
                 await Drop(player, drop.Item, (at.X, at.Y), cache.Chest.Type);
