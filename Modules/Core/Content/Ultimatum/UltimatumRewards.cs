@@ -121,7 +121,8 @@ public sealed partial class UltimatumModule
 
     static Item? RollReward(Player p, byte level, int round, Random rng, bool mapOwner)
     {
-        bool forcedCatalyst = S(p, "map_ultimatum_rewards_are_catalysts") > 0;
+        // Both Catalysing and Inscription explicitly address the map owner.
+        bool forcedCatalyst = mapOwner && Stats(p).GetValueOrDefault(Stat.MapUltimatumRewardsAreCatalysts) > 0;
         // Category weights and stack growth are server calibration; native area stats multiply the corresponding category.
         var pools = (forcedCatalyst ? new[] { "catalyst" } : RewardCategories).Select(category =>
             (Category: category, Weight: Math.Max(0L, (category is "unique_items" or "inscribed_ultimatums" ? 10 : 100)
@@ -191,7 +192,8 @@ public sealed partial class UltimatumModule
             item = item with { GemExperience = ItemsFor(p).Gem(type)?.ExperienceFor(Math.Clamp(1 + tier, 1, 20)) ?? 0,
                 Quality = (byte)Math.Min(20, tier) };
         if (category == "catalyst" && mapOwner
-            && rng.Next(100) < Math.Clamp(S(p, "map_ultimatum_faridun_%_chance_catalyst_rewards_converted_to_new_type"), 0, 100))
+            && (Stats(p).GetValueOrDefault(Stat.MapUltimatumCatalystsToInscribed) > 0
+                || rng.Next(100) < Stats(p).GetValueOrDefault(Stat.MapUltimatumFaridunPctChanceCatalystRewardsConvertedToNewType)))
             return CreateInscribedReward(p, level, rng);
         return item;
     }
