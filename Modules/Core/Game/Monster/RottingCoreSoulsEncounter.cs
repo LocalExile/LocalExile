@@ -79,8 +79,8 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
     const string MaligaroVortexArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/maligaro/blade_vortex/blade_vortex.ao";
 
     const string ShavTornadoArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/living_storms/lightning_cyclone.ao";
-    const string ShavBrutusPrepArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/brutus_slam/brutus_slam.ao";
-    const string ShavBrutusBigArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/brutus_slam/bruteslam_big.ao";
+    internal const string ShavBrutusPrepArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/brutus_slam/brutus_slam.ao";
+    internal const string ShavBrutusBigArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/brutus_slam/bruteslam_big.ao";
     const string ShavStormBurstArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/storm_burst/projectile_explode.ao";
     const string ShavBallChargeArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/ultimate_ball_lightning/chargeup.ao";
     const string ShavLightningBoltArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/ultimate_ball_lightning/lightning_bolt.ao";
