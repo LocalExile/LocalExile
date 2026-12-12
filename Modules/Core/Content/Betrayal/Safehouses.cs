@@ -194,6 +194,7 @@ internal static class Safehouses
     {
         uint id = run.Cache;
         if (id == 0 || run.Plan.Raid == null) return;
+        if (await BetrayalEncounter.OpenCraft(player, run)) return;
         run.Cache = 0;
         await ChestAnimations.Open(player, id);
         if (run.Plan.RewardCell is { } cell && Trapped(run.Plan.Member, LeagueFor(player).HardMode))
