@@ -303,6 +303,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.ObjectUse.Add(module.Manifest.Id, CampaignChests.Use);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::VaalSideAreas.Entered);
         GameEvents.ObjectUse.Add(module.Manifest.Id, global::VaalSideAreas.Use);
+        GameEvents.Packet(InstanceItems.UseItemOnObjectId).Add(module.Manifest.Id, global::VaalSideAreas.UseOrb);
+        GameEvents.Packet(InstanceItems.UseItemTypeOnObjectId).Add(module.Manifest.Id, global::VaalSideAreas.RepeatOrb);
         GameEvents.ChestsOpened.Add(module.Manifest.Id, CampaignChests.OpenNear);
         GameEvents.BreakablesHit.Add(module.Manifest.Id, CampaignChests.BreakablesHit);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { CampaignChests.Leave(player); return Task.CompletedTask; });

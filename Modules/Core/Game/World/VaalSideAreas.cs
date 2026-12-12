@@ -12,7 +12,7 @@ using static Game;
 /// from maps), rolled Domain-5 mods (<c>secret_area</c>) unless Lucid Dreams, and <see cref="MapDevice.Run.ReturnTo"/> pointing
 /// back to the parent instance and entrance cell.
 /// </summary>
-public static class VaalSideAreas
+public static partial class VaalSideAreas
 {
     public const string VaalVesselType = "Metadata/Chests/SideArea/SideAreaChest";
     const int SideAreaModDomain = 5;
@@ -379,99 +379,6 @@ public static class VaalSideAreas
             .Plus(Stat.VaalSideAreaBossDamagePlusPctFinal, mods.Get(Stat.MapVaalSideAreaBossDamagePlusPctFinal));
     }
 
-    static MapMods RollSideAreaMods(ModCatalog catalog, MapMods? parent, int level, Random rng)
-    {
-        // Side areas are off-Atlas. Snapshot the opener's applicable stats once, alongside the area's own roll.
-        var inherited = new Dictionary<uint, int>();
-        if (parent is not null)
-        {
-            foreach (uint stat in new[] { Stat.MapVaalSideAreaBossMaximumLifePlusPctFinal, Stat.MapVaalSideAreaBossDamagePlusPctFinal,
-                Stat.MapVaalSideAreaVaalVesselPctChanceToDuplicateRewards })
-                if (parent.Get(stat) is int value and not 0) inherited[stat] = value;
-            if (parent.Get(Stat.MapUpgradeVaalSideAreaChancePct) is int chance and > 0 && rng.Next(100) < chance
-                && catalog.ById("UpgradedVaalSideArea") is { } upgrade)
-            {
-                var rolled = upgrade.Roll(ModSection.Implicit, rng);
-                for (int i = 0; i < upgrade.Stats.Count; i++)
-                    inherited[upgrade.Stats[i].Id] = rolled.Values[i];
-            }
-            if (parent.Get(Stat.MapVaalSideAreasAreNormalAndCanBeModified) > 0)
-                return new MapMods(inherited) { Implicit = inherited, MapRarity = ItemRarity.Normal };
-        }
-        var mods = catalog.All;
-        static int WeightOf(ModCatalog.Mod m)
-        {
-            foreach (var (tag, weight) in m.SpawnWeights)
-                if (tag == SideAreaModTag) return weight;
-            return 0;
-        }
-        static ModCatalog.Mod? Pick(List<(ModCatalog.Mod Mod, int Weight)> pool, Random rng)
-        {
-            if (pool.Count == 0) return null;
-            int total = 0;
-            for (int i = 0; i < pool.Count; i++) total += pool[i].Weight;
-            if (total <= 0) return null;
-            int roll = rng.Next(total);
-            for (int i = 0; i < pool.Count; i++)
-                if ((roll -= pool[i].Weight) < 0) return pool[i].Mod;
-            return pool[^1].Mod;
-        }
-
-        var prefixes = new List<(ModCatalog.Mod Mod, int Weight)>();
-        var suffixes = new List<(ModCatalog.Mod Mod, int Weight)>();
-        var fallbackPrefixes = new List<(ModCatalog.Mod Mod, int Weight)>();
-        var fallbackSuffixes = new List<(ModCatalog.Mod Mod, int Weight)>();
-        for (int i = 0; i < mods.Count; i++)
-        {
-            var m = mods[i];
-            if (m.Domain != SideAreaModDomain || m.GenerationType is not (1 or 2) || m.Stats.Count == 0) continue;
-            int w = WeightOf(m);
-            if (w <= 0) continue;
-            bool fitsLevel = m.Level <= level && level <= m.MaxLevel;
-            if (m.GenerationType == 1)
-            {
-                if (fitsLevel) prefixes.Add((m, w));
-                else if (m.Level <= level) fallbackPrefixes.Add((m, w));
-            }
-            else
-            {
-                if (fitsLevel) suffixes.Add((m, w));
-                else if (m.Level <= level) fallbackSuffixes.Add((m, w));
-            }
-        }
-
-        var chosen = new List<ModCatalog.Mod>(2);
-        if (Pick(prefixes.Count > 0 ? prefixes : fallbackPrefixes, rng) is { } prefix) chosen.Add(prefix);
-        if (Pick(suffixes.Count > 0 ? suffixes : fallbackSuffixes, rng) is { } suffix) chosen.Add(suffix);
-        if (chosen.Count == 0) return new MapMods(inherited) { Implicit = inherited, Corrupted = true };
-
-        var totalStats = new Dictionary<uint, int>(inherited);
-        var explicitMods = new List<IReadOnlyDictionary<uint, int>>(chosen.Count);
-        var explicitKinds = new List<int>(chosen.Count);
-        foreach (var mod in chosen)
-        {
-            var rolled = mod.Roll(ModSection.Explicit, rng);
-            var perMod = new Dictionary<uint, int>();
-            for (int i = 0; i < mod.Stats.Count && i < rolled.Values.Count; i++)
-            {
-                uint statId = mod.Stats[i].Id;
-                int val = rolled.Values[i];
-                perMod[statId] = perMod.GetValueOrDefault(statId) + val;
-                totalStats[statId] = totalStats.GetValueOrDefault(statId) + val;
-            }
-            explicitMods.Add(perMod);
-            explicitKinds.Add(mod.GenerationType);
-        }
-        return new MapMods(totalStats)
-        {
-            Corrupted = true,
-            MapRarity = ItemRarity.Magic,
-            Implicit = inherited,
-            ExplicitMods = explicitMods,
-            ExplicitModKinds = explicitKinds,
-        };
-    }
-
     /// <summary><see cref="GameEvents.ObjectUse"/>: Vaal Vessel opening, entrance of a rolled side area (type 2), and
     /// the way back (type 3). False for every other object and for the Abyssal Depths' own type 2/3 gates.</summary>
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -576,17 +483,11 @@ public static class VaalSideAreas
                         "Vaal side area entrance (shared)");
                     return true;
                 }
-                int parentLevel = Math.Clamp(
-                    MapRunOf(player) is { Area.Level: > 0 } parentRun
-                        ? parentRun.Area.Level
-                        : ServerLevels.PlayedLevel(player.Layout.Id, player.Seed),
-                    1, 100);
-                int level = MapDevices.IsMapArea(player.Layout.Hash) ? parentLevel : Math.Min(68, parentLevel + 1);
+                int level = SideLevel(player);
                 string sideId = AreaTransitionCatalog.IdOf(gate.DestinationHash16) ?? "";
                 var area = new MapDevice.MapArea(gate.DestinationHash16, sideId, AreaTransitionCatalog.NameOf(gate.DestinationHash16) ?? sideId, 0)
                 { Level = level };
-                var modRng = new Random(HashCode.Combine(player.Seed, gate.GridX, gate.GridY, 0x5641414c));
-                var mods = RollSideAreaMods(ItemsFor(player).Mods, MapModsOf(player), level, modRng);
+                var mods = Compose(ItemsFor(player).Mods, MapModsOf(player), GateRoll(player, gate, level));
                 var run = new MapDevice.Run(MapOwnerOf(player) ?? CharacterName(player), area, mods,
                     ReturnTo: new(player.Layout.Hash, player.InstanceNumber, gate.GridX, gate.GridY)) { Atlas = false };
                 var transfer = new PendingTransfer(area.Hash16, 0, New: true, AtSpawn: true)

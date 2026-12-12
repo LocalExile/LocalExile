@@ -187,7 +187,7 @@ public static partial class Game
         var records = new WorldRecordBuilder(player, admission);
         if (TransitionShown(player, id, transition))
         {
-            records.Create(id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob()));
+            records.Create(id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), global::VaalSideAreas.TransitionBlob(player, transition)));
             records.Presentation(id, InstanceProtocol.EnterWakeZone(id));
         }
         else
@@ -528,7 +528,7 @@ public static partial class Game
             // Whether an exit stands is decided here, per player (TransitionShown), so its create and removal are that
             // player's alone (Private): a shared record would be replayed to every later entrant as a second 0x02bb.
             if (shown)
-                await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob()),
+                await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), global::VaalSideAreas.TransitionBlob(player, transition)),
                     $"0x02bb create area transition 0x{id:x} {transition} ({why})", wake: true, awaitBirth: false));
             else
                 await Private(player, async () =>
