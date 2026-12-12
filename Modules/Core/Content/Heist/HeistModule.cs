@@ -201,6 +201,9 @@ public sealed partial class HeistModule : IModule
 
         GameEvents.ObjectUse.Add(id, async (player, use, at) =>
         {
+            // A hot reload leaves the world objects alive but replaces this module's lookup.
+            if (HeistTables.IsRogueHarbour(player.Layout.Id) && (!_states.TryGetValue(player.Area, out var existing) || existing.Table == 0))
+                await SpawnRogueHarbourLocker(player);
             if (_states.TryGetValue(player.Area, out var hub) && hub.Table != 0 && hub.Table == use.TargetId)
             {
                 if (await WorldOf(player).WalkUpTo(hub.TableAt.X, hub.TableAt.Y, 10, at))
