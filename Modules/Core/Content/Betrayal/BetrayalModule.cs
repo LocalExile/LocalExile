@@ -41,7 +41,6 @@ public sealed class BetrayalModule : IModule
         module.Lifetime.Own(Quests.Register(id, [new BetrayalQuests()]));
         GameEvents.ExtraTownNpcs.Add(id, BetrayalQuests.ExtraTownNpcs);
         GameEvents.AreaPopulated.Add(id, encounter.Place);
-        GameEvents.EnterMessages.Add(id, encounter.EnterMessages);
         GameEvents.PlayerEntered.Add(id, encounter.Entered);
         GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.CancelOffer(player));
         GameEvents.PlayerDied.Add(id, (player, _) => encounter.Died(player));

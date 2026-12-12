@@ -276,15 +276,12 @@ public sealed partial class BetrayalEncounter
             await SendWorldCreate(player, id, () => cart, $"0x02bb Betrayal cart 0x{id:x}", wake: false, awaitBirth: false);
         }
         Persist(player, live);
-        // No ruleset broadcast here: at population time only the entering player is in the instance, and that player
-        // already gets the ruleset row from EnterMessages (0x001f) and its data from Entered (0x02c9) on this same
-        // entry, so broadcasting either would send it twice (review #1379 point 4).
         Console.WriteLine($"[betrayal] {layout.Id}: {plan.Job} with {member.Id} at ({plan.Spot.X}, {plan.Spot.Y}), level {area.Level}");
     }
 
     // ---- the players ---------------------------------------------------------------------------------------------
 
-    /// <summary>The ruleset row for an entering client before the area's objects (GameEvents.EnterMessages).</summary>
+    /// <summary>The ruleset registration for an entering client, once the encounter exists.</summary>
     public IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player) =>
         RulesetPayload(AllOf(player)) is not null && AssassinationRules is { } row
             ? [($"0x001f ruleset JobAssassinationRules (row {row})", InstanceProtocol.AddRuleset(row))] : [];
@@ -295,6 +292,9 @@ public sealed partial class BetrayalEncounter
     {
         offers.Remove(player);
         var all = AllOf(player);
+        // SendPlayer runs before the first population. Register here on every entry,
+        // immediately before that client's first data, including a guest arriving first.
+        foreach (var (log, message) in EnterMessages(player)) await Send(player, message, log);
         if (RulesetPayload(all) is { } payload && AssassinationRules is { } row)
             await Send(player, InstanceRulesets.Data(row, [payload]), $"0x02c9 JobAssassinationRules {payload}");
         // Unlike the JunMission flags, BetrayalOwner is absent from SessionQuestFlags.
@@ -777,7 +777,8 @@ public sealed partial class BetrayalEncounter
                 foreach (uint id in run.Spawners) await SendWorldRemoval(player, id, $"0x02bd assassination portal 0x{id:x}");
                 run.Spawners.Clear();
                 break;
-            case BetrayalRun.Due.Shackles or BetrayalRun.Due.Interrogate:
+            case BetrayalRun.Due.Shackles when run.Current == BetrayalRun.Stage.Defeated:
+            case BetrayalRun.Due.Interrogate when run.Current == BetrayalRun.Stage.Chosen:
                 if (run.MemberBody is SpawnedMonster body && live.Kneel is { } kneel
                     && Monsters.All.ElementAtOrDefault(run.Plan.Member.Variety) is { } variety
                     && variety.ComponentsOrBase.ToList().IndexOf("StateMachine") is int machine and >= 0)
