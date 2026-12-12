@@ -364,7 +364,9 @@ The choice buttons reply with `0x0249` (target, first option, release). The clie
 and a safehouse with `0x024f` (BetrayalJobs row). The board also needs `0x0252` (five little-endian u32
 access results, including row zero, reader `0x1421bb9a0`). A full intelligence bar alone leaves the button
 disabled. `0x0253` returns the one-byte result of the request. Zero means success in both messages.
-The map owner's board supplies the roster even when a guest enters first. Only the owner decides.
+The map owner's board supplies the roster and receives Atlas equipment upgrades even if a guest
+triggers the fight while the owner is in town. Only the owner decides. A member already imprisoned
+or replaced in another area leaves without another choice or reward.
 BetrayalChoiceActions 0–23 cover field choices. Removing a member brings in a reserve, preserving
 the 14 slots. The character's first board imports
 `Betrayal.ranks.v1`. Unassigned prisoners from that save lack a division and earn no retroactive intelligence.
@@ -380,8 +382,11 @@ Members kneel instead of dying. Reward them once at that transition, sharing exp
 League quest flags 537–587 record each member and rank. Flags 588–591 record Fortification, Transportation,
 Research and Intervention respectively. The campaign tracker checks 588 (QuestStates 1129) even for a
 substitute encounter. Jun's tutorial conversation sets 592 and her vault dialogue sets 595.
-Gossip uses seeing Janus (594), full intelligence (597), a safehouse clear (596) and entering the
-Mastermind area (593). Execution sets DefeatedCatarina (536).
+JunFirstFortChoseInterrogate (94) selects NPCTalk 1913 in place of 1912. Gossip also checks
+seeing Janus (594), full intelligence (597), leader intelligence (596) and access to the leader
+(593). For the Medallion version of Betrayal, a safehouse clear grants 596 and carrying a
+Medallion into Jun's hub grants 593. Entering the Mastermind area grants both. Execution sets
+DefeatedCatarina (536).
 
 A full division opens six portals through Jun and the owner's idle hideout Map Device. After a map encounter
 the owner can also open them near Jun. The map keeps its own portals and the party shares the raid's six
@@ -393,10 +398,16 @@ Caravan uses seed 3 instead of 1 (client and server tile hash 2924078193).
 The generated arena is behind a local transition. A member without a placed reward room gets a chest in the
 loot hall. The client opens a safehouse craft with window 0x23 (object, inventory, BYOCrafting row) and
 submits 0x0259 with the object id. Match the action to the division's current reward before offering a craft.
-Cadiro's Research offers use the three NPCShopSets tiers. The raid preserves stock and price until
+In 3.29.3d the timed craft window (0x007b kind 0x24 at `0x14216aa0f`) takes object id,
+CraftingSpreeType row plus one, input inventory and milliseconds. The trapped stash (kind 0x25)
+takes object id and milliseconds. Both start with 0x0259. The reply 0x025a binds the object
+to a temporary inventory (2×4 crafting supplies or 12×5 stash). Only the submitted item can
+use the supplies. Riker's theft reward allows one pickup. Durations and stack sizes are estimates.
+Cadiro's Research offers use the three NPCShopSets tiers. NPCTalk 3754/3764/3774 use
+BuyItemsFromInstanceLocalVendor, distinct from the Atlas dealer's RandomContentPerandus (3784).
+The raid preserves stock and price until
 a successful purchase triggers his trade-complete dialogue. The stock size and rank multiplier on
 GoldPriceFromItemLevel are server tuning. Scarabs use family weights and Ruthless eligibility.
-Some Research rewards use consumables, including Chance and Ancient Orbs for Vorici and Riker.
 Chest quantities and the split between traps and guards are estimates. A trapped cache can summon
 division guards, freeze, ignite, explode, curse or cast Ice Nova, Firestorm, Lightning Storm or Caustic Cloud.
 The statue uses the skill's four-second lifetime and three-second petrification with

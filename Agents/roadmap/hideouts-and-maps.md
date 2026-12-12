@@ -30,8 +30,8 @@ bench.
 
 ### Betrayal
 
-Calibrate successor tie breaks, offer rates, reward quantities, dealer stock and prices, and trap
-frequencies against retail observations. Check guest-first entry and owner re-entry during a raid live.
+Compare successor tie breaks, offer rates, dealer prices and stock, trap frequencies and timed
+crafting budgets with retail observations. Verify guest-first entry and owner re-entry live.
 Calibrate Catarina's waves, rune charge time and staff and pillar attacks.
 
 ### Maps and the Atlas (3.29)
