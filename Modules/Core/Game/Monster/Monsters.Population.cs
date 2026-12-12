@@ -14,21 +14,62 @@ public static partial class Game
     /// (<see cref="AreaPopulation.ForInstance"/>). Everything that picks a monster out of "the area's packs" asks here
     /// rather than reading <c>Packs.For(...).Scattered</c>, so the scattered monsters, a strongbox's guards and summons,
     /// an Essence's monster and the like draw from the one set: on a map whose signature list is one single-entry pack
-    /// (Forbidden Woods: Vendigo) they were otherwise all that one variety. A pure function of (area, area hash, seed,
-    /// extra pack kinds), so no two callers can disagree; kept for the instance, as the pool is walked once per draw.
-    /// Null for an area the pack catalog does not know.</summary>
+    /// (Forbidden Woods: Vendigo) they were otherwise all that one variety. The first player to request a draw
+    /// supplies the league's input for the whole instance. Null for an area the pack catalog does not know.</summary>
     public static PackCatalog.AreaPacks? InstancePacks(Player player)
     {
         var layout = player.Layout;
         int extra = ExtraPackKinds(player);
         if (player.Instance is null) return InstancePacks(layout.Id, layout.Hash, player.Seed, extra);
-        var cached = InstancePackCache.TryGetValue(player.Instance, out var hit) ? hit : null;
-        if (cached is not null && cached.AreaId == layout.Id && cached.Hash == layout.Hash && cached.Seed == player.Seed
-            && cached.Extra == extra)
-            return cached.Packs;
-        var packs = InstancePacks(layout.Id, layout.Hash, player.Seed, extra);
-        InstancePackCache.AddOrUpdate(player.Instance, new InstancePackEntry(layout.Id, layout.Hash, player.Seed, extra, packs));
-        return packs;
+        var slot = InstancePackCache.GetOrCreateValue(player.Instance);
+        Lazy<PackCatalog.AreaPacks?> draw;
+        lock (slot)
+        {
+            var key = (layout.Id, layout.Hash, player.Seed, extra, GameEvents.InstancePacks.Revision);
+            if (slot.Draw is null || slot.Key != key)
+            {
+                slot.Key = key;
+                slot.Draw = new(() =>
+                {
+                    if (!HasPackHook(player)) return InstancePacks(layout.Id, layout.Hash, player.Seed, extra);
+                    if (Packs.For(layout.Id) is not { } raw) return null;
+                    var area = GameEvents.RunInstancePacks(player, PopulationSource(player, raw));
+                    return AreaPopulation.ForInstance(area, AreaPopulation.PopulationSeed(layout.Hash, player.Seed),
+                        PoolSpawnable, null, extra);
+                });
+            }
+            draw = slot.Draw;
+        }
+        // Co-op arrivals share one evaluation. A handler that recursively asks for this draw fails inside its guard.
+        return draw.Value;
+    }
+
+    // Do not let a handler for empty combat areas populate a town or an owned hideout.
+    static bool HasPackHook(Player player) => GameEvents.InstancePacks.Any && !InTown(player)
+        && HideoutCatalog.ByArea(player.Layout.Hash) is null && GameEvents.InstancePacks.For(player).Any();
+
+    // Both arrival paths use the same draw as guards and summons when a hook applies. Without one the planner
+    // still draws on its worker thread and records the pool in its notes.
+    static PackCatalog.AreaPacks? PopulationPacks(Player player)
+    {
+        bool hooked = HasPackHook(player);
+        var area = hooked ? InstancePacks(player) : Packs.For(player.Layout.Id);
+        if (area is null || (area.Scattered.Count == 0 && area.Pool.Count == 0 && area.Bosses.Count == 0)) return null;
+        return hooked ? area : PopulationSource(player, area);
+    }
+
+    static PackCatalog.AreaPacks PopulationSource(Player player, PackCatalog.AreaPacks area)
+    {
+        // The Crux of Nothingness has the boss arena only. Its scattered packs belong to the separate maze.
+        if (area.AreaId == "AzmeriLeagueBoss") return area with { Scattered = [], Pool = [] };
+        // A Vaal side area uses its parent's monsters. The hook can replace those too.
+        if (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash)
+            && MapRunOf(player)?.ReturnTo is { } vaalOrigin
+            && AreaTransitionCatalog.IdOf(vaalOrigin.Area) is { Length: > 0 } vaalOriginId
+            && Packs.For(vaalOriginId) is { } originPacks
+            && (originPacks.Scattered.Count > 0 || originPacks.Pool.Count > 0))
+            return area with { Scattered = originPacks.Scattered, Pool = originPacks.Pool };
+        return area;
     }
 
     // Kept with its earlier signature for compiled mods.
@@ -46,7 +87,11 @@ public static partial class Game
     static int ExtraPackKinds(Player player) =>
         Math.Max(0, MapModsOf(player)?.Get(Stat.MapAdditionalNumberOfPacksToChoose) ?? 0);
 
-    sealed record InstancePackEntry(string AreaId, ushort Hash, uint Seed, int Extra, PackCatalog.AreaPacks? Packs);
+    sealed class InstancePackEntry
+    {
+        public (string AreaId, ushort Hash, uint Seed, int Extra, long Revision) Key;
+        public Lazy<PackCatalog.AreaPacks?>? Draw;
+    }
 
     static readonly ConditionalWeakTable<InstanceState, InstancePackEntry> InstancePackCache = new();
 
@@ -63,7 +108,8 @@ public static partial class Game
 
     // Plans begun when the area's 0x1d went out (PlanPopulationAhead), one per connection until its 0x7d takes it. A
     // reloaded module starts with none, and its 0x7d plans there.
-    static readonly ConditionalWeakTable<Player, Task<PopulationPlan?>> PopulationsAhead = new();
+    sealed record PendingPopulation(long Revision, Task<PopulationPlan?> Plan);
+    static readonly ConditionalWeakTable<Player, PendingPopulation> PopulationsAhead = new();
 
     /// <summary>Plans the area's packs while the client generates the area (from S→C 0x1d to C→S 0x7d, about as long as
     /// the plan takes), so its 0x7d only creates them. Nothing when the area would get no plan there either.</summary>
@@ -73,10 +119,9 @@ public static partial class Game
             || CaptureTour.Active(CharacterName(player)) || Monsters.Error is not null
             || MapModsOf(player)?.Get(Stat.MapNukeEverything) > 0) return;
         var layout = ArrivalLayout(player).Layout;
-        if (layout.Walkable is null || layout.Id == Sirus.Area
-            || Packs.For(layout.Id) is not { } area || (area.Scattered.Count == 0 && area.Pool.Count == 0 && area.Bosses.Count == 0)) return;
-        if (layout.Id == "AzmeriLeagueBoss") area = area with { Scattered = [], Pool = [] };
-        PopulationsAhead.AddOrUpdate(player, Task.Run(() =>
+        long revision = GameEvents.InstancePacks.Revision;
+        if (layout.Walkable is null || layout.Id == Sirus.Area || PopulationPacks(player) is not { } area) return;
+        PopulationsAhead.AddOrUpdate(player, new(revision, Task.Run(() =>
         {
             try { return PlanPopulation(player, layout, area); }
             catch (Exception ex)
@@ -84,7 +129,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] area {layout.Id} monsters: the plan ahead failed, planned on arrival instead: {ex}");
                 return null;
             }
-        }));
+        })));
     }
 
     // The plan made ahead, when it was made for what the area is now: the arrival that 0x7d settled on and the quest
@@ -93,7 +138,7 @@ public static partial class Game
     {
         if (!PopulationsAhead.TryGetValue(player, out var ahead)) return null;
         PopulationsAhead.Remove(player);
-        if (await ahead is not { } plan) return null;
+        if (await ahead.Plan is not { } plan || ahead.Revision != GameEvents.InstancePacks.Revision) return null;
         if (plan.Layout == layout && plan.QuestFlags.SetEquals(player.Character.QuestFlagsSnapshot())) return plan;
         Console.WriteLine($"[gateway] {player.Connection.Remote} area {layout.Id} monsters: planned again on arrival ({(plan.Layout == layout ? "quest flags" : "arrival")} changed)");
         return null;
@@ -131,16 +176,7 @@ public static partial class Game
         // The Ashen Fields' boss depends on the character's Act 2 bandit choice (MapBossOverride).
         area = MapBossOverride.Apply(area, Quests.Names(PlayerQuestFlags(player)), row => Monsters.Find(row.ToString())?.Id);
         var notes = new List<string>();
-        // When entering a Vaal side area from a parent area (campaign act or map), prefer that parent's act/map pack
-        // pool over the static VaalArea fallback so Act 6 and map side areas match their parent's monster families.
-        if (AreaTransitionCatalog.IsVaalSideArea(layout.Hash)
-            && MapRunOf(player)?.ReturnTo is { } vaalOrigin
-            && AreaTransitionCatalog.IdOf(vaalOrigin.Area) is { Length: > 0 } vaalOriginId
-            && Packs.For(vaalOriginId) is { } originPacks
-            && (originPacks.Scattered.Count > 0 || originPacks.Pool.Count > 0))
-            area = area with { Scattered = originPacks.Scattered, Pool = originPacks.Pool };
-        // This instance's draw from the shared map pool, before anything reads the area's packs (a no-op where the
-        // area has no pool, or where the override above emptied it).
+        // A hooked instance has already drawn its pool. ForInstance leaves that draw alone.
         area = AreaPopulation.ForInstance(area, AreaPopulation.PopulationSeed(layout.Hash, player.Seed), PoolSpawnable, notes,
             ExtraPackKinds(player));
         var placedRooms = new List<AreaPopulation.PlacedRoom>();

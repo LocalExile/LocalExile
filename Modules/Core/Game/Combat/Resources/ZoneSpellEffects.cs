@@ -77,11 +77,16 @@ public static partial class Game
     }
 
     sealed class SigilZone(Player owner, ushort skill, int effect, GemSourceLifetimes.SourceLifetime source,
-        (int X, int Y) centre, int radius, double placed, double duration, IReadOnlyDictionary<uint, int> stats)
+        (int X, int Y) centre, int radius, double placed, double duration, IReadOnlyDictionary<uint, int> stats,
+        IReadOnlyDictionary<uint, int> areaStats)
         : ZoneSpell(owner, skill, effect, source, centre, radius, placed, duration)
     {
         public readonly int MaxStages = stats.GetValueOrDefault(Stat.CircleOfPowerMaxStages);
-        public readonly int ManaPerStage = Math.Max(1, stats.GetValueOrDefault(Stat.BaseCircleOfPowerManaSpendPerUpgrade));
+        public readonly int ManaPerStage = (int)Math.Clamp(decimal.Round(
+            stats.GetValueOrDefault(Stat.BaseCircleOfPowerManaSpendPerUpgrade)
+                * (100m + areaStats.GetValueOrDefault(Stat.CircleOfPowerUpgradeCostPlusPct)) / 100m,
+            0, MidpointRounding.AwayFromZero), 1, int.MaxValue);
+        public readonly int CritPerStage = areaStats.GetValueOrDefault(Stat.CircleOfPowerCriticalStrikeChancePlusPctPerStage);
         public readonly int LightningMin = stats.GetValueOrDefault(Stat.CircleOfPowerMinAddedLightningPerStage);
         public readonly int LightningMax = stats.GetValueOrDefault(Stat.CircleOfPowerMaxAddedLightningPerStage);
         public readonly int EnemyDamage = stats.GetValueOrDefault(Stat.CircleOfPowerEnemyDamagePlusPctFinalAtMaxStages);
@@ -130,7 +135,7 @@ public static partial class Game
         else
         {
             if (state.Sigils.Remove(player, out var old)) EndZoneSpell(old, now);
-            var sigil = new SigilZone(player, skill, gem.Effect, source, centre, radius, now, duration, gem.Stats)
+            var sigil = new SigilZone(player, skill, gem.Effect, source, centre, radius, now, duration, gem.Stats, area)
             {
                 SelfOnly = StatSourceValues(player).GetValueOrDefault(Stat.BuffAurasDontAffectAllies) != 0,
             };
@@ -340,22 +345,23 @@ public static partial class Game
             AddZoneStat(stats, Stat.SpellAdditionalCriticalStrikeChancePermyriad, (long)shield.CritPerStage * shield.Stages);
             StatsChangeIn(shield.Until - now);
         }
-        AddSigilLightning(area, here, now, stats, player);
+        AddSigilStats(area, here, now, stats, player);
         return stats;
     }
 
     static void AddMinionSigilLightning(Player player, (int X, int Y) here, double now, Dictionary<uint, int> stats)
     {
-        if (TryZoneSpellArea(player, out var area)) AddSigilLightning(area, here, now, stats);
+        if (TryZoneSpellArea(player, out var area)) AddSigilStats(area, here, now, stats);
     }
 
-    static void AddSigilLightning(ZoneSpellArea area, (int X, int Y) here, double now, Dictionary<uint, int> stats, Player? recipient = null)
+    static void AddSigilStats(ZoneSpellArea area, (int X, int Y) here, double now, Dictionary<uint, int> stats, Player? recipient = null)
     {
         SigilZone? best = null;
         foreach (var sigil in area.Sigils.Values)
         {
             if (!sigil.Active(now) || !sigil.Contains(here) || sigil.SelfOnly && !ReferenceEquals(sigil.Owner, recipient)) continue;
-            if (best is null || (long)sigil.LightningMax * sigil.Stages > (long)best.LightningMax * best.Stages)
+            if (best is null || ((long)sigil.LightningMax * sigil.Stages, (long)sigil.CritPerStage * sigil.Stages)
+                .CompareTo(((long)best.LightningMax * best.Stages, (long)best.CritPerStage * best.Stages)) > 0)
                 best = sigil;
         }
         if (best is null) return;
@@ -364,6 +370,8 @@ public static partial class Game
             ScaleReceivedBuff(ActorScale.Saturate((long)best.LightningMin * best.Stages), effect));
         AddZoneStat(stats, Stat.GlobalMaximumAddedLightningDamage,
             ScaleReceivedBuff(ActorScale.Saturate((long)best.LightningMax * best.Stages), effect));
+        AddZoneStat(stats, Stat.CriticalStrikeChancePlusPct,
+            ScaleReceivedBuff(ActorScale.Saturate((long)best.CritPerStage * best.Stages), effect));
         StatsChangeIn(best.Until - now);
     }
 

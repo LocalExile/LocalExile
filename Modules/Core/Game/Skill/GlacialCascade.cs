@@ -35,10 +35,12 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         void ScheduleGlacialCascade(string effect, (int X, int Y) from, (int X, int Y) aim,
-            IReadOnlyDictionary<uint, int> own, Func<int> skillRadius, Func<bool> current, Action<CascadePulse> contact)
+            IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster,
+            Func<int> skillRadius, Func<bool> current, Action<CascadePulse> contact)
         {
-            int spikes = Math.Clamp(own.GetValueOrDefault(Stat.UpheavalNumberOfSpikes)
-                + own.GetValueOrDefault(Stat.GlacialCascadeNumberOfAdditionalBursts), 0, 32);
+            int spikes = (int)Math.Clamp((long)own.GetValueOrDefault(Stat.UpheavalNumberOfSpikes)
+                + own.GetValueOrDefault(Stat.GlacialCascadeNumberOfAdditionalBursts)
+                + caster.GetValueOrDefault(Stat.GlacialCascadeNumberOfAdditionalBursts), 0, 32);
             double interval = CascadeInterval / Math.Max(.1, 1 + own.GetValueOrDefault(Stat.GlacialCascadeTravelSpeedPlusPct) / 100d);
             bool hasFinal = GlacialCascadeHasFinalBurst(effect);
             double finalMore = Math.Max(0, 1 + own.GetValueOrDefault(Stat.GlacialCascadeFinalSpikeDamagePlusPctFinal) / 100d);
@@ -65,7 +67,8 @@ public static partial class Game
             ushort sequence, Func<bool> current)
         {
             var skill = SupportedSkill(Player, totem.SkillId);
-            ScheduleGlacialCascade(effect, totem.At, aim, skill.Stats,
+            var caster = TotemCasterStats(CharacterPlayerStats(Player));
+            ScheduleGlacialCascade(effect, totem.At, aim, skill.Stats, caster,
                 () => SkillRadius(Player, skill.Stats, spell: true, skill.Effect), current,
                 pulse => TotemNovaLocked(Player, this, totem, pulse.Centre, pulse.Radius, sequence,
                     damageMore: pulse.DamageMore, cascade: pulse));
@@ -75,7 +78,8 @@ public static partial class Game
             double damageMore, Func<bool> current)
         {
             int baseRadius = SkillArea.BaseRadius(effect, key => placed.Own.GetValueOrDefault(key));
-            ScheduleGlacialCascade(effect, placed.At, aim, placed.Own,
+            var caster = placed.Offense?.Caster ?? CharacterPlayerStats(Player);
+            ScheduleGlacialCascade(effect, placed.At, aim, placed.Own, caster,
                 () => SkillRadius(Player, baseRadius, placed.Own, spell: true, placed.Effect, placed.Offense?.Caster), current,
                 pulse => PlacedAreaDamageLocked(Player, placed, pulse.Centre, pulse.Radius, ProjectileWorldTime(Player),
                     damageMore * pulse.DamageMore, currentSkill: true, spellDamage: true, cascade: new(this, pulse)));

@@ -144,6 +144,7 @@ public static partial class Game
         Random? random, bool finalSpellRepeat = false)
     {
         twice = false;
+        forced |= skillRoll?.Forced == true;
         if (spell)
         {
             var spellStats = playerStats ?? CharacterPlayerStats(player);
@@ -173,23 +174,23 @@ public static partial class Game
     // Dual-wield attacks that hit with both weapons at once (Dual Strike, Viper Strike, Cleave, etc.) roll and confirm
     // critical strikes independently per hand; the combined hit is a critical strike if either hand crits.
     internal static bool RollDualWieldBothHandsCriticalStrike(Player player, int mainChance, int offChance,
-        out bool twice, IReadOnlyDictionary<uint, int>? own = null, int mainHitChance = 100, int offHitChance = 100,
+        out (bool Main, bool Off) confirmed, IReadOnlyDictionary<uint, int>? own = null, int mainHitChance = 100, int offHitChance = 100,
         SkillCriticalRoll? skillRoll = null, IReadOnlyDictionary<uint, int>? playerStats = null,
         bool forced = false, Random? random = null)
     {
-        twice = false;
+        confirmed = default;
         playerStats ??= CharacterPlayerStats(player);
         if (CriticalProhibitedBy(playerStats, attack: true, own)) return false;
-        bool always = forced || AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0);
+        bool always = forced || skillRoll?.Forced == true || AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0);
         random ??= player.CriticalRandom;
         int luck = skillRoll is null ? CriticalExtraRollsFor(player, playerStats, own) : 0;
         bool mainCrit = always || mainChance > 0
             && (skillRoll?.Check(mainChance, random) ?? CriticalStrikePolicy.Roll(mainChance, random, luck));
-        if (mainCrit && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(mainHitChance, player.AttackAccuracyRandom))
-            return true;
+        confirmed.Main = mainCrit && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(mainHitChance, player.AttackAccuracyRandom);
         bool offCrit = always || offChance > 0
             && (skillRoll?.CheckSecond(offChance, random) ?? CriticalStrikePolicy.Roll(offChance, random, luck));
-        return offCrit && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(offHitChance, player.AttackAccuracyRandom);
+        confirmed.Off = offCrit && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(offHitChance, player.AttackAccuracyRandom);
+        return confirmed.Main || confirmed.Off;
     }
 
     static bool BifurcatesSpellCritical(IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? own) =>
@@ -198,13 +199,16 @@ public static partial class Game
     static int BifurcatedCriticalMultiplier(int multiplier, bool twice) => twice && multiplier > 100
         ? ActorScale.Saturate(100L + 2L * (multiplier - 100)) : multiplier;
 
-    public static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId)
+    public static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId) =>
+        CaptureSkillCriticalRoll(player, skillId, forced: false);
+
+    static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId, bool forced)
     {
         int effect = SkillEffectId(player, skillId) is { } id ? SkillsFor(player).EffectRow(id) : -1;
         var own = skillId == SkillCatalog.FirstSkillId
             ? SkillsFor(player).EffectStats(effect, 1).ToDictionary(kv => kv.Item1, kv => kv.Item2)
             : SupportedSkill(player, skillId).Stats;
-        return new(CriticalExtraRollsFor(player, CharacterPlayerStats(player), own));
+        return new(CriticalExtraRollsFor(player, CharacterPlayerStats(player), own)) { Forced = forced };
     }
 
     // Baited Breath (always_crit_while_holding_fishing_rod): while holding a Fishing Rod every hit is a critical strike

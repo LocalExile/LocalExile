@@ -63,6 +63,17 @@ public static partial class Game
     static int SharedSkillAuraEffect(Player player) => ActorScale.Saturate((long)player.Pools.AuraEffectPct
         - StatSourceValues(player).GetValueOrDefault(Stat.AuraEffectOnSelfFromYourSkillsPlusPct));
 
+    static IEnumerable<SharedAura> SharedSkillBuffAuras(Player player)
+    {
+        if (player.Pools.BuffAurasDoNotReachAllies) return [];
+
+        int sharedEffect = SharedSkillAuraEffect(player);
+        return player.Auras.Values.Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId))
+            .Select(a => new SharedAura(a, AuraRadius.Of(a, player.Pools.AuraAreaPct, SkillsFor(player), Stats),
+                ActorScale.Saturate((long)sharedEffect + a.SupportEffectPct)))
+            .Concat(SharedAvianAuras(player));
+    }
+
     static bool NonCurseAurasOnlyReachLinks(Player player) =>
         StatSourceValues(player).GetValueOrDefault(Stat.NonCurseAurasOnlyApplyToYouAndLinkedTargets) != 0;
 
@@ -84,7 +95,7 @@ public static partial class Game
     // Several copies of one aura do not stack. External snapshots retain the caster's effect,
     // never the receiving player's aura-effect modifier; Generosity still reaches nearby allies.
     public static List<AuraCatalog.Aura> AffectingAuras(Player player) => player.Auras.Values.Where(a => a.AffectsSelf)
-        .Concat(player.ReceivedAuras.Values).ToList();
+        .Concat(player.Pools.ImmuneToAllyBuffAuras ? [] : player.ReceivedAuras.Values).ToList();
 
     // Buff instance IDs change on renewal. The record's other fields and every skill stat determine its effect.
     static bool SameAuraEffect(AuraCatalog.Aura old, AuraCatalog.Aura next) =>
@@ -94,7 +105,8 @@ public static partial class Game
 
     static byte[][] ReconcileReceivedAuraRecordsLocked(Player player)
     {
-        var desired = player.PlayerLife == 0 || InTown(player) ? [] : player.Instance.PlayersExcept(player.Id)
+        var desired = player.PlayerLife == 0 || InTown(player) || player.Pools.ImmuneToAllyBuffAuras
+            ? [] : player.Instance.PlayersExcept(player.Id)
             .Where(p => p.PlayerLife > 0).SelectMany(p => p.SharedAuras.Where(a => SharedAuraReaches(player, p.Id, a.Aura.SkillId, player.Id))
                 .Select(a => (Key: (p.Id, a.Aura.SkillId), Aura: a.Aura with { SourceBuff = null,
                     AffectsSelf = true, ExternalEffectPct = a.Effect }))).ToDictionary(p => p.Key, p => p.Aura);
@@ -194,7 +206,7 @@ public static partial class Game
         // read the Luminary link to it here when that keystone and link skills meet.
         bool linkedOnly = player.Auras.Count > 0 && NonCurseAurasOnlyReachLinks(player);
         icons = [];
-        if (player.PlayerLife > 0 && !InTown(player) && !linkedOnly)
+        if (player.PlayerLife > 0 && !InTown(player) && !linkedOnly && !player.Pools.BuffAurasDoNotReachAllies)
             foreach (var a in player.Auras.Values)
                 if (!a.SelfOnly && SharedPlayerAura(a.EffectId) && SharedAuraReaches(player, player.Id, a.SkillId, id))
                     icons.Add((a.BuffRow, player.Id, a.SkillId));
@@ -222,12 +234,13 @@ public static partial class Game
         bool Reaches(uint owner, ushort skill) => body is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, id);
         var skills = SkillsFor(player);
         bool active = player.PlayerLife > 0 && !InTown(player);
+        bool sharesSkillBuffs = active && !player.Pools.BuffAurasDoNotReachAllies;
         int sharedEffect = active && player.Auras.Count > 0 ? SharedSkillAuraEffect(player) : 0;
-        var own = !active ? [] : player.Auras.Values
+        var own = !sharesSkillBuffs ? [] : player.Auras.Values
             .Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId) && (linkedOnly ? linked : Reaches(player.Id, a.SkillId)))
             .Select(a => a with { AffectsSelf = true, ExternalEffectPct = ActorScale.Saturate((long)sharedEffect
                 + a.SupportEffectPct + ownEffect) });
-        var directAvian = SharedAvianAuras(player).Where(a => Reaches(player.Id, a.Aura.SkillId))
+        var directAvian = !sharesSkillBuffs ? [] : SharedAvianAuras(player).Where(a => Reaches(player.Id, a.Aura.SkillId))
             .Select(a => a.Aura with { ExternalEffectPct = ActorScale.Saturate((long)a.Effect + ownEffect) });
         var ownHelmet = player.SharedAuras
             .Where(a => (a.Aura.EffectId is AuraCatalog.TyrantCrownAlly or AuraCatalog.TribunalAlly) && Reaches(player.Id, a.Aura.SkillId))

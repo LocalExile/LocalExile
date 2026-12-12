@@ -36,7 +36,7 @@ public static partial class Game
             ApplyDecoyTauntLocked(player, totem, now);
         }
         if (!player.Area.Monsters.Values.Any(m => DecoyCanTaunt(m, totem, totem.DecoyRadius, now))
-            || TotemCastSeconds(player, totem.SkillId) is not double seconds) return;
+            || TotemCastSeconds(player, totem, now) is not double seconds) return;
         totem.TauntAt = now + seconds;
         bytes.World(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, totem.At.X, totem.At.Y,
             totem.GrantedId, ++totem.Sequence, 0x0408));
