@@ -382,6 +382,13 @@ public sealed partial class BetrayalEncounter
             return;
         }
         foreach (var live in all) await AdvanceOne(player, live, seconds);
+        var primary = all[0];
+        if (primary.Run.Research is { } lab && all.Any(l => l.Run.Current == BetrayalRun.Stage.Fight))
+        {
+            bool failed = await ResearchFailed(player, primary.Run, AreaTime(player));
+            if (failed) await Retreat(player, all);
+            else if (primary.Run.Research != lab) Persist(player, primary);
+        }
     }
 
     async Task AdvanceOne(Player player, Live live, double seconds)
@@ -508,6 +515,7 @@ public sealed partial class BetrayalEncounter
         }
         if (plan.Raid == null && !live.Reinforcement && run.Member != 0 && lives.TryGetValue(instance, out var mission))
         {
+            if (plan.Job == Job.Research) await StartResearch(player, run);
             var rng = new Random(AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed) ^ 0x5245494e);
             if (Reinforcements(MapModsOf(player)?.Get(Stat.MapBetrayalSecondaryTargetAmountPlusPct) ?? 0, rng))
             {
