@@ -16,6 +16,7 @@ public static partial class Game
         public IReadOnlyDictionary<uint, int>? ChillStats;
     }
     static readonly RuleTable<GolemState.Golem, GolemActionClock> GolemActionClocks = new();
+    static readonly RuleTable<GolemState.Hazard, GolemState.Ability> LightningOrbEchoes = new();
     const int CycloneIceRadius = 4;
     static readonly RuleTable<GolemState.Golem, TimedLifeRecovery> GolemSaneRegeneration = new();
 
@@ -783,7 +784,10 @@ public static partial class Game
             var orb = new EffectObject(action.Aim.X, action.Aim.Y, "Metadata/Effects/Spells/monsters_effects/lightning_elemental/orb/orb.ao");
             player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(obj, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), orb.Blob()), "lightning golem orb", WorldId: obj, CreatesObject: true));
             player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(obj), null, WorldId: obj));
-            g.Hazards.Add(new(a.Effect, action.Aim, now + 8, 40, 0, DamageType.Lightning) { LastAt = now, Object = obj }); return;
+            var discharge = new GolemState.Hazard(a.Effect, action.Aim, now + 8, 40, 0, DamageType.Lightning) { LastAt = now, Object = obj };
+            if (a.RepeatCriticalRoll.HasValue) LightningOrbEchoes.Add(discharge, a);
+            g.Hazards.Add(discharge);
+            return;
         }
         if (a.Effect == 9511)
         {
@@ -1501,7 +1505,7 @@ public static partial class Game
                     if (now < hazard.Until && now >= hazard.NextDischarge
                         && g.Abilities.FirstOrDefault(a => a.Effect == 5908) is { } orb)
                     {
-                        GolemHitLocked(player, g, orb, id, m, now);
+                        GolemHitLocked(player, g, LightningOrbEchoes.TryGetValue(hazard, out var echo) ? echo : orb, id, m, now);
                         hazard.NextDischarge = now + 1;
                     }
                     continue;

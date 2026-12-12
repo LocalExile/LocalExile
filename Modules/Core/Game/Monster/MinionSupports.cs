@@ -108,21 +108,8 @@ public static partial class Game
             if (action.RepeatCriticalRoll is not int roll) return original;
             bool finalRepeat = action.RepeatIndex > 0 && action.RepeatsRemaining == 0;
             int extraArea = RepeatSpellAreaIncrease(Own, action.RepeatIndex, finalRepeat);
-            IReadOnlyDictionary<uint, int>? spellStats = null;
-            double? radius = null;
-            if (extraArea != 0)
-            {
-                const uint areaKey = Stat.BaseSkillAreaOfEffectPlusPct;
-                spellStats = new Dictionary<uint, int>(original.Stats)
-                {
-                    [areaKey] = ActorScale.Saturate((long)GolemStat(original.Stats, areaKey) + extraArea),
-                };
-                radius = GolemSkillRadius(fighter, original.Effect, original.Id, fighter.Monster.Mods.Effects,
-                    spellStats.GetValueOrDefault);
-            }
-            double echoMore = GreaterEchoHitMore(action.RepeatIndex, Own);
-            return MinionDamageScale(original, echoMore, 1, spellStats, roll, radius,
-                repeatDoubleDamageChance: finalRepeat ? Own(Stat.SpellEchoPlusChanceDoubleDamagePctFinal) : 0);
+            return MinionEchoHit(fighter, original, roll, GreaterEchoHitMore(action.RepeatIndex, Own), extraArea,
+                finalRepeat ? Own(Stat.SpellEchoPlusChanceDoubleDamagePctFinal) : 0);
         }
         if (!MinionMelee(player, original)) return original;
         if (action.RepeatIndex == 0)
@@ -140,6 +127,35 @@ public static partial class Game
         if (action.UseDamageMore != 1 && Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs is var stun)
             stats = new Dictionary<uint, int>(stats) { [stun] = Own(Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs) };
         return MinionDamageScale(original, action.UseDamageMore * more, action.UseAilmentMore * more, stats);
+    }
+
+    // Some spectres cast one effect and hit with another. Carry only the accepted repeat modifiers
+    // across that boundary, keeping the impact's own damage, base radius and skill stats.
+    static GolemState.Ability MinionEchoImpact(GolemState.Golem fighter, GolemState.Action cast, GolemState.Ability impact)
+    {
+        if (cast.Ability.RepeatCriticalRoll is not int roll || cast.Original is not { } original
+            || !MinionDamageScalings.TryGetValue(cast.Ability, out var scaling)) return impact;
+        const uint area = Stat.BaseSkillAreaOfEffectPlusPct;
+        int extraArea = GolemStat(cast.Ability.Stats, area) - GolemStat(original.Stats, area);
+        return MinionEchoHit(fighter, impact, roll, scaling.HitMore, extraArea, cast.Ability.RepeatDoubleDamageChance);
+    }
+
+    static GolemState.Ability MinionEchoHit(GolemState.Golem fighter, GolemState.Ability original, int roll,
+        double hitMore, int extraArea, int doubleChance)
+    {
+        IReadOnlyDictionary<uint, int>? spellStats = null;
+        double? radius = null;
+        if (extraArea != 0)
+        {
+            const uint areaKey = Stat.BaseSkillAreaOfEffectPlusPct;
+            spellStats = new Dictionary<uint, int>(original.Stats)
+            {
+                [areaKey] = ActorScale.Saturate((long)GolemStat(original.Stats, areaKey) + extraArea),
+            };
+            radius = GolemSkillRadius(fighter, original.Effect, original.Id, fighter.Monster.Mods.Effects,
+                spellStats.GetValueOrDefault);
+        }
+        return MinionDamageScale(original, hitMore, 1, spellStats, roll, radius, doubleChance);
     }
 
     static double MinionRepeatDamageMore(int index, Func<uint, int> own) => index == 0 ? 1
