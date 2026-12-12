@@ -18,7 +18,7 @@ public static partial class Game
 
     /// <summary>Whether a curse (a hex, not a mark) is running on the monster: "against Cursed Enemies".</summary>
     public static bool CursedNow(SpawnedMonster m, double now) =>
-        m.HasCurses && m.Curses.Applications.Any(c => !c.Mark && c.Until > now);
+        m.ExistingCurses?.HasActive(now, includeMarks: false) == true;
 
     static readonly string[] RandomCurseHexes = [.. CurseCatalog.All.Where(p => !p.Value.Mark).Select(p => p.Key).Order(StringComparer.Ordinal)];
 

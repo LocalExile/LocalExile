@@ -12,7 +12,12 @@ public sealed class TimedBlind
     public bool Inflict(double now, double seconds, int effectPercent, bool immune) =>
         Inflict(now, seconds, effectPercent, immune, true);
 
-    internal bool OwnedAt(double now) => effects.Any(e => e.Owned && e.From <= now && now < e.Until);
+    internal bool OwnedAt(double now)
+    {
+        foreach (var e in effects)
+            if (e.Owned && e.From <= now && now < e.Until) return true;
+        return false;
+    }
 
     internal bool Inflict(double now, double seconds, int effectPercent, bool immune, bool owned)
     {
@@ -73,10 +78,25 @@ public sealed class TimedBlind
             history?.Add((start, now, 1));
     }
 
-    internal bool AreaAt(double at) => areas is not null && areas.Values.Any(start => start <= at);
+    internal bool AreaAt(double at)
+    {
+        if (areas is not null)
+            foreach (double start in areas.Values)
+                if (start <= at) return true;
+        return false;
+    }
 
-    internal bool ActiveAt(double at) => AreaAt(at) || effects.Any(e => e.From <= at && at < e.Until)
-        || history?.Any(e => e.From <= at && at < e.Until) == true;
+    internal bool ActiveAt(double at)
+    {
+        if (AreaAt(at)) return true;
+        foreach (var e in effects)
+            if (e.From <= at && at < e.Until) return true;
+        if (history is not null)
+            foreach (var e in history)
+                if (e.From <= at && at < e.Until) return true;
+        return false;
+    }
+
     internal IEnumerable<double> Boundaries(double from, double until)
     {
         if (areas is not null)
@@ -100,7 +120,14 @@ public sealed class TimedBlind
         effects.Clear();
     }
 
-    internal void ForgetHistory(double through) => history?.RemoveAll(e => e.Until <= through);
+    internal void ForgetHistory(double through)
+    {
+        if (history is not { Count: > 0 }) return;
+        int kept = 0;
+        for (int i = 0; i < history.Count; i++)
+            if (history[i].Until > through) history[kept++] = history[i];
+        if (kept < history.Count) history.RemoveRange(kept, history.Count - kept);
+    }
     public void Clear() { effects.Clear(); history?.Clear(); areas?.Clear(); }
     public (double Seconds, int Less)[] Capture(double now)
     { Read(now); return effects.Where(e => e.From <= now).Select(e => (e.Until - now, e.Less)).ToArray(); }

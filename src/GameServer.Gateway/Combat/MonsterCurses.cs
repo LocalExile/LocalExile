@@ -110,18 +110,39 @@ public sealed class MonsterCurses(Action? changed = null)
 
     static long Strength(Curse curse) => curse.Stats.Sum(p => Math.Abs((long)p.Value));
 
-    public bool HasActive(double now)
+    public bool HasActive(double now) => HasActive(now, includeMarks: true);
+
+    public bool HasActive(double now, bool includeMarks)
     {
-        foreach (var curse in Applications)
-            if (curse.Until > now) return true;
+        foreach (var curse in All.Values)
+            if ((includeMarks || !curse.Mark) && ActiveCopy(curse, now)) return true;
         return false;
     }
 
-    public int CountActive(double now)
+    bool ActiveCopy(Curse primary, double now) => primary.Until > now
+        || parallelHexes is not null && parallelHexes.TryGetValue((primary.Caster, primary.Effect), out var other)
+            && other.Until > now;
+
+    public int CountActive(double now) => CountActive(now, includeMarks: true);
+
+    public int CountActive(double now, bool includeMarks)
     {
-        if (All.Count == 0) return 0;
-        if (All.Count == 1) return HasActive(now) ? 1 : 0;
-        return Applications.Where(c => c.Until > now).Select(c => c.Effect).Distinct().Count();
+        // Shared slots are small. Count the lowest active caster id per effect without allocating a set per hit.
+        int count = 0;
+        foreach (var curse in All.Values)
+        {
+            if (!includeMarks && curse.Mark || !ActiveCopy(curse, now)) continue;
+            bool counted = false;
+            if (All.Count > 1)
+                foreach (var other in All.Values)
+                    if (other.Caster < curse.Caster && other.Effect == curse.Effect && ActiveCopy(other, now))
+                    {
+                        counted = true;
+                        break;
+                    }
+            if (!counted) count++;
+        }
+        return count;
     }
 
     public bool PreventsCritical(double now)
