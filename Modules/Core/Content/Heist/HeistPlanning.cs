@@ -336,19 +336,50 @@ public static class HeistPlanning
             return true;
         }
 
-        // A resolved destination still needs the HeistPlugin room layout and a mission instance.
-        // No payment, inventory mutation or portal until all three are available.
-        await HeistProgress.SendState(player, reason: "contract crew checked");
-        await PlayerOf(player).Tell($"{contractType.Name} (level {plan.AreaLevel}) can use {RogueNames(rogues)}. "
-            + "Heist areas are unavailable. Your contract and Rogue's Markers were kept.");
-        module.Log($"{PlayerOf(player).Character}: contract {plan.ContractRow}, objective {plan.Objective}, "
-            + $"{plan.Area} level {plan.AreaLevel}, seed {plan.Seed}, crew [{string.Join(",", plan.Wing.Crew)}], "
-            + $"intro {plan.Intro}, entrance {plan.Entrance} flipped={plan.Flipped}, goal {plan.Goal} (kept item)");
+        var stats = ItemModStats.Sum([contractEntry.Item], ItemsFor(player).Mods);
+        int cost = plan.Cost(stats);
+        uint coin = InstanceEntities.ObjectTypeHash(HeistTables.HeistCoinPath);
+        if (!TryComputeMarkerSplit(items, coin, cost, out _, out _))
+        {
+            await PlayerOf(player).Tell($"This contract requires {cost} Rogue's Markers.");
+            return true;
+        }
+        if (!await HeistTrip.Start(module, player, plan, contractEntry, cost, stats))
+            await PlayerOf(player).Tell("That contract layout is unavailable. Your contract and Rogue's Markers were kept.");
         return true;
     }
 
-    static string RogueNames(byte[] rogues) =>
-        string.Join(", ", rogues.Select(r => r < HeistTables.Rogues.Length ? HeistTables.Rogues[r].Name : $"Rogue {r}"));
+    // Arrival is the commit point. A rejected transfer, unavailable objective, or changed mission slot
+    // must never debit either inventory or expose rewards. Concurrent arrivals share one paid flag.
+    internal static async Task<bool> Pay(Player player, HeistContractPlan plan, uint slot, string payload, int cost)
+    {
+        byte row = HeistTables.ContractMissionRow;
+        var items = ItemsOf(player);
+        uint coin = InstanceEntities.ObjectTypeHash(HeistTables.HeistCoinPath);
+        PlayerInventories.Payment? main = null, locker = null;
+        bool paid = false;
+        Saves.Atomically(() =>
+        {
+            if (!Current(player) || player.PlayerLife == 0 || HeistTrip.Current(player) is not null
+                || items.Items(row).FirstOrDefault() is not { } entry || entry.Id != slot
+                || Convert.ToHexString(entry.Item.Payload()) != payload
+                || !CrewQualified(player, HeistProgress.Load(player), [plan.Wing])
+                || !TryComputeMarkerSplit(items, coin, cost, out int fromMain, out int fromLocker)) return;
+            if (fromMain > 0) main = items.Pay(PlayerInventories.MainInventory, coin, fromMain)
+                ?? throw new InvalidOperationException("Rogue's Markers disappeared from inventory");
+            if (fromLocker > 0) locker = items.Pay(HeistTables.HeistLockerRow, coin, fromLocker)
+                ?? throw new InvalidOperationException("Rogue's Markers disappeared from locker");
+            if (items.Remove(row, slot) is null) throw new InvalidOperationException("Contract disappeared during payment");
+            paid = true;
+        });
+        if (!paid) return false;
+        HeistTrip.MarkPaid(player);
+        await SendMarkerPayments(player, items, main, locker);
+        await PlayerOf(player).Send(
+            InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [slot], []),
+            $"0x00bf signed Heist contract {slot} for {cost} Markers");
+        return true;
+    }
 
     // ---- Rogue's Marker payment helpers ------------------------------------------------------------------------------
 

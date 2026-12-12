@@ -1,14 +1,65 @@
 using System.Buffers.Binary;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Terrain.Generation;
 
 namespace GameServer.Modules.Heist;
 
 /// <summary>A signed, single-wing contract. The terrain plugin rolls the contract's reward rooms itself
 /// (0x141f3da40). Supplying the blueprint's list of extra rooms here would place them twice.</summary>
 sealed record HeistContractPlan(string Area, byte AreaLevel, uint Seed, int ContractRow, byte Objective, HeistWing Wing,
-    int Intro, int Entrance, bool Flipped, int Goal)
+    HeistWingRoute Route)
 {
+    public int Intro => Route.Intro;
+    public int Entrance => Route.Rooms[0].Row;
+    public bool Flipped => Route.Flipped;
+    public int Goal => Route.Rooms.Last(r => r.Reward < 0).Row;
+
+    // Regular contracts carry a single revealed wing, one assignment and no explicit reward rooms.
+    public byte[] State() => new BlobWriter().U32(Seed).U8(1).U8((byte)ContractRow).U8(Objective)
+        .U8(1).U8(3).U8(Wing.Jobs[0].Row).U8(Wing.Jobs[0].Level).U8(1).U8(Wing.Crew[0])
+        .U8(0).U8(1).U8(Wing.Crew[0]).U8(0).U8(0).ToArray();
+
+    public static HeistContractPlan? Restore(string area, byte level, byte[] state)
+    {
+        if (!LevelGenerator.ProvidesLayout(HeistTables.HeistPluginId, state)) return null;
+        uint seed = BinaryPrimitives.ReadUInt32LittleEndian(state);
+        int biome = ClientTables.Table("HeistContracts")[state[5]].Int("HeistAreasKey");
+        var route = HeistWingRoute.Build(biome, level, seed, state[9], includeBranches: true);
+        return route is null ? null : new(area, level, seed, state[5], state[6],
+            new(true, [new(state[9], state[10])], [state[12]], []), route);
+    }
+
+    // 0x141eb32c0 uses the rogue's inventory row as the second TinyMT key.
+    // Round each participant's bill separately before the contract-wide multiplier.
+    public int Cost(IReadOnlyDictionary<uint, int> stats)
+    {
+        var npc = ClientTables.Table("HeistNPCs")[Wing.Crew[0]];
+        var balance = ClientTables.Table("HeistBalancePerLevel").First(r => r.Int("Level") == AreaLevel);
+        var scale = ClientTables.Table("HeistValueScaling");
+        float Pow(int index, float factor)
+        {
+            var row = scale[balance.Int("HeistValueScalingKey" + index)];
+            return MathF.Pow(factor * (float)row.Real("__col1"), (float)row.Real("__col2"));
+        }
+        int S(uint stat) => stats.GetValueOrDefault(stat);
+        static int Adjust(float amount, int pct) => (int)Math.Max(0, amount * (100 + pct) / 100);
+        int travel = S(Stat.HeistContractNoTravelCost) != 0 ? 0 :
+            Adjust(Pow(1, AreaLevel * (float)balance.Real("__col5")), S(Stat.HeistContractTravelCostPlusPct));
+        int gang = S(Stat.HeistContractGangTakesNoCut) != 0 ? 0 :
+            Adjust(Pow(1, AreaLevel * (float)balance.Real("__col6")), S(Stat.HeistContractGangCostPlusPct));
+        var job = Wing.Jobs[0];
+        var random = new AnimationVariantSelector.NativeRandom([Seed, (uint)npc.Int("Inventory")]);
+        float roll = random.Uniform(balance.Int("__col3"), balance.Int("__col4")) / 100f;
+        // The native planner quotes the rogue’s listed skill for the job even on a tier-one contract.
+        if (!HeistTables.TryFindRogueJobSlot(Wing.Crew[0], job.Row, out _, out byte skill))
+            throw new InvalidOperationException("Rogue missing the assigned job");
+        float rate = 1 + (skill - 1) * Pow(3, 1) * (float)npc.Real("__col6");
+        int fee = Adjust(rate * (AreaLevel * Pow(2, 1) * (float)balance.Real("__col1")) * roll,
+            S(Stat.HeistContractNpcCostPlusPct) + S(Stat.HeistContractNpcLockpickingCostPlusPct + job.Row));
+        return Adjust(travel + gang + fee, S(Stat.HeistContractTotalCostPlusPctFinal));
+    }
+
     // Only cache contracts are supported. A quest or already signed component can still
     // survive a save round trip without being advertised to Adiyah for another signature.
     static (byte[] Data, ClientRow Area, int Contract)? ReadUnsigned(Item item, int baseRow)
@@ -44,60 +95,7 @@ sealed record HeistContractPlan(string Area, byte AreaLevel, uint Seed, int Cont
         if (destination is null) return null;
         uint seed = BinaryPrimitives.ReadUInt32LittleEndian(data);
         var wing = new HeistWing(true, [new(data[8], data[9])], crew, []);
-        int intro = IntroFor(area.Index, level, seed);
-        if (intro < 0 || Endpoints(area.Index, level, seed, wing) is not { } ends) return null;
-        return new(destination, level, seed, contractRow, data[5], wing, intro, ends.Entrance, ends.Flipped, ends.Goal);
-    }
-
-    // The shared introduction uses the separate wing index 0xff. +0x18 is its minimum
-    // level, +0x1c the reservoir weight, +0x31 the number of wings (0x141f44c40).
-    static int IntroFor(int area, byte level, uint seed)
-    {
-        var random = new AnimationVariantSelector.NativeRandom([seed, 0xffu]);
-        int intro = -1;
-        uint total = 0;
-        foreach (var room in ClientTables.Table("HeistIntroAreas").By("HeistAreasKey")[area])
-        {
-            int weight = room.Int("__col3");
-            if (room.Int("__col2") > level || weight <= 0 || room.Int("__col8") != 1) continue;
-            total += (uint)weight;
-            if (random.Uniform(total) < weight) intro = room.Index;
-        }
-        return intro;
-    }
-
-    // Regular contract, wing zero. The factory at 0x141d92b30 defaults to generation format 1.
-    // 0x1424c2700 selects the last matching level. 0x141f44270 seeds each wing separately.
-    static (int Entrance, bool Flipped, int Goal)? Endpoints(int area, byte level, uint seed, HeistWing wing)
-    {
-        var generation = ClientTables.Table("HeistGeneration").Where(r => r.Int("__col1") == 1
-            && r.Int("Level") <= level).ToArray();
-        if (generation.Length == 0) return null;
-        var row = generation[^1];
-        var random = new AnimationVariantSelector.NativeRandom([seed, 0u]);
-        // 0x141f3da40 draws the four job obstacle counts before choosing the entrance.
-        // A fixed range consumes no draw. Later placement uses these counts for rooms and doors.
-        foreach (int first in new[] { 6, 17, 8, 19 })
-            random.Uniform(row.Int($"__col{first}"), row.Int($"__col{first + 1}"));
-
-        // 0x141f40c90 indexes rooms by local id. +0x55 excludes quest overrides.
-        var rooms = ClientTables.Table("HeistRooms").By("HeistAreasKey")[area]
-            .Where(r => r.Int("__col11") == 0).OrderBy(r => r.Int("Id")).ToArray();
-        var entrances = rooms.Where(r => r.Int("__col5") == 0).ToArray();
-        if (entrances.Length == 0) return null;
-        var entrance = entrances[random.Uniform(0, entrances.Length - 1)];
-        bool flipped = (random.NextUInt() & 1) != 0;
-
-        // The regular goal pool in 0x141f41fe0 uses a weight-100 reservoir over matching job rooms.
-        int goal = -1;
-        uint total = 0;
-        foreach (var room in rooms)
-        {
-            if (room.Int("__col5") != 1 || room.Int("__col10") != 0
-                || !wing.Jobs.Any(j => j.Row == room.IntOrNull("HeistJobsKey1"))) continue;
-            total += 100;
-            if (random.Uniform(total) < 100) goal = room.Index;
-        }
-        return goal >= 0 ? (entrance.Index, flipped, goal) : null;
+        if (HeistWingRoute.Build(area.Index, level, seed, data[8], includeBranches: true) is not { } route) return null;
+        return new(destination, level, seed, contractRow, data[5], wing, route);
     }
 }
