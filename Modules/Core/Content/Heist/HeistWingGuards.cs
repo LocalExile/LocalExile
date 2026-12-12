@@ -127,7 +127,9 @@ static partial class HeistWingGuards
         var ranks = ClientTables.Table("HeistAreaFormationLayout").By("HeistAreasKey")[plan.Biome]
             .OrderBy(r => r.Int("__col1")).Select(r => (Size: r.Int("__col5"), Spacing: r.Int("__col3"),
                 Types: formation.Where(x => x.Roles.Contains(r.Int("__col2"))).Select(x => x.Type).ToArray())).ToArray();
-        var elites = formation.Where(x => x.Type.Id.Contains("Elite")).Select(x => x.Type).ToArray();
+        // A patrol modifier changes the chance of replacing the entire pack.
+        // Robot and science patrols use only miniboss packs for the elite role.
+        var elite = patrols.Where(pack => pack.Id.Contains("-elite") || pack.Id.Contains("-miniboss")).ToArray();
         int Bonus(uint stat) => HeistCrew.Bonus(player, plan, stat);
         int eliteChance = Bonus(Stat.HeistContractPatrolAdditionalEliteChancePlusPct);
         int size = Bonus(Stat.MapPackSizePlusPct);
@@ -224,7 +226,9 @@ static partial class HeistWingGuards
             // eligible draw per main room and the fixed MonsterPackEntries counts.
             if (patrols.Count == 0 || side) continue;
             var pack = patrols[random.Next(patrols.Count)];
-            var rarity = Rarity(patrolRare, patrolMagic);
+            if (eliteChance > 0 && elite.Length < patrols.Count && !elite.Contains(pack)
+                && rolls.Next(100 * (patrols.Count - elite.Length)) < eliteChance * elite.Length)
+                pack = elite[rolls.Next(elite.Length)];
             Guard At(MonsterCatalog.Variety type, MonsterRarity rank, bool boss = false)
             {
                 int slot = member;
@@ -238,11 +242,9 @@ static partial class HeistWingGuards
                     for (int j = 0; j < count; j++)
                     {
                         int copies = Copies(size);
-                        for (int k = 0; k < copies; k++) yield return At(type, rarity);
+                        for (int k = 0; k < copies; k++) yield return At(type, Rarity(patrolRare, patrolMagic));
                     }
                 }
-            if (elites.Length != 0 && rolls.Next(100) < eliteChance)
-                yield return At(elites[rolls.Next(elites.Length)], rarity);
             if (pack.BossVarieties.Count == 0 || random.Next(100) >= pack.BossChance) continue;
             for (int j = 0; j < pack.BossCount; j++)
                 if (Monsters.Find(pack.BossVarieties[random.Next(pack.BossVarieties.Count)].ToString()) is { Supported: true } boss)
