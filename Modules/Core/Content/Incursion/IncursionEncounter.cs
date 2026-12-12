@@ -8,7 +8,7 @@ using PlayerWalk = GameServer.Core.World.PlayerWalk;
 namespace GameServer.Modules.Incursion;
 
 /// <summary>
-/// Alva's incursions in an area instance: up to three spots, the one she stands at, her dialogue, and the time-limited run
+/// Alva's incursions in an area instance: normally three spots, the one she stands at, her dialogue, and the time-limited run
 /// her portal opens, laid out on the past room's own room file around a floor cell by her.
 /// <list type="bullet">
 /// <item>The incursions belong to the instance (<see cref="IncursionRun"/> and its <see cref="Live"/> part): a new instance
@@ -30,14 +30,14 @@ namespace GameServer.Modules.Incursion;
 /// and the run's outcome is applied to it and saved under the owner's character. The temple panel (0x223 state and 0x7b
 /// kind 0x18) opens at a run's start and closes at its end.</item>
 /// </list>
-/// Not built: IncursionPortal2 (its wire body is not captured yet, so the run ends on its timer), the Temple of Atzoatl
-/// area itself (and so the IncursionTempleReady flag that would offer it), and what a cursed treasure drops.
+/// IncursionPortal2 is not captured yet, so the run ends on its timer. <see cref="TempleRun"/> redeems the plan.
 /// </summary>
 public sealed class IncursionEncounter
 {
     /// <summary>The session quest flag Alva's "Enter Incursion" NPCTalk row requires (QuestFlag1), as Delve's
     /// DelveOwner is one: the client lists the option and the Gateway lets it through only with it.</summary>
     public const string OwnerFlag = "IncursionOwner";
+    public const string ReadyFlag = "IncursionTempleReady";
     public const string TutorialFoundFlag = "AlvaTutorialIncursionFound";
     public const string FirstCompleteFlag = "AlvaFirstIncursionComplete";
     public const string MissionReceivedFlag = "AlvaMission-Received";
@@ -46,10 +46,11 @@ public sealed class IncursionEncounter
     public const string MissionFailedFlag = "AlvaMission-Failed";
     static readonly string[] SessionMissionFlags =
     [
-        OwnerFlag, MissionReceivedFlag, MissionProgressedFlag, MissionCompleteFlag, MissionFailedFlag,
+        MissionReceivedFlag, MissionProgressedFlag, MissionCompleteFlag, MissionFailedFlag,
     ];
     /// <summary>Where the character's temple plan is saved (<c>IPlayerWorld.CharacterData</c>).</summary>
     public const string TempleKey = "Incursion.temple.v1";
+    const string FleshMerchant = "Metadata/Monsters/VaalWraith/VaalWraithChampionTreasurer";
     const string PassageStone = "Metadata/Items/Incursion/IncursionKey";
 
     public sealed class Treasure
@@ -67,7 +68,8 @@ public sealed class IncursionEncounter
         /// <summary>Held by the flow (a click, a reveal, the end); the tick skips its turn rather than wait on it, since a
         /// create awaits the frame the tick is part of.</summary>
         public readonly SemaphoreSlim Gate = new(1, 1);
-        public uint Alva, Portal, Effect;
+        public uint Alva, Portal, Effect, Merchant;
+        public string? InitialPlan;
         public (int X, int Y) AlvaCell, PortalCell, RoomCentre, Landing;
         public Player? Owner;
         public readonly HashSet<Player> Inside = [];
@@ -100,7 +102,8 @@ public sealed class IncursionEncounter
         uint[] Objects, uint[] Spawned, Dictionary<uint, Treasure> Treasures,
         double Clock, double EnteredAt, double EffectAt, bool Started, bool Building, Body[] Bodies,
         bool AnySuccess = false, bool MissionFailed = false,
-        Dictionary<uint, PassageDoor>? Doors = null, uint[]? PassageStones = null, Dictionary<string, int>? HeldStones = null);
+        Dictionary<uint, PassageDoor>? Doors = null, uint[]? PassageStones = null, Dictionary<string, int>? HeldStones = null,
+        uint Merchant = 0, string? InitialPlan = null);
     const string SaveKey = "Incursion.encounter.v1";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
 
@@ -122,7 +125,7 @@ public sealed class IncursionEncounter
             live.AlvaCell, live.PortalCell, live.RoomCentre, live.Landing, live.Owner is null ? null : CharacterName(live.Owner), inside,
             live.Temple?.ToJson(), live.Pick, live.RoomId, [.. live.RoomObjects], spawned, new(live.Treasures),
             live.Clock, live.EnteredAt, live.EffectAt, live.Started, live.Building, [.. bodies],
-            live.AnySuccess, live.MissionFailed, new(live.Doors), stones, held), Json);
+            live.AnySuccess, live.MissionFailed, new(live.Doors), stones, held, live.Merchant, live.InitialPlan), Json);
         Interlocked.CompareExchange(ref live.Dirty, 0, revision);
     }
 
@@ -133,6 +136,7 @@ public sealed class IncursionEncounter
             : InGame.Keys.FirstOrDefault(p => ReferenceEquals(p.Instance, player.Instance) && CharacterName(p) == name);
         var live = new Live(IncursionRun.Restore(s.Run))
         {
+            Merchant = s.Merchant, InitialPlan = s.InitialPlan,
             Alva = s.Alva, Portal = s.Portal, Effect = s.Effect, AlvaCell = s.AlvaCell, PortalCell = s.PortalCell,
             RoomCentre = s.Centre, Landing = s.Landing, Owner = Member(s.Owner), Temple = IncursionTemple.FromJson(s.Temple),
             Pick = s.Pick, RoomId = s.Room, Clock = s.Clock, EnteredAt = s.EnteredAt, EffectAt = s.EffectAt,
@@ -252,8 +256,12 @@ public sealed class IncursionEncounter
             layout.Id, LeagueFor(player).HardMode, intro);
     }
 
+    static int SpotCount(IReadOnlyDictionary<uint, int>? stats, int done) =>
+        Math.Min(IncursionTemple.RunsToOpen - done, IncursionTables.SpotsPerArea
+            + Math.Clamp(stats?.GetValueOrDefault(Stat.MapExtraIncursionPerArea) ?? 0, 0, IncursionTemple.RoomNodes - IncursionTables.SpotsPerArea));
+
     /// <summary><see cref="InstanceEvents.TerrainPluginStates"/>: when a new map rolls Alva's master mission, declares
-    /// up to <see cref="IncursionTables.SpotsPerArea"/> <c>IncursionPastPlugin</c> states so both the client and
+    /// one per remaining spot of the area as <c>IncursionPastPlugin</c> states so both the client and
     /// <see cref="ServerLevels"/> generate each past room sub-area (<c>Incursion_Room*</c> / <c>roomsingle_1.dgr</c>)
     /// beside the map.</summary>
     public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request)
@@ -275,12 +283,14 @@ public sealed class IncursionEncounter
             ?? IncursionTemple.Create(templeOwner, level);
 
         var pickRng = new Random(unchecked((int)request.Seed) ^ 0x50617374);
-        var states = new List<(ushort Plugin, byte[] State)>(IncursionTables.SpotsPerArea);
+        int count = SpotCount(request.AreaStats, temple?.Done ?? 0);
+        if (count == 0) return null;
+        var states = new List<(ushort Plugin, byte[] State)>(count);
         var usedSlots = new HashSet<int>();
         var usedClientSlots = new HashSet<int>();
         var fillers = IncursionTables.FillerRooms.Where(r => r.Hash16 is > 0 and <= ushort.MaxValue && r.PastArm.Length > 0).ToList();
 
-        for (int i = 0; i < IncursionTables.SpotsPerArea; i++)
+        for (int i = 0; i < count; i++)
         {
             if (temple?.Pick(level, pickRng, usedSlots) is { } pick
                 && pick.Room >= 0 && pick.Room < IncursionTables.AllRooms.Count
@@ -353,7 +363,7 @@ public sealed class IncursionEncounter
 
     // ---- the area ------------------------------------------------------------------------------------------------
 
-    /// <summary>A new instance's incursion: up to three spots where a league encounter stands
+    /// <summary>A new instance's incursion: normally three spots where a league encounter stands
     /// (<see cref="AreaPopulation.EncounterSpot"/>), <see cref="IncursionTables.SpotSeparation"/> apart, each one reachable
     /// from where the character arrives.</summary>
     public Task Populated(AreaPopulated area)
@@ -368,12 +378,14 @@ public sealed class IncursionEncounter
             var pastRecords = PastRecordsOf(layout);
             if (pastRecords.Count == 0) return Task.CompletedTask;
             rng = new Random(area.Seed ^ 0x496e6375);
-            maxSpots = Math.Min(IncursionTables.SpotsPerArea, pastRecords.Count);
+            maxSpots = pastRecords.Count;
         }
         else
         {
             if (!RolledFor(player, area.Seed, out rng)) return Task.CompletedTask;
-            maxSpots = IncursionTables.SpotsPerArea;
+            var owner = MapOwnerOf(player) ?? CharacterName(player);
+            maxSpots = SpotCount(AreaLeagueStats(player), IncursionTemple.FromJson(CharacterSaves.ModuleData(owner, TempleKey))?.Done ?? 0);
+            if (maxSpots == 0) return Task.CompletedTask;
         }
         var taken = area.Taken.ToList();
         var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
@@ -416,11 +428,10 @@ public sealed class IncursionEncounter
     /// left a run by dying is not in it any more.</summary>
     public async Task Entered(Player player)
     {
-        // The flag is saved with the character (Quests.cs), so one left by a crash, a reload or a disconnect is cleared on the
-        // next entry, wherever it is, not only in an instance that has incursions.
+        // Restore a completed plan's options in towns and hideouts even after disconnect or module reload.
         if (LiveOf(player) is not { } live)
         {
-            await SyncFlagOff(player);
+            await ClearMissionFlags(player);
             return;
         }
         await live.Gate.WaitAsync();
@@ -438,6 +449,7 @@ public sealed class IncursionEncounter
                     used.Add(found.Key); ids[body.Id] = found.Key;
                 }
                 live.Run.Rebind(ids); live.Bindings = null;
+                live.Merchant = ids.GetValueOrDefault(live.Merchant);
             }
             if (live.Building) { await Rollback(player, live); live.Building = false; }
             await SyncPlayer(player, live);
@@ -446,8 +458,7 @@ public sealed class IncursionEncounter
         finally { live.Gate.Release(); }
     }
 
-    /// <summary>A player leaves: their flag goes with them, whether the instance still has incursions or not; the
-    /// incursions stay with the instance.</summary>
+    /// <summary>A player leaves. The mission flags clear while a completed plan follows the character.</summary>
     public async Task Leaving(Player player)
     {
         if (LiveOf(player) is { } live)
@@ -461,7 +472,7 @@ public sealed class IncursionEncounter
             }
             finally { live.Gate.Release(); }
         }
-        await SyncFlagOff(player);
+        await ClearMissionFlags(player);
     }
 
     public async Task OnDeath(PlayerDiedContext death)
@@ -507,11 +518,11 @@ public sealed class IncursionEncounter
         bool inRun = live.Run.Current == IncursionRun.Stage.Inside;
         bool complete = live.Run.Current == IncursionRun.Stage.Over && !live.MissionFailed;
         bool failed = live.MissionFailed;
-        if (standing && Npcs.Find(IncursionWire.AlvaType) is { } npc)
+        if (live.Alva != 0 && (standing || live.Run.Current == IncursionRun.Stage.Over) && Npcs.Find(IncursionWire.AlvaType) is { } npc)
             lock (player.Npcs) player.Npcs[live.Alva] = new SpawnedNpc(npc, live.AlvaCell.X, live.AlvaCell.Y);
         if (seen && !ClientHasQuestFlag(player, TutorialFoundFlag))
             await SetQuestFlags(player, [TutorialFoundFlag]);
-        if (ClientHasQuestFlag(player, OwnerFlag) != standing) await SetQuestFlags(player, [OwnerFlag], standing);
+        await SyncTempleFlags(player, standing);
         if (ClientHasQuestFlag(player, MissionReceivedFlag) != seen) await SetQuestFlags(player, [MissionReceivedFlag], seen);
         if (ClientHasQuestFlag(player, MissionProgressedFlag) != inRun) await SetQuestFlags(player, [MissionProgressedFlag], inRun);
         if (ClientHasQuestFlag(player, MissionCompleteFlag) != complete) await SetQuestFlags(player, [MissionCompleteFlag], complete);
@@ -573,6 +584,12 @@ public sealed class IncursionEncounter
             await Finish(player, live);
             return;
         }
+        if (live.Merchant != 0 && player.Area.Monsters.TryGetValue(live.Merchant, out var merchant) && !merchant.Dead)
+        {
+            bool dash = merchant.SwingGeneration == merchant.ActionGeneration && merchant.Attack?.Effect is int effect
+                && (effect == Skills.EffectRow("EmptyActionDashWraith") || effect == Skills.EffectRow("EmptyActionDashWraith2"));
+            await SetMonsterStateAsync(player, live.Merchant, merchant, "invisible", dash ? 1 : 0);
+        }
         await SendProgress(() => InsideClients(player, live), run);
     }
 
@@ -632,8 +649,8 @@ public sealed class IncursionEncounter
     /// panel opens. Only Alva of this instance.</summary>
     public async Task<bool> ViewTemple(Player player)
     {
-        if (LiveOf(player) is not { } live || live.Alva == 0 || live.Alva != player.TalkingTo) return false;
-        if (await TempleFor(player, live.Run.Level) is not { } temple) return false;
+        int level = LiveOf(player)?.Run.Level ?? ServerLevels.AreaLevel(player.Layout.Id);
+        if (await TempleFor(player, level) is not { } temple) return false;
         await SendTempleUi(player, temple, open: true);
         await Send(player, InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options again (the temple panel is open)");
         return true;
@@ -645,7 +662,7 @@ public sealed class IncursionEncounter
     /// frame].</summary>
     public async Task<bool> Talk(Player player)
     {
-        if (LiveOf(player) is not { } live || live.Alva == 0) return false;
+        if (LiveOf(player) is not { } live || live.Alva == 0 || !CanStart(player)) return false;
         await live.Gate.WaitAsync();
         try
         {
@@ -773,7 +790,7 @@ public sealed class IncursionEncounter
             if (live.Temple is { } running) await SendTempleUi(player, running, open: true, live.Pick);
             return;
         }
-        if (run.Current != IncursionRun.Stage.Open) return;
+        if (run.Current != IncursionRun.Stage.Open || !CanStart(player)) return;
         live.Owner = player;
         live.Started = false;
         live.Building = true;
@@ -807,20 +824,15 @@ public sealed class IncursionEncounter
         lock (live.Inside) live.Inside.Clear();
     }
 
-    /// <summary>The character's temple plan: the saved one, else one drawn from the character's name and saved at once.</summary>
+    /// <summary>Save the character's first plan once. A malformed save must never be overwritten by viewing it.</summary>
     static async Task<IncursionTemple?> TempleFor(Player player, int level)
     {
-        var saved = IncursionTemple.FromJson(WorldOf(player).CharacterData.Get(TempleKey));
-        if (saved is not null) return saved;
+        var saves = WorldOf(player).CharacterData;
+        if (saves.Get(TempleKey) is { } saved) return IncursionTemple.FromJson(saved);
         var temple = IncursionTemple.Create(CharacterName(player), level);
-        if (temple is not null) await Save(player, temple);
-        return temple;
-    }
-
-    static async Task Save(Player player, IncursionTemple temple)
-    {
-        if (!WorldOf(player).CharacterData.Change(TempleKey, _ => temple.ToJson()))
-            await PlayerOf(player).Tell("Incursion: the temple plan could not be saved for this character.");
+        if (temple is not null && saves.Change(TempleKey, old => old is null ? temple.ToJson() : null)) return temple;
+        await PlayerOf(player).Tell("Incursion: the temple plan could not be saved for this character.");
+        return null;
     }
 
     /// <summary>The run's two architects: the slot's resident and the other, or the two others of a tier-0 slot; any
@@ -872,6 +884,8 @@ public sealed class IncursionEncounter
 
         // The room: match the generated past sub-area's slot & room when present, else draw from the owner's temple plan.
         var temple = live.Temple = await TempleFor(player, level);
+        live.InitialPlan = WorldOf(player).CharacterData.Get(TempleKey);
+        live.Merchant = 0;
         IncursionTemple.PickedRoom? pick = null;
         if (temple is not null && !temple.IsOpen)
         {
@@ -927,6 +941,8 @@ public sealed class IncursionEncounter
         var packSpots = live.Room is { PackSpots.Count: > 0 } r ? r.PackSpots.Select(p => IncursionRoom.At(centre, p)).ToList() : [centre];
         packSpots = packSpots.Where(Reaches).ToList();
         if (packSpots.Count == 0) packSpots.Add(live.Landing);
+        if (mods?.Get(Stat.MapIncursionsSpawnSpecialMonster) > 0 && Monsters.Find(FleshMerchant) is { Supported: true } merchant)
+            chosen.Add((merchant, MonsterRarity.Unique, packSpots[rng.Next(packSpots.Count)], false, 0));
         int next = 0;
         var families = IncursionTables.Families(new Random(run.Seed ^ 0x46414d));
         foreach (var (family, count) in (ReadOnlySpan<(string, int)>)[(families.Cultist, cultists), (families.Other, total - cultists)])
@@ -1006,6 +1022,7 @@ public sealed class IncursionEncounter
         {
             ids.Add(made[i]);
             if (chosen[i].Architect) architectRows[made[i]] = chosen[i].Row;
+            else if (chosen[i].Variety.Id == FleshMerchant) live.Merchant = made[i];
         }
         lock (live.Inside) { live.Inside.Clear(); live.Inside.Add(player); }
         if (!run.Start(ids, architectRows, IncursionTables.StartSeconds(level)))
@@ -1024,6 +1041,16 @@ public sealed class IncursionEncounter
 
     static (int X, int Y)? FitFloor(AreaLayout layout, (int X, int Y) centre, (int X, int Y)? offset) =>
         offset is { } o && OnFloor(layout, IncursionRoom.At(centre, o)) ? IncursionRoom.At(centre, o) : null;
+
+    public void Drops(DropRoll roll)
+    {
+        TempleRewards.Omnitect(roll);
+        if (LiveOf(roll.Player) is not { } live || !live.Run.TakeDrop(roll.Monster.ObjectId)) return;
+        roll.Quantity *= Math.Max(0, 1 + (MapModsOf(roll.Player)?.Get(Stat.MapIncursionItemQuantityPlusPct) ?? 0) / 100d);
+        if (roll.Monster.VarietyId == FleshMerchant
+            && DropsFor(roll.Player).CurrencyDrop(live.Run.Level, AreaRng(roll.Player)) is { } currency)
+            roll.Made.Add(currency.Item);
+    }
 
     // ---- the kills -----------------------------------------------------------------------------------------------
 
@@ -1065,12 +1092,12 @@ public sealed class IncursionEncounter
         if (live.Run.Used != live.Run.Spots.Count - 1 || live.Run.KilledArchitects.Count == 0
             || MapModsOf(kill.Player)?.Get(Stat.MapFinalIncursionArchitectCopiesTemple) is not > 0
             || live.Temple is null
-            || Items.Find("Metadata/Items/Incursion/ItemisedTemple") is not { Supported: true } type) return;
+            || Items.Find(TempleRun.Chronicle) is not { Supported: true } type) return;
         string key = "Incursion.Timelines.reward";
         if (!kill.Player.Instance.ContentState.TryAdd(key, "1")) return;
         var copy = IncursionTemple.FromJson(live.Temple.ToJson());
         if (copy is null) { kill.Player.Instance.ContentState.TryRemove(key, out _); return; }
-        if (live.Pick is { } pick) copy.Apply(pick, live.Run.KilledArchitects, live.Run.Level);
+        if (live.Pick is { } pick) ApplyOutcome(kill.Player, copy, pick, live.Run.KilledArchitects, live.Run);
         var rng = new Random(live.Run.Seed ^ 0x54494d45);
         var item = ItemCatalog.Create(type, random: rng) with
         {
@@ -1080,6 +1107,17 @@ public sealed class IncursionEncounter
         var ground = new WorldItemObject(kill.At.X, kill.At.Y, item);
         uint groundId = kill.Player.Instance.Ground.Add(ground, kill.Player);
         kill.Later(() => SendGroundItem(kill.Player, groundId, ground, "Timelines architect temple", justDropped: true));
+    }
+
+    // The Timelines copy and the plan saved on timeout must use the same Resource Reallocation roll.
+    static void ApplyOutcome(Player player, IncursionTemple temple, IncursionTemple.PickedRoom pick,
+        IReadOnlyList<int> killed, IncursionRun run)
+    {
+        var stats = player.Instance.AreaStats(() => AreaLeagueStats(player));
+        int chance = stats.GetValueOrDefault(Stat.MapIncursionChanceForAdditionalUpgradeWhenKillingNonResidentArchitectPct);
+        temple.Apply(pick, killed, run.Level,
+            stats.GetValueOrDefault(Stat.MapIncursionAddRoomTierToOtherArchitectsRoomWhenKillingArchitect) > 0,
+            chance > 0 && new Random(run.Seed ^ pick.Slot ^ 0x54494552).Next(100) < chance);
     }
 
     static void DropPassageStone(KillContext kill, Live live)
@@ -1120,6 +1158,8 @@ public sealed class IncursionEncounter
         await Component(player, target, InstanceEntities.ComponentUpdate(target, IncursionWire.TreasureInteraction, [0]), "cursed treasure interaction 0");
         await Component(player, target, InstanceEntities.ComponentUpdate(target, IncursionWire.TreasureMagicProperties, [0x08, 0x00, 0x00, 0x00]),
             "cursed treasure magic properties");
+        if (DropsFor(player).CurrencyDrop(live.Run.Level, AreaRng(player)) is { } drop)
+            await TempleRewards.Drop(player, drop.Item, treasure.Cell, "Alva's cursed treasure");
     }
 
     // ---- the end -------------------------------------------------------------------------------------------------
@@ -1143,8 +1183,9 @@ public sealed class IncursionEncounter
         {
             if (live.Pick is { } pick && live.Owner is { } owner && Clients(player).Contains(owner))
             {
-                temple.Apply(pick, killed, run.Level);
-                await Save(owner, temple);
+                ApplyOutcome(owner, temple, pick, killed, run);
+                if (!WorldOf(owner).CharacterData.Change(TempleKey, old => old == live.InitialPlan ? temple.ToJson() : null))
+                    await PlayerOf(owner).Tell("Incursion: your temple changed during the encounter. Your current plan was kept.");
             }
             // The panel closes for everyone inside, whether or not the owner is still here to be given the outcome.
             await SendTempleUi(inside, temple, open: false);
@@ -1153,7 +1194,8 @@ public sealed class IncursionEncounter
         await Component(player, live.Alva, InstanceEntities.StateMachineUpdate(live.Alva, IncursionWire.AlvaStateMachine, new StateMachineData([2, 1, 0], 0)), "Alva lookat 2");
         await Component(player, live.Portal, InstanceEntities.TransitionableUpdate(live.Portal, IncursionWire.PortalTransitionable, 3), "IncursionPortal1 transitionable 3");
         uint finishedAlva = live.Alva;
-        live.Alva = live.Portal = live.Effect = 0;
+        if (temple?.IsOpen != true || run.Current != IncursionRun.Stage.Over) live.Alva = 0;
+        live.Portal = live.Effect = 0;
         live.Owner = null;
         if (run.Current == IncursionRun.Stage.Over) live.MissionFailed = !live.AnySuccess;
         foreach (var client in Clients(player))
@@ -1194,8 +1236,21 @@ public sealed class IncursionEncounter
         lock (live.Inside) live.Inside.Clear();
     }
 
-    static async Task SyncFlagOff(Player player)
+    static bool OwnsMap(Player player) => MapOwnerOf(player) is not { } owner || owner == CharacterName(player);
+    static bool CanStart(Player player) => OwnsMap(player)
+        && IncursionTemple.FromJson(WorldOf(player).CharacterData.Get(TempleKey)) is not { IsOpen: true };
+
+    internal static async Task SyncTempleFlags(Player player, bool standing)
     {
+        bool ready = IncursionTemple.FromJson(WorldOf(player).CharacterData.Get(TempleKey)) is { IsOpen: true };
+        bool owner = ready || (standing && OwnsMap(player));
+        if (ClientHasQuestFlag(player, OwnerFlag) != owner) await SetQuestFlags(player, [OwnerFlag], owner);
+        if (ClientHasQuestFlag(player, ReadyFlag) != ready) await SetQuestFlags(player, [ReadyFlag], ready);
+    }
+
+    static async Task ClearMissionFlags(Player player)
+    {
+        await SyncTempleFlags(player, false);
         foreach (string flag in SessionMissionFlags)
             if (ClientHasQuestFlag(player, flag)) await SetQuestFlags(player, [flag], false);
     }
