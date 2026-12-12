@@ -585,8 +585,13 @@ public static partial class Game
     /// <summary>Spawns a hostile monster with its native pools and registers it in the encounter at admission.</summary>
     public static Task<uint> SpawnEncounterMonster(Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, MonsterModSet extraMods, Func<bool> current, Action<uint> register) =>
+        SpawnEncounterMonster(player, variety, level, rarity, x, y, extraMods, current, register, null);
+
+    public static Task<uint> SpawnEncounterMonster(Player player, MonsterCatalog.Variety variety,
+        byte level, MonsterRarity rarity, int x, int y, MonsterModSet extraMods, Func<bool> current, Action<uint> register,
+        IReadOnlyList<(uint Key, int Value)>? extraStats) =>
         SpawnPackMonster(0, player, variety, level, rarity, x, y, alone: false, unrisen: false,
-            extraMods: extraMods, ownedCurrent: current, bulk: true, register: register);
+            extraMods: extraMods, ownedCurrent: current, extraStats: extraStats, bulk: true, register: register);
 
     static readonly Dictionary<uint, int>[] RandomImmunityEffects =
     [
