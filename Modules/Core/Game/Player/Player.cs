@@ -2092,7 +2092,8 @@ public static partial class Game
                         out double tinctureLifeDrain, ref deactivatedTinctures);
                     double earnedMana = mana + manaRecovery + leeched.Mana;
                     if (RecoveryStat(Stat.NoManaRecovery) != 0) earnedMana = Math.Min(0, earnedMana);
-                    double manaSpent = BladefallManaSpent(player, seconds, waivedManaSeconds) + tinctureManaDrain;
+                    double manaLossPerSecond = PanelStats.ManaLossPerMinute(RecoveryStat, player.Pools.Mana) / 60;
+                    double manaSpent = BladefallManaSpent(player, seconds, waivedManaSeconds) + tinctureManaDrain + manaLossPerSecond * seconds;
                     double availableManaRecovery = SiphonBlocksManaRecovery(player) || RecoveryStat(Stat.NoManaRecovery) != 0
                         ? 0 : Math.Max(0, earnedMana - manaSpent);
                     var (agnosticSacrifice, agnosticLife) = AgnosticStep(lifeBefore, player.PlayerMaxLife, lifeCap,
