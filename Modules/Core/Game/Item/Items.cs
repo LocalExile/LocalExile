@@ -162,7 +162,8 @@ public static partial class Game
                     // the other weapon set is never refused (0x141d6a850). Worn(…) is that flag's rows.
                     if (items.Items(PlayerInventories.Cursor) is [var held, ..]
                         && Worn(new ItemMoves.Spot(null, row, s.ItemId))
-                        && GemRequirementsUnmetAt(player, held.Item, null, targetItemId: s.ItemId) is { } unmet)
+                        && GemRequirementsUnmetAt(player, held.Item, null, targetItemId: s.ItemId,
+                            targetSocket: GemTargetSocket(host, s.Socket)) is { } unmet)
                         missing = unmet;
                     else if (items.Items(PlayerInventories.Cursor) is [var heldJewel, ..]
                         && ItemModStats.EquipmentRows.Contains(row)
@@ -298,7 +299,7 @@ public static partial class Game
         // save from before the stall): the "+" is still there, so say what is missing rather than that the gem is at its last
         // level. The next level is only computed while the gem is under its type's cap (ExperienceFor clamps).
         if (level < type.MaxLevel && GemRequirementsUnmetAt(player, gem with { GemExperience = type.ExperienceFor(level + 1) },
-            null, GemRequirementHost(player, gem, null, null)?.Id) is { } missing)
+            null, targetItemId: null, targetSocket: GemRequirementHost(player, gem, null)) is { } missing)
         {
             why = missing;
             return null;
@@ -1618,7 +1619,7 @@ public static partial class Game
         int reqDex = ScaledRequirement(rawDex, reqPct);
         int reqInt = ScaledRequirement(rawInt, reqPct);
         bool ignoreAttributes = player.Pools.IgnoreAttributeRequirements;
-        bool ignoreGemAttributes = ignoreAttributes || SocketedGemAttributeRequirementsIgnored(catalog, item);
+
         foreach (var socket in item.Sockets)
         {
             if (socket is { Colour: SocketColour.Abyss, Gem: { } jewel } && catalog.ByHash(jewel.TypeHash) is { Class: "AbyssJewel" } eye)
@@ -1627,6 +1628,7 @@ public static partial class Game
             {
                 if (catalog.ByHash(gem.TypeHash) is { } gemBase && !LeagueFor(player).Rules.AllowsGemBase(gemBase.Id))
                     return false;
+                bool ignoreGemAttributes = ignoreAttributes || SocketedGemAttributeRequirementsIgnored(catalog, item, socket.Colour);
                 var g = SocketedGemRequirements(player, gem, reqPct, ignoreGemAttributes);
                 reqLevel = Math.Max(reqLevel, g.Level);
                 reqStr = Math.Max(reqStr, g.Str);

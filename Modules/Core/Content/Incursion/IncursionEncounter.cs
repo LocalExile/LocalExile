@@ -291,7 +291,7 @@ public sealed class IncursionEncounter
         if (temple is null) return null;
 
         var pickRng = new Random(unchecked((int)request.Seed) ^ 0x50617374);
-        int count = SpotCount(request.AreaStats, temple.Done);
+        int count = SpotCount(isMap ? request.AreaStats : null, temple.Done);
         if (count == 0) return null;
         var states = new List<(ushort Plugin, byte[] State)>(count);
         var usedSlots = new HashSet<int>();
@@ -379,7 +379,8 @@ public sealed class IncursionEncounter
         {
             if (!RolledFor(player, area.Seed, out rng)) return Task.CompletedTask;
             var owner = MapOwnerOf(player) ?? CharacterName(player);
-            maxSpots = SpotCount(AreaLeagueStats(player), IncursionTemple.FromJson(CharacterSaves.ModuleData(owner, TempleKey))?.Done ?? 0);
+            maxSpots = SpotCount(MapDevices.IsMapArea(layout.Hash) ? AreaLeagueStats(player) : null,
+                IncursionTemple.FromJson(CharacterSaves.ModuleData(owner, TempleKey))?.Done ?? 0);
             if (maxSpots == 0) return Task.CompletedTask;
         }
         var taken = area.Taken.ToList();
@@ -933,6 +934,9 @@ public sealed class IncursionEncounter
             if (Monsters.Find(architects[a].Path) is { Supported: true } variety)
                 chosen.Add((variety, MonsterRarity.Unique, spawns[Math.Min(a, spawns.Length - 1)], true, architects[a].Row));
         var mods = MapModsOf(player);
+        int quantity = mods?.Get(Stat.MapIncursionItemQuantityPlusPct) ?? 0;
+        MonsterModSet? rewards = quantity == 0 ? null : new([], [], new MonsterModEffects(
+            new Dictionary<uint, int> { [Stat.BaseItemFoundQuantityPlusPct] = quantity }));
         bool champions = new Random(run.Seed ^ 0x4348414d ^ run.Used * 7919).Next(100)
             < Math.Clamp(mods?.Get(Stat.MapIncursionAllMonsterPacksMagicAndAllowRareChancePct) ?? 0, 0, 100);
         int total = (int)Math.Clamp((long)rng.Next(IncursionTables.MonstersLo, IncursionTables.MonstersHi + 1)
@@ -1011,7 +1015,8 @@ public sealed class IncursionEncounter
         {
             async Task<uint> Spawn((MonsterCatalog.Variety Variety, MonsterRarity Rarity, (int X, int Y) Cell, bool Architect, int Row) m)
             {
-                uint id = await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y, log: false, alone: false, bulk: true);
+                uint id = await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y,
+                    log: false, alone: false, bulk: true, extraMods: rewards);
                 if (id != 0) lock (live.Spawned) live.Spawned.Add(id);
                 return id;
             }
@@ -1075,7 +1080,6 @@ public sealed class IncursionEncounter
                 drops.Clear();
             }
         });
-        roll.Quantity *= Math.Max(0, 1 + (MapModsOf(roll.Player)?.Get(Stat.MapIncursionItemQuantityPlusPct) ?? 0) / 100d);
         if (roll.Monster.Rarity == MonsterRarity.Unique
             && live.Run.KilledArchitects.Any(row => IncursionTables.ArchitectByRow(row)?.Path == roll.Monster.VarietyId))
             IncursionRares.Architect(roll, live.Run.Level);
@@ -1085,6 +1089,17 @@ public sealed class IncursionEncounter
     }
 
     // ---- the kills -----------------------------------------------------------------------------------------------
+
+    static void ApplyRoom(Player player, IncursionRun run, IncursionTemple temple, IncursionTemple.PickedRoom pick,
+        IReadOnlyList<int> killed, int spot)
+    {
+        var stats = player.Instance.AreaStats(() => AreaLeagueStats(player));
+        int Modifier(uint key) => stats.TryGetValue(key, out int value) ? value : MapModsOf(player)?.Get(key) ?? 0;
+        bool inheritTier = Modifier(Stat.MapIncursionAddRoomTierToOtherArchitectsRoomWhenKillingArchitect) > 0;
+        int chance = Math.Clamp(Modifier(Stat.MapIncursionChanceForAdditionalUpgradeWhenKillingNonResidentArchitectPct), 0, 100);
+        bool upgrade = chance > 0 && new Random(run.Seed ^ 0x524f4f4d ^ spot * 7919).Next(100) < chance;
+        temple.Apply(pick, killed, run.Level, inheritTier, upgrade);
+    }
 
     /// <summary>A kill (<see cref="GameEvents.Kill"/>, the character's or a minion's): a monster of the run adds its
     /// bracket's seconds and moves the progress bar; an architect's kill adds the unique rarity's (0 in every bracket) and is
@@ -1138,16 +1153,6 @@ public sealed class IncursionEncounter
             IncursionTemple = temple.ItemData(run.Level, rng, randomizeTiers: true),
         };
         live.Rewards.Add(new(CharacterName(owner), item));
-    }
-
-    static void ApplyOutcome(Player player, IncursionTemple temple, IncursionTemple.PickedRoom pick,
-        IReadOnlyList<int> killed, IncursionRun run)
-    {
-        var stats = player.Instance.AreaStats(() => AreaLeagueStats(player));
-        int chance = stats.GetValueOrDefault(Stat.MapIncursionChanceForAdditionalUpgradeWhenKillingNonResidentArchitectPct);
-        temple.Apply(pick, killed, run.Level,
-            stats.GetValueOrDefault(Stat.MapIncursionAddRoomTierToOtherArchitectsRoomWhenKillingArchitect) > 0,
-            chance > 0 && new Random(run.Seed ^ pick.Slot ^ 0x54494552).Next(100) < chance);
     }
 
     static void DropPassageStone(KillContext kill, Live live)
@@ -1211,7 +1216,7 @@ public sealed class IncursionEncounter
 
         // Commit the exact plan we entered with before teardown can yield to a disconnect.
         var killed = run.KilledArchitects;
-        ApplyOutcome(owner, temple, pick, killed, run);
+        ApplyRoom(owner, run, temple, pick, killed, run.Used);
         string updated = temple.ToJson();
         var saves = WorldOf(owner).CharacterData;
         if (!saves.Change(TempleKey, old => old == live.InitialPlan ? updated : null))

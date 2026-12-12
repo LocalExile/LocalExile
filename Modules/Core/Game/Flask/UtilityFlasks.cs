@@ -92,6 +92,9 @@ public static partial class Game
                 foreach (var minion in FlaskMinions(player, raisedOnly: true))
                     ApplyMinionUtilityFlaskLocked(player, minion, flask, type, utility, local, Get, now);
             FlaskToLinkedTargetsLocked(player, flask.Item, local, utility, Get);
+            if (type.Id == "Metadata/Items/Flasks/FlaskUtility6"
+                && Get(Stat.QuicksilverFlasksApplyToNearbyAllies) != 0)
+                ShareQuicksilverFlaskLocked(player, flask, type, utility, local, Get, now);
             QueueMapFlaskMeteor(player, now);
             TriggerTauntingContraptionOnFlaskUseLocked(player, now);
             if (local.GetValueOrDefault(Stat.LocalFlaskInflictFireColdLightningExposureOnNearbyEnemiesOnUse) != 0)
@@ -378,6 +381,12 @@ public static partial class Game
                 + monster.Effects[Stat.FromLeagueItemRarityPlusPctPermyriad] / 100.0
                 + extraRareMods * RareAffixIirPct.Value;
             monsterIir = innateIir * Math.Max(0.0, 100.0 + extraMonsterIir) / 100.0;
+            if (monster.Rarity == MonsterRarity.Unique && mapMods is not null)
+            {
+                double packSize = Math.Max(0, mapMods.PackSize) / 10000.0;
+                monsterIiq *= Math.Max(0, 1 + mapMods.Get(Stat.MapUniqueMonsterItemQuantityPlusPctPermyriadPerPackSize) * packSize);
+                monsterIir *= Math.Max(0, 1 + mapMods.Get(Stat.MapUniqueMonsterItemRarityPlusPctPermyriadPerPackSize) * packSize);
+            }
         }
 
         int resolvedAreaLevel = areaLevel ?? (LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed) is > 0 and var al ? al : monster?.Level ?? 0);
@@ -475,6 +484,29 @@ public static partial class Game
         active.PeriodicThrough = clock.Through = last + elapsed;
         int count = ActorScale.Saturate((long)elapsed * active.LocalStats!.GetValueOrDefault(stat));
         ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Endurance, count, "utility flask periodic effect"));
+    }
+
+    static void ShareQuicksilverFlaskLocked(Player player, InventoryItem flask, ItemCatalog.BaseType type,
+        UtilityFlasks.Utility utility, IReadOnlyDictionary<uint, int> local, Func<uint, int> character, double now)
+    {
+        var origin = player.Walk.Position(now);
+        var (stats, seconds) = ItemUtilityFlaskFor(utility, flask.Item, local,
+            key => key is Stat.FlaskEffectPlusPct or Stat.MagicUtilityFlaskEffectPlusPct ? 0 : character(key),
+            finalMultiplier: MapFlaskEffectMultiplier(player));
+        foreach (var ally in AreaPlayers(player))
+        {
+            if (ally != player && (!LinkPeerPresent(player, ally) || ally.PlayerLife == 0)) continue;
+            if (ally != player && Dist(ally.Walk.Position(now), origin) <= AuraCatalog.BaseRadius
+                && PlayerStat(ally, Stat.CannotBeAffectedByFlasks) == 0)
+                ApplyLinkedPeerFlaskLocked(player, ally, utility, stats, seconds, now);
+            // Item ids are local to each inventory and start at one. Keep shared Quicksilver in a separate
+            // slot so a visitor's flask cannot replace an unrelated effect from the minion's owner.
+            var shared = ally == player ? flask : flask with { Id = 0 };
+            foreach (var minion in FlaskMinions(ally, raisedOnly: false))
+                if (Dist(minion.Monster.Walk.Position(now), origin) <= AuraCatalog.BaseRadius
+                    && minion.Monster.Effects[Stat.CannotBeAffectedByFlasks] == 0)
+                    ApplyMinionUtilityFlaskLocked(ally, minion, shared, type, utility, local, character, now);
+        }
     }
 
     static bool IsProtectedMagicUtilityEffect(UtilityFlasks.Active effect, IReadOnlyList<InventoryItem> bar, ItemCatalog catalog)

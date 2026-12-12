@@ -38,6 +38,7 @@ public sealed class MonsterPoisons
         // Perfect Agony: "Non-Critical Strikes cannot inflict Ailments".
         bool OnlyFromCrit = false)
     {
+        public bool MeleeAttack { get; init; }
         public static readonly Settings None = new(0, 0, 0, 0, 0, 0);
 
         public bool AllDamageWithWeapon { get; init; }
@@ -61,6 +62,7 @@ public sealed class MonsterPoisons
             };
         }
         public int WeaponCriticalChance { get; init; }
+        public int WeaponQuadrupleDamageChance { get; init; }
         public bool AllDamageWithTriggeredSpell { get; init; }
         public bool TriggeredSpellPoisonsOnHit { get; init; }
         public int AdditionalWithWeapon { get; init; }
@@ -130,6 +132,7 @@ public sealed class MonsterPoisons
             {
                 AllDamageWithWeapon = local?.GetValueOrDefault(Stat.LocalAllDamageCanPoison) is not (null or 0),
                 WeaponCriticalChance = local?.GetValueOrDefault(Stat.LocalPoisonOnCriticalStrikeChancePct) ?? 0,
+                WeaponQuadrupleDamageChance = local?.GetValueOrDefault(Stat.LocalChanceForPoisonDamagePlus300PctFinalInflictedWithWeapon) ?? 0,
                 AdditionalWithWeapon = local?.GetValueOrDefault(Stat.LocalNumAdditionalPoisonsToInflictWhenInflictingPoison) ?? 0,
                 RecentDuration = duration.PerPoison == 0 ? null : duration,
                 AllDamageAgainstVines = againstVines ? ReadRanges(0, true) : null,
@@ -205,7 +208,7 @@ public sealed class MonsterPoisons
     public static double SelfDuration(Func<uint, int> target) =>
         IncomingDamagingAilments.SelfDuration(target, bleed: false);
 
-    readonly record struct Poison(double From, double Until, double DamagePerSecond, KillLootSupport Loot, Player? Owner);
+    readonly record struct Poison(double From, double Until, double DamagePerSecond, KillLootSupport Loot, Player? Owner, bool SourceIsPlayer = true);
     readonly List<Poison> active = [];
     List<(double From, double Until)>? lifeRegenerationBlocks;
     double last, carry;
@@ -254,6 +257,13 @@ public sealed class MonsterPoisons
         return count;
     }
 
+    public bool HasPoisonFrom(Player owner, double now)
+    {
+        foreach (var poison in active)
+            if (poison.SourceIsPlayer && ReferenceEquals(poison.Owner, owner) && poison.From <= now && now < poison.Until) return true;
+        return false;
+    }
+
     public double TotalDps(double now) =>
         active.Where(p => p.From <= now && now < p.Until).Sum(p => p.DamagePerSecond);
 
@@ -276,13 +286,17 @@ public sealed class MonsterPoisons
     public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, Player? owner) =>
         Add(now, perSecond, seconds, loot, owner, preventsLifeRegeneration: false);
 
-    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, Player? owner, bool preventsLifeRegeneration)
+    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, Player? owner, bool preventsLifeRegeneration) =>
+        Add(now, perSecond, seconds, loot, owner, preventsLifeRegeneration, sourceIsPlayer: true);
+
+    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, Player? owner,
+        bool preventsLifeRegeneration, bool sourceIsPlayer)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         cleared = advancedDeath = null; DiedPoisoned = false;
         if (active.Count == 0) { last = now; carry = 0; }
         double until = now + seconds / expiryRate;
-        active.Add(new(now, until, perSecond, loot, owner));
+        active.Add(new(now, until, perSecond, loot, owner, sourceIsPlayer));
         if (preventsLifeRegeneration)
             (lifeRegenerationBlocks ??= []).Add((now, until));
         return true;
