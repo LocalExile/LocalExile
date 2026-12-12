@@ -10,6 +10,56 @@ public sealed partial class BetrayalEncounter
     const string AmbushMarker = "Metadata/Monsters/LeagueBetrayal/AssassinationSpawners/AssassinationEncounter_SafehouseTrigger";
     const string FortSpawner = "Metadata/Monsters/LeagueBetrayal/FortSpawners/FortEncounterTier1_";
 
+    // Neither the two Catarina rooms nor a safehouse's reward wing has pack points.
+    // They share terrain records with ordinary packs, so the generic boss-subgraph
+    // rule cannot separate them. Leave the approaches and the safehouse fight intact.
+    static async Task ReserveRooms(Player player)
+    {
+        const string mastermind = "Metadata/Terrain/Leagues/Betrayal/MastermindFight/Rooms/Unique/";
+        const string rewards = "Metadata/Terrain/Leagues/Betrayal/SafeHouses/Arena/Rooms/";
+        if (player.Layout.Level is not { } level) return;
+        var arenas = level.Rooms.Where(r => r.Path is mastermind + "entrance.arm" or mastermind + "boss_arena.arm"
+            || r.Path.StartsWith(rewards + "room_", StringComparison.OrdinalIgnoreCase)
+            || r.Path.StartsWith(rewards + "loothallway", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (arenas.Length == 0) return;
+        bool Inside(int x, int y)
+        {
+            foreach (var r in arenas)
+                if (x >= r.X && y >= r.Y && x < r.X + r.Width && y < r.Y + r.Height) return true;
+            return false;
+        }
+
+        var world = player.Instance.World;
+        var active = player.Area;
+        List<uint> removed = [];
+        int held;
+        using (ProjectileMutation(player, advance: false))
+        {
+            held = world.HeldBackMonsters.RemoveAll(m => m.Planned && m.PackId > 0 && m.Hostile
+                && m.Rarity != MonsterRarity.Unique && Inside(m.X, m.Y));
+            double now = AreaTime(player);
+            foreach (var (id, m) in active.Monsters)
+            {
+                if (m.PackId <= 0 || m.Dead || !m.Hostile || m.Rarity == MonsterRarity.Unique || m.Variety?.BossHealthBar == true) continue;
+                var at = m.Walk.Position(now);
+                if (Inside(at.X, at.Y)) removed.Add(id);
+            }
+            foreach (uint id in removed)
+            {
+                if (!active.Monsters.Remove(id, out var m)) continue;
+                m.Dead = true;
+                m.Life = 0;
+                m.ActionGeneration++;
+                world.MonsterOrigins.TryRemove(id, out _);
+            }
+            if (removed.Count != 0) active.MonstersVersion++;
+        }
+        if (held + removed.Count == 0) return;
+        foreach (uint id in removed) await SendWorldRemoval(player, id, "Betrayal reserved room");
+        await SendRemainingMonsters(player, force: true);
+        Console.WriteLine($"[betrayal] kept {held} deferred and {removed.Count} active pack monsters out of reserved rooms");
+    }
+
     // The ordinary safehouse packs are already scattered by area. These are the separate
     // named placements in the entrance, canyon and slums room point lists.
     static async Task PlaceApproach(Player player, BetrayalRun leader)

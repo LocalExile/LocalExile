@@ -14,53 +14,6 @@ public sealed partial class BetrayalEncounter
     const string Volatile = "Metadata/Monsters/LeagueBetrayal/BetrayalCatarinaHalfSkeleton";
     const string WaveKey = "Betrayal.Catarina.wave";
 
-    // The gauntlet and Sculpture Garden share a terrain record, so the ordinary
-    // boss-subgraph exclusion cannot distinguish them. Only these two rooms have
-    // mapboss points and no pack placements. Keep the gauntlet's other packs intact.
-    static async Task ReserveMastermindRooms(Player player)
-    {
-        const string rooms = "Metadata/Terrain/Leagues/Betrayal/MastermindFight/Rooms/Unique/";
-        if (player.Layout.Level is not { } level) return;
-        var arenas = level.Rooms.Where(r => r.Path is rooms + "entrance.arm" or rooms + "boss_arena.arm").ToArray();
-        if (arenas.Length == 0) return;
-        bool Inside(int x, int y)
-        {
-            foreach (var r in arenas)
-                if (x >= r.X && y >= r.Y && x < r.X + r.Width && y < r.Y + r.Height) return true;
-            return false;
-        }
-
-        var world = player.Instance.World;
-        var active = player.Area;
-        List<uint> removed = [];
-        int held;
-        using (ProjectileMutation(player, advance: false))
-        {
-            held = world.HeldBackMonsters.RemoveAll(m => m.Planned && m.PackId > 0 && m.Hostile
-                && m.Rarity != MonsterRarity.Unique && Inside(m.X, m.Y));
-            double now = AreaTime(player);
-            foreach (var (id, m) in active.Monsters)
-            {
-                if (m.PackId <= 0 || m.Dead || !m.Hostile || m.Rarity == MonsterRarity.Unique || m.Variety?.BossHealthBar == true) continue;
-                var at = m.Walk.Position(now);
-                if (Inside(at.X, at.Y)) removed.Add(id);
-            }
-            foreach (uint id in removed)
-            {
-                if (!active.Monsters.Remove(id, out var m)) continue;
-                m.Dead = true;
-                m.Life = 0;
-                m.ActionGeneration++;
-                world.MonsterOrigins.TryRemove(id, out _);
-            }
-            if (removed.Count != 0) active.MonstersVersion++;
-        }
-        if (held + removed.Count == 0) return;
-        foreach (uint id in removed) await SendWorldRemoval(player, id, "Catarina arena");
-        await SendRemainingMonsters(player, force: true);
-        Console.WriteLine($"[betrayal] kept {held} deferred and {removed.Count} active gauntlet monsters out of Catarina's arenas");
-    }
-
     // The entrance, gauntlet and Sculpture Garden are separate walk grids joined by generated transitions.
     // Both arena markers belong to this level. Never place the second fight in the entrance component.
     internal static List<Live> PlaceMastermind(AreaPopulated area)
