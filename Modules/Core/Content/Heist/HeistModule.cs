@@ -154,7 +154,6 @@ public sealed partial class HeistModule : IModule
         });
         GameEvents.ItemUse.Add(id, (player, row, item, type) => UseHeistCoin(module, player, row, item, type));
         GameEvents.VendorRecipe.Add(id, SellTargets);
-        GameEvents.PlayerLeaving.Add(id, (player, _) => CloseMarkerPortal(player));
         GameEvents.ObjectUse.Add(id, UseMarkerPortal);
 
         GameEvents.HideoutReady.Add(id, async player =>
@@ -187,6 +186,7 @@ public sealed partial class HeistModule : IModule
 
         GameEvents.PlayerEntered.Add(id, async player =>
         {
+            await ShowStandingMarkerPortal(player);
             if (HeistTables.IsRogueHarbour(player.Layout.Id))
             {
                 await SpawnRogueHarbourLocker(player);
@@ -292,61 +292,87 @@ public sealed partial class HeistModule : IModule
             }, why);
     }
 
-    // The portal a Rogue's Marker opened, while the player stays in that area (one per player, as a Portal Scroll's):
-    // retail's own Heist/Objects/CoinPortal (AdiyahPortal/rig.ao). Unlike a map portal it does not face the camera: it keeps
-    // its unturned facing, like the harbour's mission portal, and its Render lifts the "The Rogue Harbour" label (display_text_area
-    // HeistHub) to selection_height_override 300. Shared state open = 0 plays its opening into the idle loop, 2 closes it.
+    // The portal a Rogue's Marker opened (one per character, as a Portal Scroll's): retail's own Heist/Objects/CoinPortal
+    // (AdiyahPortal/rig.ao). Unlike a map portal it does not face the camera: it keeps its unturned facing, like the
+    // harbour's mission portal, and its Render lifts the "The Rogue Harbour" label (display_text_area HeistHub) to
+    // selection_height_override 300. Shared state open = 0 plays its opening (animation 2) into the idle loop, 1 stands
+    // open at once, 2 closes it (CoinPortal.ot). It stands in its town or hideout until the next marker is used, wherever
+    // that is. The record is the character's, not the connection's (each area is a connection of its own), and the
+    // object is the owner's own view (ViewOf): nothing of it is left in the area's records to come back for anyone.
     const string MarkerType = "Metadata/Terrain/Leagues/Heist/Objects/CoinPortal";
     static readonly uint MarkerTypeHash = InstanceEntities.ObjectTypeHash(MarkerType);
-    sealed record Marker(uint Id, int X, int Y, ushort Harbour, byte Machine, StateMachineData States, GameArea World);
-    static readonly ConditionalWeakTable<Player, Marker> MarkerPortals = new();
-
-    static async Task<bool> OpenMarkerPortal(Player player, int x, int y, ushort harbour)
+    sealed record Marker(ushort Area, ulong Instance, int X, int Y, ushort Harbour)
     {
-        await CloseMarkerPortal(player);
+        public (Player Player, uint Id, byte Machine, StateMachineData States)? Shown { get; set; }
+    }
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Marker> MarkerPortals = new(StringComparer.OrdinalIgnoreCase);
+
+    static bool Here(Marker marker, Player player) =>
+        marker.Area == player.Layout.Hash && marker.Instance == player.InstanceNumber;
+
+    static async Task<bool> ShowMarkerPortal(Player player, Marker marker, bool opening)
+    {
         var info = QuestObjectTypes.Find(MarkerType);
         var typeRow = ObjectTypes.All().FirstOrDefault(t => t.Type == MarkerType);
         if (info is null || typeRow.Type is null || !QuestObject.CanSerialize(info.Components, true)
             || ObjectTypes.StateMachine(typeRow.Row, ObjectTypes.SharedStates()) is not { } states
             || info.Components.ToList().IndexOf("StateMachine") is not (>= 0 and var machine)) return false;
-        if (player.Layout.Walkable?.Invoke(x, y) == false) (x, y) = player.Layout.Near((x, y));
-        var open = states.Set("open", 0);
+        var open = states.Set("open", opening ? 0 : 1);
         uint id = player.Instance.World.TakeObjectId();
-        var obj = new QuestObject(x, y, info.Components) { StateMachine = open, InteractionFlags = 1 };
-        if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, MarkerTypeHash, obj.Blob()),
-            $"0x02bb Rogue's Marker portal 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false)) return false;
-        MarkerPortals.AddOrUpdate(player, new Marker(id, x, y, harbour, (byte)machine, open, player.Area));
+        var obj = new QuestObject(marker.X, marker.Y, info.Components) { StateMachine = open, InteractionFlags = 1 };
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, MarkerTypeHash, obj.Blob()),
+                $"0x02bb Rogue's Marker portal 0x{id:x} at ({marker.X}, {marker.Y})", wake: true, awaitBirth: false)) return false;
+        }
+        finally { Program.ViewOf.Value = previousView; }
+        marker.Shown = (player, id, (byte)machine, open);
         return true;
     }
 
-    static async Task CloseMarkerPortal(Player player)
+    static async Task OpenMarkerPortal(Player player, int x, int y, ushort harbour)
     {
-        if (!MarkerPortals.TryGetValue(player, out var marker)) return;
-        MarkerPortals.Remove(player);
-        if (player.Closed || player.LeavingArea || !ReferenceEquals(marker.World, player.Area))
-        {
-            ForgetMarkerPortal(marker, player);
-            return;
-        }
-        await SendWorldRecord(player, marker.Id, InstanceEntities.StateMachineUpdate(marker.Id, marker.Machine, marker.States.Set("open", 2)),
-            $"0x02bc Rogue's Marker portal 0x{marker.Id:x} closed");
-        RemoveAfterDelay(player, marker.Id, 1.5, $"0x02bd remove Rogue's Marker portal 0x{marker.Id:x}");
+        await CloseMarkerPortal(player);
+        if (player.Layout.Walkable?.Invoke(x, y) == false) (x, y) = player.Layout.Near((x, y));
+        var marker = new Marker(player.Layout.Hash, player.InstanceNumber, x, y, harbour);
+        MarkerPortals[CharacterName(player)] = marker;
+        await ShowMarkerPortal(player, marker, opening: true);
     }
 
-    // A hideout or town outlives the trip: a portal left in its object records would be created again for whoever enters.
-    static void ForgetMarkerPortal(Marker marker, Player player)
+    // The next marker closes the last one wherever it stands: in front of the player it plays its closing, elsewhere
+    // only the record goes (nobody else was shown it, and the owner's view of that area went with the owner).
+    static async Task CloseMarkerPortal(Player player)
     {
-        if (marker.World.Objects.Has(marker.Id))
-            marker.World.Objects.RecordDirect(marker.Id, InstanceProtocol.RemoveObject(marker.Id), AreaDelta.Kind.Remove, player,
-                $"0x02bd forget Rogue's Marker portal 0x{marker.Id:x}");
+        if (!MarkerPortals.TryRemove(CharacterName(player), out var marker)
+            || marker.Shown is not var (viewer, id, machine, states) || viewer != player
+            || player.Closed || player.LeavingArea || !Here(marker, player)) return;
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            await SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, machine, states.Set("open", 2)),
+                $"0x02bc Rogue's Marker portal 0x{id:x} closed");
+            RemoveAfterDelay(player, id, 1.5, $"0x02bd remove Rogue's Marker portal 0x{id:x}");
+        }
+        finally { Program.ViewOf.Value = previousView; }
+    }
+
+    // Back in the town or hideout instance it was opened in, the owner finds it standing.
+    static async Task ShowStandingMarkerPortal(Player player)
+    {
+        if (MarkerPortals.TryGetValue(CharacterName(player), out var marker) && Here(marker, player))
+            await ShowMarkerPortal(player, marker, opening: false);
     }
 
     static async Task<bool> UseMarkerPortal(Player player, InstanceTransfer.UseSkillOnObject use, double at)
     {
-        if (!MarkerPortals.TryGetValue(player, out var marker) || marker.Id != use.TargetId) return false;
+        if (!MarkerPortals.TryGetValue(CharacterName(player), out var marker)
+            || marker.Shown is not var (viewer, id, _, _) || viewer != player || id != use.TargetId) return false;
         if (player.PlayerLife == 0 || player.LeavingArea || player.PendingTransfer is not null) return true;
         if (!await WorldOf(player).WalkUpTo(marker.X, marker.Y, 10, at)) return true;
-        if (!MarkerPortals.TryGetValue(player, out var still) || still != marker || player.PendingTransfer is not null) return true;
+        if (!MarkerPortals.TryGetValue(CharacterName(player), out var still) || !ReferenceEquals(still, marker) || player.PendingTransfer is not null) return true;
         await ChangeArea(player, new PendingTransfer(marker.Harbour, 0, false, AtSpawn: true)
         {
             TransitionType = InstanceTransfer.TransitionMapPortal,
@@ -420,11 +446,10 @@ public sealed partial class HeistModule : IModule
         // (Heist/Objects/CoinPortal.ot).
         if (AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is { } harbour && player.Layout.Hash != harbour)
         {
-            await CloseMarkerPortal(player);
             var (px, py) = player.Walk.Position(AreaTime(player));
             var (x, y) = player.Layout.Walkable is { } walkable && walkable(px + 3, py) ? (px + 3, py) : (px, py);
-            if (await OpenMarkerPortal(player, x, y, harbour))
-                module.Log($"{PlayerOf(player).Character} used Rogue's Marker: portal to the Rogue Harbour");
+            await OpenMarkerPortal(player, x, y, harbour);
+            module.Log($"{PlayerOf(player).Character} used Rogue's Marker: portal to the Rogue Harbour");
         }
         return true;
     }
