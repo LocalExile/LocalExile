@@ -402,7 +402,15 @@ In 3.29.3d the timed craft window (0x007b kind 0x24 at `0x14216aa0f`) takes obje
 CraftingSpreeType row plus one, input inventory and milliseconds. The trapped stash (kind 0x25)
 takes object id and milliseconds. Both start with 0x0259. The reply 0x025a binds the object
 to a temporary inventory (2×4 crafting supplies or 12×5 stash). Only the submitted item can
-use the supplies. Riker's theft reward allows one pickup. Durations and stack sizes are estimates.
+use the supplies. Riker's theft reward allows one pickup. A module reload keeps the same inventory,
+remaining stacks and deadline. Death, departure or expiry ends the offer. The owner's input stays in
+the ordinary bench slot. Shift-repeat (0x72) includes the source inventory at offset 15, which
+distinguishes a delayed repeat from spending an orb in the player's bag.
+
+CraftingSpreeType has no currency lists or link to a target. Matches to BetrayalTraitorRewards,
+durations and stack sizes are inferred. Research Haku's reference to hair and Hinekora1–3 suggest
+an in-place Lock. A tattoo targets the passive tree. Guff's Reflecting Mist requires an empty cursor
+for the second copy. Cameria's jewel types lack a matching currency list, so his room awards jewels.
 Cadiro's Research offers use the three NPCShopSets tiers. NPCTalk 3754/3764/3774 use
 BuyItemsFromInstanceLocalVendor, distinct from the Atlas dealer's RandomContentPerandus (3784).
 The raid preserves stock and price until
@@ -419,7 +427,8 @@ A cleared safehouse awards a Syndicate Medallion. MapDeviceRecipes row 65 opens 
 QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution. Only execution rolls
 the boss pool and makes the Bloodline sculpture available to those present. The four add waves use
 the Sculpture Garden's target markers. Each channel locks the next life interval until a player charges
-the active corner. Thresholds, charge duration and staff and pillar attack timing are estimates.
+the active corner. The instance keeps partial charge and the active life gate across a module reload.
+Thresholds, charge duration and staff and pillar attack timing are estimates.
 
 The Allflame scarab multiplies the client table's pack substitution
 counts; Ember-specific reward and behaviour scripts are separate from this count effect.

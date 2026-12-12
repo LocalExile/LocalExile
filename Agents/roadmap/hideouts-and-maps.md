@@ -31,7 +31,8 @@ bench.
 ### Betrayal
 
 Compare successor tie breaks, offer rates, dealer prices and stock, trap frequencies and timed
-crafting budgets with retail observations. Verify guest-first entry and owner re-entry live.
+crafting budgets with retail observations. Check Haku's Lock and Cameria's jewel rewards against recordings.
+Verify guest-first entry and owner re-entry live.
 Calibrate Catarina's waves, rune charge time and staff and pillar attacks.
 
 ### Maps and the Atlas (3.29)
