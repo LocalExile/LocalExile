@@ -10,8 +10,10 @@ public sealed partial class BetrayalEncounter
 
     static async Task RevealSculpture(Player p)
     {
+        var witnesses = Clients(p);
+        foreach (var peer in witnesses) await Investigation.Mark(peer, 536); // DefeatedCatarina
         if (Descendancies.Find("Catarina") is not { } bloodline) return;
-        RecordBloodlineDefeat(p, bloodline.Index, Clients(p));
+        RecordBloodlineDefeat(p, bloodline.Index, witnesses);
         if (p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == Sculpture) is not { } at) return;
         var type = ObjectTypes.All().FirstOrDefault(t => t.Type == Sculpture);
         if (type.Type == null || ObjectTypes.StateMachine(type.Row, ObjectTypes.SharedStates()) is not { } states) return;

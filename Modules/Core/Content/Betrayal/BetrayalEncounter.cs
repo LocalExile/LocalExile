@@ -309,7 +309,11 @@ public sealed partial class BetrayalEncounter
             await SetQuestFlags(player, group.Select(p => p.Key), group.Key);
         if (owner)
         {
-            if (ready) AdvanceBoard(player, all);
+            if (ready)
+            {
+                AdvanceBoard(player, all);
+                await Investigation.Progress(player, BetrayalBoard.Load(player));
+            }
             await MissionTracker(player, all[0].Run.Plan, all.Any(l => l.Run.Current >= BetrayalRun.Stage.Fight), ready, complete);
         }
     }
@@ -324,12 +328,11 @@ public sealed partial class BetrayalEncounter
                 : started ? "JunMission-SafehouseBoss" : "JunMission-SafehouseEntered"]);
             return;
         }
-        if (MapRunOf(player) == null)
-        {
-            if (complete && !player.Character.LeagueQuestFlags.Contains(CampaignCompleteLeagueFlag))
-                await SetLeagueQuestFlags(player, [CampaignCompleteLeagueFlag]);
-            return;
-        }
+        bool campaign = MapRunOf(player) == null;
+        if (complete)
+            await Investigation.Mark(player, Investigation.CompletedFlag(plan.Job),
+                campaign ? CampaignCompleteLeagueFlag : null);
+        if (campaign) return;
         string suffix = plan.Job switch
         {
             Job.Fortification => "Fort", Job.Intervention => "Gank", Job.Research => "Lab", _ => "Cart",
@@ -470,6 +473,8 @@ public sealed partial class BetrayalEncounter
             {
                 run.Member = id;
                 run.MemberBody = body;
+                if (plan.Member.Id == "Janus")
+                    foreach (var peer in Clients(player)) await Investigation.Mark(peer, Investigation.SeenJanus);
                 if (live.Reinforcement)
                 {
                     int? primaryRow = AllOf(player).FirstOrDefault(l => !l.Reinforcement)?.Run.Plan.Member.Row;
@@ -616,6 +621,8 @@ public sealed partial class BetrayalEncounter
         if (RulesetPayload(AllOf(player)) is { } payload && AssassinationRules is { } row)
             await Broadcast(player, InstanceRulesets.Data(row, [payload]), $"0x02c9 JobAssassinationRules {payload}");
         await SayMember(player, live, CueDefeated, "defeated");
+        if (Investigation.DefeatFlag(plan.Member) is { } flag)
+            foreach (var peer in Clients(player)) await Investigation.Mark(peer, flag);
         if (!body.Dead && body.Life > 0) await DefeatRewards(player, body, cell);
         if (plan.Raid == null && MapModsOf(player) is { } mods)
         {
@@ -906,6 +913,9 @@ public sealed partial class BetrayalEncounter
             await MissionTracker(player, plan, true, false, true);
             foreach (var member in Clients(player))
             {
+                if (member != player && plan.Raid == null)
+                    await Investigation.Mark(member, Investigation.CompletedFlag(plan.Job),
+                        MapRunOf(player) == null ? CampaignCompleteLeagueFlag : null);
                 if (ClientHasQuestFlag(member, ChoicesReadyFlag))
                     await SetQuestFlags(member, [ChoicesReadyFlag], on: false);
                 if (!ClientHasQuestFlag(member, CompleteFlag))

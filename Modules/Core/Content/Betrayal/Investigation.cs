@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Modding;
@@ -12,7 +13,8 @@ internal static class Investigation
     const byte Window = 0x1f;
     internal const string Jun = "Metadata/Monsters/LeagueBetrayal/MasterNinjaCop";
     const string JunKey = "Betrayal.master";
-    const int SyndicateLeader = 593, Janus = 594, Catarina = 596, Safehouse = 597;
+    const int SyndicateLeader = 593, Catarina = 596, Safehouse = 597;
+    internal const int SeenJanus = 594;
 
     // The board reader copies one fixed block. No counts or compact integers. Relationship order follows slots.
     internal static byte[] Packet(BetrayalBoard board)
@@ -78,7 +80,9 @@ internal static class Investigation
         var player = talk.Player;
         if (!talk.Script.Contains("BetrayalTraitorsWindow", StringComparison.Ordinal)) return false;
         await WorldOf(player).NpcClose("0x0084 close Jun dialogue for Investigation");
-        if (await Show(player))
+        var board = Load(player);
+        await Progress(player, board);
+        if (await Show(player, board))
             await Send(player, InstanceWaypoints.OpenUi(Window, talk.Row == 1915 ? 1u : 0u), "0x007b BetrayalTraitorsWindow");
         return true;
     }
@@ -91,11 +95,28 @@ internal static class Investigation
         return true;
     }
 
+    // LeagueQuestFlags: Defeated<Member>Rank1/2/3 in BetrayalTargets, and the four
+    // CompletedBetrayal* flags. Job order differs from flag order for Research and Intervention.
+    internal static int? DefeatFlag(Member member) => member.Rank is >= 1 and <= 3
+        ? ClientTables.Table("BetrayalTargets").Row(member.Row)?.IntOrNull($"__col{12 + member.Rank}") : null;
+
+    internal static int CompletedFlag(Job job) => job switch
+    {
+        Job.Fortification => BetrayalEncounter.CampaignCompleteLeagueFlag,
+        Job.Transportation => 589, Job.Research => 590, Job.Intervention => 591, _ => 0,
+    };
+
+    internal static Task Mark(Player player, params int?[] flags)
+    {
+        int[] add = [.. flags.OfType<int>().Where(f => f > 0 && !player.Character.LeagueQuestFlags.Contains(f)).Distinct()];
+        return add.Length == 0 ? Task.CompletedTask : SetLeagueQuestFlags(player, add);
+    }
+
     // NPCTalk itself writes the vault revelation (595) and the individual heard flags, including 96-102.
     internal static async Task Progress(Player player, BetrayalBoard board, bool safehouseCleared = false)
     {
         var flags = new List<int>();
-        if (Targets.Any(m => m.Id == "Janus" && board.Roster.GetValueOrDefault(m.Row)?.Known == true)) flags.Add(Janus);
+        if (Targets.Any(m => m.Id == "Janus" && board.Roster.GetValueOrDefault(m.Row)?.Known == true)) flags.Add(SeenJanus);
         if (board.Intelligence.Values.Any(n => n >= 100)) flags.Add(Safehouse);
         if (safehouseCleared) flags.Add(Catarina);
         if (player.Layout.Id == "BetrayalMastermindFight") flags.AddRange([Catarina, SyndicateLeader]);
