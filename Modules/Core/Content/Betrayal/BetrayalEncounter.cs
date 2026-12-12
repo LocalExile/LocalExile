@@ -502,6 +502,7 @@ public sealed partial class BetrayalEncounter
                     + upgrades.Length * mods.Get(Stat.MapBetrayalItemRarityPlusPctPerUpgrade));
             var lifeMods = new MonsterModSet([], [], effects.Plus(MonsterModCatalog.EncounterLifeStat, MoreLife(run.Level)));
             uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, cell.X, cell.Y, rotation: (float)plan.MemberRotation,
+                ownedKit: MemberSkills.Kit(player, variety, run.Level, effects),
                 owned: (_, m) => m.LifePhases = new LifePhaseGate([KneelLifePercent]), extraMods: lifeMods);
             if (id != 0 && player.Area.Monsters.TryGetValue(id, out var body))
             {

@@ -56,6 +56,7 @@ public sealed class BetrayalModule : IModule
         GameEvents.NpcOption.Add(id, Investigation.OnNpcOption);
         Cadiro.Register(id);
         BetrayalEncounter.RegisterTimedRewards(id);
+        module.Lifetime.Own(MemberSkills.Register());
         InstanceEvents.TerrainPluginStates.Add(id, Safehouses.Terrain);
         GameEvents.Packet(BetrayalEncounter.CraftId).Add(id, encounter.CraftRequest);
         GameEvents.RulesetEvent.Add(id, Investigation.OnRulesetEvent);
