@@ -26,6 +26,7 @@ public sealed partial class UltimatumModule : IModule
         public uint Npc, AltarMaximum, AltarLife;
         public int AltarState = -1, NpcState = -1;
         public bool Preview, ApproachShouted;
+        public int PanelRound = -1;
         public readonly HashSet<uint> Objects = [];
         public readonly Dictionary<uint, uint> Animations = [];
         public ushort[] Effects = [];
@@ -335,6 +336,7 @@ public sealed partial class UltimatumModule : IModule
         var view = views.GetValue(p, _ => new());
         // A new scene has a new inventory manager even if restored NPC ids happen to match the previous scene.
         view.Preview = false;
+        view.PanelRound = -1;
         view.ApproachShouted = false;
         p.Instance.ContentState.TryRemove(PreviewKey(p), out _);
         view.Objects.Clear();
@@ -384,7 +386,7 @@ public sealed partial class UltimatumModule : IModule
                 live.Run.Open(live.Encounter, OfferRules(p)); BeginDecision(live); Keep(p, live);
                 await Pause(p, live); await Publish(p, live);
             }
-            else if (Active(p, live)) await Present(p, live);
+            else if (Active(p, live)) await Present(p, live, reopen: true);
             return true;
         }
         finally { live.Gate.Release(); }
@@ -828,7 +830,20 @@ public sealed partial class UltimatumModule : IModule
 
     static Item? Reward(Player p, byte level, int round, Random rng, bool mapOwner = true) => RollReward(p, level, round, rng, mapOwner);
 
-    async Task Present(Player p, Live live)
+    // The three bytes before stop-time are party size (0x140694860), zero-based round and limit
+    // (0x14068d2b0, UltimatumWindowRound). The round label adds one even during the last decision.
+    static byte[] Choices(Live live, uint stage, byte selected = 255)
+    {
+        byte players = (byte)live.Party.Active.Count();
+        bool choosing = live.Run.Current == UltimatumRun.Stage.Choosing;
+        float remaining = choosing && players > 1 ? (float)live.Decision.Remaining : Remaining(live);
+        return InstanceUltimatum.Choices(stage, remaining, players,
+            (byte)Math.Min(live.Run.Completed, live.Run.Limit - 1), (byte)live.Run.Limit,
+            choosing && players > 0, selected, UltimatumTables.WireRows(live.Run.Active),
+            stage == DecisionStage ? UltimatumTables.WireRows(live.Run.Offered) : []);
+    }
+
+    async Task Present(Player p, Live live, bool reopen = false)
     {
         await PlayerEffects(p, live);
         var channel = PlayerOf(p);
@@ -855,14 +870,17 @@ public sealed partial class UltimatumModule : IModule
             UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting => CombatStage,
             _ => 0,
         };
-        float remaining = live.Run.Current == UltimatumRun.Stage.Choosing && live.Party.Active.Count() > 1
-            ? (float)live.Decision.Remaining : Remaining(live);
-        await channel.Send(InstanceUltimatum.Choices(active ? stage : 0, remaining, (byte)live.Run.Completed, 0, 0,
-            live.Run.Current == UltimatumRun.Stage.Choosing && live.Party.Any, member?.Vote ?? 255,
-            UltimatumTables.WireRows(live.Run.Active), active ? UltimatumTables.WireRows(live.Run.Offered) : []));
+        await channel.Send(Choices(live, active ? stage : 0, member?.Vote ?? 255));
         await channel.Send(InstanceUltimatum.Votes([.. Challengers(p, live).Select(peer =>
             (peer.Id, live.Party.Find(CharacterName(peer))?.Vote ?? (byte)255))]));
         await Progress(p, live);
+        // 0x142169dd0 kind 0x3a opens the panel via +0x5578 and 0x140d8b660. It selects the middle
+        // offer, so vote and timer updates must only refresh the existing panel.
+        if (active && stage == DecisionStage && (reopen || view.PanelRound != live.Run.Completed))
+        {
+            await channel.Send(InstanceWaypoints.OpenUi(0x3a));
+            view.PanelRound = live.Run.Completed;
+        }
     }
 
     async Task Publish(Player p, Live live)
