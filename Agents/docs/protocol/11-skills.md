@@ -2069,6 +2069,25 @@ The client's shared execution model is documented separately in [RE 012](../re/0
 animation/contact-based emission, fan/Volley layouts, integer motion, local contacts, history/continuations and results.
 Those static paths do not establish an official global 30 Hz cadence or a C→S per-projectile result-report contract.
 
+**Hostile weapon shots.** A weapon variation selects the projectile before the equipped bow or wand fallback
+(`DefaultArrow` or `WandProjectile`).
+The server publishes these flights and omits native volley totals from the actor record to avoid a second visual.
+Straight native mortars keep their variation and totals so the client draws them.
+Both keep the windup aim, allowing a player to sidestep before contact.
+A prepared volley includes skill arrows and spawn modifiers once.
+A fixed skill count caps the volley.
+A sequential barrage applies live modifiers when scheduling the volley,
+so each scheduled release still produces one shot.
+
+**Contact.** Cell-based flight uses the signed body size once and skips negative sizes.
+Circular contact, pulses and area stages add the nonnegative body radius, treating a negative size as a point.
+Walking totems use their path at the simulation time of the hit.
+
+**Arrow modifiers.** The panel and release use the active hand and the supported attack's `skill_can_fire_arrows`.
+A bow attack's effective arrow pierce already includes generic pierce.
+Compare it with the raw sum including legacy quiver stats 6408 and 6415, counting each source once.
+A prohibition on piercing takes precedence over finite and always-pierce modifiers.
+
 **The client predicts its own spell gem projectiles (Frida 2026-10-29, 2026-10-31).** One Fireball cast built two Projectile
 components: one from the 0x2bb handler (`0x14218e5fa` → `0x141ec4a40`), one from the player's action
 (`0x141e9a160` → `0x1419f16a0` → `0x141ec47e0`, a client-side object whose id the world assigns) with the same type,
