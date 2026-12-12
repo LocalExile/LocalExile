@@ -13,7 +13,8 @@ sealed class HeistWingEncounter(HeistMissionController missions)
     const string Taken = "Heist.target", Cracked = "Heist.target.cracked", Lost = "Heist.failed", Completed = "Heist.paid";
     sealed record Display(string Type, string? Model, IReadOnlyList<string> Components, StateMachineData Machine);
     // Slot: the index of a loose chest among its room's HeistChestMarkerSecondary points; -1 for the reward room's case.
-    sealed record Case(uint Id, int Room, int X, int Y, Display Display, Item? Target, int Slot = -1)
+    // Sealable: a reward room case, which lockdown seals until the crew spends an unlock on it.
+    sealed record Case(uint Id, int Room, int X, int Y, Display Display, Item? Target, int Slot = -1, bool Sealable = false)
     {
         public bool Loose => Slot >= 0;
         public string Key => Target is not null ? Taken : Loose ? LooseKey(Room, Slot) : $"Heist.chest.{Room}";
@@ -124,7 +125,7 @@ sealed class HeistWingEncounter(HeistMissionController missions)
                         : ((room.X * 2 + room.Width) * 23 / 2, (room.Y * 2 + room.Height) * 23 / 2, 0f);
                     if (point is null) (x, y) = p.Layout.Near((x, y));
                     var target = i == goal ? ItemCatalog.Create(Objective(p, plan)!) with { ItemLevel = plan.AreaLevel } : null;
-                    await Show(new Case(0, i, x, y, def, target), angle);
+                    await Show(new Case(0, i, x, y, def, target, Sealable: target is null), angle);
                 }
                 // Loose chests stand at every room's HeistChestMarkerSecondary points, of the area's faction, drawn
                 // from the contract's seed so a new instance of the wing places the same ones.
@@ -149,7 +150,7 @@ sealed class HeistWingEncounter(HeistMissionController missions)
                 {
                     var obj = new QuestObject(box.X, box.Y, box.Display.Components, angle, Model: box.Display.Model)
                     {
-                        StateMachine = ChestStates(box.Display, instance.HasState(Taken) || mission.LockdownFinished ? 2
+                        StateMachine = ChestStates(box, SealKind(p, box), instance.HasState(Taken) || mission.LockdownFinished ? 2
                             : mission.LockdownActive ? 1 : 0),
                         InteractionFlags = 1,
                         RewardDisplay = box.Target is null ? null
@@ -169,10 +170,14 @@ sealed class HeistWingEncounter(HeistMissionController missions)
     // An admitted crew has already met this room's job requirement. The actual
     // opening action still checks that crew, the player's position and the alarm.
     // While the rogue works a case it shows heist_locked 1 and being_opened 1 (HeistChestBase.ot shared states).
-    static StateMachineData ChestStates(Display display, int alarm, bool opened = false, bool picking = false) =>
-        display.Machine.Set("heist_alert", alarm).Set("perception_hidden", 0)
+    // A sealed reward case (lockdown) shows its unlock kind's rig: heist_lock_type 9/10 play tibbs_explode/niles_explode.
+    static StateMachineData ChestStates(Case box, int seal, int alarm, bool opened = false, bool picking = false)
+    {
+        var machine = box.Display.Machine.Set("heist_alert", alarm).Set("perception_hidden", 0)
             .Set("heist_locked", picking ? 1 : alarm == 2 && !opened ? 2 : 0).Set("opened", opened ? 1 : 0)
             .Set("being_opened", picking ? 1 : 0);
+        return seal > 0 && alarm == 2 ? machine.Set("heist_lock_type", seal) : machine;
+    }
 
     static async Task UpdateCase(Player player, Case box, int alarm, bool opened, bool picking = false)
     {
@@ -180,7 +185,7 @@ sealed class HeistWingEncounter(HeistMissionController missions)
         int machine = parts.IndexOf("StateMachine");
         if (machine >= 0)
             await SendWorldRecord(player, box.Id, InstanceEntities.StateMachineUpdate(box.Id, (byte)machine,
-                ChestStates(box.Display, alarm, opened, picking)), $"Heist case {box.Room} alert {alarm} opened {opened} picking {picking}");
+                ChestStates(box, SealKind(player, box), alarm, opened, picking)), $"Heist case {box.Room} alert {alarm} opened {opened} picking {picking}");
         if (opened) await UpdateDisplay(player, box, RewardDisplayData.Empty, "Heist emptied target display");
     }
 
@@ -280,6 +285,9 @@ sealed class HeistWingEncounter(HeistMissionController missions)
     // The wing's rogue opens a reward room's case with the wing's job (HeistChestRewardRoom<Job>): it walks over and
     // works the lock for the chest's heist_pick_time (HeistChestRewardRoomLocked.ot 5000 ms), scaled by the contract's
     // objective completion time. The player may walk away meanwhile. A crew below the job's level cannot open it.
+    // After lockdown a case is sealed: it opens only while the crew has an unlock of its kind left this wing
+    // (heist_contract_mechanical/magical_unlock_count: "Can unlock {} Mechanical Chest after Lockdown per Wing"), in
+    // HeistChestBase.ot's 2500 ms pick time.
     async Task RogueJob(Player p, HeistContractPlan plan, State state, Case box)
     {
         var instance = p.Instance;
@@ -290,7 +298,13 @@ sealed class HeistWingEncounter(HeistMissionController missions)
             await PlayerOf(p).Send(InstanceChat.ChatLine(JobRequirement(box, job.Row, job.Level)), "Heist job requirement");
             return;
         }
-        int ms = box.Display.Machine.TryGet("heist_pick_time", out int pick) && pick > 0 ? pick : 5000;
+        bool sealedCase = box.Sealable && Stage(p) == 2;
+        if (sealedCase && SealKind(p, box) == 0)
+        {
+            await PlayerOf(p).Send(InstanceChat.ChatLine(NoUnlocks(crew)), "Heist no unlocks left");
+            return;
+        }
+        int ms = sealedCase ? 2500 : box.Display.Machine.TryGet("heist_pick_time", out int pick) && pick > 0 ? pick : 5000;
         double seconds = Math.Clamp(ms / 1000.0 * Math.Max(0, 100 + Bonus(p, plan, Stat.HeistContractObjectiveCompletionTimePlusPct)) / 100,
             0.1, 30);
         bool picking = false;
@@ -300,16 +314,59 @@ sealed class HeistWingEncounter(HeistMissionController missions)
         await state.Gate.WaitAsync();
         try
         {
-            if (outcome != HeistRogueJob.Outcome.Done || !ReferenceEquals(p.Instance, instance) || !instance.SetState(box.Key))
+            // Lockdown may have sealed the case while the rogue worked it: it then takes an unlock too.
+            int seal = box.Sealable && Stage(p) == 2 ? SealKind(p, box) : 0;
+            if (outcome != HeistRogueJob.Outcome.Done || !ReferenceEquals(p.Instance, instance)
+                || box.Sealable && Stage(p) == 2 && seal == 0 || !instance.SetState(box.Key))
             {
                 if (picking && ReferenceEquals(p.Instance, instance) && !instance.HasState(box.Key))
                     await UpdateCase(p, box, Stage(p), false);
                 return;
             }
             await Opened(p, plan, state, box);
+            if (seal > 0)
+            {
+                instance.ContentState.AddOrUpdate(UnlockKey(seal), "1", (_, used) => (int.Parse(used) + 1).ToString());
+                await Alarm(p, state, 2); // the other sealed cases show the kind still left, or none
+            }
         }
         finally { state.Gate.Release(); }
     }
+
+    // Estimated: the client names no chest's unlock kind, so a sealed case takes either: a mechanical unlock first
+    // (HeistLockType 9 SuperUnlockMechanical, Tibbs's tibbs_explode rig), else a magical one (10, Niles's niles_explode).
+    // Each kind's count is spent separately; 0 = none left, and the case stays sealed with its guarded rig.
+    static int SealKind(Player p, Case box) =>
+        !box.Sealable || HeistTrip.Current(p) is not { } plan ? 0
+        : UnlocksLeft(p, plan, 9) > 0 ? 9 : UnlocksLeft(p, plan, 10) > 0 ? 10 : 0;
+    static string UnlockKey(int seal) => seal == 9 ? "Heist.unlocks.mechanical" : "Heist.unlocks.magical";
+
+    // The crew's unlocks of a kind this wing: the rogue's own HeistNPCStats value (plus StatValues2 per level of its job;
+    // Tibbs 1 + 0.2/level, Niles 1), the contract's and the rogue's gear's, less those already used in this instance.
+    static int UnlocksLeft(Player p, HeistContractPlan plan, int seal)
+    {
+        uint stat = seal == 9 ? Stat.HeistContractMechanicalUnlockCount : Stat.HeistContractMagicalUnlockCount;
+        int total = Bonus(p, plan, stat);
+        byte crew = plan.Wing.Crew[0];
+        if (HeistTables.IsHiredRogue(crew))
+        {
+            var npc = ClientTables.Table("HeistNPCs")[crew];
+            var stats = ClientTables.Table("HeistNPCStats");
+            int index = Array.FindIndex(npc.Ints("HeistNPCStatsKeys"), i => stats[i].Int("StatsKey") + 1 == stat);
+            if (index >= 0)
+            {
+                int level = npc.IntOrNull("HeistJobsKey") is int job
+                    ? HeistProgress.EffectiveJobLevel(p, HeistProgress.Load(p), crew, (byte)job) : 0;
+                total += (int)(npc.Reals("StatValues")[index] + level * npc.Reals("StatValues2")[index]);
+            }
+        }
+        int used = p.Instance.ContentState.TryGetValue(UnlockKey(seal), out var text) && int.TryParse(text, out int n) ? n : 0;
+        return total - used;
+    }
+
+    // The client has no message for it; the stat's own text names the rule.
+    static string NoUnlocks(byte crew) =>
+        $"{ClientTables.Table("HeistNPCs")[crew].Text("Name")} can unlock no more Chests after Lockdown in this Wing.";
 
     // HeistElementRequiresJob: "{0} Requires {1}" with the chest's name and ItemDisplayHeistJobRequirement "Level {0} in {1}".
     static string JobRequirement(Case box, int job, int level)
