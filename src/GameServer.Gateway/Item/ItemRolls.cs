@@ -483,6 +483,10 @@ public sealed class ItemRolls
     public Item? EldritchEmber(Item item, ItemCatalog.BaseType type, int tier, Random random) =>
         EldritchImplicit(item, type, tier, ExarchImplicit, EaterImplicit, random);
 
+    public static bool HasRunesmithingEnchant(Item item, ItemCatalog catalog) =>
+        item.Mods.Any(m => m.Section == ModSection.Enchant
+            && catalog.Mods.ByHash(m.Hash)?.Tags.Contains("village_runesmithing_enchant") == true);
+
     /// <summary>True when the item carries an Eater of Worlds or Searing Exarch implicit, i.e. an Eldritch Ichor or Ember
     /// was used on it. The Eldritch orbs themselves use <see cref="EldritchDominantSide"/>; this is for other callers.</summary>
     public bool HasEldritchImplicit(Item item) =>

@@ -184,7 +184,8 @@ static class BenchFeature
     internal static async Task CraftBench(Player player, (int Recipe, bool Bound) request)
     {
         if (!LeagueFor(player).Rules.CraftingBench || !player.BenchOpen || player.CraftingBenchObject == 0) return;
-        if (Bench.Find(request.Recipe) is { Unlocks.Count: > 0 } chosen
+        var recipe = Bench.Find(request.Recipe);
+        if (recipe is { Unlocks.Count: > 0 } chosen
             && !chosen.Unlocks.All(id => player.Character.LeagueQuestFlags.Contains(id)))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x015d bench recipe {request.Recipe} ({chosen.Name}) refused: recipe not unlocked");
@@ -194,7 +195,16 @@ static class BenchFeature
         }
         var items = ItemsOf(player);
         var stash = PersonalStashOf(player);
-        var result = ItemMoves.CraftAtBench(items, stash, Bench, request.Recipe, AreaRng(player));
+        Func<Item, Random, Item?>? chanceUnique = null;
+        if (recipe is { Action: 7 })
+        {
+            var itemCatalog = ItemsFor(player);
+            var uniqueCatalog = UniquesFor(player);
+            var drops = DropsFor(player);
+            OrbOfChanceUnique.PreparePools(itemCatalog, uniqueCatalog, drops);
+            chanceUnique = (target, rng) => OrbOfChanceUnique.TryRollUnique(itemCatalog, uniqueCatalog, drops, target, rng);
+        }
+        var result = ItemMoves.CraftAtBench(items, stash, Bench, request.Recipe, AreaRng(player), chanceUnique);
         if (result is null)
         {
             var target = items.Items(PlayerInventories.CraftingBench).Select(i => i.Item).FirstOrDefault();
