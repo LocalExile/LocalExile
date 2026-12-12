@@ -944,7 +944,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Critical strikes. Docs: [11](../docs/protocol/11-skills.md) Â§5.
 - Overcapped-resistance modifiers. Docs: [11](../docs/protocol/11-skills.md) Â§4, Â§5 and Â§12.
 - Projectiles: release, contact, lockstep client shots and monster mortars.
-  Dense volleys defer repeat sweeps until a possible contact. The 1,600-contact probe took 21–23 ms per tick (Release medians), with matching hit and movement traces against the plain scan (#2134).
+  Dense volleys defer repeat sweeps until a possible contact. The 1,600-contact probe took 21–23 ms
+  per tick (Release medians), with matching hit and movement traces against the plain scan (#2134).
   Docs: [framework](../docs/game/projectile-framework.md), [11](../docs/protocol/11-skills.md) Â§6 and Â§10.
 - Combat: server-side damage, monster AI and player hit recovery. Real and synthetic enemy hits share recent-hit,
   attack/spell block, suppression, charge and automatic-flask event bookkeeping.
