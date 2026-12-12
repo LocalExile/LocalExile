@@ -349,8 +349,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   A Stone of Passage opens a selected connection and removes its door. The present-day temple is pending.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
   Jun's Investigation tracks ranks, equipment, relationships and intelligence. All four safehouses have leader
-  fights and member rewards. A live Transportation raid progressed from Jun's board to three reward chests
-  and a Syndicate Medallion. Catarina's two-stage encounter paid out on execution.
+  fights, member rewards and Ruthless variants. Jun opens raids from a hideout or a completed map mission.
+  Research supports Cadiro deals. Rank-specific benches offer socket, card and talisman crafts.
+  The live Mastermind fight progressed through four runes to execution and a single payout.
 
 - Sacred Grove (Harvest): the map rolls it from the composed area stats (Atlas, scarabs, sextants, Idols), on `.dgr`
   and `.tgr` maps; its `link` rooms are a gate each way inside the map instance where the league runs Harvest, and map

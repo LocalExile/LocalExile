@@ -374,15 +374,21 @@ comes from her Investigation dialogue. The campaign tracker checks a different f
 Janus's reveal, full intelligence, a safehouse clear and entering the
 Mastermind area stand in for the unverified timings of her Janus, safehouse, Catarina and Syndicate Leader gossip.
 
-A full division opens six portals through Jun and the owner's idle hideout Map Device. Executing its leader
+A full division opens six portals through Jun and the owner's idle hideout Map Device. After a map encounter
+the owner can also open them near Jun. The map keeps its own portals and the party shares the raid's six
+entries. The first successful transfer fixes the instance for later entries. Executing its leader
 spends the intelligence once. Caravan uses seed 3 instead of 1 (client and server tile hash 2924078193).
 The generated arena is behind a local transition. A member without a placed reward room gets a chest in the
-loot hall. Special crafts use drops of the corresponding currency or finished equipment where supported.
-Cadiro and unsupported rewards use a veiled rare. Promotion equipment, chest quantities and rates are estimates.
+loot hall. The client opens a safehouse craft with window 0x23 (object, inventory, BYOCrafting row) and
+submits 0x0259 with the object id. Match the action to the division's current reward before offering a craft.
+Cadiro's Research offers survive a closed window and allow one purchase per raid. Stock, gold prices, chest
+quantities, guard ambushes and upgrade timings are server estimates. Ruthless uses the second reward column.
 
 A cleared safehouse awards a Syndicate Medallion. MapDeviceRecipes row 65 opens the Mastermind's Lair with one.
 QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution. Only execution rolls
-the boss pool. The four add waves use the Sculpture Garden's target markers and estimated life thresholds.
+the boss pool and makes the Bloodline sculpture available to those present. The four add waves use
+the Sculpture Garden's target markers. Each channel locks the next life interval until a player charges
+the active corner. Thresholds, charge duration and staff and pillar attack timing are estimates.
 
 The Allflame scarab multiplies the client table's pack substitution
 counts; Ember-specific reward and behaviour scripts are separate from this count effect.
