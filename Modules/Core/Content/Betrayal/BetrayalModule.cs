@@ -70,8 +70,25 @@ public sealed class BetrayalModule : IModule
 
     internal static void PlanTerrain(AreaStatsRequest request, Dictionary<uint, int> stats)
     {
-        if (request.Map is not { } map || request.Area != map.Area.Hash16 || BetrayalTables.Members.Count == 0
-            || !MapDevices.IsRandomLeagueMapArea(request.Area) || stats.ContainsKey(Stat.BetrayalJobIndex) || !terrainAvailable) return;
+        if (!terrainAvailable || BetrayalTables.Members.Count == 0 || stats.ContainsKey(Stat.BetrayalJobIndex)) return;
+        if (request.Map is not { } map)
+        {
+            // QuestStates 1129 expects a fort. -1 is the generator's single-fort case.
+            // Compose it before 0x1d so every party member builds the same room.
+            string? area = AreaTransitionCatalog.IdOf(request.Area);
+            if (area is not ("2_9_3" or "2_9_5") || LeagueChances.Forced("Betrayal") is < 100
+                || !BetrayalPlan.Rolled(area, stats, false, Random.Shared, request.HardMode, forced: 100)) return;
+            var online = InGame.Keys.FirstOrDefault(p => !p.Closed
+                && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
+            bool completed = online != null
+                ? online.Character.LeagueQuestFlags.Contains(BetrayalEncounter.CampaignCompleteLeagueFlag)
+                : CharacterSaves.AccountOf(request.Character) is { } account
+                    && AccountStash.For(AccountStash.Key(account, request.League), request.HardMode ? HardModeItems : Items)
+                        .LeagueQuestFlags.Contains(BetrayalEncounter.CampaignCompleteLeagueFlag);
+            if (!completed) stats[Stat.BetrayalJobIndex] = -1;
+            return;
+        }
+        if (request.Area != map.Area.Hash16 || !MapDevices.IsRandomLeagueMapArea(request.Area)) return;
 
         var rng = new Random(unchecked((int)request.Seed) ^ 0x4a756e21);
         bool rolled = BetrayalPlan.Rolled(map.Area.Id, stats, isMap: true, rng, request.HardMode,
