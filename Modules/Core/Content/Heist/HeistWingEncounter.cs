@@ -258,6 +258,8 @@ sealed class HeistWingEncounter(HeistMissionController missions)
     }
 
     int Stage(Player p) => p.Instance.HasState(Taken) || missions.For(p).LockdownFinished ? 2 : missions.For(p).LockdownActive ? 1 : 0;
+    internal static bool LockedDown(Player p, HeistMissionController missions) =>
+        p.Instance.HasState(Taken) || missions.For(p).LockdownFinished;
 
     // Called under the gate once the case's key is set: the chest empties, the alert rises and its reward drops.
     async Task Opened(Player p, HeistContractPlan plan, State state, Case box)
@@ -384,7 +386,7 @@ sealed class HeistWingEncounter(HeistMissionController missions)
     }
 
     // Rogue equipment contributes only for the hired crew member, never every unlocked rogue.
-    static int Bonus(Player p, HeistContractPlan plan, uint stat)
+    internal static int Bonus(Player p, HeistContractPlan plan, uint stat)
     {
         int total = MapRunOf(p)?.Mods.Get(stat) ?? 0;
         if (!HeistTables.IsHiredRogue(plan.Wing.Crew[0])) return total;

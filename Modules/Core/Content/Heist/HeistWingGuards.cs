@@ -239,7 +239,11 @@ static class HeistWingGuards
             if (player.Connection.LockstepClient) await Task.WhenAll(guards.Select(Spawn));
             else foreach (var guard in guards) await Spawn(guard);
         }
-        if (Current() && lockdown) await Alert(player);
+        if (Current() && lockdown)
+        {
+            await Alert(player);
+            await HeistWingDoors.Lockdown(player);
+        }
         if (Current()) await SendRemainingMonsters(player);
     }
 }
