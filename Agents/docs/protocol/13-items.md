@@ -1199,6 +1199,22 @@ each Veiled Scarab is one random scarab too (poewiki; [vendor recipes](24-vendor
 scarab drop pool as the three-scarab recipe; the offer shows "A random Scarab" and the scarab is drawn on accept.
 Unknown: the real reveal weights (the scarab drop weights stand in).
 
+### Ctrl / Shift repeat use (2026-12-12)
+
+Traced on 3.29.3d (build 328228) with every C→S send logged: the client never repeats a use itself. Each click sends one
+use and the S→C 0x263 handler (`0x14027b040`) only clears the client's "use in flight" byte; holding the button or
+the modifiers sends nothing more. The only hint is the Stacked Deck tooltip, "Hold Ctrl + Right Click to repeatedly
+move a card from the stack into your inventory", so the repeat is the server's.
+
+- Stacked Deck (`0x140312a40`, C→S 0x57 flag): Shift sends 2 unless the area forbids drops (`0x1400f26a0`: WorldAreas
+  IsTown, the "no randomness" byte hideouts set, or a few fixed areas), otherwise Ctrl sends 1, otherwise 0. Ctrl and
+  Ctrl + Shift are both 1; where drops are allowed Shift and Ctrl + Shift are both 2. The server keeps opening the same
+  stack while the flag is 1 or 2 (`Items.DeckSpamSeconds`, 0.15 s, our pacing): to the ground (2), or into the main
+  inventory, the card's stack first (1). With no free cell the card goes to the cursor and the repeat stops; it also
+  stops when the stack runs out, the stash tab closes or the player leaves the area.
+- Crafting orbs: a Ctrl + Shift click with a Shift-held orb sends the same C→S 0x72 bytes as a Shift click (no Ctrl
+  bit), and Ctrl alone sends nothing, so the server cannot tell a repeat request from one Shift use. Not repeated.
+
 ### Fracturing Orb (2026-10-21, verified live; rules rechecked 2026-10-30)
 
 `CurrencyFractureRare`, same handler (0x71, 0x72 with Shift). As the official orb: a rare item with at least four explicit
