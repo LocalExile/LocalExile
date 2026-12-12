@@ -22,7 +22,8 @@ public static partial class Game
 
     public static List<(uint, int)> ClientStats(Player player, List<(uint Key, int Value)> stats)
     {
-        if (ClientLifeRecoveryZeroed(player))
+        bool zeroed = ClientLifeRecoveryZeroed(player);
+        if (zeroed)
             for (int i = 0; i < stats.Count; i++)
                 if (stats[i].Key == Stat.LifeRecoveryPerMinute || stats[i].Key == Stat.EnergyShieldRecoveryPerMinute)
                     stats[i] = (stats[i].Key, 0);
@@ -40,6 +41,16 @@ public static partial class Game
             var sent = ManaRecoveryZeroSent.GetValue(player, static _ => new());
             if (sent.Value != manaZeroed) { sent.Value = manaZeroed; player.Frames.Area?.Life.ResendPools(player); }
         }
+        // The flask and leech recovery running now, which the client steps between pool updates (PredictedRecovery.cs).
+        var (extraLife, extraMana) = PredictedRecovery(player);
+        if (extraLife != 0 || extraMana != 0)
+            for (int i = 0; i < stats.Count; i++)
+            {
+                if (stats[i].Key == Stat.LifeRecoveryPerMinute && !zeroed)
+                    stats[i] = (stats[i].Key, ActorScale.Saturate((long)stats[i].Value + extraLife));
+                else if (stats[i].Key == Stat.ManaRecoveryPerMinute && !ClientManaRecoveryZeroed(player))
+                    stats[i] = (stats[i].Key, ActorScale.Saturate((long)stats[i].Value + extraMana));
+            }
         int? count = null, chance = null;
         foreach (var (key, value) in stats)
         {
