@@ -459,6 +459,15 @@ public static partial class Game
         IgniteOnKillProliferateLocked(player, m, playerStats, now);
     }
 
+    static IEnumerable<SpawnedMonster> BlockAilmentTargets(Player player, double now, double radius)
+    {
+        var here = player.Walk.Position(now);
+        foreach (var (_, target) in player.Area.MonstersNear(here, radius))
+            if (target is { Hostile: true, Life: > 0, Dead: false, EntranceGrace: false, Invulnerable: false }
+                && Dist(target.Walk.Position(now), here) <= radius)
+                yield return target;
+    }
+
     /// <summary>The chills and shocks without damage (MonsterElementalAilments.WithoutDamage) a monster hit that lands on
     /// the player puts on its monster: "Chill Enemy for X seconds when Hit, reducing their Action Speed by 30%" (The
     /// Pandemonius) on every one, blocked too, as Brine Bound's freeze, and "X% chance to Chill/Shock Attackers for 4
@@ -483,6 +492,15 @@ public static partial class Game
             m.IntimidatedUntil = double.PositiveInfinity;
             m.PresentationChanged?.Invoke();
         }
+        if (playerStats(Stat.NearbyEnemiesChilledOnBlock) != 0)
+            foreach (var target in BlockAilmentTargets(player, now, Slayer.NearbyRadius))
+                InflictedLocked(player, target, target.Ailments.WithoutDamage(Kind.Chill, 2, now, playerStats,
+                    name => target.Effects[name], area));
+        if (playerStats(Stat.ScorchEnemiesInCloseRangeOnBlock) != 0)
+            foreach (var target in BlockAilmentTargets(player, now, TargetAccuracy.CloseRangeCells))
+                if (AlternateAilmentWithoutHit(target.RuleAilments, AlternateKind.Scorch, now, playerStats,
+                    name => target.Effects[name]) is not null)
+                    GainHeraldHivePressureLocked(player);
         AlternateAilmentsOnBlockLocked(player, m, playerStats, now);
         if (RandomRolls.Chance(playerStats(Stat.ChillAttackersFor4SecondsOnBlockPctChance), 100, random))
             InflictedLocked(player, m, m.Ailments.WithoutDamage(Kind.Chill, 4, now, playerStats, Target, area));
