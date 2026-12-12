@@ -287,17 +287,28 @@ public sealed partial class BetrayalEncounter
         var all = AllOf(player);
         if (RulesetPayload(all) is { } payload && AssassinationRules is { } row)
             await Send(player, InstanceRulesets.Data(row, [payload]), $"0x02c9 JobAssassinationRules {payload}");
+        // Unlike the JunMission flags, BetrayalOwner is absent from SessionQuestFlags.
+        // Clear a previous instance's ownership even when this area has no encounter.
+        bool owner = all.Length > 0 && Owner(player) == player;
+        if (!owner && player.Character.HasQuestFlag("BetrayalOwner"))
+            await SetQuestFlags(player, ["BetrayalOwner"], on: false);
         if (player.Layout.Id == MastermindArea)
         {
             await Investigation.Progress(player, BetrayalBoard.Load(player));
-            if (all.Length == 2 && Owner(player) == player) await MastermindTracker(player, all);
+            if (all.Length == 2 && owner) await MastermindTracker(player, all);
             return;
         }
-        if (all.Length == 0) return;
+        if (all.Length == 0)
+        {
+            await Investigation.EnterHub(player);
+            return;
+        }
+        if (all.Any(l => l.Run.Plan.Member.Id == "Janus" && l.Run.Member != 0
+            && l.Run.Current is BetrayalRun.Stage.Fight or BetrayalRun.Stage.Defeated))
+            await Investigation.Mark(player, Investigation.SeenJanus);
         Investigation.RegisterJun(player);
         bool complete = MissionComplete(all);
         bool ready = all.All(l => l.Run.Current >= BetrayalRun.Stage.Defeated) && all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated);
-        bool owner = Owner(player) == player;
         var flags = new Dictionary<string, bool>
         {
             ["BetrayalOwner"] = owner,
@@ -324,8 +335,8 @@ public sealed partial class BetrayalEncounter
     {
         if (plan.Raid != null)
         {
-            await SetQuestFlags(player, [complete ? "JunMission-SafehouseCompleted" : ready ? "JunMission-SafehouseDefeated"
-                : started ? "JunMission-SafehouseBoss" : "JunMission-SafehouseEntered"]);
+            await SetQuestFlags(player, complete ? ["JunMission-SafehouseCompleted", "JunMission-SafehouseRewardsUnlocked"]
+                : [ready ? "JunMission-SafehouseDefeated" : started ? "JunMission-SafehouseBoss" : "JunMission-SafehouseEntered"]);
             return;
         }
         bool campaign = MapRunOf(player) == null;
@@ -453,8 +464,8 @@ public sealed partial class BetrayalEncounter
         if (Monsters.All.ElementAtOrDefault(plan.Member.Variety) is { Supported: true } variety)
         {
             int[] equipment = plan.Member.Upgrades;
-            if (MapModsOf(player)?.Get(Stat.MapBetrayalAdditionalUpgrade) is int count and > 0 && Owner(player) is { } master)
-                BetrayalBoard.Change(master, b =>
+            if (MapModsOf(player)?.Get(Stat.MapBetrayalAdditionalUpgrade) is int count and > 0)
+                BetrayalBoard.ChangeForInstance(player, b =>
                 {
                     if (!b.Equip(plan.Member.Row, count, AreaRng(player))) return false;
                     equipment = b.Roster[plan.Member.Row].Equipment;
@@ -805,6 +816,13 @@ public sealed partial class BetrayalEncounter
                     ? new BetrayalBoard.Offer(board.Revision, row, raid.Job, Choice.ExecuteSafehouse) : null
                 : board.Propose(row, run.Plan.Job, remaining, new Random(unchecked((int)player.Seed ^ row * 7919)),
                     MapModsOf(player)?.Get(Stat.MapBetrayalItemRewardOptionChancePlusPct) ?? 0);
+            if (offer == null && run.Plan.Raid == null && !board.Free(row))
+            {
+                // Another area already imprisoned or replaced this member. Retire the old
+                // interaction without paying out, advancing turns again or changing the new roster.
+                if (run.Advance(BetrayalRun.Stage.Defeated)) await Choose(player, live, Choice.Release);
+                return true;
+            }
             if (offer == null || !await Investigation.Show(player, board) || !Current(player)
                 || player.PlayerLife == 0 || !PlayerActionCurrent(player, action)) return true;
             offers.AddOrUpdate(player, new(live, offer));
@@ -906,16 +924,24 @@ public sealed partial class BetrayalEncounter
         }
         await SendWorldRemoval(player, run.Choice, $"0x02bd MakeChoice 0x{run.Choice:x}");
         run.Choice = 0;
-        if (choice == Choice.Interrogate) await SayMember(player, live, CueInterrogated, "interrogated");
+        if (choice == Choice.Interrogate)
+        {
+            if (!live.Reinforcement && plan.Job == Job.Fortification && !player.Character.LeagueQuestFlags.Contains(CampaignCompleteLeagueFlag))
+                await Investigation.Mark(player, Investigation.FirstFortInterrogated);
+            await SayMember(player, live, CueInterrogated, "interrogated");
+        }
         if (!live.Reinforcement && choice == Choice.Interrogate) await SayJun(player, JunInterrogateAudio, "interrogate");
         if (MissionComplete(AllOf(player)))
         {
             await MissionTracker(player, plan, true, false, true);
             foreach (var member in Clients(player))
             {
-                if (member != player && plan.Raid == null)
-                    await Investigation.Mark(member, Investigation.CompletedFlag(plan.Job),
+                if (member != player)
+                {
+                    if (plan.Raid != null) await Investigation.Mark(member, Investigation.LeaderIntelligence);
+                    else await Investigation.Mark(member, Investigation.CompletedFlag(plan.Job),
                         MapRunOf(player) == null ? CampaignCompleteLeagueFlag : null);
+                }
                 if (ClientHasQuestFlag(member, ChoicesReadyFlag))
                     await SetQuestFlags(member, [ChoicesReadyFlag], on: false);
                 if (!ClientHasQuestFlag(member, CompleteFlag))

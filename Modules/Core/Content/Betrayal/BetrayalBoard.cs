@@ -84,28 +84,29 @@ internal sealed partial class BetrayalBoard
         return board;
     }
 
-    public static BetrayalBoard Load(Player owner)
-    {
-        var data = WorldOf(owner).CharacterData;
-        string? saved = data.Get(SaveKey);
-        return Read(saved, saved == null ? data.Get("Betrayal.ranks.v1") : null);
-    }
+    const string LegacyKey = "Betrayal.ranks.v1";
 
-    // A guest can be first to enter the map or trigger the fight while its opener is in town.
-    public static BetrayalBoard ForInstance(Player player)
+    static string InstanceOwner(Player player) => MapRunOf(player)?.Owner
+        ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner") ?? CharacterName(player);
+
+    static BetrayalBoard Load(string owner)
     {
-        var owner = MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner");
-        if (string.IsNullOrEmpty(owner) || string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
-            return Load(player);
         string? saved = CharacterSaves.ModuleData(owner, SaveKey);
-        return Read(saved, saved == null ? CharacterSaves.ModuleData(owner, "Betrayal.ranks.v1") : null);
+        return Read(saved, saved == null ? CharacterSaves.ModuleData(owner, LegacyKey) : null);
     }
 
-    public static bool Change(Player owner, Func<BetrayalBoard, bool> apply)
+    public static BetrayalBoard Load(Player owner) => Load(CharacterName(owner));
+
+    // A guest can enter first or trigger a fight while its opener is in town. Use the same
+    // character and atomic save transaction for the roster and its Atlas equipment upgrades.
+    public static BetrayalBoard ForInstance(Player player) => Load(InstanceOwner(player));
+    public static bool ChangeForInstance(Player player, Func<BetrayalBoard, bool> apply) => Change(InstanceOwner(player), apply);
+    public static bool Change(Player owner, Func<BetrayalBoard, bool> apply) => Change(CharacterName(owner), apply);
+
+    static bool Change(string owner, Func<BetrayalBoard, bool> apply)
     {
-        var data = WorldOf(owner).CharacterData;
-        string? legacy = data.Get("Betrayal.ranks.v1");
-        return data.Change(SaveKey, old =>
+        string? legacy = CharacterSaves.ModuleData(owner, LegacyKey);
+        return CharacterSaves.ChangeModuleData(owner, SaveKey, old =>
         {
             var board = Read(old, legacy);
             if (board.Roster.Count != Slots || !apply(board)) return null;

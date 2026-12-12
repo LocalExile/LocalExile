@@ -44,7 +44,7 @@ internal static class Cadiro
 
     public static void Register(string id)
     {
-        GameEvents.AreaQuestFlags.Add(id, player => Owner(player) && Safehouses.Current(player)?.Job == Job.Research
+        GameEvents.AreaQuestFlags.Add(id, player => player.Layout.Id == "BetrayalSafeHouseLaboratory" && Owner(player)
             ? ["IsMapOwner"] : []);
         GameEvents.PlayerEntered.Add(id, Enter);
         GameEvents.NpcOptionPicked.Add(id, OpenDealer);
@@ -144,7 +144,7 @@ internal static class Cadiro
         lock (player.Npcs) npc = player.Npcs.GetValueOrDefault(window.Npc);
         if (npc != null && player.Instance == window.Instance)
         {
-            await SetQuestFlags(player, ["CadiroOfferSeen"]);
+            await SetQuestFlags(player, ["CadiroOfferSeen", "CadiroOfferAccepted"]);
             var complete = Npcs.TalksOf(npc.Npc).FirstOrDefault(t => t.Option == "_trade_complete_");
             if (complete?.TextAudio is { Count: > 0 } lines)
                 await Send(player, InstanceNpcs.TextAudio(window.Npc, (ushort)npc.Npc.Row,

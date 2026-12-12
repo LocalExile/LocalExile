@@ -13,8 +13,8 @@ internal static class Investigation
     const byte Window = 0x1f;
     internal const string Jun = "Metadata/Monsters/LeagueBetrayal/MasterNinjaCop";
     const string JunKey = "Betrayal.master";
-    const int SyndicateLeader = 593, Catarina = 596, Safehouse = 597;
-    internal const int SeenJanus = 594;
+    const int SyndicateLeader = 593, Safehouse = 597;
+    internal const int FirstFortInterrogated = 94, SeenJanus = 594, LeaderIntelligence = 596;
 
     // The board reader copies one fixed block. No counts or compact integers. Relationship order follows slots.
     internal static byte[] Packet(BetrayalBoard board)
@@ -118,10 +118,24 @@ internal static class Investigation
         var flags = new List<int>();
         if (Targets.Any(m => m.Id == "Janus" && board.Roster.GetValueOrDefault(m.Row)?.Known == true)) flags.Add(SeenJanus);
         if (board.Intelligence.Values.Any(n => n >= 100)) flags.Add(Safehouse);
-        if (safehouseCleared) flags.Add(Catarina);
-        if (player.Layout.Id == "BetrayalMastermindFight") flags.AddRange([Catarina, SyndicateLeader]);
+        if (safehouseCleared) flags.Add(LeaderIntelligence);
+        if (player.Layout.Id == "BetrayalMastermindFight") flags.AddRange([LeaderIntelligence, SyndicateLeader]);
         flags.RemoveAll(player.Character.LeagueQuestFlags.Contains);
         if (flags.Count > 0) await SetLeagueQuestFlags(player, flags);
+    }
+
+    // Jun's gossip is filtered before opening the Investigation. Restore old boards on entry
+    // and recognise a carried Syndicate Medallion (MapDeviceRecipes.MastermindsLair).
+    internal static async Task EnterHub(Player player)
+    {
+        if (player.Layout.Hash is not (0x23f3 or 0xf580 or 0xb4e7) && player.Layout.Id != "2_9_4"
+            && HideoutCatalog.ByArea(player.Layout.Hash) == null) return;
+        var known = player.Character.LeagueQuestFlags;
+        if (!known.Contains(SyndicateLeader) && ItemsFor(player).ById(BetrayalRewards.Key) is { } key
+            && ItemsOf(player).Items(PlayerInventories.MainInventory).Any(i => i.Item.TypeHash == key.Hash))
+            await Mark(player, SyndicateLeader);
+        if (!known.Contains(SeenJanus) || !known.Contains(Safehouse))
+            await Progress(player, Load(player));
     }
 
     internal static bool RegisterJun(Player player)
