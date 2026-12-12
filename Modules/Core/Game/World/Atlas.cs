@@ -24,7 +24,7 @@ public static partial class Game
         AccountStash.For(AccountStash.Key(player.Character.Account ?? CharacterName(player), LeagueCatalog.Standard), ItemsFor(player));
 
     public static void RecordVoidstoneAcquired(Player player) =>
-        VoidstoneAccount(player).ChangeModuleData(VoidstoneAcquiredKey, old => old ?? "1");
+        VoidstoneAccount(player).ChangeModuleData(VoidstoneAcquiredKey, old => old is null ? "1" : null);
 
     public sealed record SavedAccountAtlasPassives(List<List<ushort>> Presets, ushort Points);
 
