@@ -3986,6 +3986,11 @@ public static partial class Game
                 QueueMonsterFlaskChargeLossLocked(player, m);
             }
         }
+        if (spellHit && StatOf(Stat.SpellHitsAgainstYouInflictPoisonPct) is int spellPoison and not 0)
+            stats = new Dictionary<uint, int>(stats)
+            {
+                [Stat.ChanceToBePoisonedPct] = ActorScale.Saturate((long)StatOf(Stat.ChanceToBePoisonedPct) + spellPoison),
+            };
         TrimLeechLocked(player);
         var incomingAilments = MergeMonsterModAilments(a.Ailments, m);
         bool preventDamagingAilments = !blocked && BlindedEnemyModifier(player, m, now,
