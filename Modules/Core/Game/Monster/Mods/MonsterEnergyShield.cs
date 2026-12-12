@@ -164,6 +164,10 @@ public static partial class Game
         double delay = MonsterEsBaseRechargeDelaySeconds / Math.Max(0.01, 1 + effects[Stat.EnergyShieldDelayMinusPct] / 100.0);
         double from = now - seconds;
         double rechargeStart = Math.Max(from, state.LastHitAt + delay);
+        if (m.HasCurses)
+            foreach (var curse in m.Curses.All.Values)
+                if (curse.PreventsEnergyShieldRecharge && curse.Applied < now && curse.Until > rechargeStart)
+                    rechargeStart = Math.Min(curse.Until, now);
         double rechargeSeconds = rechargeStart < now ? now - rechargeStart - EnervationOverlap(m, rechargeStart, now) : 0;
         double rechargeRate = state.Max * MonsterEsBaseRechargeRatePerSecond
             * Math.Max(0, 1 + effects[Stat.EnergyShieldRechargeRatePlusPct] / 100.0);

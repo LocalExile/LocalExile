@@ -39,6 +39,7 @@ public sealed class MonsterCurses(Action? changed = null)
         public int TransferChance { get; init; }
         public HexTransfer? Transfer { get; init; }
         public bool PreventsCriticalStrikes { get; init; }
+        public bool PreventsEnergyShieldRecharge { get; init; }
         public bool PreventsLifeRegeneration { get; init; }
         public bool Unnerves { get; init; }
         public double Rate { get; init; } = 1;

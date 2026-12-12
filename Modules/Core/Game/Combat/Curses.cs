@@ -212,6 +212,8 @@ public static partial class Game
         bool pacify = Own(Stat.CursePacifiesAfter60Pct) != 0;
         double rate = pacify ? 1 : RecipientEffectTime.Rate(5, n => recipientEffects[n], temporalChains);
         seconds *= Math.Max(0, 1 + Own(Stat.HextouchSupportCurseDurationPlusPctFinal) / 100d);
+        bool preventsRecharge = transferred?.PreventsEnergyShieldRecharge
+            ?? Get(Stat.EnemiesYouCurseCannotRechargeEnergyShield) != 0;
         bool ownPlayerCaster = casterId is null || casterId == player.Id;
         uint limitOwner = ownPlayerCaster || additionalCapacity > 0
             || casterId is uint cid && IsOwnedPlayerMinionEmitter(player, cid)
@@ -261,6 +263,7 @@ public static partial class Game
             && existing.HinderPct == hinder
             && existing.Unnerves == unnerves
             && existing.PreventsCriticalStrikes == preventsCritical && existing.IgnoresLimit == ignoresLimit
+            && existing.PreventsEnergyShieldRecharge == preventsRecharge
             && existing.PreventsLifeRegeneration == preventsRegeneration
             && existing.LifeRegenerationPct == Get(Stat.EnemiesCursedByYouHaveLifeRegenerationRatePlusPct)
             && existing.EffectMagnitude is { } old && old.Increased == increased && old.More == more
@@ -296,6 +299,7 @@ public static partial class Game
             HinderPct = hinder,
             Unnerves = unnerves,
             PreventsCriticalStrikes = preventsCritical,
+            PreventsEnergyShieldRecharge = preventsRecharge,
             PreventsLifeRegeneration = preventsRegeneration,
             TransferChance = definition.Mark ? Get(Stat.YourMarksTransferToNearbyEnemiesOnDeathPctChance) : 0,
             TrackMarkDamageTimeline = definition.Mark && caster == player.Id
