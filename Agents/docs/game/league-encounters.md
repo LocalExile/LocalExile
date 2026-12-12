@@ -352,10 +352,23 @@ exchanges) enforce level 35+, persist stock across restarts, and apply Runic Ast
 
 The four Incursion inputs force eligible Alva missions, add the table's 12-16 map packs, increase room population and
 roll the Champions minimum rarity once per incursion. Timelines copies the final incursion's architect outcome once
-per map. Newly found temples randomize room tiers without changing the character's plan. The item retains the eleven
-room hashes and the server graph's open-edge mask. The d-client's item reader format is verified; retail door-bit
-ordering and polarity remain unverified. The past-room terrain section, temple area and its reward encounters remain
-base-module work.
+per map.
+Timelines randomizes the copy's tiers independently of the plan.
+
+After 12 incursions Alva offers Enter Temple and Take Temple Chronicle.
+The first option opens six portals at a free map device in the player's hideout or the Karui Shores.
+Elsewhere and when another map has portals left, Alva takes the player straight in once.
+At the map device, select the Temple of Atzoatl node next to Cage to open a Chronicle.
+The single-item recipe uses Atlas node `0x329b` and grants six portals.
+It uses the same level, room mods and connections.
+The panel, the Chronicle and the terrain plugin share the client's room and passage order.
+The panel reads 26 open passage bits starting at byte 29 of the plan.
+Character saves retain the original graph order and store closed passages.
+
+Currency, map, gem, armour, weapon and jewellery caches use the room's chest markers.
+The client tables supply chest weights and separate Ruthless pools.
+Treat the cache and cursed treasure rolls and the Omnitect's Vial weights as estimates.
+Special devices such as the Locus of Corruption and the Omnitect's phase mechanics remain unfinished.
 
 The four Betrayal inputs use the supported Transportation and Intervention encounters. Available unassigned targets
 can join either supported mission; all writable Syndicate targets can reinforce it. Each member owns its kneel and
