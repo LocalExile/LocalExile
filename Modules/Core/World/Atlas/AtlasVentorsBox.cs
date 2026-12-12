@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
@@ -7,8 +8,8 @@ namespace GameServer.Modules.Atlas;
 
 /// <summary>
 /// Ventor's Strongbox (Gambling District, 3.29.1; poewiki, R7.2): the first open costs 250 Gold, each next one more, at most
-/// five opens, one random reward each; the open count and next cost are saved on the account. Lockpick is not implemented
-/// (the client's choice window is not captured), nor a Vaal Orb on the box (no currency-on-strongbox path); the cost step,
+/// five opens, one random reward each; the open count and next cost are saved on the account. Lockpick spends the box without Gold.
+/// A Vaal Orb on the box is not implemented (no currency-on-strongbox path). The cost step,
 /// the reward weights and the confirming click before a dear open are estimated.
 /// </summary>
 public static partial class AtlasAnomalies
@@ -159,23 +160,64 @@ public static partial class AtlasAnomalies
         await tell.Tell($"The box gives up a reward ({opens} of {BoxMaxOpens} opens). The next open costs {next:N0} Gold.");
     }
 
-    /// <summary>The box is done: its state machine opens, and the saved progress and the Anomaly go together.</summary>
-    static async Task FinishVentorsBox(Player player, Player owner, EncounterState state)
+    // 3.29.3d: 0x140c93610 sends the WorldObjectQuickActions row (LockPick = 0) and the chest id.
+    // 0x141f99580 writes u16 id, u8 row, u32 object id, big endian.
+    const ushort WorldObjectQuickActionId = 0x2d6;
+
+    static async Task<bool> TryLockpick(Player player, byte[] bytes)
     {
+        if (bytes.Length != 7 || bytes[2] != 0 || player.Layout.Id != VentorsStrongboxArea
+            || player.Instance is not { } instance || !Instances.TryGetValue(instance, out var state)
+            || state.ObjPath != VentorsStrongboxPath || state.InteractiveObjectId == 0
+            || BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(3)) != state.InteractiveObjectId) return false;
+        if (state.Cleared || player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+        // Only the run owner can abandon all remaining paid opens (local policy).
+        if (await LiveAnomalyOwner(player, state) is not { } owner) return true;
+        if (owner != player)
+        {
+            await PlayerOf(player).Tell("Only the owner of this Anomaly can pick the lock.");
+            return true;
+        }
+        if (!await WorldOf(PlayerOf(player)).WalkUpTo(state.ObjX, state.ObjY, 4, AreaTime(player))
+            || player.Closed || player.LeavingArea || player.PlayerLife == 0 || state.Cleared) return true;
+
+        var box = LoadBox(PersonalStashOf(owner));
+        if (box.Opens >= BoxMaxOpens) return true;
+        // ESTIMATED: the action promises a possible item, but the success rate is not in the client tables.
+        bool success = Random.Shared.Next(2) == 0;
+        var reward = success ? RollBoxReward(player, Random.Shared) : null;
+        if (success && reward is null) return true;
+        if (!await FinishVentorsBox(player, owner, state, box, success)) return true;
+        if (reward is not null) await DropBoxReward(player, state, reward);
+        await PlayerOf(player).Tell(success ? "You pick the lock. The box is spent." : "The lock breaks. The box is spent.");
+        return true;
+    }
+
+    // Compare and consume in one transaction. A concurrent paid open invalidates the pending free attempt.
+    static async Task<bool> FinishVentorsBox(Player player, Player owner, EncounterState state,
+        BoxProgress? expected = null, bool dropping = true)
+    {
+        var ownerStash = PersonalStashOf(owner);
+        bool spent = false;
+        Saves.Atomically(() =>
+        {
+            if (!ownerStash.LeagueQuestFlags.Contains(state.AnomalyLqf)
+                || (expected is not null && LoadBox(ownerStash) != expected)) return;
+            ownerStash.ChangeModuleData(BoxKey, _ => "");
+            ownerStash.ChangeLeagueQuestFlags([state.AnomalyLqf], false);
+            spent = true;
+        });
+        if (!spent) return false;
         state.Cleared = true;
+        state.ConfirmedCosts.Clear();
+        await ClearInstanceAnomaly(player, state);
         if (QuestObjectTypes.Find(VentorsStrongboxPath) is { } boxInfo && boxInfo.Components.ToList().IndexOf("StateMachine") is var smIdx and >= 0)
         {
-            var openedSm = VentorsStateMachine().Set("opened", 1).Set("started", 1).Set("dropping_item", 1).Set("complete", 1);
+            var openedSm = VentorsStateMachine().Set("opened", 1).Set("started", 1).Set("dropping_item", dropping ? 1 : 0).Set("complete", 1);
             await global::Game.SendWorldRecord(player, state.InteractiveObjectId,
                 InstanceEntities.StateMachineUpdate(state.InteractiveObjectId, (byte)smIdx, openedSm),
                 $"0x02bc VentorsStrongbox 0x{state.InteractiveObjectId:x} opened=1 started=1");
         }
-        var ownerStash = PersonalStashOf(owner);
-        Saves.Atomically(() =>
-        {
-            ownerStash.ChangeModuleData(BoxKey, _ => "");
-            ownerStash.ChangeLeagueQuestFlags([state.AnomalyLqf], false);
-        });
-        await ClearInstanceAnomaly(player, state);
+        return true;
     }
 }
