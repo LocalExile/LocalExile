@@ -21,6 +21,8 @@ static class HeistBarriers
     sealed record Site(uint Id, PlacedTileObject Tile, Shape Shape, string Key, int Wing, int Room)
     {
         public bool Blocks => Shape.Components.Contains("TriggerableBlockage");
+        public uint Seal;
+        public int Variant;
     }
     sealed class Area
     {
@@ -79,12 +81,66 @@ static class HeistBarriers
         return closed ? machine : machine.Set("open", 1).Set("opened", 1).Set("heist_locked", 0).Set("pickable", 0);
     }
 
-    static void Block(Player p, Site site, bool closed)
+    // Collision is per player. Only the activating player sends the shared
+    // blockage and state updates, once, after each local pathfinder agrees.
+    internal static void Block(Player p, uint id, PlacedTileObject tile, int size, bool closed, bool party = false)
     {
-        if (!site.Blocks) return;
-        if (closed) p.SetBlocker(site.Id, site.Tile.X, site.Tile.Y, 5);
-        else p.RemoveBlocker(site.Id);
+        if (size == 0) return;
+        void Apply(Player member)
+        {
+            if (closed) member.SetBlocker(id, tile.X, tile.Y, size);
+            else member.RemoveBlocker(id);
+        }
+        Apply(p);
+        if (!party || p.Frames.MemberCount <= 1) return;
+        foreach (var peer in p.Frames.Players())
+            if (peer != p && peer.Instance == p.Instance && !peer.Closed && !peer.LeavingArea) Apply(peer);
     }
+
+    const string Runes = Prefix + "Door_NPCMagicComseticRunes";
+    static StateMachineData SealState(Site site, int stage) =>
+        States(("unlocking", stage), ("faction_variant", site.Variant));
+
+    // Door_NPCMagic is the blocking tile. Its independent seal has the same
+    // orientation and a faction-specific model. Variant order follows the
+    // Templar, robot and science animation event names in the seal OT.
+    static async Task Seal(Player p, HeistContractPlan plan, Site site, bool closed)
+    {
+        if (site.Seal != 0 || site.Tile.Type != Prefix + "Door_NPCMagic") return;
+        string key = site.Key + ".seal";
+        (site.Variant, string model) = ClientTables.Table("HeistAreas")[plan.Biome].Text("Id") switch
+        {
+            "Reliquary" or "RobotTunnels" => (1, "Automaton"),
+            "Dungeon" or "Library" => (2, "Thaumaturgy"),
+            _ => (0, "Templar"),
+        };
+        if (uint.TryParse(p.Instance.ContentState.GetValueOrDefault(key), out uint old) && p.Area.Objects.Has(old))
+        {
+            site.Seal = old;
+            // A module reload cancels any in-flight job.
+            await UpdateSeal(p, site, closed ? 0 : 2);
+            return;
+        }
+        var tile = site.Tile;
+        var obj = new QuestObject(tile.X, tile.Y, ["Positioned", "BaseEvents", "Animated", "StateMachine"],
+            tile.Rotation, tile.Z, $"Metadata/Effects/Environment/League_Heist/Magik_Seal_Door/{model}_Seal.ao")
+        {
+            StateMachine = SealState(site, closed ? 0 : 2), Flipped = tile.Flip, Scale = tile.Scale,
+        };
+        uint id = p.Instance.World.TakeObjectId();
+        if (!await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(Runes),
+            obj.Blob()), $"Heist {model} magic seal on door {site.Id}", wake: true, awaitBirth: false)) return;
+        p.Instance.ContentState[key] = id.ToString();
+        site.Seal = id;
+    }
+
+    static Task UpdateSeal(Player p, Site site, int stage) => site.Seal == 0 ? Task.CompletedTask :
+        SendWorldRecord(p, site.Seal, InstanceEntities.StateMachineUpdate(site.Seal, 3, SealState(site, stage)),
+            $"Heist seal {site.Seal} unlocking {stage}");
+
+    public static Task Working(Player p, uint id, bool active) =>
+        Areas.TryGetValue(p.Instance, out var area) && area.Sites.TryGetValue(id, out var site)
+        && !p.Instance.HasState(site.Key) ? UpdateSeal(p, site, active ? 1 : 0) : Task.CompletedTask;
 
     public static async Task Show(Player p, HeistContractPlan plan, bool alarm)
     {
@@ -93,6 +149,7 @@ static class HeistBarriers
         await area.Gate.WaitAsync();
         try
         {
+            if (instance != p.Instance || p.LeavingArea || p.Closed) return;
             var layout = p.Layout.Level!;
             var doors = new Dictionary<(int X, int Y), int>();
             for (int i = 1; i < plan.Route.Rooms.Count; i++)
@@ -123,7 +180,8 @@ static class HeistBarriers
                     instance.ContentState[key] = id.ToString();
                 }
                 var site = area.Sites.GetOrAdd(id, new Site(id, tile, shape, key, plan.WingIndex, room));
-                Block(p, site, closed);
+                if (site.Blocks) Block(p, site.Id, site.Tile, 5, closed);
+                await Seal(p, plan, site, closed);
             }
         }
         finally { area.Gate.Release(); }
@@ -135,9 +193,10 @@ static class HeistBarriers
     {
         if (site.Blocks)
         {
-            foreach (var peer in p.Frames.Players()) Block(peer, site, closed);
+            Block(p, site.Id, site.Tile, 5, closed, party: true);
             await SendWorldRecord(p, site.Id, InstanceEntities.BlockageUpdate(site.Id, closed), null);
         }
+        await UpdateSeal(p, site, closed ? 0 : 2);
         byte index = (byte)Array.IndexOf(site.Shape.Components, "StateMachine");
         await SendWorldRecord(p, site.Id, InstanceEntities.StateMachineUpdate(site.Id, index, Machine(site.Shape, alarm, closed)),
             $"Heist door {site.Id} {(closed ? "closed" : "opened")}");

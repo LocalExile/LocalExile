@@ -122,7 +122,11 @@ static class HeistJobs
                 && HeistTrip.WingAt(p)?.WingIndex == order.Wing && p.Area.Objects.Has(order.Target);
             if (!runner.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead)
             {
-                if (orders.TryRemove(id, out _)) order.Watch?.Dispose();
+                if (orders.TryRemove(id, out _))
+                {
+                    order.Watch?.Dispose();
+                    if (order.Job == 4) await HeistBarriers.Working(runner, order.Target, false);
+                }
                 continue;
             }
             // Use the same limit that recalls a rogue to a distant player.
@@ -135,6 +139,7 @@ static class HeistJobs
                 {
                     order.Watch = ObserveAllyHits(p, id, ally, order.Progress.Contact);
                     await JobState(runner, id, ally, order.Job, order.Tier);
+                    if (order.Job == 4) await HeistBarriers.Working(runner, order.Target, true);
                     string? skill = ClientTables.Table("HeistJobs")[order.Job].Text("Name");
                     await PlayerOf(p).Tell($"{ally.Variety?.Name} is performing {skill}.");
                 }
@@ -149,6 +154,7 @@ static class HeistJobs
             }
             if (order.Watch != null) await JobState(runner, id, ally, -1, -1);
             if (live) await order.Complete(p);
+            if (order.Job == 4 && order.Watch is not null) await HeistBarriers.Working(runner, order.Target, false);
         }
     }
 

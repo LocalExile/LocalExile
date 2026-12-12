@@ -214,7 +214,7 @@ static partial class HeistHazards
                 instance.SetState(Ready(plan));
             }
             foreach (var site in wing.Sites.Values)
-                Block(p, site, site.Group.Active(instance, wing.Alarm));
+                HeistBarriers.Block(p, site.Id, site.Tile, site.Shape.Block, site.Group.Active(instance, wing.Alarm));
         }
         finally { area.Gate.Release(); }
     }
@@ -234,13 +234,6 @@ static partial class HeistHazards
         }.Blob();
     }
 
-    static void Block(Player p, Site site, bool active)
-    {
-        if (site.Shape.Block == 0) return;
-        if (active) p.SetBlocker(site.Id, site.Tile.X, site.Tile.Y, site.Shape.Block);
-        else p.RemoveBlocker(site.Id);
-    }
-
     static Task Change(Player p, Site site, StateMachineData machine, string? note = null) =>
         SendWorldRecord(p, site.Id, InstanceEntities.StateMachineUpdate(site.Id,
             (byte)Array.IndexOf(site.Shape.Parts, "StateMachine"), machine), note);
@@ -252,7 +245,7 @@ static partial class HeistHazards
         {
             if (site.Shape.Block > 0)
             {
-                foreach (var peer in p.Frames.Players()) Block(peer, site, active);
+                HeistBarriers.Block(p, site.Id, site.Tile, site.Shape.Block, active, party: true);
                 await SendWorldRecord(p, site.Id, InstanceEntities.BlockageUpdate(site.Id, active), null);
                 if (site.Shape.Parts == Lever && cleared)
                     await SendWorldRecord(p, site.Id, InstanceEntities.TransitionableUpdate(site.Id,

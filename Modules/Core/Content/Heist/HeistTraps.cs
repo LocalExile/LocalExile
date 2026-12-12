@@ -144,7 +144,7 @@ static partial class HeistHazards
         {
             foreach (var plan in run.Wings)
                 if (!area.Wings.ContainsKey(plan.WingIndex) && instance.HasState(Ready(plan)))
-                    await Show(p, plan, missions.For(instance, plan).LockdownFinished);
+                    await HeistBarriers.Show(p, plan, missions.For(instance, plan).LockdownFinished);
             area.Restored = true;
         }
         Player[] party = p.Frames.MemberCount == 1 ? [p] : p.Frames.Players();
