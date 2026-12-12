@@ -50,8 +50,12 @@ public sealed partial class BetrayalEncounter
     {
         bool waiting = run.Current == Stage.Waiting;
         body.LifePhases = run.Plan.MastermindStage == 2 ? MastermindGates(player) : new LifePhaseGate([KneelLifePercent]);
+        // A module reload may rebind the body in the middle of a rune. Keep the current
+        // floor active until the party charges it, even if the boss has regenerated life.
+        bool channeling = run.Plan.MastermindStage == 2 && run.Current == Stage.Fight && Channeling(player);
+        if (channeling) body.LifePhases.Begin(0, body.MaxLife);
         body.NoRewards = run.Plan.MastermindStage == 1;
-        body.ScriptHeld = waiting;
+        body.ScriptHeld = waiting || channeling;
         body.DamageImmune = waiting;
         body.TemporaryAllyUntil = waiting ? double.PositiveInfinity : 0;
     }

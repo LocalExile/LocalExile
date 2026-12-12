@@ -39,6 +39,9 @@ public sealed partial class BetrayalEncounter
         return w.U8(0).F32(25).U32(0).U8(0).U8(0).U8(0).ToArray();
     }
 
+    static bool Channeling(Player p) => p.Instance.ContentState.TryGetValue(GardenKey, out var data)
+        && JsonSerializer.Deserialize<GardenFight>(data) is { Active: >= 0 };
+
     static async Task<GardenFight> GardenOf(Player p, Live live)
     {
         if (live.GardenState != null) return live.GardenState;
@@ -91,7 +94,11 @@ public sealed partial class BetrayalEncounter
         // The area runner owns the timer. A second player on the rune cannot double its charge rate.
         if (!Clients(p).Any(c => c.PlayerLife > 0 && !InGracePeriod(c) && Distance(c.Walk.Position(now), (corner.X, corner.Y)) <= 18)) return;
         garden.Charge += seconds;
-        if (garden.Charge < 1.5) return;
+        if (garden.Charge < 1.5)
+        {
+            garden.Save(p);
+            return;
+        }
         await SendWorldRecord(p, corner.Totem, InstanceEntities.StateMachineUpdate(corner.Totem, 5, Totem.Set("fire_engaged", 1)),
             $"0x02bc Graveyard totem {garden.Active + 1} destroyed");
         await SetMonsterStateAsync(p, run.Member, body, "totem_channel", 0);
