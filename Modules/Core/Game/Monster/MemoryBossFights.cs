@@ -313,7 +313,6 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
     double nextMelee, nextSlam, nextBurning, nextStomp, nextFissure, nextLeap, nextSpear, nextBeam, nextOrbs, nextChase;
     readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack, string? ImpactArt)> pending = [];
     readonly List<(uint Id, (int X, int Y) At)> orbs = [];
-    readonly List<(double At, uint Id, bool Shattered)> orbRemovals = [];
     readonly List<((int X, int Y) At, double Until)> burning = [];
     /// <summary>The combo's strikes: each homes on the nearest player when it lands.</summary>
     readonly List<(double At, MonsterAttack Attack)> homing = [];
@@ -325,8 +324,49 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
     readonly Dictionary<Player, ArenaHazards.Exposure> beamExposures = [];
     readonly Dictionary<Player, ArenaHazards.Exposure> exposures = [];
 
+    readonly List<SolarOrb> solarOrbs = [];
+
+    internal enum SolarOrbPhase { Dormant, Aimed, Primed, Detonated }
+
+    internal sealed class SolarOrbTiming
+    {
+        public double AimedAt { get; private set; } = double.PositiveInfinity;
+        public void Aim(double now) => AimedAt = Math.Min(AimedAt, now);
+        public SolarOrbPhase At(double now) => now < AimedAt ? SolarOrbPhase.Dormant
+            : now >= AimedAt + 1.2 ? SolarOrbPhase.Detonated
+            : now >= AimedAt + .45 ? SolarOrbPhase.Primed
+            : SolarOrbPhase.Aimed;
+    }
+
+    sealed record SolarOrb(uint Id, SpawnedMonster Body, (int X, int Y) At, SolarOrbTiming Timing)
+    {
+        public SolarOrbPhase Phase { get; set; }
+        public double RemoveAt { get; set; } = double.PositiveInfinity;
+    }
+
     protected override async Task Ticks(Player player, double now)
     {
+        foreach (var orb in solarOrbs.ToArray())
+        {
+            if (now >= orb.RemoveAt || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(orb.Id), orb.Body))
+            {
+                await RemoveSolarOrb(player, orb);
+                continue;
+            }
+            var phase = orb.Timing.At(now);
+            if (phase == orb.Phase) continue;
+            orb.Phase = phase;
+            await SetMonsterStateAsync(player, orb.Id, orb.Body,
+                [("anger_dormant", 0), ("aimed", phase == SolarOrbPhase.Aimed ? 1 : 0),
+                    ("primed", phase == SolarOrbPhase.Primed ? 1 : 0), ("detonate", phase == SolarOrbPhase.Detonated ? 1 : 0)]);
+            if (phase != SolarOrbPhase.Detonated) continue;
+            orb.RemoveAt = now + .35;
+            var shatter = Attack(player, AtlasBosses.FearOrbShatterEffect);
+            await Effect(player, orb.At, SolarPulseArt, 1.2);
+            foreach (var peer in Watchers())
+                if (Distance(peer.Walk.Position(now), orb.At) <= OrbRadius)
+                    await Hit(peer, shatter, orb.At);
+        }
         foreach (var hit in pending.Where(p => p.At <= now).ToArray())
         {
             pending.Remove(hit);
@@ -347,14 +387,6 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
         {
             arenaClearAt = double.MaxValue;
             await arena.Clear(player);
-        }
-        foreach (var gone in orbRemovals.Where(r => r.At <= now).ToArray())
-        {
-            orbRemovals.Remove(gone);
-            if (gone.Shattered) { await RemoveOrb(player, gone.Id); continue; }
-            // Its death in stance 2 is the shatter clip; the object goes once the clip has played.
-            await All(InstanceProtocol.LifeUpdate(gone.Id, 0));
-            orbRemovals.Add((now + 1.5, gone.Id, true));
         }
         burning.RemoveAll(b => b.Until <= now);
         await OrbFire(now);
@@ -724,29 +756,43 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
                 at = player.Layout.Near(((int)(centre.X + Math.Cos(a) * r), (int)(centre.Y + Math.Sin(a) * r)));
                 if (orbs.Any(o => Distance(o.At, at) < OrbRadius * 1.6)) continue;
             }
-            uint orb = await SpawnMonster(player, orbVariety, boss.Level, MonsterRarity.Normal, at.X, at.Y, friendly: true,
-                scripted: true, extraStats: [(Stat.BaseCannotBeDamaged, 1)], owned: (_, m) => m.NoRewards = true);
-            if (orb == 0) continue;
-            orbs.Add((orb, at));
-            await PlayBasic(player, orb, at, "Emerge");
+            if (await SpawnSolarOrb(player, orbVariety, at) is not { } orb) continue;
+            orbs.Add((orb.Id, orb.At));
+            await PlayBasic(player, orb.Id, at, "Emerge");
         }
     }
 
-    /// <summary>GSAngerBossOrbShatter at the orb, after the hit that broke it lands; the orb plays its detonation and goes.</summary>
-    async Task Detonate(Player player, (uint Id, (int X, int Y) At) orb, double at)
+    async Task<SolarOrb?> SpawnSolarOrb(Player player, MonsterCatalog.Variety variety, (int X, int Y) at)
     {
-        orbs.Remove(orb);
-        if (player.Area.Monsters.TryGetValue(orb.Id, out var monster))
-            await SetMonsterStateAsync(player, orb.Id, monster, "detonate", 1);
-        await PlayBasic(player, orb.Id, orb.At, "ChangeToStance2");
-        orbRemovals.Add((at, orb.Id, false));
-        pending.Add((at, orb.At, 11, Attack(player, AtlasBosses.FearOrbShatterEffect), SolarPulseArt));
+        uint orbId = await SpawnMonster(player, variety, boss.Level, MonsterRarity.Normal, at.X, at.Y,
+            friendly: true, scripted: true, instanceOwned: true, extraStats: [(Stat.BaseCannotBeDamaged, 1)],
+            owned: (_, m) => m.NoRewards = true);
+        if (orbId == 0 || player.Area.Monsters.GetValueOrDefault(orbId) is not { } body) return null;
+        var orb = new SolarOrb(orbId, body, body.Walk.Position(AreaTime(player)), new());
+        solarOrbs.Add(orb);
+        await SetMonsterStateAsync(player, orbId, body, "anger_dormant", 1);
+        return orb;
     }
 
-    static async Task RemoveOrb(Player player, uint id)
+    async Task RemoveSolarOrb(Player player, SolarOrb orb)
     {
-        if (player.Area.Monsters.Remove(id, out var orb)) orb.Dead = true;
-        await SendWorldRemoval(player, id, $"0x02bd Fear solar orb 0x{id:x} removed");
+        solarOrbs.Remove(orb);
+        orbs.Remove((orb.Id, orb.At));
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(orb.Id), orb.Body)) return;
+            player.Area.Monsters.Remove(orb.Id);
+            player.Instance.World.MonsterOrigins.TryRemove(orb.Id, out _);
+        }
+        await SendWorldRemoval(player, orb.Id, "[IncarnationOfFear] solar orb ends");
+    }
+
+    /// <summary>GSAngerBossOrbShatter at the orb, after the hit that broke it lands; the orb plays its detonation and goes.</summary>
+    Task Detonate(Player player, (uint Id, (int X, int Y) At) orb, double at)
+    {
+        orbs.Remove(orb);
+        solarOrbs.Find(o => o.Id == orb.Id)?.Timing.Aim(at);
+        return Task.CompletedTask;
     }
 
     static (int X, int Y) Lerp((int X, int Y) a, (int X, int Y) b, double t) =>
@@ -760,6 +806,7 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
     {
         if (boss.Dead || boss.Life == 0) await Speak(id, FearDeath, FearSpeaker);
         await arena.Clear(player, all: true);
+        foreach (var orb in solarOrbs.ToArray()) await RemoveSolarOrb(player, orb);
         await ClearArena(player);
     }
 
@@ -782,10 +829,6 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
 
     async Task ClearArena(Player player)
     {
-        foreach (var orb in orbs.ToArray()) await RemoveOrb(player, orb.Id);
-        foreach (var gone in orbRemovals.ToArray()) await RemoveOrb(player, gone.Id);   // shattering or not
-        orbs.Clear();
-        orbRemovals.Clear();
         burning.Clear();
         pending.Clear();
         homing.Clear();
