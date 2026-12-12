@@ -43,6 +43,7 @@ public static class HeistPlanning
             if (baseType is null || !HeistEquipmentClasses.Contains(baseType.Class))
                 return "Only Rogue Equipment can be equipped on a Heist ally.";
             byte rogueRow = (byte)(row - HeistTables.FirstNpcEquipmentRow);
+            if (!HeistProgress.Available(player, rogueRow)) return "You have not met this rogue yet.";
             if (HeistTables.EquipmentByBaseRow.TryGetValue(baseType.Row, out var req) && req.RequiredJob is int reqJob)
             {
                 var progress = HeistProgress.Load(player);
@@ -66,6 +67,8 @@ public static class HeistPlanning
         var items = ItemsOf(player);
         uint coinHash = InstanceEntities.ObjectTypeHash(HeistTables.HeistCoinPath);
         var revealer = HeistTables.Revealers[req.RevealerRow];
+        if (HeistTables.Rogues.FirstOrDefault(r => r.NpcRow == revealer.NpcRow) is { } rogue
+            && !HeistProgress.Available(player, rogue.Row)) return true;
 
         string? failure = null;
         int markerCost = 0;
@@ -277,7 +280,7 @@ public static class HeistPlanning
             if (job.Level == 0 || !HeistTables.XpThresholds.ContainsKey((job.Row, job.Level))) return false;
             byte rogue = wing.Crew[i];
             if (allowEmpty && rogue == InstanceHeist.EmptyRogueSlot) continue;
-            if (rogue >= InstanceHeist.RogueCount || !seen.Add(rogue)
+            if (!HeistProgress.Available(player, rogue) || !seen.Add(rogue)
                 || HeistProgress.EffectiveJobLevel(player, progress, rogue, job.Row) < job.Level) return false;
         }
         return true;

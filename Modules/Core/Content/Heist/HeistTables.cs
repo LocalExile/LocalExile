@@ -32,7 +32,11 @@ public static class HeistTables
         byte[] Jobs,
         byte[] MaxJobLevels,
         int? UnlockLeagueFlag,
-        byte EquipmentInventoryRow);
+        byte EquipmentInventoryRow)
+    {
+        public int? IntroducedBy { get; init; }
+        public int IntroductionLevel { get; init; }
+    }
 
     public sealed record RevealerInfo(byte Row, int NpcRow, int DiscountPct);
     public sealed record EquipmentRequirement(int BaseItemTypeRow, int? RequiredJob, int RequiredLevel);
@@ -78,7 +82,11 @@ public static class HeistTables
                 jobs,
                 maxLevels,
                 unlock,
-                invRow));
+                invRow)
+            {
+                IntroducedBy = r.IntOrNull("HeistNPCsKey"),
+                IntroductionLevel = r.Int("__col11"),
+            });
         }
         Rogues = [.. rogues];
         RogueUnlockFlags = [.. unlockFlags.Distinct()];

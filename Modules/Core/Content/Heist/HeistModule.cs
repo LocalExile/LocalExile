@@ -151,6 +151,22 @@ public sealed partial class HeistModule : IModule
         finally { state.Gate.Release(); }
     }
 
+    sealed class HarbourRogues : Quests.Act
+    {
+        public override int Number => 6;
+        public override IReadOnlyList<Quests.Quest> Table { get; } = Rooms();
+
+        static Quests.Quest[] Rooms()
+        {
+            var quest = new Quests.Quest("heist");
+            var npcs = ClientTables.TableOrEmpty("NPCs");
+            foreach (var rogue in HeistTables.Rogues)
+                if (rogue.UnlockLeagueFlag is int flag && npcs.Row(rogue.NpcRow)?.Text("Id") is { } npc)
+                    quest.Add(Quests.On.Npc("HeistHub", npc, null, shownByLeagueFlag: flag));
+            return [quest];
+        }
+    }
+
     public static void LoadData() => HeistTables.LoadGameData();
 
     /// <inheritdoc/>
@@ -158,6 +174,7 @@ public sealed partial class HeistModule : IModule
     {
         LoadData();
         string id = module.Manifest.Id;
+        module.Lifetime.Own(Quests.Register(id, [new HarbourRogues()]));
         // The planning table's crew picker looks up the Harbour ruleset before
         // sending 0x027f. Without its NPC list the client crashes on selection.
         static byte Rule(string name) => checked((byte)ClientTables.Table("Rulesets").Single(r => r.Text("Id") == name).Index);

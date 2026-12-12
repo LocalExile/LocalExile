@@ -342,7 +342,8 @@ static partial class HeistWingGuards
         int row = ClientTables.Table("HeistNPCs")[hired].Int("MonsterVarietiesKey");
         if (Monsters.Find(row.ToString()) is not { Supported: true } type) return;
         byte level = (byte)Math.Clamp(plan.AreaLevel + HeistCrew.Bonus(player, plan, Stat.HeistContractNpcLevelPlus, hired), 1, 100);
-        var gear = HeistCrew.Combat(player, plan, escaping: false, hired);
+        Dictionary<uint, int> gear = plan.Wing.Crew.Contains(hired)
+            ? HeistCrew.Combat(player, plan, escaping: false, hired) : [];
         var kit = CombatKit(player, type, level, gear);
         var at = player.Layout.Near(player.Walk.Position(AreaTime(player)));
         await SpawnMonster(player, type, level, MonsterRarity.Normal, at.X, at.Y, friendly: true, unrisen: false,
@@ -397,7 +398,7 @@ static partial class HeistWingGuards
         SupportCrew(player, plan, duty, dt);
         await Step(player, plan, duty, dt);
         if (instance != player.Instance || instance != leader.Instance || player.LeavingArea || leader.LeavingArea) return;
-        foreach (byte hired in duty.Hired)
+        foreach (byte hired in duty.Following)
             await FollowRogue(player, leader, CompanionId(player, plan, hired), !duty.Recovered);
         duty.Recovered = true;
     }
@@ -438,7 +439,7 @@ static partial class HeistWingGuards
     public static async Task Alert(Player player, HeistContractPlan plan, bool abandoned = false)
     {
         var instance = player.Instance;
-        var companions = plan.Wing.Crew.Select(r => CompanionId(player, plan, r)).ToHashSet();
+        var companions = Watch(player, plan).Following.Select(r => CompanionId(player, plan, r)).ToHashSet();
         foreach (var (id, monster) in player.Area.Monsters.ToArray())
         {
             if (instance != player.Instance || player.LeavingArea) return;
@@ -458,9 +459,16 @@ static partial class HeistWingGuards
         }
     }
 
-    sealed class Duty(HeistContractPlan plan)
+    sealed class Duty
     {
-        public readonly byte[] Hired = plan.Wing.Crew.Distinct().ToArray();
+        public readonly byte[] Hired, Following;
+
+        public Duty(HeistContractPlan plan, byte? introduction = null)
+        {
+            Hired = plan.Wing.Crew.Distinct().ToArray();
+            Following = introduction is byte recruit && !Hired.Contains(recruit) ? [.. Hired, recruit] : Hired;
+        }
+
         public readonly ConcurrentDictionary<uint, (int X, int Y)> Patrol = new();
         public Guard[][]? Waves;
         public int Next;
@@ -472,7 +480,8 @@ static partial class HeistWingGuards
     static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<int, Duty>> Watches = new();
 
     static Duty Watch(Player p, HeistContractPlan plan) =>
-        Watches.GetOrCreateValue(p.Instance).GetOrAdd(plan.WingIndex, static (_, wing) => new(wing), plan);
+        Watches.GetOrCreateValue(p.Instance).GetOrAdd(plan.WingIndex,
+            static (_, state) => new(state.plan, HeistProgress.Accompanying(state.p)), (p, plan));
 
     // Give idle patrols a short beat within their room. Never cross a job
     // barrier, move a sleeping monster, or override combat or a pending attack.
@@ -589,7 +598,7 @@ static partial class HeistWingGuards
             await Alert(player, plan);
             return;
         }
-        foreach (byte hired in duty.Hired)
+        foreach (byte hired in duty.Following)
         {
             if (!Current()) return;
             await Companion(player, plan, hired);

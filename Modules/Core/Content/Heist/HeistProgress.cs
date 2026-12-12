@@ -75,18 +75,35 @@ public static class HeistProgress
         return result;
     }
 
-    /// <summary>Ensures Rogue Harbour unlock league quest flags (<c>736</c>, <c>739..744</c>) are set on the account.</summary>
-    public static async Task EnsureRogueUnlocks(Player player)
+    // Karst, Tibbs and Isla have no league flag. The other six are introduced
+    // by another rogue on a qualifying contract. Never revoke existing progress.
+    public static Task EnsureRogueUnlocks(Player player) =>
+        player.Character.LeagueQuestFlags.Contains(HeistTables.HeistVisitedHubFlag)
+            ? Task.CompletedTask : SetLeagueQuestFlags(player, [HeistTables.HeistVisitedHubFlag]);
+
+    internal static bool Available(Player player, byte row) => row < HeistTables.Rogues.Length
+        && (HeistTables.Rogues[row].UnlockLeagueFlag is not int flag || player.Character.LeagueQuestFlags.Contains(flag));
+
+    internal static HeistTables.RogueInfo? Introduction(Player player, int level, byte hired) =>
+        Available(player, hired) ? HeistTables.Rogues.FirstOrDefault(r => r.IntroducedBy == hired
+            && r.UnlockLeagueFlag != null && level >= r.IntroductionLevel && !Available(player, r.Row)) : null;
+
+    const string Recruit = "Heist.introduction";
+
+    // Only a paid contract introduces a rogue. Their companion follows the crew
+    // but is not hired, paid, assigned a job or awarded XP for this contract.
+    internal static async Task Admit(Player player, HeistContractPlan plan)
     {
-        var missing = new List<int>();
-        if (!player.Character.LeagueQuestFlags.Contains(HeistTables.HeistVisitedHubFlag))
-            missing.Add(HeistTables.HeistVisitedHubFlag);
-        foreach (int flag in HeistTables.RogueUnlockFlags)
-            if (!player.Character.LeagueQuestFlags.Contains(flag))
-                missing.Add(flag);
-        if (missing.Count > 0)
-            await SetLeagueQuestFlags(player, missing);
+        if (plan.Blueprint || plan.Quest != null || plan.Wing.Crew is not [var hired]
+            || Introduction(player, plan.AreaLevel, hired) is not { UnlockLeagueFlag: int flag } rogue) return;
+        player.Instance.ContentState[Recruit] = rogue.Row.ToString();
+        await SetLeagueQuestFlags(player, [flag]);
+        Console.WriteLine($"[heist] {HeistTables.Rogues[hired].Name} introduced {rogue.Name} at level {plan.AreaLevel}");
     }
+
+    internal static byte? Accompanying(Player player) =>
+        player.Instance.ContentState.TryGetValue(Recruit, out var stored) && byte.TryParse(stored, out byte row)
+        && row < HeistTables.Rogues.Length ? row : null;
 
     /// <summary>The native 3.29 contract picker allows Karst to take Lockpicking 5 immediately,
     /// even below the XP threshold for tier 2. XP remains part of the saved state and 0x27c.</summary>

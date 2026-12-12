@@ -189,6 +189,7 @@ static class HeistTrip
                 await Return(player, hub);
                 return;
             }
+            if (!returning) await HeistProgress.Admit(player, plan);
         });
         // The world create is queued for a frame. Repeat its standalone entry after the client finishes loading.
         GameEvents.MessagesHandled.Add(id, async (player, messages) =>
