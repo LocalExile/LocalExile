@@ -146,7 +146,18 @@ public static class BetrayalPlan
             if (member.Job == Job.Fortification)
             {
                 if (Snap(floor, (target.X + 11, target.Y - 11), 10) is not { } fortJun) continue;
-                return new(member, cell, target.Rotation, fortJun, 0, target.Rotation, [], [], []);
+                // Fort rooms mark both interior and exterior siege spawns. Place the first
+                // defenders at those placements without treating a marker as a monster.
+                const string spawn = "Metadata/Monsters/LeagueBetrayal/FortSpawners/FortEncounterSpawnerPlacement";
+                var guards = new List<(string, (int, int))>();
+                foreach (var point in level.RoomObjects)
+                {
+                    if (!ReferenceEquals(point.SourceRoom, target.SourceRoom) || point.Type is not (spawn or spawn + "Interior")
+                        || Snap(floor, (point.X, point.Y), 5) is not { } at) continue;
+                    guards.Add((point.Type == spawn ? "Metadata/Monsters/LeagueBetrayal/BetrayalSkeletonRangedSiegeGuard"
+                        : "Metadata/Monsters/LeagueBetrayal/BetrayalSkeletonMeleeSiegeGuard", at));
+                }
+                return new(member, cell, target.Rotation, fortJun, 0, target.Rotation, [], guards, []);
             }
 
             var entry = level.Exits.FirstOrDefault(e => e.Feature == LaboratoryFeature && e.FeatureWorldArea >= 0 && e.Enabled && e.Target is not null);
