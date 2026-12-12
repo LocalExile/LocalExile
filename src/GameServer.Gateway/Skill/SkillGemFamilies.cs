@@ -11,13 +11,14 @@ using GameServer.Core;
 /// </summary>
 public sealed class SkillGemFamilies
 {
-    public SkillGemFamilies(string folder = "data") => (_members, _variants, _indexableGems) = Load();
+    public SkillGemFamilies(string folder = "data") => (_members, _variants, _indexableGems, _effectTags) = Load();
 
     sealed record VariantFamilies(HashSet<int> Stats, HashSet<string> Tags);
 
     readonly Dictionary<int, HashSet<int>> _members;
     readonly Dictionary<(int Gem, int Variant), VariantFamilies> _variants;
     readonly Dictionary<int, HashSet<int>> _indexableGems;
+    readonly Dictionary<int, HashSet<string>> _effectTags;
 
     // A family keyed by no stat row: the gems carrying the GemTags "exceptional" tag (Empower, Enlighten, ...).
     const int ExceptionalFamily = -1;
@@ -38,19 +39,23 @@ public sealed class SkillGemFamilies
     public bool HasTag(int gemRow, int variantIndex, string tag) =>
         _variants.TryGetValue((gemRow, variantIndex), out var variant) && variant.Tags.Contains(tag);
 
+    public bool EffectHasTag(int effectRow, string tag) =>
+        _effectTags.TryGetValue(effectRow, out var tags) && tags.Contains(tag);
+
     /// <summary>Whether <paramref name="gemRow"/> (a BaseItemTypes row) belongs to the <c>IndexableSkillGems</c>
     /// entry at <paramref name="index"/> (including Vaal and transfigured variants).</summary>
     public bool IndexableMatches(int index, int gemRow) =>
         index > 0 && gemRow >= 0 && _indexableGems.TryGetValue(index, out var rows) && rows.Contains(gemRow);
 
     static (Dictionary<int, HashSet<int>> Members, Dictionary<(int Gem, int Variant), VariantFamilies> Variants,
-        Dictionary<int, HashSet<int>> Indexable) Load()
+        Dictionary<int, HashSet<int>> Indexable, Dictionary<int, HashSet<string>> EffectTags) Load()
     {
         string[] needed = ["GemTags", "GemEffects", "SkillGems"];
         var members = new Dictionary<int, HashSet<int>>();
         var variants = new Dictionary<(int Gem, int Variant), VariantFamilies>();
         var indexable = new Dictionary<int, HashSet<int>>();
-        if (needed.Any(n => !ClientTables.Has(n))) return (members, variants, indexable);
+        var effectTags = new Dictionary<int, HashSet<string>>();
+        if (needed.Any(n => !ClientTables.Has(n))) return (members, variants, indexable, effectTags);
         var tags = ClientTables.Table("GemTags");
         var effects = ClientTables.Table("GemEffects");
         var gems = ClientTables.Table("SkillGems");
@@ -69,6 +74,19 @@ public sealed class SkillGemFamilies
             }
             if (stats.Length > 0) tagStats[row] = stats;
             row++;
+        }
+        string[] grantedColumns = ["GrantedEffect", "GrantedEffect2", "GrantedEffectHardmode", "GrantedEffect2Hardmode"];
+        foreach (var effect in effects)
+        {
+            var names = effect.Ints("GemTags").Where(tagNames.ContainsKey).Select(tag => tagNames[tag]).ToArray();
+            if (names.Length == 0) continue;
+            foreach (string column in grantedColumns)
+                if (Int(effect, column) is >= 0 and var granted)
+                {
+                    if (!effectTags.TryGetValue(granted, out var found))
+                        effectTags[granted] = found = new(StringComparer.Ordinal);
+                    found.UnionWith(names);
+                }
         }
         foreach (var gem in gems)
         {
@@ -109,7 +127,7 @@ public sealed class SkillGemFamilies
                 if (bases.Count > 0) indexable[idx] = bases;
             }
         }
-        return (members, variants, indexable);
+        return (members, variants, indexable, effectTags);
 
         void Add(int statRow, int gemRow)
         {

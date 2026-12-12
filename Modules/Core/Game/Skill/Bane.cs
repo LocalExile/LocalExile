@@ -90,7 +90,7 @@ public static partial class Game
             foreach (var (id, hex, _) in hexes)
                 ApplyCurseLocked(player, monster, id, now, false, hex, playerStats, addedEffect, curseMultiplier);
             foreach (var (id, _, effect) in hexes)
-                if (monster.Curses.All.TryGetValue((player.Id, effect), out var applied)
+                if (monster.Curses.FindApplication(player.Id, effect, false) is { } applied
                     && applied.Skill == id && applied.Applied == now && !applied.Aura) count++;
 
             double damage = dps * Math.Max(0, 1 + count * Own(Stat.DarkRitualDamagePlusPctFinalPerCurseApplied) / 100d);

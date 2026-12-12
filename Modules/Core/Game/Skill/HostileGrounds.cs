@@ -29,6 +29,21 @@ public static partial class Game
     internal static IEnumerable<MonsterPlacedObjects.Ground> HostileGroundsIn(GameArea area) =>
         HostileGrounds.TryGetValue(area, out var grounds) ? grounds.Values : [];
 
+    internal static void RemoveMemoryGroundsOnUnload()
+    {
+        foreach (var (area, grounds) in HostileGrounds)
+        {
+            var sand = grounds.Values.Where(g => g.BuffRow == DistantMemory.QuicksandBuff && g.Drawn);
+            ArenaHazards.RetireObjects(area, [.. sand.Select(g => g.Id)]);
+        }
+        foreach (var (player, holders) in GroundHolders)
+            if (holders.ContainsKey(DistantMemory.QuicksandBuff))
+            {
+                player.Area.Buffs.ClearRow(player.Id, DistantMemory.QuicksandBuff);
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+            }
+    }
+
     static Dictionary<string, (ushort Buff, List<(ushort Row, int Variation, int Version, string Art, double ArtRadius)> Art)> GroundTypes = default!;
 
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
@@ -52,6 +67,9 @@ public static partial class Game
         if (type == "ChaosSandstorm")
             return new(type, BuffRows.Find("sandstorm_chaos"), 0,
                 "Metadata/Effects/Spells/monsters_effects/sandstorm/sandstorm_purple.ao", 0, UseEffectObject: true);
+        if (type == DistantMemory.QuicksandKind && GroundKindOf("Quicksand", variation) is { } sand)
+            return sand with { Type = type, BuffRow = DistantMemory.QuicksandBuff };
+
         if (!GroundTypes.TryGetValue(type, out var kind) || kind.Buff == 0) return null;
         var art = kind.Art.Where(a => a.Variation == variation).OrderByDescending(a => a.Version).FirstOrDefault();
         if (art.Art is null) art = kind.Art.Where(a => a.Variation == 0).OrderByDescending(a => a.Version).FirstOrDefault();
@@ -293,17 +311,14 @@ public static partial class Game
             if (!m.Hostile || m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null
                 || m.Life == 0 || m.Life >= m.MaxLife
                 || m.Effects[Stat.CannotRecoverLife] != 0
-                || PanelStats.ZealotsOath(key => m.Effects[key])
-                || m.HasCurses && m.Curses.PreventsRegeneration(now)
-                || MonsterCannotRegenLifeFromPoison(m, now)) continue;
+                || PanelStats.ZealotsOath(key => m.Effects[key])) continue;
             var pos = m.Walk.Position(now);
             int bestRate = 0;
             foreach (var cg in consecrated)
                 if (Dist(pos, cg.At) <= cg.Radius)
                     bestRate = Math.Max(bestRate, cg.Stats.GetValueOrDefault(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct));
             if (bestRate <= 0) continue;
-            double regenFactor = Math.Max(0, 1 + m.Effects[Stat.LifeRegenerationRatePlusPct] / 100.0)
-                * Math.Max(0, 1 + m.Effects[Stat.LifeRecoveryRatePlusPct] / 100.0);
+            double regenFactor = Math.Max(0, 1 + m.Effects[Stat.LifeRecoveryRatePlusPct] / 100.0);
             if (regenFactor <= 0) continue;
             double elapsed = ConsecratedGroundEffectiveSeconds(m, from, now);
             if (elapsed <= 0) continue;
@@ -347,9 +362,14 @@ public static partial class Game
                 elapsed -= baseElapsed * blightReduction;
             return Math.Max(0, elapsed);
         }
-        return Enervations.TryGetValue(m, out var enervation) && enervation.Started < now && enervation.Until > from
-            ? RecoveryBetween(from, enervation.Started) + RecoveryBetween(enervation.Until, now)
-            : RecoveryBetween(from, now);
+        double AfterEnervation(double first, double last) =>
+            Enervations.TryGetValue(m, out var enervation) && enervation.Started < last && enervation.Until > first
+                ? RecoveryBetween(first, enervation.Started) + RecoveryBetween(enervation.Until, last)
+                : RecoveryBetween(first, last);
+        double AfterPoison(double first, double last) => m.Poisons.LifeRegenerationTime(first, last, AfterEnervation);
+        int rate = m.Effects[Stat.LifeRegenerationRatePlusPct];
+        return m.ExistingCurses?.LifeRegenerationTime(from, now, rate, AfterPoison)
+            ?? AfterPoison(from, now) * Math.Max(0, 1 + rate / 100d);
     }
 
     /// <summary>Each AI step: the grounds whose time is up (or of another area) go, and the player standing in grounds
@@ -373,7 +393,9 @@ public static partial class Game
             if (grounds is not null)
                 foreach (var (id, ground) in grounds)
                 {
-                    if (now < ground.Until || !grounds.TryRemove(id, out _) || !ground.Drawn) continue;
+                    if (now < ground.Until && (ground.BuffRow != DistantMemory.QuicksandBuff
+                        || area.Monsters.GetValueOrDefault(ground.Owner) is { Dead: false, Life: > 0 })) continue;
+                    if (!grounds.TryRemove(id, out _) || !ground.Drawn) continue;
                     if (area.Owned)
                     {
                         if (!ground.UsesEffectObject) area.Delta.Add(id, InstanceEntities.GroundEffectUpdate(id, 0, 0f));

@@ -55,6 +55,9 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RetirePactConditions();
         Rules.ClearReaveCounters();
         Rules.RemoveMonsterMarkersOnUnload();
+        Rules.RemoveMemoryGroundsOnUnload();
+        global::SyntheteMark.CleanupOnUnload();
+        global::SyntheteVolatiles.CleanupOnUnload();
         global::TrialmasterTether.CleanupOnUnload();
         Rules.RetireSpectreSpecialAuras();
         global::MonsterKitHooks.Clear();
@@ -349,7 +352,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, MapBeyond.PlayerStats);
         GameEvents.StateBuilding.Add(module.Manifest.Id, MapBeyond.Describe);
         module.Lifetime.Own(IncomingResourceDefences.HandOverFinalTaken([MapBeyond.BossLessDamageStat, Stat.SoulLinkGrantsDamageTakenPlusPctFinal,
-            Stat.DamageTakenPlusPctIfNotHitRecentlyFinal]));
+            Stat.DamageTakenPlusPctIfNotHitRecentlyFinal, Stat.DamageTakenPlusPctFinalIfYouHaveAnActiveTotemFromAbyssBloodline,
+            RageStats.PainshedTakenFinal]));
         module.Lifetime.Own(IncomingResourceDefences.HandOverOverTimeMoreStat(Stat.PassiveMasteryDamageTakenOverTimePlusPctFinal));
         module.Lifetime.Own(IncomingResourceDefences.HandOverOverTimeMoreStat(Stat.DamageTakenOverTimePlusPctFinal));
         module.Lifetime.Own(EnergyShield.HandOverRechargeMoreStat(Stat.UniqueSoullessEleganceEnergyShieldRechargeRatePlusPctFinal));
@@ -439,6 +443,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.ObjectUse.Add(id, global::VinktarSquare.Use);
         GameEvents.MonsterKilled.Add(id, global::VinktarSquare.Kill);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DistantMemory.Area, global::DistantMemory.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::SyntheteMark.Area, global::DistantMemory.Tick));
+        GameEvents.PlayerLeaving.Add(id, (player, _) => { global::SyntheteMark.Leaving(player); return Task.CompletedTask; });
         GameEvents.AreaGenerated.Add(id, global::MapVaultMechanism.OnAreaGenerated);
         GameEvents.PlayerEntered.Add(id, global::MapVaultMechanism.OnPlayerEntered);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::MapVaultMechanism.MapWorldsVault, global::MapVaultMechanism.Tick));
@@ -454,6 +460,7 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(global::DominusEncounter.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::DominusEncounter.Leaving(player));
         module.Lifetime.Own(MonsterKitHooks.AddEffectFilter((variety, effect, _) => !Rules.UsesPalaceChillingBond(variety, effect)));
+        module.Lifetime.Own(MonsterKitHooks.AddEffectFilter(Act6To8SideBossPolish.AllowKitEffect));
         GameEvents.AreaTick.Add(id, Rules.GuardianAreaTick("MapWorldsPalace", Rules.TickPalaceChillingBond));
         GameEvents.AreaTick.Add(id, Rules.GuardianAreaTick("MapAtlasPalace", Rules.TickPalaceChillingBond));
         GameEvents.PlayerLeaving.Add(id, (player, _) => Rules.LeavePalaceBond(player));

@@ -239,6 +239,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Energy Shield and Mana-before-Life rules, including Eldritch Battery, Divine Flesh and Lightning-specific mana
   mitigation. Legacy chaos ground uses the chaos resource path.
 
+- Limit-exempt hexes keep their own expiry and source when the same caster applies a regular hex.
 - Cursed and ignited kill effects use the accepted hit and corpse state. Retained hexes support Asenath's corpse effects.
   Witchbane grants its timed immunity on player kills, and minion curse explosions use the killing minion's damage.
 - Hit-kill corpse destruction (`enemies_explode_on_kill` from Axe Mastery / Kitava's Feast, Unhinged, and ignited corpse
@@ -971,7 +972,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [20](../docs/protocol/20-damage.md), "Continuous resource updates".
 - Consecrated ground while stationary. Docs: [13](../docs/protocol/13-items.md) Â§8a,
   [Paladin](../docs/game/paladin.md).
-- The player's debuffs on monsters: taunt, enemy auras, Intimidate, Unnerve and Wither.
+- Taunt can restore life. Intimidate and Maim retain the inflicter's modifiers until each effect expires.
+- Enemy auras, Unnerve and Wither apply to monsters. Garb of the Ephemeral prevents nearby enemies’ critical strikes.
   Docs: [11](../docs/protocol/11-skills.md) Â§12, [Paladin](../docs/game/paladin.md).
 - Cyclone and Cyclone of Tumult convert extra melee strike range into increased area.
   Tumult gains and loses stages on the area clock, with per-stage radius, attack speed and movement speed.

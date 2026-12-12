@@ -309,6 +309,11 @@ and the click that claims it is C→S 0x24, answered with 0x01ab `ActionStarted`
 
 ## Strongbox objects (`Metadata/Chests/StrongBoxes/*`)
 
+Ventor's box has a separate quick action in 3.29.3d. The chest label (0x140cb6f60) reads
+`Chests.ObjectQuickAction` from the base box. The button handler (0x140c93610) sends C→S `0x02d6`
+via 0x141f99580, followed by the zero-based `WorldObjectQuickActions` row (u8, LockPick = 0) and
+the chest object id (u32 BE). Normal paid opens still use the object interaction.
+
 A strongbox reads the Rhoa Nest's chest components plus StateMachine: Positioned, BaseEvents, Animated, Chest, Stats,
 ObjectMagicProperties, InteractionAction, MinimapIcon, StateMachine (`read` 9; Render and Targetable are client-only).
 `Strongbox.ot` defines the shared states `opened; started;` and, in its client block,

@@ -377,6 +377,7 @@ public static partial class Game
                 && InFlaskGround(player, FlaskGrounds.Kind.SmokeCloud, id);
             if (state.SetBlinded(id, inside, () => 1) is { } change)
             {
+                RecordAreaBlind(player, monster, state, change.Added, now);
                 if (change.Added) player.Area.Buffs.Set(id, new(FlaskGrounds.BlindedBuffRow, player.Id, Tag: (ushort)BuffTag.FlaskBlind));
                 else player.Area.Buffs.Clear(id, FlaskGrounds.BlindedBuffRow, player.Id, tag: (ushort)BuffTag.FlaskBlind);
             }

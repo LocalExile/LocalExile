@@ -1076,10 +1076,10 @@ public static partial class Game
     }
 
     static void LeechPlacedMineHitLocked(Player player, SpawnedMonster target, DamagePacket mitigated, bool spell,
-        int damage, double now, IReadOnlyDictionary<uint, int> owner, uint targetId = 0, HitTakenRules rules = default)
+        int damage, double now, IReadOnlyDictionary<uint, int> owner, bool critical, uint targetId = 0, HitTakenRules rules = default)
     {
         int coefficient = GolemStat(owner, Stat.MineDamageLeechedAsLifeToYouPermyriad);
-        if (coefficient <= 0) return;
+        if (coefficient <= 0 || critical && GolemStat(owner, Stat.CannotLeechLifeFromCriticalStrikes) != 0) return;
         var life = DamagePacket.Empty.Select((_, _) => new(coefficient, coefficient));
         LeechOnHitTargetLocked(player, target, MonsterTakenComponents(target, mitigated, spell, now, rules), damage,
             new(life, DamagePacket.Empty, DamagePacket.Empty), targetId);
@@ -1791,9 +1791,7 @@ public static partial class Game
             if (targetMore != 1) rolled = rolled.Scale(targetMore);
             if (morePerCurse != 0 && m.HasCurses)
             {
-                int curses = 0;
-                foreach (var activeCurse in m.Curses.All.Values)
-                    if (now < activeCurse.Until) curses++;
+                int curses = TargetStateSnapshot.CountActiveCurses(m, now);
                 if (curses > 0) rolled = rolled.Scale(Math.Max(0, 1 + morePerCurse * (long)curses / 100d));
             }
             if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
@@ -1832,7 +1830,7 @@ public static partial class Game
             if (critical) damage = DamageModel.CriticalDamage(damage, criticalDamageMultiplier);
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
             if (placed.Mine && placed.Own.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
-                LeechPlacedMineHitLocked(player, m, mitigated, spell, damage, now, owner, rules: takenRules);
+                LeechPlacedMineHitLocked(player, m, mitigated, spell, damage, now, owner, critical, rules: takenRules);
             int directDamage = damage;
             if (spellImpale || killingBlowImpale > 0 || m.Impale.Stacks > 0)
             {
@@ -1890,7 +1888,7 @@ public static partial class Game
             if (hex is not null && id == hexblastTarget!.Value.Key)
             {
                 hexblastSplash = true;
-                TryConsumeHexblastHex(player, id, m, hex, GolemStat(placed.Own, Stat.HexblastPctChanceToNotConsumeHex));
+                TryConsumeHexblastHex(player, id, m, hex, playerStats, placed.Own, now);
             }
             if (arcSplit is not null)
                 WriteSpellProxyHit(arcSplit.Session, placed.Id, 0xffff, id, m,
@@ -2103,10 +2101,15 @@ public static partial class Game
                     }
                     var ownerStats = placed.Mine ? null : PlayerStatValues(player);
                     bool triggeredByEnemy = nearby && !skitter && !chainTriggered && !expired;
-                    if (triggeredByEnemy && ownerStats is not null
-                        && ownerStats.GetValueOrDefault(Stat.ApplyHexOnEnemyThatTriggersTraps) > 0
-                        && (trigger.Value ?? PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now).Value) is { } enemy)
-                        ApplyTrapTriggerHexesLocked(player, enemy, now, ownerStats);
+                    if (triggeredByEnemy && ownerStats is not null)
+                    {
+                        if (ownerStats.GetValueOrDefault(Stat.ApplyHexOnEnemyThatTriggersTraps) > 0
+                            && (trigger.Value ?? PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now).Value) is { } enemy)
+                            ApplyTrapTriggerHexesLocked(player, enemy, now, ownerStats);
+                        if (ownerStats.GetValueOrDefault(Stat.PctChanceToGainRandomChargeOnTrapTriggeredByAnEnemy) is > 0 and var chance
+                            && ChargeGains.Rolls(chance, AreaRng(player)))
+                            ChargesOf(player).Enqueue(new ChargeEvent.Grant((ChargeType)AreaRng(player).Next(3), 1, "Slavedriver's Hand"));
+                    }
                     if (placed.Mine && effect == SmokeMineEffect)
                         TriggerSmokeMine(player, PrepareInventionRelease(releasePlaced, now, bytes, out _, out _), now, bytes);
                     else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);

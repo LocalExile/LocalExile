@@ -28,12 +28,27 @@ public static partial class Game
         ChampionNearbyTauntedTemplate,
     ];
 
+    // The inflicter supplies the conversion, even when the monster attacks a different party member or a minion.
+    static void AddAilmentConversions(Dictionary<uint, int> stats, int fire, int lightning)
+    {
+        if (fire > 0)
+        {
+            const uint key = Stat.BasePhysicalDamagePctToConvertToFire;
+            stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + fire);
+        }
+        if (lightning > 0)
+        {
+            const uint key = Stat.BasePhysicalDamagePctToConvertToLightning;
+            stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + lightning);
+        }
+    }
+
     // The conversion the player's passive enemy auras give this monster's hit when it stands within their radius of the
     // player at contact (an applied aura's base_physical_damage_%_to_convert_to_fire or Reliquarian Kaom's Binding's
     // base_from_enemy_physical_damage_%_to_convert_to_fire), by the player's own conversion rules
     // (DamageStats.Conversion); null when none applies. Shaper of Flames' "Enemies Ignited by you have 40% of Physical
-    // Damage converted to Fire Damage" joins it while the monster burns with the player's ignite (<paramref name="stat"/>:
-    // the player's merged stats). Call in the area's frame.
+    // Damage converted to Fire Damage" and the matching shock modifier follow the active applications.
+    // Call in the area's frame.
     public static DamageConversion? EnemyAuraConversionLocked(Player player, SpawnedMonster m, (int X, int Y) playerAt, double now,
         Func<uint, int>? stat = null)
     {
@@ -52,12 +67,7 @@ public static partial class Game
                         passivePhysToFire = ActorScale.Saturate((long)passivePhysToFire + value);
                 }
         ApplyNearbyEnemyPhysicalToFire(stats, at, playerAt, stat, passivePhysToFire);
-        int ignited = stat?.Invoke(Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire) ?? 0;
-        if (ignited > 0 && m.Ignites.Burning && Stat.BasePhysicalDamagePctToConvertToFire is var fireKey)
-        {
-            stats[fireKey] = stats.GetValueOrDefault(fireKey) + ignited;
-            Console.WriteLine($"[gateway] monster ({m.Label}) is ignited: {ignited}% of its physical damage converts to fire");
-        }
+        AddAilmentConversions(stats, m.Ignites.ActivePhysicalConversion(now), m.Ailments.ShockPhysicalConversion(now));
         var conversion = DamageStats.Conversion(stats, Stats, attack: true);
         return conversion.IsEmpty ? null : conversion;
     }

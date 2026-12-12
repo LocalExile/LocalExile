@@ -33,7 +33,7 @@ public static partial class Game
             current.Until = now + seconds;
         else
             shields[id] = new(source, now + seconds);
-        area.Buffs.Set(id, new(MonsterCastShieldAura, id, U68: Buff.Seconds(seconds)));
+        area.Buffs.Set(id, new(MonsterCastShieldAura, id, U68: double.IsPositiveInfinity(seconds) ? null : Buff.Seconds(seconds)));
     }
 
     static void StepMonsterCastShieldsLocked(GameArea area, double now)

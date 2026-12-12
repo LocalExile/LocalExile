@@ -755,9 +755,9 @@ public static partial class Game
         ArrowDistanceCritical? distanceCritical = null;
         int chance = arrowDistanceCrit <= 0
             ? SupportedCriticalChanceFor(player, skillId, release: true, extraIncrease: 0,
-                weaponCritical: handCritical, extraBaseCrit: exertedBaseCrit)
+                weaponCritical: handCritical, extraBaseCrit: exertedBaseCrit, projectileContact: true)
             : SupportedCriticalChanceFor(player, SupportedSkill(player, skillId), release: true, extraIncrease: 0,
-                weaponCritical: handCritical, extraBaseCrit: exertedBaseCrit, caster: null,
+                weaponCritical: handCritical, extraBaseCrit: exertedBaseCrit, caster: null, projectileContact: true,
                 captureAttackChance: roll => distanceCritical = CaptureArrowDistanceCritical(player, arrowDistanceCrit,
                     player.Pools.VsBlindedCriticalPct, roll));
         var shot = new ProjectileOffense(
@@ -783,8 +783,8 @@ public static partial class Game
             NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(playerStats, own),
             // Child stages and release specialization can introduce areas after this root is resolved.
             AreaHit = areaHitInputs is null ? DamagePacket.Empty : SupportedHitFrom(areaHitInputs, suppress: false, additionalIncreased: exertedIncreased),
-            VsBlindedCriticalChance = SupportedCriticalChanceVsBlinded(player, skillId, release: true, handCritical, extraIncrease: 0, extraBaseCrit: exertedBaseCrit),
-            VsGroundCriticalChance = SupportedCriticalChanceVsGround(player, skillId, release: true, handCritical, extraIncrease: 0, extraBaseCrit: exertedBaseCrit, stats: playerStats),
+            VsBlindedCriticalChance = SupportedCriticalChanceVsBlinded(player, skillId, release: true, handCritical, extraIncrease: 0, extraBaseCrit: exertedBaseCrit, projectileContact: true),
+            VsGroundCriticalChance = SupportedCriticalChanceVsGround(player, skillId, release: true, handCritical, extraIncrease: 0, extraBaseCrit: exertedBaseCrit, stats: playerStats, projectileContact: true),
             ActualCaster = actualCaster,
             FromTotem = totem is not null, FromTrapOrMine = placedMine.HasValue, FromMine = placedMine == true,
             Effect = gem.Effect, Level = gem.Level, Quality = gem.Quality, SourceSkill = skillId, Gem = gem.Gem,

@@ -19,7 +19,7 @@ public static class AttackSkillHit
         return GameEvents.WithAttackHit(RageStats.ApplyAttack(PlayerHitDamage.Resolve(raw, SupportedAttackDamage.HitModifiers(weapon, Get, accuracy.Rating),
             SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(conversionInputs, catalog, attack: true), weapon, Get), spell: false,
             melee: melee, projectile: projectile, wieldingBow: weapon.Bow, wieldingWand: weapon.WieldingWand,
-            additionalIncreased: SupportedAttackDamage.WeaponIncrease(weapon, Get),
-            additional: WeaponTypeDamage.Of(weapon, Get)), Get), Get);
+            additionalIncreased: SupportedAttackDamage.WeaponIncrease(weapon, Get, melee),
+            additional: WeaponTypeDamage.Of(weapon, Get, melee)), Get), Get);
     }
 }

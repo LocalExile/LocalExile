@@ -199,7 +199,7 @@ public static partial class Game
                         playerStats: playerHit ? caster : null, allyAt: playerHit ? null : at, cull: cull, critical: critical,
                         onAccepted: leech is null ? null : LeechFromHit, breakdown: resisted) is not { } accepted) continue;
                 if (playerHit && scavenging) CrueltyOnHitLocked(Player, skill, damage, lifeBefore, monster.MaxLife, own, now);
-                if (device?.Mine == true) LeechPlacedMineHitLocked(Player, monster, resisted, spell: false, damage, now, owner, id);
+                if (device?.Mine == true) LeechPlacedMineHitLocked(Player, monster, resisted, spell: false, damage, now, owner, critical, id);
                 if (accepted.StageStarts)
                 {
                     CommitProjectileBossStage(this, id, monster, Runtime.Now);

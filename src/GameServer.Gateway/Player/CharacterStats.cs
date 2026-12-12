@@ -71,6 +71,7 @@ public static class CharacterStats
         public bool EvasionBasedOnWard { get; init; }
         public bool ImpalesNearbyEnemies { get; init; }
         public bool HalveColdAndLightningResistance { get; init; }
+        public (int? Fire, int? Cold, int? Lightning) FixedElementalResistances { get; init; }
         public bool ZeroElementalResistance { get; init; }
         public bool ZeroChaosResistance { get; init; }
         public bool IgnoreLightningResistance { get; init; }
@@ -181,6 +182,7 @@ public static class CharacterStats
         public bool EnergyShieldAdditiveModifiersInsteadApplyToWard { get; init; }
         public int GlobalDefencesPct { get; init; }
         public int LifeToEnergyShieldPct { get; init; }
+        public int EvasionIncreasePer500MaximumMana { get; init; }
         public int EvasionPerTenMaximumLife { get; init; }
         public int ArmourStrengthDivisor { get; init; }
         public int ManaStrengthDivisor { get; init; }
@@ -422,7 +424,18 @@ public static class CharacterStats
         if (hasOverrides)
             evasionIntPct = (long)Math.Clamp(Quantities.Of("char_evasion_int_pct", evasionIntPct, s_charEvasionIntPctInputs,
                 [b.EvasionPctPerTenIntelligence, intel]), long.MinValue, long.MaxValue);
-        long ordinaryEvasionPct = (long)b.EvasionPct + b.ColdOvercapEvasionPct + evasionIntPct;
+        // Mana conversion changes how many complete 500-mana groups contribute to evasion.
+        int? convertedManaArmour = null;
+        if (b.MentalConditioning && !b.NoMana)
+        {
+            long rawFlatManaTwice = (long)Math.Clamp(2m * (c.BaseMaxMana + 6L * level + b.Mana
+                + LifeManaPoolSources.AdditionalMana(level, intel, b) + StrengthMana.Flat(str, b.ManaPerFourStrength))
+                + (b.NoManaFromIntelligence || b.NoIntelligenceBonuses ? 0 : intel), long.MinValue, long.MaxValue);
+            (mana, convertedManaArmour) = PowerOfPurpose.Pools(rawFlatManaTwice, b with { ManaPct = manaPct }, intel);
+        }
+        if (b.NoMana) mana = 0;
+        long ordinaryEvasionPct = (long)b.EvasionPct + b.ColdOvercapEvasionPct + evasionIntPct
+            + (long)b.EvasionIncreasePer500MaximumMana * (mana / 500);
         long evasionDexPct = b.NoDexterityBonuses || b.NoDexterityEvasion || dex <= 0 ? 0L : (dex + 4L) / 5L;
         if (hasOverrides)
             evasionDexPct = (long)Math.Clamp(Quantities.Of("evasion_rating_+%_from_dexterity", evasionDexPct, s_evasionFromDexInputs,
@@ -464,16 +477,8 @@ public static class CharacterStats
             evasionPct = (int)Math.Clamp(ordinaryEvasionPct, int.MinValue, int.MaxValue);
             evasionValue = 0;
         }
-        int armour = Rating(armourValue), evasion = Rating(evasionValue);
-        if (b.MentalConditioning && !b.NoMana)
-        {
-            long rawFlatManaTwice = (long)Math.Clamp(2m * (c.BaseMaxMana + 6L * level + b.Mana
-                + LifeManaPoolSources.AdditionalMana(level, intel, b) + StrengthMana.Flat(str, b.ManaPerFourStrength))
-                + (b.NoManaFromIntelligence || b.NoIntelligenceBonuses ? 0 : intel), long.MinValue, long.MaxValue);
-            (mana, armour) = PowerOfPurpose.Pools(rawFlatManaTwice, b with { ManaPct = manaPct }, intel);
-            armourWhileMoving = null;
-        }
-        if (b.NoMana) mana = 0;
+        int armour = convertedManaArmour ?? Rating(armourValue), evasion = Rating(evasionValue);
+        if (convertedManaArmour.HasValue) armourWhileMoving = null;
         // Native ClientStrings IntelligenceDescription: 10 Intelligence grants 1% increased ES.
         // Pinned PoB CalcPerform applies complete groups after resolving final attributes.
         long esIntPct = b.NoIntelligenceBonuses || b.NoEnergyShieldFromIntelligence ? 0L : intel / 10L;
