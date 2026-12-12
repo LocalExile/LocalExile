@@ -46,6 +46,7 @@ public sealed partial class BetrayalEncounter
         public readonly SemaphoreSlim Gate = new(1, 1);
         public StateMachineData? Kneel;
         public GardenFight? GardenState;
+        public int[]? CartLegs;
         public bool Reinforcement;
         public Saved? Snapshot;
     }
@@ -309,6 +310,8 @@ public sealed partial class BetrayalEncounter
             await FailureFlags(player, all[0].Run.Plan.Job, owner);
             return;
         }
+        if (all[0].Run.Transport != null)
+            await MoveCarts(player, all[0], AreaTime(player), join: true);
         bool complete = MissionComplete(all);
         bool ready = all.All(l => l.Run.Current >= BetrayalRun.Stage.Defeated) && all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated);
         var flags = new Dictionary<string, bool>
@@ -383,6 +386,8 @@ public sealed partial class BetrayalEncounter
         }
         foreach (var live in all) await AdvanceOne(player, live, seconds);
         var primary = all[0];
+        if (primary.Run.Transport is { StoppedAt: null } && await MoveCarts(player, primary, AreaTime(player)))
+            await Retreat(player, all);
         if (primary.Run.Research is { } lab && all.Any(l => l.Run.Current == BetrayalRun.Stage.Fight))
         {
             bool failed = await ResearchFailed(player, primary.Run, AreaTime(player));
@@ -516,6 +521,11 @@ public sealed partial class BetrayalEncounter
         if (plan.Raid == null && !live.Reinforcement && run.Member != 0 && lives.TryGetValue(instance, out var mission))
         {
             if (plan.Job == Job.Research) await StartResearch(player, run);
+            if (plan.Job == Job.Transportation && Route(player.Layout, plan, AreaTime(player)) is { } route)
+            {
+                run.Transport = route;
+                Console.WriteLine($"[betrayal] Transportation: {route.Stops.Length} points, escape in {route.Stops[^1].At:F1}s");
+            }
             var rng = new Random(AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed) ^ 0x5245494e);
             if (Reinforcements(MapModsOf(player)?.Get(Stat.MapBetrayalSecondaryTargetAmountPlusPct) ?? 0, rng))
             {
@@ -639,9 +649,22 @@ public sealed partial class BetrayalEncounter
             byte[] choice = BetrayalWire.Create(run.Choice, BetrayalWire.ChoiceType, BetrayalWire.ChoiceBody(cell, plan.MemberRotation, run.Member, plan.Member.Row));
             await SendWorldCreate(player, run.Choice, () => choice, $"0x02bb MakeChoice 0x{run.Choice:x} at ({cell.X}, {cell.Y})", awaitBirth: false);
         }
-        var finished = BetrayalWire.CartStates.Set("cart_finished", 1);
-        foreach (uint cart in run.Carts)
-            await SendWorldRecord(player, cart, InstanceEntities.StateMachineUpdate(cart, BetrayalWire.CartStateMachine, finished), "0x02bc cart finished");
+        if (all[0].Run.Carts.Count > 0 && all.All(l => l.Run.Current >= BetrayalRun.Stage.Defeated))
+        {
+            var convoy = all[0];
+            if (convoy.Run.Transport is { } route)
+            {
+                convoy.Run.Transport = route with { StoppedAt = AreaTime(player) };
+                await MoveCarts(player, convoy, AreaTime(player));
+                Persist(player, convoy);
+            }
+            else
+            {
+                var finished = BetrayalWire.CartStates.Set("cart_finished", 1);
+                foreach (uint cart in convoy.Run.Carts)
+                    await SendWorldRecord(player, cart, InstanceEntities.StateMachineUpdate(cart, BetrayalWire.CartStateMachine, finished), "0x02bc cart finished");
+            }
+        }
         foreach (uint spawner in run.Spawners)
             await SendWorldRecord(player, spawner, InstanceEntities.TransitionableUpdate(spawner, BetrayalWire.SpawnerTransitionable, BetrayalWire.SpawnerClosed),
                 "0x02bc assassination portal closes");

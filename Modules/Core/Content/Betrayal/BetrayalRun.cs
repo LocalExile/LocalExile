@@ -32,17 +32,21 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
         double Expires = 0, Dictionary<uint, int>? Gaze = null, uint CorpseLife = 0);
     internal GearCast[] Casts { get; set; } = [];
 
+    public sealed record Stop(int X, int Y, double At);
+    public sealed record Convoy(double Start, Stop[] Stops, double? StoppedAt = null);
+    internal Convoy? Transport { get; set; }
+
     public sealed record Evidence(uint Id, uint Scientist);
     public sealed record Laboratory(double Start, Evidence[] Targets, int Damage);
     internal Laboratory? Research { get; set; }
 
     public sealed record Snapshot(BetrayalPlan.Plan Plan, byte Level, Stage Stage, double Clock,
         (double At, Due What)[] Timers, uint Jun, uint[] Carts, uint[] Spawners, uint Portal, uint Member,
-        uint Choice, (int X, int Y)? ChoiceCell, uint Cache = 0, GearCast[]? Casts = null, Laboratory? Research = null);
+        uint Choice, (int X, int Y)? ChoiceCell, uint Cache = 0, GearCast[]? Casts = null, Laboratory? Research = null, Convoy? Transport = null);
 
     public Snapshot Save()
     {
-        lock (gate) return new(Plan, Level, stage, clock, [.. timers], Jun, [.. Carts], [.. Spawners], Portal, Member, Choice, ChoiceCell, Cache, Casts.Length == 0 ? null : [.. Casts], Research);
+        lock (gate) return new(Plan, Level, stage, clock, [.. timers], Jun, [.. Carts], [.. Spawners], Portal, Member, Choice, ChoiceCell, Cache, Casts.Length == 0 ? null : [.. Casts], Research, Transport);
     }
 
     public static BetrayalRun Restore(Snapshot saved)
@@ -50,7 +54,7 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
         var run = new BetrayalRun(saved.Plan, saved.Level)
         {
             stage = saved.Stage, clock = saved.Clock, Jun = saved.Jun, Portal = saved.Portal,
-            Member = saved.Member, Choice = saved.Choice, ChoiceCell = saved.ChoiceCell, Cache = saved.Cache, Casts = saved.Casts ?? [], Research = saved.Research,
+            Member = saved.Member, Choice = saved.Choice, ChoiceCell = saved.ChoiceCell, Cache = saved.Cache, Casts = saved.Casts ?? [], Research = saved.Research, Transport = saved.Transport,
         };
         run.timers.AddRange(saved.Timers); run.Carts.AddRange(saved.Carts); run.Spawners.AddRange(saved.Spawners);
         return run;
@@ -102,6 +106,8 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
         {
             if (stage != Stage.Done) stage = Stage.Chosen;
             timers.Clear();
+            Transport = null;
+            Research = null;
         }
     }
 
