@@ -207,6 +207,7 @@ public sealed partial class BetrayalEncounter
         if (Safehouses.Current(player) is { } raid)
         {
             var defenders = Safehouses.Place(area, raid, rng);
+            if (raid.Job == Job.Fortification && defenders.Count > 0) await PlaceFort(player, area.Level, raid: true);
             lives.AddOrUpdate(instance, defenders);
             foreach (var defender in defenders) Persist(player, defender);
             return;
@@ -250,6 +251,7 @@ public sealed partial class BetrayalEncounter
         var run = new BetrayalRun(plan, area.Level);
         var live = new Live(run);
         lives.AddOrUpdate(instance, [live]);
+        if (plan.Job == Job.Fortification) await PlaceFort(player, area.Level, raid: false);
         foreach (var (variety, cell) in plan.Guards)
             if (Monsters.Find(variety) is { Supported: true } guard)
                 await SpawnMonster(player, guard, area.Level, MonsterRarity.Normal, cell.X, cell.Y, bulk: true);
@@ -640,8 +642,9 @@ public sealed partial class BetrayalEncounter
             body.TemporaryAllyUntil = double.PositiveInfinity;
         }
         var all = AllOf(player);
-        if (all.All(l => l.Run.Current >= BetrayalRun.Stage.Defeated) && Owner(player) is { } owner)
-            AdvanceBoard(owner, all);
+        bool cleared = all.All(l => l.Run.Current >= BetrayalRun.Stage.Defeated);
+        if (cleared && plan.Job == Job.Fortification) await ClearFort(player);
+        if (cleared && Owner(player) is { } owner) AdvanceBoard(owner, all);
         run.ChoiceCell = cell;
         if (plan.Raid == null || !live.Reinforcement)
         {
@@ -649,7 +652,7 @@ public sealed partial class BetrayalEncounter
             byte[] choice = BetrayalWire.Create(run.Choice, BetrayalWire.ChoiceType, BetrayalWire.ChoiceBody(cell, plan.MemberRotation, run.Member, plan.Member.Row));
             await SendWorldCreate(player, run.Choice, () => choice, $"0x02bb MakeChoice 0x{run.Choice:x} at ({cell.X}, {cell.Y})", awaitBirth: false);
         }
-        if (all[0].Run.Carts.Count > 0 && all.All(l => l.Run.Current >= BetrayalRun.Stage.Defeated))
+        if (cleared && all[0].Run.Carts.Count > 0)
         {
             var convoy = all[0];
             if (convoy.Run.Transport is { } route)
