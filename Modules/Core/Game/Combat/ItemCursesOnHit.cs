@@ -62,8 +62,8 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> stats, bool spell, bool projectile, bool melee)
     {
         if (player.PlayerLife == 0 || attacker is not { Hostile: true, Dead: false, Life: > 0 }) return;
-        ApplyItemCurseLocked(player, attacker, "Vulnerability", stats.GetValueOrDefault(Stat.CurseOnBlockLevel5Vulnerability),
-            now, stats);
+        if (stats.GetValueOrDefault(Stat.CurseOnBlockLevel5Vulnerability) != 0)
+            ApplyItemCurseLocked(player, attacker, "Vulnerability", 5, now, stats);
         (uint stat, string effect) = spell ? (Stat.CurseOnSpellBlockLevel15ElementalWeakness, "ElementalWeakness")
             : projectile ? (Stat.CurseOnProjectileBlockLevel15TemporalChains, "TemporalChains")
             : melee ? (Stat.CurseOnMeleeBlockLevel15Punishment, "Punishment") : (0u, "");
@@ -71,12 +71,8 @@ public static partial class Game
             ApplyItemCurseLocked(player, attacker, effect, 15, now, stats, ignoresLimit: true);
         if (stats.GetValueOrDefault(Stat.CurseOnBlockPctChanceFlammabilityWithPlus20PctEffect) is > 0 and var chance
             && RandomRolls.Chance(chance, 100, AreaRng(player)))
-            ApplyItemCurseLocked(player, attacker, "Flammability", 1, now, stats, addedEffect: 20);
+            ApplyItemCurseLocked(player, attacker, "Flammability", 15, now, stats, addedEffect: 20);
     }
-
-    static readonly string[] RandomRetaliationHexes =
-        ["TemporalChains", "ElementalWeakness", "Flammability", "Frostbite", "Conductivity", "Enfeeble",
-            "Vulnerability", "Punishment", "Despair"];
 
     static void RandomHexWhenHitLocked(Player player, SpawnedMonster attacker, double now,
         IReadOnlyDictionary<uint, int> stats)
@@ -85,8 +81,7 @@ public static partial class Game
         if (chance <= 0 || player.PlayerLife == 0 || attacker is not { Hostile: true, Dead: false, Life: > 0 }) return;
         var random = AreaRng(player);
         if (RandomRolls.Chance(chance, 100, random))
-            ApplyItemCurseLocked(player, attacker, RandomRetaliationHexes[random.Next(RandomRetaliationHexes.Length)],
-                1, now, stats, ignoresLimit: true);
+            CurseOnHitLocked(player, attacker, HexNamed("random", random), 1, stats, now, resend: 0, ignoreCurseLimit: true);
     }
 
     readonly record struct SocketedHitHex(ushort Skill, SupportedGem Gem, int Chance);

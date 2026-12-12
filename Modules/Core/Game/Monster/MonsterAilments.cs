@@ -484,7 +484,7 @@ public static partial class Game
         }
         if (!ItemEffectRules.Enabled && playerStats(Stat.NearbyEnemiesChilledOnBlock) != 0)
             foreach (var target in BlockAilmentTargets(player, now, Slayer.NearbyRadius))
-                InflictedLocked(player, target, target.Ailments.WithoutDamage(Kind.Chill, 2, now, playerStats,
+                InflictedLocked(player, target, target.Ailments.WithoutDamage(Kind.Chill, 4, now, playerStats,
                     name => target.Effects[name], area));
         if (playerStats(Stat.ScorchEnemiesInCloseRangeOnBlock) != 0)
             foreach (var target in BlockAilmentTargets(player, now, TargetAccuracy.CloseRangeCells))

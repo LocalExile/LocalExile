@@ -362,7 +362,8 @@ public static partial class Game
                 return true;
             case "blinded":
                 if (id != 0) InflictMonsterBlind(player, id, m, now,
-                    (100, get(Stat.BlindEffectPlusPct), seconds * Math.Max(0, 1 + get(Stat.BlindDurationPlusPct) / 100.0)));
+                    (100, get(Stat.BlindEffectPlusPct), seconds * Math.Max(0, 1 + get(Stat.BlindDurationPlusPct) / 100.0)),
+                    random: null, ownerStats: who == CombatActors.Self ? PlayerStatValues(player) : null);
                 return true;
             case "withered":
                 double baseSeconds = get(Stat.SupportWitheredBaseDurationMs) is > 0 and var ms ? ms / 1000.0 : seconds;
