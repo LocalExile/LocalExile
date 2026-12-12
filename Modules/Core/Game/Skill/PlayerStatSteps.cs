@@ -277,7 +277,9 @@ public static partial class Game
             // EnsureConditionalItemPools); the new pools mark the Pools input, so the panel follows on the next stat step.
             var (rechargeEvasion, rechargeExpiry) = RechargeEvasionWindow(player, sources, now);
             if (rechargeExpiry is double pastRecharge) StatsChangeIn(pastRecharge - now);
-            var (retaliationArmour, retaliationExpiry) = RetaliationArmourWindow(player, sources, now);
+            var (retaliationArmour, distinctRetaliations, retaliationExpiry) = RetaliationArmourWindow(player, sources, now);
+            if (GetIn(stats, Stat.TrackNumberOfRetaliationSkillsUsedInPast10Seconds) != 0)
+                stats[Stat.NumUniqueRetaliationSkillsUsedInPast10Seconds] = distinctRetaliations;
             if (retaliationExpiry is double pastRetaliation) StatsChangeIn(pastRetaliation - now);
             if (MasteryWindowPoolsStale(player, rechargeEvasion, retaliationArmour))
                 MarkLaterStep(player, PlayerStatStep.ClassAttributes);
