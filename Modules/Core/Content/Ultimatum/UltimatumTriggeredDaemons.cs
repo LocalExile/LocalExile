@@ -41,7 +41,7 @@ public sealed partial class UltimatumModule
         {
             if (!state.Started) await SawBlades.Launch(p, state.Id, body, here, aim, now, "Ultimatum blade flight");
             var previous = await SawBlades.Sweep(p, state.Id, body, config.Variety, live.Level, 66, state.Started, here, now,
-                Challengers(p, live), () => !stopped && live.Run.Current == UltimatumRun.Stage.Fighting && !body.Dead);
+                Challengers(p, live), () => !stopped && live.Run.Current == UltimatumRun.Stage.Fighting && !body.Dead, ModifierDamageFactor(p));
             if (config.Rank == 4)
                 await SawBlades.Trail(p, body, live.Level, live.BladeBlood, previous, here, now, "Ultimatum blade blood ground");
             live.Daemons[index] = state with { Started = true, Next = now + .5 };
@@ -72,7 +72,7 @@ public sealed partial class UltimatumModule
 
     static MonsterAttack DaemonAttack(Player p, UltimatumTables.DaemonConfig config, byte level, ushort skill)
     {
-        return SawBlades.Attack(p, config.Variety, level, skill);
+        return ModifierAttack(p, SawBlades.Attack(p, config.Variety, level, skill));
     }
 
     async Task TickDaemonCasts(Player p, Live live, double now)

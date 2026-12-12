@@ -72,11 +72,20 @@ public static class SawBlades
 
     /// <summary>One swept hit along the blade's last step on every target, with one stack of Corrupted Blood lasting 5 s
     /// at <paramref name="bloodPerStack"/> percent of the average hit per minute. Returns where the swept step began.</summary>
+    public static Task<(int X, int Y)> Sweep(Player p, uint id, SpawnedMonster body, MonsterCatalog.Variety variety, byte level,
+        int bloodPerStack, bool started, (int X, int Y) here, double now, IEnumerable<Player> targets, Func<bool> current) =>
+        Sweep(p, id, body, variety, level, bloodPerStack, started, here, now, targets, current, 1);
+
+    // The cache is shared across areas. Only the current sweep carries the encounter's multiplier.
     public static async Task<(int X, int Y)> Sweep(Player p, uint id, SpawnedMonster body, MonsterCatalog.Variety variety, byte level,
-        int bloodPerStack, bool started, (int X, int Y) here, double now, IEnumerable<Player> targets, Func<bool> current)
+        int bloodPerStack, bool started, (int X, int Y) here, double now, IEnumerable<Player> targets, Func<bool> current, double damageFactor)
     {
         var (blade, radius) = Shape(p, variety, level, body.Kit[0].Attack.SkillId);
-        var attack = blade with { CorruptedBlood = new(1, 5, 0, bloodPerStack) };
+        var attack = blade with
+        {
+            CorruptedBlood = new(1, 5, 0, bloodPerStack),
+            Damage = damageFactor == 1 ? blade.Damage : blade.Damage.Scale(damageFactor),
+        };
         var previous = started ? body.Walk.Position(Math.Max(0, now - StepSeconds)) : here;
         bool Swept((int X, int Y) at)
         {

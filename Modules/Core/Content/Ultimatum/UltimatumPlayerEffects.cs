@@ -10,6 +10,18 @@ public sealed partial class UltimatumModule
     public static int Vulnerability(double elapsed) => (int)Math.Clamp(Math.Floor(Math.Max(0, elapsed)) * 2, 0, 50);
     public static bool DamageDisabled(double elapsed) => elapsed >= 8 && (elapsed - 8) % 8 < 2;
 
+    static void AddPlayerBuff(Player p, Dictionary<uint, int> stats, UltimatumTables.PlayerBuff buff)
+    {
+        foreach (var (key, value) in buff.Stats)
+        {
+            // Treat lightning paid on skill use as damage from this modifier.
+            // Scale its contribution only, before combining it with other sources.
+            int amount = key == Stat.SelfLightningDamageOnSkillUsePctManaSpentOnCost
+                ? (int)(value * ModifierDamageFactor(p)) : value;
+            stats[key] = stats.GetValueOrDefault(key) + amount;
+        }
+    }
+
     async Task PlayerEffects(Player p, Live live)
     {
         var view = views.GetValue(p, _ => new());
@@ -51,8 +63,7 @@ public sealed partial class UltimatumModule
         }
         if (view.Effects.SequenceEqual(hashes) && view.DynamicPhase == dynamicPhase) return;
         var stats = new Dictionary<uint, int>();
-        foreach (var buff in buffs)
-            foreach (var (key, value) in buff.Stats) stats[key] = stats.GetValueOrDefault(key) + value;
+        foreach (var buff in buffs) AddPlayerBuff(p, stats, buff);
         if (disabled) { stats[Stat.BaseDealNoDamage] = 1; stats[Stat.MinionsDealNoDamage] = 1; }
         if (p.Frames.Area is { } area)
             area.SetStatBuff(new(p.Id), playerEffectOwner, stats);

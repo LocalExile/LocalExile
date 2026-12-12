@@ -125,6 +125,10 @@ available timings. Totem buffs use `ExecuteGEAL` commands' seven-second duration
 Player and minion degeneration includes maximum-life/energy-shield percentages, typed mitigation and elemental healing.
 Reload retains hazard sources and deadlines. Ruin counts admitted, unblocked hits, including the shade's skill stat.
 Death inside a hazard tick commits forfeiture before deferred cleanup, avoiding re-entry into the trial lock.
+Blistering Cold uses the summoner for cadence and its summoned pustule for the charged state and explosion.
+Ruinous Wager scales the scripted hits and ground damage separately from the wave monsters. The damage
+reduction on the mana-cost lightning choice is inferred from the Atlas wording and applies only to that choice.
+Ordinary hazard exposure grants no Ruin. The shade's skills and higher-tier graveyard zombies can apply it on hit.
 
 The guaranteed Trialmaster round owns its skill rotation, three life gates, frozen sequences, delayed contacts,
 physical/elemental projectiles, spear pulses, tether and hostile currency. The 75% and 25% gates stop time; the 50%
