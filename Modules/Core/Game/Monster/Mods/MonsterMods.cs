@@ -902,12 +902,12 @@ public static partial class Game
             if (effects[Stat.CannotRecoverLife] != 0) leechRecovery = 0;
             if (leech.Count == 0) MonsterLifeLeeches.Remove(m);
         }
-        double perSecond = 0;
+        long perMinute = 0;
         int regenerationIncrease = effects[Stat.LifeRegenerationRatePlusPct];
         if (!PanelStats.ZealotsOath(key => effects[key]))
         {
-            perSecond = m.MaxLife / 6000d * ((long)effects[Stat.LifeRegenerationRatePerMinutePct]
-                + (MonsterOnLowLife(m) ? effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] : 0));
+            perMinute = (long)effects[Stat.LifeRegenerationRatePerMinutePct]
+                + (MonsterOnLowLife(m) ? effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] : 0);
         }
         var rejuvenation = MonsterAuraStates.TryGetValue(m, out var aura) ? aura.Rejuvenation : null;
         if (rejuvenation is { } expired && expired.End <= now - seconds)
@@ -916,7 +916,7 @@ public static partial class Game
             rejuvenation = null;
         }
         double recovery = 0, periodicRecovery = 0;
-        if (seconds > 0 && (perSecond > 0 || periodic > 0 || rejuvenation is not null))
+        if (seconds > 0 && (perMinute > 0 || Quantities.HasOverrides || periodic > 0 || rejuvenation is not null))
         {
             double from = now - seconds;
             FrostBombDebuffs.TryGetValue(m, out var frostBomb);
@@ -927,8 +927,9 @@ public static partial class Game
             }
             double blightReduction = 1 - BlightRegenerationFactor(m, from, now);
             int nearbyPct = DarkReaperRegenerationTaken(m, nearbyRegeneration?.Invoke(m) ?? 0);
-            if (perSecond > 0)
-                recovery = perSecond * Integrate(static (first, last) => Math.Max(0, last - first));
+            if (perMinute > 0 || Quantities.HasOverrides && !PanelStats.ZealotsOath(key => effects[key]))
+                recovery = Integrate(static (first, last) => Math.Max(0, last - first),
+                    rate => MonsterModEffects.LifeRegenPerSecond(m.MaxLife, perMinute, rate));
             if (rejuvenation is { } pulse)
                 recovery += (double)m.MaxLife * pulse.PerMinute / 6000 * Integrate((first, last) =>
                     Math.Max(0, Math.Min(last, pulse.End) - Math.Max(first, pulse.Start)));
@@ -937,7 +938,7 @@ public static partial class Game
                     * Integrate((first, last) => last > first
                         ? PeriodicRegenSeconds(last - start) - PeriodicRegenSeconds(first - start) : 0);
 
-            double Integrate(Func<double, double, double> window)
+            double Integrate(Func<double, double, double> window, Func<long, double>? rate = null)
             {
                 double nearbyFactor = Math.Max(0, 1 + nearbyPct / 100d);
                 double recentFactor = Math.Max(0, 1 + ((double)nearbyPct + onHitPct) / 100d);
@@ -965,8 +966,8 @@ public static partial class Game
                     Enervations.TryGetValue(m, out var enervation) && enervation.Started < last && enervation.Until > first
                         ? RecoveryBetween(first, enervation.Started) + RecoveryBetween(enervation.Until, last)
                         : RecoveryBetween(first, last);
-                return m.ExistingCurses is { } curses ? curses.LifeRegenerationTime(from, now, regenerationIncrease, AfterEnervation)
-                    : AfterEnervation(from, now) * Math.Max(0, 1 + regenerationIncrease / 100d);
+                return m.ExistingCurses is { } curses ? curses.LifeRegenerationTime(from, now, regenerationIncrease, AfterEnervation, rate)
+                    : AfterEnervation(from, now) * (rate?.Invoke(regenerationIncrease) ?? Math.Max(0, 1 + regenerationIncrease / 100d));
             }
         }
         hinder?.ForgetEnded(now);

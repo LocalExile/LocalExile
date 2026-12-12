@@ -213,10 +213,11 @@ public sealed class MonsterCurses(Action? changed = null)
         return pct;
     }
 
-    public double LifeRegenerationTime(double from, double until, int increased, Func<double, double, double> elapsed)
+    public double LifeRegenerationTime(double from, double until, int increased, Func<double, double, double> elapsed,
+        Func<long, double>? rate = null)
     {
         if (until <= from) return 0;
-        double Factor(int reduction) => Math.Max(0, 1 + ((long)increased + reduction) / 100d);
+        double Factor(int reduction) => rate?.Invoke((long)increased + reduction) ?? Math.Max(0, 1 + ((long)increased + reduction) / 100d);
         if (!hasRegenerationReduction && endedRegeneration is not { Count: > 0 }) return elapsed(from, until) * Factor(0);
 
         var periods = new List<(double From, double Until, int Percent)>();
