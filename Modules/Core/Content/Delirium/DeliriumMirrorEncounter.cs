@@ -255,13 +255,18 @@ public sealed class DeliriumMirrorEncounter
 
     public void Clear()
     {
-        foreach (var (_, state) in _states)
+        foreach (var (instance, state) in _states)
             lock (state)
+            {
+                // The fog clock advances between kills without a snapshot on each tick.
+                if (state.Stage == MirrorStage.Active && !state.IsDeliriousMap)
+                    SaveLocked(instance, state);
                 if (state.FogArea is { } area)
                 {
                     if (area.Owned) ClearFogDifficulty(state);
                     else area.Defer(_ => { lock (state) ClearFogDifficulty(state); });
                 }
+            }
         _states.Clear();
         _spawnedByMirror.Clear();
     }
@@ -330,6 +335,7 @@ public sealed class DeliriumMirrorEncounter
         state.SuppressRewardTypes = !state.IsDeliriousMap && SuppressMirrorRewardTypes(stats);
         if (state.SuppressRewardTypes)
         {
+            state.OutOfFogSeconds = 0f;
             state.Rewards = [];
             state.EnsureRewardArrays();
             state.InitialRewards = state.MapCompletionRewardTypes = 0;
@@ -359,8 +365,10 @@ public sealed class DeliriumMirrorEncounter
     static bool IsActive(MirrorState state) { lock (state) return state.Stage == MirrorStage.Active; }
 
     // Must be called while holding lock (state).
-    void SaveLocked(Player player, MirrorState state) =>
-        player.Instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
+    void SaveLocked(Player player, MirrorState state) => SaveLocked(player.Instance, state);
+
+    void SaveLocked(InstanceState instance, MirrorState state) =>
+        instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
@@ -1186,7 +1194,7 @@ public sealed class DeliriumMirrorEncounter
                 state.Splinters = (int)Math.Min(int.MaxValue, prevSplinters + scaled / 100);
                 state.SplinterRemainder = (int)(scaled % 100);
             }
-            if (boss is not null
+            if (boss is not null && !state.SuppressRewardTypes
                 && RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapAfflictionPctChanceAdditionalRewardOnAfflictionUniqueMonsterKilled), 100, AreaRng(kill.Player)))
                 state.AddReward(AreaRng(kill.Player));
             if (deliriousMap && prevCounts is not null)
