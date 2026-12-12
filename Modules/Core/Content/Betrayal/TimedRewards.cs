@@ -20,12 +20,44 @@ public sealed partial class BetrayalEncounter
         public byte[] Window(uint id) => Spree is int row
             ? InstanceWaypoints.OpenUi(0x24, id, (uint)row + 1, PlayerInventories.InventoryId(CraftSlot), Duration)
             : InstanceWaypoints.OpenUi(0x25, id, Duration);
+
+        // CraftingSpreeType's prompts pair Normal/Magic/Rare with masks 1/2/4. Apply the
+        // restrictions only at admission. The currencies can then change the item's rarity.
+        public bool Accepts(ItemCatalog items, Item item)
+        {
+            if (Spree is not int row || ClientTables.TableOrEmpty("CraftingSpreeType").Row(row) is not { } recipe
+                || items.ByHash(item.TypeHash) is not { } type) return false;
+            int mask = recipe.Int("__col6");
+            if (mask != 0 && (mask & (1 << (int)item.Rarity)) == 0) return false;
+            int[] classes = recipe.Ints("ItemClass");
+            return classes.Length == 0 || ClientTables.Table("BaseItemTypes").Row(type.Row)?.IntOrNull("ItemClassesKey")
+                is int itemClass && classes.Contains(itemClass);
+        }
     }
 
     internal static TimedReward? TimedFor(Member member, bool ruthless, bool supportGem = false)
     {
-        if (ruthless || member.Rank is < 1 or > 3) return null;
+        if (member.Rank is < 1 or > 3) return null;
         int rank = member.Rank;
+        if (ruthless)
+        {
+            // Description2 pairs the ten Research property gambles with the ten class-restricted
+            // HardMode*Craft prompts. The jewel station starts at Magic. Supplies are local tuning.
+            if (member.Job != Job.Research) return null;
+            var theme = RuthlessRewards.Theme(member);
+            var kind = theme switch
+            {
+                "Rings" => "Ring", "Gloves" => "Glove", "Belts" => "Belt", "Amulets" => "Amulet", "Weapons" => "Weapon",
+                "Boots" or "Shield" or "BodyArmour" or "Jewel" or "Helmet" => theme,
+                _ => null,
+            };
+            if (kind == null || ClientTables.TableOrEmpty("CraftingSpreeType").First("Id", $"HardMode{kind}Craft") is not { } row)
+                return null;
+            return new(rank, row.Index, kind == "Jewel"
+                ? [CurrencyEffects.OrbOfAlteration, CurrencyEffects.OrbOfAugmentation, CurrencyEffects.RegalOrb]
+                : [CurrencyEffects.OrbOfTransmutation, CurrencyEffects.OrbOfAlteration,
+                    CurrencyEffects.OrbOfAugmentation, CurrencyEffects.RegalOrb]);
+        }
         TimedReward? Craft(string id, params string[] currencies)
         {
             string key = id switch
@@ -64,7 +96,7 @@ public sealed partial class BetrayalEncounter
         };
     }
 
-    // Only the Chance station has non-empty prompt text in CraftingSpreeType. Let the owner
+    // Some Standard stations lack prompt text in CraftingSpreeType. Let the owner
     // know which item the supplied currencies can actually modify before starting the timer.
     internal static string? CraftInput(Member member) => (member.Job, member.Id) switch
     {
@@ -211,9 +243,13 @@ public sealed partial class BetrayalEncounter
             foreach (string id in currency)
             {
                 if (catalog.ById(id) is not { Supported: true } type) return [];
-                int count = id is CurrencyEffects.OrbOfChance or CurrencyEffects.OrbOfScouring ? 5 * reward.Rank : reward.Rank;
-                if (id is CurrencyEffects.ReflectingMist or CurrencyEffects.HinekorasLock || InfluencedItems.ExaltedOrbs.ContainsKey(id))
-                    count = 1;
+                int count = id switch
+                {
+                    CurrencyEffects.OrbOfChance or CurrencyEffects.OrbOfScouring or CurrencyEffects.OrbOfAlteration => 5 * reward.Rank,
+                    CurrencyEffects.ReflectingMist or CurrencyEffects.HinekorasLock or CurrencyEffects.OrbOfTransmutation
+                        or CurrencyEffects.RegalOrb => 1,
+                    _ => InfluencedItems.ExaltedOrbs.ContainsKey(id) ? 1 : reward.Rank,
+                };
                 stock.Add(new(nextId(), (byte)(stock.Count % 2), (byte)(stock.Count / 2),
                     ItemCatalog.Create(type) with { StackSize = (ushort)Math.Min(type.MaxStack, count) }));
             }
@@ -238,7 +274,7 @@ public sealed partial class BetrayalEncounter
         if (craft)
         {
             if (items.Items(CraftSlot) is not [var slot]
-                || run.Plan.Member.Id == "Vorici" && slot.Item.Rarity != ItemRarity.Normal
+                || !reward.Accepts(ItemsFor(player), slot.Item)
                 || !stock.Any(orb => Roll(player, slot.Item, orb.Item, new Random(0), out _) != null))
             {
                 await PlayerOf(player).Tell("Place an eligible item without socketed gems in the bench first.");

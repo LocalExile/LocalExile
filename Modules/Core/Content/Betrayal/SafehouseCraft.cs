@@ -63,7 +63,7 @@ public sealed partial class BetrayalEncounter
         await RefreshBenchBalance(player, clear: true);
         if (timed != null)
         {
-            if (timed.Spree != null && CraftInput(run.Plan.Member) is { } input)
+            if (!ruthless && timed.Spree != null && CraftInput(run.Plan.Member) is { } input)
                 await PlayerOf(player).Tell($"Place {input} in the crafting window.");
             await Send(player, timed.Window(run.Cache), $"0x007b timed {run.Plan.Member.Id} reward 0x{run.Cache:x}");
             return true;
