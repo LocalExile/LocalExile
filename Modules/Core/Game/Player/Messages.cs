@@ -448,7 +448,11 @@ public static partial class Game
                     if (chargeBonus == 0) EndShieldChargeIfInterrupted(player);
                     CancelMeleeRepeats(player, at);
                     action = Interlocked.Increment(ref player.ActionCount);
-                    (px, py) = inPlace ? player.Walk.Position(actionAt) : player.Walk.Order(use.X, use.Y, actionAt);
+                    // Predictive starts a Move at input time. A queued order must see the bodies at
+                    // that same time, or it can route around the opposite side of an approaching pack.
+                    (px, py) = inPlace ? player.Walk.Position(actionAt)
+                        : !lockstep && actionName == "Move" ? player.Walk.Order(use.X, use.Y, actionAt, player.BlockersAt(actionAt))
+                        : player.Walk.Order(use.X, use.Y, actionAt);
                     if (inPlace && chargeBonus == 0)
                     {
                         if (lockstep) player.Walk.Cancel(actionAt);
