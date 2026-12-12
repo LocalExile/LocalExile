@@ -139,7 +139,7 @@ public static partial class Game
     public static Task ScheduleLeapSlam(Player player,
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         LeapSlam.Use use, SkillCriticalRoll criticalRoll, ushort sequence, double damageMore, double radiusMore,
-        bool cryExerted = false, bool seismicExerted = false, int? rallyingDamage = null)
+        bool cryExerted = false, bool seismicExerted = false, int? rallyingDamage = null, int fistArea = 0)
     {
         var session = ProjectilesFor(player);
         session.Advance();
@@ -152,14 +152,14 @@ public static partial class Game
             if (!Valid()) return;
             var own = SupportedSkill(player, skillId).Stats;
             LeapSlamDisplaceOccupants(player, use.Landing,
-                SkillRadius(player, own, spell: false, effect: gem.Effect) * radiusMore,
+                SkillRadius(player, WithIncreasedSkillArea(own, fistArea), spell: false, effect: gem.Effect) * radiusMore,
                 ProjectileWorldTime(player), own, use.From);
             int count = 0;
-            var hit = AreaSkillHit(player, skillId, gem, use.Landing, use.Landing,
+            var hit = AreaSkillHitForUse(null, player, skillId, gem, use.Landing, use.Landing,
                 immediate: true, sequence: sequence, criticalRoll: criticalRoll,
                 damageMore: damageMore, radiusMore: radiusMore, triggeredCurrent: Valid,
                 onHit: _ => count++, scheduledSession: session, cryExerted: cryExerted, seismicExerted: seismicExerted,
-                rallyingDamage: rallyingDamage);
+                rallyingDamage: rallyingDamage, fistArea: fistArea);
             if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Leap Slam landing must not yield.");
             hit.GetAwaiter().GetResult();
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: landed sequence=0x{sequence:x4} "

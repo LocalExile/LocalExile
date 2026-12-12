@@ -29,6 +29,7 @@ public static partial class Game
         public int? RadiusOverride { get; init; }
         public double RadiusMore { get; init; } = 1;
         public ImmolationChargeAdmission? ImmolationUse { get; init; }
+        public int FistArea { get; init; }
         public bool NearbyOnly { get; init; }
         public bool AllowMeleeSplash { get; init; } = true;
         public bool OffHandWeapon { get; init; }

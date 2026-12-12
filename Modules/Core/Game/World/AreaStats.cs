@@ -114,6 +114,12 @@ public static partial class Game
         return main;
     }
 
+    static IReadOnlyDictionary<uint, int> WithIncreasedSkillArea(IReadOnlyDictionary<uint, int> own, int increased) =>
+        increased == 0 ? own : new Dictionary<uint, int>(own)
+        {
+            [SkillArea.BaseIncreased] = ActorScale.Saturate((long)own.GetValueOrDefault(SkillArea.BaseIncreased) + increased),
+        };
+
     // A player skill's radius in cells from baseRadius (its own active_skill_base_radius_+ added), through SkillAreaStats.
     public static int SkillRadius(Player player, int baseRadius, IReadOnlyDictionary<uint, int> own, bool spell, int effect,
         IReadOnlyDictionary<uint, int>? playerStats = null)

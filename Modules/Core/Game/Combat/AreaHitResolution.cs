@@ -1659,6 +1659,7 @@ public static partial class Game
                     AncestralTargets = state.AncestralTargets,
                     RallyingDamage = state.RallyingDamage,
                     TraumaUse = overlay.TraumaUse,
+                    FistArea = overlay.FistArea,
                 },
             };
             await ExecuteAreaSkillHitAsync(followup);
