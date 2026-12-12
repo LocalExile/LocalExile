@@ -364,7 +364,7 @@ public sealed partial class UltimatumModule : IModule
             if (live.Run.Current == UltimatumRun.Stage.Waiting && Owner(p, live)) await Preview(p, view, live);
             if (live.Run.Current == UltimatumRun.Stage.Failed) await EndFight(p, live);
             if (live.Run.Current is UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Building
-                or UltimatumRun.Stage.Fighting or UltimatumRun.Stage.Complete) await Present(p, live);
+                or UltimatumRun.Stage.Fighting or UltimatumRun.Stage.Complete or UltimatumRun.Stage.Claimed) await Present(p, live);
         }
         finally { live.Gate.Release(); }
     }
@@ -445,23 +445,8 @@ public sealed partial class UltimatumModule : IModule
             if (!Active(p, live)) return true;
             if (choice.Index == 255 && choice.Confirmed)
             {
-                bool early = live.Run.Current == UltimatumRun.Stage.Choosing && live.Run.Completed > 0;
-                if (live.Run.Current is not (UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Complete)
-                    || live.Party.Withdraw(CharacterName(p)) is not { } rewards) return true;
-                if (!live.Party.Any) live.Run.Claim();
-                // The claim is committed before any network await; a replay cannot create another reward.
-                var created = new List<(uint Id, WorldItemObject Ground)>();
-                foreach (var saved in rewards)
-                {
-                    var ground = new WorldItemObject(live.X, live.Y, CharacterSaves.FromSaved(saved, ItemsFor(p)));
-                    created.Add((p.Instance.Ground.Add(ground, p, shared: false), ground));
-                }
-                Keep(p, live);
-                if (early) TrialmasterHistory.Withdraw(CharacterName(p), live.Run.Completed);
-                await Pause(p, live);
-                foreach (var (id, ground) in created)
-                    await SendGroundItem(p, id, ground, "Ultimatum earned reward", justDropped: true);
-                if (early) await SayTrialmaster(p, UltimatumTables.WithdrawalAudio, "reward taken");
+                if (live.Run.Current is not (UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Complete)) return true;
+                await PayRewards(p, live);
                 await StartVotedRound(p, live);
                 await Publish(p, live);
                 return true;
@@ -475,6 +460,28 @@ public sealed partial class UltimatumModule : IModule
             return true;
         }
         finally { live.Gate.Release(); }
+    }
+
+    // The last wave has no next inventory. The native decision window disables both buttons
+    // in that state, so settle each challenger under the same gate as an early withdrawal.
+    async Task PayRewards(Player p, Live live)
+    {
+        bool early = live.Run.Current == UltimatumRun.Stage.Choosing && live.Run.Completed > 0;
+        if (live.Party.Withdraw(CharacterName(p)) is not { } rewards) return;
+        if (!live.Party.Any) live.Run.Claim();
+        // The claim is committed before any network await; a replay cannot create another reward.
+        var created = new List<(uint Id, WorldItemObject Ground)>();
+        foreach (var saved in rewards)
+        {
+            var ground = new WorldItemObject(live.X, live.Y, CharacterSaves.FromSaved(saved, ItemsFor(p)));
+            created.Add((p.Instance.Ground.Add(ground, p, shared: false), ground));
+        }
+        Keep(p, live);
+        if (early) TrialmasterHistory.Withdraw(CharacterName(p), live.Run.Completed);
+        await Pause(p, live);
+        foreach (var (id, ground) in created)
+            await SendGroundItem(p, id, ground, "Ultimatum earned reward", justDropped: true);
+        if (early) await SayTrialmaster(p, UltimatumTables.WithdrawalAudio, "reward taken");
     }
 
     static void BeginDecision(Live live)
@@ -912,6 +919,7 @@ public sealed partial class UltimatumModule : IModule
 
     async Task Present(Player p, Live live, bool reopen = false)
     {
+        if (live.Run.Current == UltimatumRun.Stage.Complete && Active(p, live)) await PayRewards(p, live);
         await PlayerEffects(p, live);
         var channel = PlayerOf(p);
         await ShowObjectives(p, live);
@@ -926,7 +934,7 @@ public sealed partial class UltimatumModule : IModule
         else if (active && npc != 0) await channel.Send(InstanceRulesets.Event("altar_wake", npc));
         uint stage = live.Run.Current switch
         {
-            UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Complete => DecisionStage,
+            UltimatumRun.Stage.Choosing => DecisionStage,
             UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting => CombatStage,
             _ => ClosedStage,
         };
