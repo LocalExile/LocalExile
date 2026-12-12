@@ -63,6 +63,7 @@ public sealed class DelveGeneration
     readonly Cell[] cells;
     readonly Dictionary<int, List<DungeonRoom>> injected = [];
     readonly Dictionary<string, MasterData> masters = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, TileStore> tileSets = new(StringComparer.OrdinalIgnoreCase);
 
     sealed record MasterData(TileStore Tiles, Dictionary<string, List<(int Weight, string Path, int Orientation)>> Fills, EdgeCombiner? Combiner);
 
@@ -677,13 +678,21 @@ public sealed class DelveGeneration
         return true;
     }
 
+    // Cells of the same biome and their joins look up tiles in the same immutable index.
+    internal TileStore Tiles(string path)
+    {
+        if (!tileSets.TryGetValue(path, out var tiles))
+            tileSets[path] = tiles = new TileStore(files, files.TileList(path));
+        return tiles;
+    }
+
     MasterData GetMaster(string masterPath, Dictionary<string, string> master)
     {
         if (masters.TryGetValue(masterPath, out var cached)) return cached;
         string Resolve(string key) => TerrainText.Resolve(masterPath, master.GetValueOrDefault(key)
             ?? throw new InvalidDataException($"{masterPath}: no {key}"));
         var data = new MasterData(
-            new TileStore(files, files.TileList(Resolve("TileSet"))),
+            Tiles(Resolve("TileSet")),
             files.FillTiles(Resolve("FillTiles")),
             master.TryGetValue("EdgeCombination", out var ecf)
                 ? EdgeCombiner.Parse(files.Text(TerrainText.Resolve(masterPath, ecf))!, masterPath)

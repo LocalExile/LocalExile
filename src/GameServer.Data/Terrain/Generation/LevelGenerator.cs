@@ -698,7 +698,12 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         string masterPath = r.MasterPath;
         _grid = grid;
         // A master without a TileSet (CombinedArena's, whose graph holds only subgraph nodes) has no tiles.
-        _store = new TileStore(files, master.TryGetValue("TileSet", out var tst) ? files.TileList(TerrainText.Resolve(masterPath, tst)) : []);
+        if (master.TryGetValue("TileSet", out var tst))
+        {
+            string path = TerrainText.Resolve(masterPath, tst);
+            _store = Delve?.Tiles(path) ?? new TileStore(files, files.TileList(path));
+        }
+        else _store = new TileStore(files);
         _fills = master.TryGetValue("FillTiles", out var gft) ? files.FillTiles(TerrainText.Resolve(masterPath, gft)) : [];
         int unit = int.Parse(master.GetValueOrDefault("RoomUnitSize", "1"));
         int raised = grid.RaisedPlacements;
