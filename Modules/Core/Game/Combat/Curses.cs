@@ -59,7 +59,7 @@ public static partial class Game
     static void CaptureDeathCurseStats(SpawnedMonster target, double now)
     {
         if (target.CurseStatsAtDeath is not null || !target.HasCurses) return;
-        target.Curses.Expire(now);
+        target.Curses.Expire(now, rewardSouls: target.Hostile);
         // MonsterCurses replaces the composed stats when a curse transfers.
         target.CurseStatsAtDeath = target.Curses.Stats;
         target.MarkCastersAtDeath ??= target.Curses.All.Values.Where(c => c.Mark && c.Until > now)
