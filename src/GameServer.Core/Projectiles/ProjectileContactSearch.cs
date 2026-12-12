@@ -28,6 +28,17 @@ public sealed partial class ProjectileRuntime
         /// <summary>Scratch for the keys a flight may forget (ProjectileRuntime.ForgetLeft).</summary>
         public readonly List<ProjectileActorKey> Keys = [];
 
+        // A flight can stay clear only while its horizon and the terrain snapshot stand. Each actor's old
+        // swept box is valid even when its interpolated position changes, as long as its new box fits inside.
+        public bool TrackFlights { get; private set; }
+        bool reuseFlights;
+        public readonly PriorityQueue<ProjectileEntity, long> Deferred = new();
+        public readonly List<ProjectileEntity> Pending = [];
+        long trackedEpoch, roster;
+        ActorMotion[] previous = [];
+        int saved;
+        readonly List<int> changed = [];
+
         double left, top, cell;
         int columns, rows, query;
         long takenAt = -1, takenUntil = -1;
@@ -40,9 +51,19 @@ public sealed partial class ProjectileRuntime
         /// places as the step before, between the same two instants: every actor is asked every time, so whatever the
         /// host did in between (a hit, a notification, anything) shows here if it moved, removed or added one. Then the
         /// grid stands, and so does what each flight worked out from these actors.</summary>
-        public bool Take(IReadOnlyList<ProjectileActor> actors, long now, long horizon, int fewest)
+        public bool Take(IReadOnlyList<ProjectileActor> actors, long now, long horizon, int fewest, bool track, long epoch)
         {
             int before = Count;
+            reuseFlights = track && TrackFlights && trackedEpoch == epoch && takenUntil == horizon;
+            TrackFlights = track;
+            trackedEpoch = epoch;
+            changed.Clear();
+            if (reuseFlights)
+            {
+                if (previous.Length < before) previous = new ActorMotion[Math.Max(before, previous.Length * 2)];
+                Array.Copy(Motion, previous, before);
+                saved = Math.Max(saved, before);
+            }
             bool sameTime = takenAt == now && takenUntil == horizon;
             bool sameActors = before == actors.Count;
             Count = actors.Count; takenAt = now; takenUntil = horizon;
@@ -68,10 +89,65 @@ public sealed partial class ProjectileRuntime
                 }
             }
             if (before > Count) Array.Clear(Motion, Count, before - Count);
+            if (reuseFlights && !sameActors)
+            {
+                FindChanges(before);
+                // For a crowd that changed course together, use the grid instead of checking each against every flight.
+                if (changed.Count >= 16) reuseFlights = false;
+            }
             if (sameActors && (Count < fewest || Indexed)) return !sameTime;
             Indexed = false;
             if (Count >= fewest) Index();
             return true;
+        }
+
+        // Both snapshots are sorted by key. Losing an actor can only postpone a collision.
+        void FindChanges(int before)
+        {
+            int old = 0;
+            for (int i = 0; i < Count; i++)
+            {
+                ref readonly var current = ref Motion[i];
+                while (old < before && Before(previous[old].Actor.Key, current.Actor.Key)) old++;
+                if (old == before || previous[old].Actor.Key != current.Actor.Key)
+                {
+                    changed.Add(i);
+                    continue;
+                }
+                ref readonly var prior = ref previous[old++];
+                if (prior.Actor.Team != current.Actor.Team || prior.Actor.Size != current.Actor.Size
+                    || prior.Actor.Radius != current.Actor.Radius || prior.To != current.To
+                    || !Between(current.From.X, prior.From.X, prior.To.X)
+                    || !Between(current.From.Y, prior.From.Y, prior.To.Y)) changed.Add(i);
+            }
+
+            static bool Between(double x, double a, double b) => x >= Math.Min(a, b) && x <= Math.Max(a, b);
+        }
+
+        // Every spawn takes a new sequence number. With no additions, the count detects any other flights
+        // a callback consumed. Changed actors only invalidate bounds along paths their new boxes touch.
+        public void Prepare(SortedDictionary<long, ProjectileEntity> projectiles, long sequence, long now)
+        {
+            if (reuseFlights && changed.Count == 0 && roster == sequence && Deferred.Count + Pending.Count == projectiles.Count)
+                return;
+            Deferred.Clear();
+            Pending.Clear();
+            roster = sequence;
+            foreach (var p in projectiles.Values)
+                if (reuseFlights && p.SweepFrom > now && !NeedsSweep(p)) Deferred.Enqueue(p, p.SweepFrom);
+                else Pending.Add(p);
+        }
+
+        bool NeedsSweep(ProjectileEntity p)
+        {
+            foreach (int i in changed)
+            {
+                ref readonly var m = ref Motion[i];
+                if (m.Actor.Team == p.Use.Team || m.Actor.Key == p.Use.Owner) continue;
+                double reach = p.Profile.ContactCells is int cells ? cells + m.Actor.Size + .5 : p.Profile.Radius + m.Actor.Radius;
+                if (Earliest(p.Position, p.ContactTo, in m, reach) <= 1) return true;
+            }
+            return false;
         }
 
         // Everything a contact test reads of an actor. The host may give a new record for the same actor each time.
@@ -83,6 +159,11 @@ public sealed partial class ProjectileRuntime
         /// <summary>Lets go of the actors: the search is kept between advances, the actors are the host's.</summary>
         public void Release()
         {
+            Deferred.Clear();
+            Pending.Clear();
+            Array.Clear(previous, 0, saved);
+            saved = 0;
+            TrackFlights = false;
             Array.Clear(Motion, 0, Count);
             Count = 0;
             Indexed = false;
@@ -176,10 +257,19 @@ public sealed partial class ProjectileRuntime
         }
 
         /// <summary>Whether the path from <paramref name="a"/> to <paramref name="b"/> touches the rectangle.</summary>
-        static bool Crosses(ProjectileVector a, ProjectileVector b, double x0, double y0, double x1, double y1)
+        static bool Crosses(ProjectileVector a, ProjectileVector b, double x0, double y0, double x1, double y1) =>
+            Entry(a, b, x0, y0, x1, y1) <= 1;
+
+        // Earliest possible contact with any position inside the actor's swept box. Expanding the box slightly
+        // keeps tangent paths and rounding of successive movement steps on the side of an extra sweep.
+        public static double Earliest(ProjectileVector from, ProjectileVector to, in ActorMotion m, double reach) =>
+            Entry(from, to, Math.Min(m.From.X, m.To.X) - reach - Slack, Math.Min(m.From.Y, m.To.Y) - reach - Slack,
+                Math.Max(m.From.X, m.To.X) + reach + Slack, Math.Max(m.From.Y, m.To.Y) + reach + Slack);
+
+        static double Entry(ProjectileVector a, ProjectileVector b, double x0, double y0, double x1, double y1)
         {
             double enter = 0, exit = 1;
-            return Slab(a.X, b.X, x0, x1) && Slab(a.Y, b.Y, y0, y1);
+            return Slab(a.X, b.X, x0, x1) && Slab(a.Y, b.Y, y0, y1) ? enter : double.PositiveInfinity;
 
             bool Slab(double p, double q, double low, double high)
             {

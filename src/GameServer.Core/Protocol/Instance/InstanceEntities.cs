@@ -1074,7 +1074,10 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                 && list[^1] == "StateMachine";
     }
 
-    public byte[] Blob()
+    public byte[] Blob() => Blob(default);
+
+    /// <summary>The serialized ObjectMagicProperties of this instance's transition, if present.</summary>
+    public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency = false)
     {
         var w = new BlobWriter();
         w.U8(0);            // object flags
@@ -1099,14 +1102,18 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                 // HASH32 label), then for type 0 in a town (InTown) the compact int +0xa4, which nothing but the
                 // component's debug dump reads (Agents/docs/protocol/08-area-transitions.md §2, §8).
                 case "AreaTransition":
-                    w.U8((byte)(Kind & 0xf));
+                    // 3.29.3d: bit 5 becomes +0xb6 (0x141e5fe23). The 0x74/0x79 cursor checks it at 0x14011c5a6.
+                    w.U8((byte)((Kind & 0xf) | (allowCurrency ? 0x20 : 0)));
                     if (Label is uint label) w.U8(1).U32(label); else w.U8(2).U16(DestinationHash16);
                     if (InTown && Kind == 0) w.CompactI(Index);
                     break;
                 case "Stats": w.U8(0).U32(0).U32(0).U8(0); break;
                 // base magic properties first (0x142208700: u16 flags, rarity = low 3 bits; u8 +0x7a; sections behind
                 // flag bits 0x10/0x40/0x200/0x400/0x800 and, with bit3, 0x80/0x100/0x20), then the component's u8 flags.
-                case "ObjectMagicProperties": w.U16(0).U8(0).U8(0); break;
+                case "ObjectMagicProperties":
+                    if (magicProperties.IsEmpty) w.U16(0).U8(0).U8(0);
+                    else w.Bytes(magicProperties);
+                    break;
                 case "MinimapIcon": w.U8(0); break;
                 case "InteractionAction": w.U8(0); break;
             }

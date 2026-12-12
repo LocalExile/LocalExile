@@ -9,6 +9,9 @@ namespace GameServer.Modules.Heist;
 public static class HeistTables
 {
     public const string HeistCoinPath = "Metadata/Items/Heist/HeistCoin";
+    // A target's worth in Rogue's Markers, set when it is taken and paid by Faustus, the Fence (HeistSellToFenceDescription).
+    public const string TargetValueKey = "Heist.value";
+    public const string FenceNpc = "Metadata/NPC/League/Heist/Fence";
     public const string HeistHubId = "HeistHub";
     public const string HeistHubEndlessId = "HeistHubEndless";
     public const string HeistPluginId = "HeistPlugin";
@@ -87,7 +90,7 @@ public static class HeistTables
         foreach (var r in ClientTables.TableOrEmpty("HeistRevealingNPCs"))
         {
             int npcRow = r.IntOrNull("NPCsKey") ?? -1;
-            int discount = r.Index switch { 1 => 40, 2 => 10, _ => 0 };
+            int discount = r.Int("__col3");
             revealers.Add(new((byte)r.Index, npcRow, discount));
             if (npcRow >= 0) revByNpc[npcRow] = (byte)r.Index;
         }
@@ -163,11 +166,29 @@ public static class HeistTables
         return level;
     }
 
+    // Adiyah and Kurai are not hired rogues: they only go on their own quest contracts, at their listed skill.
+    static bool QuestRogueJob(byte rogueRow, byte jobRow, out int slotIndex, out byte maxLevel)
+    {
+        slotIndex = -1;
+        maxLevel = 0;
+        if (ClientTables.TableOrEmpty("HeistNPCs").Row(rogueRow) is not { } npc) return false;
+        var jobs = npc.Ints("SkillLevel_HeistJobsKeys");
+        var levels = npc.Ints("SkillLevel_Values");
+        int i = Array.IndexOf(jobs, jobRow);
+        if (i < 0 || i >= levels.Length) return false;
+        slotIndex = i;
+        maxLevel = (byte)Math.Clamp(levels[i], 1, 5);
+        return true;
+    }
+
+    /// <summary>A hired rogue (with job XP and an equipment inventory), not a quest-only rogue such as Kurai.</summary>
+    public static bool IsHiredRogue(byte rogueRow) => rogueRow < Rogues.Length;
+
     public static bool TryFindRogueJobSlot(byte rogueRow, byte jobRow, out int slotIndex, out byte maxLevel)
     {
         slotIndex = -1;
         maxLevel = 0;
-        if (rogueRow >= Rogues.Length) return false;
+        if (rogueRow >= Rogues.Length) return QuestRogueJob(rogueRow, jobRow, out slotIndex, out maxLevel);
         var rogue = Rogues[rogueRow];
         for (int i = 0; i < rogue.Jobs.Length && i < InstanceHeist.JobSlotsPerRogue; i++)
             if (rogue.Jobs[i] == jobRow)

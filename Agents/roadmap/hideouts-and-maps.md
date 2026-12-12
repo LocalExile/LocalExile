@@ -37,6 +37,11 @@ bench.
   Memory Vaults, 3.29 Atlas Anomalies, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
 - **Known:** Standard catch-up was checked live with a carried Voidstone. Check the upper tier cut-off for unique
   maps against a low-tier retail completion.
+- **Open (Atlas passives)** Calibrate Abyss pit odds, Natural Selection and contract weights against recorded runs.
+  Check unique side area outcomes from Chance Orbs and the timing of Doomed Spirits in client recordings.
+  Calibrate guard sulphite, Doomed Spirits outcomes, Mortal fragments and improved Offering weights.
+  Heist job tier eligibility comes from `HeistJobsExperiencePerLevel.MinLevel`. Relative weights remain estimates.
+  Verify dagger Ruin stacks per clone strike and guard family odds in recorded trials. Kurgal packs still lead to one of the two supported Depths arenas.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
 - **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick odds, rewards for the
   content anomalies; Mansion (HeistMansion9) still needs a walkable layout. The Caravan Syndicate Hideout uses the

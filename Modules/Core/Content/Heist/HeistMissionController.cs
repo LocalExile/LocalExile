@@ -87,6 +87,8 @@ public sealed class HeistMissionController
         await state.Gate.WaitAsync();
         try
         {
+            // Once locked down the HUD shows no alert bar, and any 0x0164 would show it again (0x1404c38d0).
+            if (state.LockdownFinished) return;
             await PlayerOf(player).Send(InstanceHeist.AlertLevel(state.AlertLevel),
                 $"0x0164 Heist alert level {state.AlertLevel:0.00} (enter)");
             if (state.LockdownActive && state.LockdownRemaining > 0f)
@@ -109,6 +111,7 @@ public sealed class HeistMissionController
         await state.Gate.WaitAsync();
         try
         {
+            if (state.LockdownFinished) return;
             triggered = state.AddAlert(delta);
             alert = state.AlertLevel;
             lockdownSec = (uint)Math.Max(0, state.LastSentTimerSeconds);
@@ -124,6 +127,31 @@ public sealed class HeistMissionController
             if (timerPkt is not null)
                 await PlayerOf(peer).Send(timerPkt, $"0x0163 Heist lockdown timer {lockdownSec}s");
         }
+    }
+
+    /// <summary>
+    /// Locks the facility down at once (the target taken from its display): no countdown; the alert bar goes and the
+    /// HUD shows "Escape the Facility" (<c>0x0163</c> Heist with 0 seconds, <c>0x1404d37f0</c>).
+    /// </summary>
+    public async Task Lockdown(Player player)
+    {
+        if (!HeistTables.IsMissionArea(player.Layout.Id, player.Layout.Hash)) return;
+        var state = For(player);
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (state.LockdownFinished) return;
+            state.AlertLevel = 1f;
+            state.LockdownActive = false;
+            state.LockdownFinished = true;
+            state.LockdownRemaining = 0f;
+            state.LastSentTimerSeconds = 0;
+            Save(player, state);
+        }
+        finally { state.Gate.Release(); }
+        var pkt = InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Heist);
+        foreach (var peer in Clients(player))
+            await PlayerOf(peer).Send(pkt, "0x0163 Heist lockdown (target taken)");
     }
 
     public async Task OnTick(Player player, double dt)
@@ -144,6 +172,11 @@ public sealed class HeistMissionController
 
         if (nextSec is int sec)
         {
+            if (sec == 0 && HeistTrip.Current(player) is { } plan)
+            {
+                await HeistWingEncounter.Timeout(player);
+                await HeistWingGuards.Populate(player, plan, true);
+            }
             var pkt = sec > 0
                 ? InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Heist, (uint)sec)
                 : InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Heist);

@@ -677,7 +677,9 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
   `9 × 4 × u32 BE` rogue job XP (`+0x04..+0x93`), then trailing reveals in wire order `u8 whakano` (`+0x01`),
   `u8 niles` (`+0x03`), `u8 gianna` (`+0x02`).
 - **S→C `0x023b`** (case `0xb2`, reader `0x141fa3f70`, 5 B): `u8 wingIndex`, `u8 roomTarget` (`0xff` wing, `0xfe`
-  escape route, else room index), `u8 revealerRow`.
+  entire wing, else room index including escape routes), `u8 revealerRow`. The two wing buttons call
+  `0x1404a18b0` with 0 or 1. The second uses `0x141eb1ed0` to sum each remaining reveal in order.
+  `0x141eb1800` seeds the Marker price with the blueprint seed, wing and room index (255 for the wing).
 - **S→C `0x0164`** (case `0x6b`, reader `0x1421aeb30`, 7 B): `u32 BE value`, `u8 kind`. Kind `2` fires instance
   `+0x4ff8` → PC HUD `+0xce8` (`0x140dcc7b0`) → `0x1404c38d0` (Heist alert bar float clamped to `[0, 1]`). Lockdown
   countdown uses S→C `0x0163` with `timerType == 8` (`0x1404c3ad0`; [30](30-hud-signals-and-timers.md) §2).
@@ -685,12 +687,22 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
 - **C→S `0x027d`** (reveal blueprint, 5 B): `u8 wingIndex`, `u8 roomTarget`, `u8 revealerRow`.
 - **C→S `0x027e`** (confirm blueprint plans, 2 B): empty payload.
 - **C→S `0x027f`** (assign wing crew, `4 + n` B): `u8 wingIndex`, `u8 n`, `n × u8` rogue row (`0xff` empty).
-- Heist biome `.dgr` graphs (`HeistBunker*`–`HeistMansion*`) have `Nodes: 0, Edges: 0` and depend on the unported
-  `HeistPlugin` terrain plugin, so `0x0279` / `0x027e` keep contracts and Markers rather than opening broken portals.
+- Heist biome `.dgr` graphs (`HeistBunker*`–`HeistMansion*`) have zero nodes and edges. Signing checks the crew
+  against the contract jobs. The 3.29.3d picker accepts Karst for Lockpicking 5 before his first job level
+  from XP. Use the listed rogue skill plus equipment for assignments. The regular contract and Marker
+  charge commit on arrival after checking the generated wing, objective, crew and original slot again.
+  Relist the extraction portal with `0x008f` after `0x01ef` or the client can hide it on entry.
+- The `HeistPlugin` state (2373, factory `0x141d92b30`, reader `0x1424c0ff0`) starts with a little-endian seed,
+  then single-byte generation format, contract row, objective row and wing count. Each wing uses the blueprint
+  reader `0x1424c1bb0`. Per-rogue and area stats follow. A plan with zero wings fails in `0x141f44270`.
+  The contract seed drives room placement in format 1 even when area stats remap the instance seed.
+  A signed level 83 Bunker with contract seed 11 and area seed 1380844818 produced matching client and
+  server tile hashes (3608874217). Retried placements (`0x141f45440`) need broader sampling.
 - **HeistContract** item component (writer `0x1424ac540`, reader `0x1424ac770`): `u32 LE` seed,
   `u8` area level, `u8` `HeistObjectives` row, `u8` job count, `u8` NPC count, `jobCount × (u8 HeistJobs row, u8 level)`,
-  `npcCount × u8 HeistNPCs row`. Adiyah's `EndlessHeistContracts` option (`NPCTalkCategory` row 39, `NPCShop` row 37)
-  and contract drops/execution await `HeistContract` item save support and `HeistPlugin` terrain generation.
+  `npcCount × u8 HeistNPCs row`. Smuggler's Caches save the unsigned component with one eligible job and no
+  crew. The Atlas modifies equal starting weights for eligible jobs and targets [ESTIMATE]. Bare bases remain
+  unsupported. Adiyah's `EndlessHeistContracts` shop and Grand Heist launches remain open.
 
 ### Horticrafting Station (recipe browser and execution)
 

@@ -20,6 +20,7 @@ internal static class VoidstoneRewards
             || ValdoMaps.InValdoMap(player)
             || !(run.Mods.ContentFlags.Contains(MapInfluence.OriginatorVoidstoneRewards)
                 || player.Character.LeagueQuestFlags.Contains(MemoryTears.LqfDreadDefeated))) return;
+        int lucky = (global::Game.MapModsOf(player) ?? run.Mods).Get(Stat.MapZanaInfluenceEquipmentItemLuckyChancePct);
         roll.Changes.Add((drop, random) =>
         {
             var type = drop.Type;
@@ -27,7 +28,7 @@ internal static class VoidstoneRewards
                 || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver";
             return equipment && drop.Item.Rarity != ItemRarity.Unique && !drop.Item.Corrupted
                 && drop.Item.MemoryStrands == 0 && random.Next(100) < MemoryStrandsChancePct
-                ? [drop with { Item = drop.Item with { MemoryStrands = (byte)random.Next(1, 4) } }]
+                ? [drop with { Item = drop.Item with { MemoryStrands = global::Game.RollMemoryStrands(random, lucky) } }]
                 : [drop];
         });
     }

@@ -7,7 +7,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// (verified against 3.29.3c/d <c>Client/Game.exe</c>).
 /// <list type="bullet">
 /// <item><description>C→S <c>0x0279</c> (writer <c>0x141fa3d30</c> → <c>0x141fab790</c>): <c>u8 count</c>, <c>count × u8</c> rogue rows (<c>0xff</c> = empty).</description></item>
-/// <item><description>C→S <c>0x027d</c> (writer <c>0x141fa3ee0</c>, 5 B): <c>u8 wingIndex</c>, <c>u8 roomTarget</c> (<c>0xff</c> wing, <c>0xfe</c> escape, else room index), <c>u8 revealerRow</c>.</description></item>
+/// <item><description>C→S <c>0x027d</c> (writer <c>0x141fa3ee0</c>, 5 B): <c>u8 wingIndex</c>, <c>u8 roomTarget</c> (<c>0xff</c> wing, <c>0xfe</c> entire wing, else room index), <c>u8 revealerRow</c>.</description></item>
 /// <item><description>C→S <c>0x027e</c> (writer <c>0x140911160</c>, 2 B): confirm blueprint plans (empty payload).</description></item>
 /// <item><description>C→S <c>0x027f</c> (writer <c>0x141fa3fc0</c> → <c>0x141fab790</c>): <c>u8 wingIndex</c>, <c>u8 count</c>, <c>count × u8</c> rogue rows (<c>0xff</c> = empty).</description></item>
 /// <item><description>S→C <c>0x023b</c> (case <c>0xb2</c>, reader <c>0x141fa3f70</c>, 5 B): echo of a blueprint reveal (<c>u8 wingIndex</c>, <c>u8 roomTarget</c>, <c>u8 revealerRow</c>).</description></item>
@@ -42,7 +42,9 @@ public static class InstanceHeist
 
     /// <summary>Sentinel <c>RoomTarget</c> values in C→S <c>0x027d</c> / S→C <c>0x023b</c> (verified at <c>0x1404a1a17</c>).</summary>
     public const byte RevealTargetWing = 0xff;
-    public const byte RevealTargetEscapeRoute = 0xfe;
+    public const byte RevealTargetEntireWing = 0xfe;
+    // Kept for existing callers. Escape routes are addressed by room index.
+    public const byte RevealTargetEscapeRoute = RevealTargetEntireWing;
 
     /// <summary><c>S→C 0x0164</c> kind byte routing to the Heist alert bar (<c>instance +0x4ff8</c> → PC HUD <c>+0xce8</c>).</summary>
     public const byte AlertBarKind = 2;

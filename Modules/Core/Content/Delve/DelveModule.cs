@@ -206,8 +206,14 @@ public sealed partial class DelveModule : IModule
     public static async Task GrantBonusSulphite(Player player, int amount, string reason)
     {
         if (amount <= 0) return;
-        var modPlayer = PlayerOf(player);
-        var world = WorldOf(modPlayer);
+        var (before, after) = CreditBonusSulphite(player, amount);
+        if (after > before)
+            await PlayerOf(player).Send(InstanceDelve.SulphiteChanged(before, after), $"{reason}: {before} -> {after}");
+    }
+
+    static (ushort Before, ushort After) CreditBonusSulphite(Player player, int amount)
+    {
+        var world = WorldOf(PlayerOf(player));
         ushort before = 0, after = 0;
         Saves.Atomically(() =>
         {
@@ -219,8 +225,7 @@ public sealed partial class DelveModule : IModule
             });
             return true;
         });
-        if (after > before)
-            await modPlayer.Send(InstanceDelve.SulphiteChanged(before, after), $"{reason}: {before} -> {after}");
+        return (before, after);
     }
 
     static async Task GrantSulphiteInfusionOnMapCompleted(Player player)

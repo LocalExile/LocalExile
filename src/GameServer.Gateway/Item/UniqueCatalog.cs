@@ -350,7 +350,8 @@ public sealed partial class UniqueCatalog
             definition = definition with { BaseTypeId = selected.BaseTypeId ?? definition.BaseTypeId,
                 Mods = [.. definition.Mods.Where(id => !variantMods.Contains(id)), .. selected.Mods] };
         }
-        if (items.Find(definition.BaseTypeId) is not { Supported: true } type) return null;
+        // A quest contract base is complete once its fixed contract is written (the unique Heist contracts).
+        if (items.Find(definition.BaseTypeId) is not { } type || !type.Supported && type.QuestContract is null) return null;
         if (Identity(definition, type) is not { } unique) return null;
         var item = ItemCatalog.Create(type) with
         {
@@ -361,6 +362,7 @@ public sealed partial class UniqueCatalog
             CustomName = !string.IsNullOrEmpty(definition.CustomName) ? definition.CustomName
                 : unique.SyntheticWord ? definition.Name : null,
         };
+        item = ItemCatalog.WithQuestContract(type, item, random);
         if (definition.BaseTypeId == TimelessJewelCatalog.BaseId)
         {
             var legion = TimelessJewelCatalog.All.FirstOrDefault(entry => entry.Name == definition.Name);

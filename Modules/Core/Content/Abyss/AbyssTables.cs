@@ -33,11 +33,16 @@ public static class AbyssTables
     public static bool HasScarabChest { get; private set; }
     public static int ScarabChestQuantityPct { get; private set; }
 
-    /// <summary>The family's Greater Trove: the captured jewellery one for the Pit family (Ulaman's, as the level 45
-    /// capture), the armour one for the Lightless family (Amanamu's; poewiki: his monsters bias armour) [ESTIMATE: no
-    /// capture shows a Lightless chest]. Both rows carry the same mods (39322, 39324).</summary>
-    public static string RewardChestFor(string family) =>
-        family == "Lightless" ? "Metadata/Chests/LeagueAbyss/FinalChestRareArmour" : RewardChest;
+    // KeywordPopups AbyssFactionUlaman/Amanamu/Kurgal specify jewellery/armour/weapons. Chests.dat
+    // provides both tiers, with shared quantity and rarity mods within each tier.
+    public static string RewardChestFor(string family) => Trove(family, "Rare");
+    public static string LesserChestFor(string family) => Trove(family, "Magic");
+    static string Trove(string family, string tier) => "Metadata/Chests/LeagueAbyss/FinalChest" + tier
+        + (family switch { "Lightless" => "Armour", "Blackblooded" => "Weapon", _ => "Jewellery" });
+
+    public static int LesserChestQuantityPct { get; private set; }
+    public static int LesserChestRarityPct { get; private set; }
+    public static bool HasLesserChest { get; private set; }
 
     /// <summary>The plinth's two properties, both carrying the pit's entity id [capture 1/1].</summary>
     public static readonly uint[] PitPropertyKeys = [0x40f0fc9c, 0x7700c879];
@@ -113,8 +118,10 @@ public static class AbyssTables
     /// <summary>The families an encounter draws from: Pit and Lightless from the InvasionMonstersPerArea rows of the
     /// WorldAreas AbyssLeagueBoss and AbyssLeagueBoss2 (MonsterVarietiesKeys1 then Keys2, the last of Keys1 the elite)
     /// [data; the types the level 45 capture declared and created are the Pit family's, the level 61 capture's the
-    /// Lightless family's]. A type the server cannot create is skipped at spawn.</summary>
+    /// Lightless family's]. Maps also draw Kurgal's Blackblooded from AbyssLeague's second group.</summary>
     public static IReadOnlyList<(string Name, string[] Regular, string Elite)> Families { get; private set; } = [];
+
+    internal static IReadOnlyList<(string Name, string[] Regular, string Elite)> CampaignFamilies { get; private set; } = [];
 
     /// <summary>The MinimapIcons row of AbyssChestActive (the pit's icon once the chest is there) [data], or -1.</summary>
     public static int ChestIconRow { get; private set; } = -1;
@@ -175,7 +182,12 @@ public static class AbyssTables
         var scarabChest = chests.FirstOrDefault(r => r.TextOrNull("Id") == ScarabChest);
         HasScarabChest = scarabChest.Table is not null;
         ScarabChestQuantityPct = HasScarabChest ? StatOf(scarabChest, "chest_item_quantity_+%") : 0;
+        var lesser = chests.FirstOrDefault(r => r.TextOrNull("Id") == LesserChestFor("Pit"));
+        HasLesserChest = lesser.Table is not null;
+        LesserChestQuantityPct = HasLesserChest ? StatOf(lesser, "chest_item_quantity_+%") : 0;
+        LesserChestRarityPct = HasLesserChest ? StatOf(lesser, "chest_item_rarity_+%") : 0;
         Families = LoadFamilies();
+        CampaignFamilies = [.. Families.Where(f => f.Name != "Blackblooded")];
     }
 
     static int StatOf(ClientRow chest, string statId)
@@ -195,13 +207,23 @@ public static class AbyssTables
         var families = new List<(string, string[], string)>();
         var wanted = new Dictionary<int, string>();
         foreach (var r in ClientTables.TableOrEmpty("WorldAreas"))
-            if (r.TextOrNull("Id") switch { "AbyssLeagueBoss" => "Pit", "AbyssLeagueBoss2" => "Lightless", _ => null } is { } name)
+            if (r.TextOrNull("Id") switch { "AbyssLeagueBoss" => "Pit", "AbyssLeagueBoss2" => "Lightless", "AbyssLeague" => "Blackblooded", _ => null } is { } name)
                 wanted[r.Index] = name;
         foreach (var r in ClientTables.TableOrEmpty("InvasionMonstersPerArea"))
         {
             if (r.IntOrNull("WorldAreasKey") is not int world || !wanted.TryGetValue(world, out string? family)) continue;
             var first = Keys(r, "MonsterVarietiesKeys1");
             var second = Keys(r, "MonsterVarietiesKeys2");
+            if (family == "Blackblooded")
+            {
+                // InvasionMonstersPerArea 385 Keys2 contains Blisterboil, Cretin and Proboscite.
+                // [ESTIMATE] The non-Deepwater Blackblooded Tarhulk fills the elite slot.
+                string[] followers = [.. second.Select(row => Monsters.Find(row.ToString()))
+                    .Where(v => v is { Supported: true }).Select(v => v!.Id)];
+                if (followers.Length != 0 && Monsters.Find("Metadata/Monsters/AbyssTwoLeague/Tarhulk") is { Supported: true } tarhulk)
+                    families.Add((family, followers, tarhulk.Id));
+                continue;
+            }
             if (first.Length == 0) continue;
             string[] regular = [.. first[..^1].Concat(second).Select(row => Monsters.Find(row.ToString())?.Id).OfType<string>()];
             if (regular.Length > 0 && Monsters.Find(first[^1].ToString())?.Id is { } elite) families.Add((family, regular, elite));

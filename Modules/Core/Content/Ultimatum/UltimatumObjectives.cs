@@ -184,13 +184,6 @@ public sealed partial class UltimatumModule
         if (live.Total == 0) return;
         var objective = live.Run.Objective;
         var s = objective?.State;
-        (uint Current, uint Target) progress = s?.Kind switch
-        {
-            UltimatumObjective.Kind.Survival => ((uint)Math.Min(s.Target, s.Elapsed), (uint)Math.Ceiling(s.Target)),
-            UltimatumObjective.Kind.Conquer => ((uint)objective!.Captured, (uint)s.Circles.Length),
-            _ => ((uint)(s?.Kills ?? live.Total - live.Run.Living.Count), (uint)live.Total),
-        };
-        await PlayerOf(p).Send(InstanceUltimatum.Progress(progress.Current, progress.Target));
         await PlayerOf(p).Send(InstanceUltimatum.RuneArrows(s?.Kind == UltimatumObjective.Kind.Conquer
             && live.Run.Current == UltimatumRun.Stage.Fighting ? [.. s.Circles.Where(c => c.Seconds < s.Target).Select(c => ((uint)c.X, (uint)c.Y))] : []));
     }
@@ -202,8 +195,7 @@ public sealed partial class UltimatumModule
             await ShowObjectives(peer, live);
             await Progress(peer, live);
             if (live.Run.Current == UltimatumRun.Stage.Fighting && ObjectiveKind(live) == UltimatumObjective.Kind.Survival)
-                await PlayerOf(peer).Send(InstanceUltimatum.Choices(2, Remaining(live), (byte)live.Run.Completed, 0, 0, false, 255,
-                    UltimatumTables.WireRows(live.Run.Active), UltimatumTables.WireRows(live.Run.Offered)));
+                await PlayerOf(peer).Send(Choices(live, Active(peer, live) ? CombatStage : 0));
         }
     }
 
@@ -257,7 +249,7 @@ public sealed partial class UltimatumModule
                 || Distance(here, target.Walk.Position(now)) < Distance(here, altar));
             var aim = playerTarget ? target!.Walk.Position(now) : altar;
             var attack = BossKits.Choose(m, now, Distance(here, aim), a => playerTarget
-                || a.Use is null && a.Summon is null && a.Trap is null && a.Storm is null && a.Strike is null) ?? m.Attack;
+                || a.ComboSteps is null && a.Use is null && a.Summon is null && a.Trap is null && a.Storm is null && a.Strike is null) ?? m.Attack;
             if (Distance(here, aim) > attack.Range + (playerTarget ? 0 : 3))
             {
                 if (m.Walk.MovementBlocked(now) || now < m.Walk.ArrivesAt && m.LastTarget == aim) continue;
