@@ -263,6 +263,7 @@ public sealed partial class MercenaryModule
             id = resume.Id;
             if (!player.Area.Monsters.TryGetValue(id, out monster!) || !monster.IsAlliedCompanion
                 || monster.Dead || monster.Life == 0) return;
+            monster.IsPermanentCompanion = merc.IsPermanent;
         }
         else
         {
@@ -295,8 +296,6 @@ public sealed partial class MercenaryModule
 
         monster.States = hired;
         monster.Mods = computed.Mods;
-        monster.IsAlliedCompanion = true;
-        monster.IsPermanentCompanion = merc.IsPermanent;
         monster.Aggro = true;
         RecordEntitySync(player, id, looks, computed.ClientStats, monster.Life);
         RecordPlayerSnapshot(player);
