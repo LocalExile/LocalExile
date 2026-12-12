@@ -1,0 +1,241 @@
+using System.Text.Json;
+using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Protocol.Login;
+using GameServer.Modding;
+using static GameServer.Modules.Betrayal.BetrayalTables;
+
+namespace GameServer.Modules.Betrayal;
+
+internal static partial class Safehouses
+{
+    public const ushort OpenId = 0x024f;
+    const string Key = "Betrayal.safehouse";
+    internal sealed record Raid(Guid Token, Job Job, int Leader, Member[] Members);
+
+    internal static MapDevice.MapArea? Area(Job job)
+    {
+        if (ClientTables.TableOrEmpty("BetrayalJobs").Row((int)job)?.IntOrNull("WorldAreasKey") is not int row
+            || ClientTables.TableOrEmpty("WorldAreas").Row(row) is not { } area
+            || area.Text("Id") is not { } id || area.Text("Name") is not { } name || !ServerLevels.Supported.Contains(id)) return null;
+        int level = area.Int("AreaLevel");
+        return new((ushort)area.Int("HASH16"), id, name, Math.Clamp(level - 67, 1, 16))
+        {
+            Level = level, UsesAtlas = false, TierStats = false, IsMapArea = false,
+        };
+    }
+
+    // The client indexes its error table by result + 1 (0x14039a820).
+    enum Access : byte { Ready, Busy, NotOwner, NoJun, Town, Insufficient, NoRoom, Locked = 10 }
+
+    static async ValueTask<Access> Location(Player player)
+    {
+        if (InTown(player)) return Access.Town;
+        if (MapDevices.IsMapArea(player.Layout.Hash))
+        {
+            var owner = MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner");
+            if (!string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+                return Access.NotOwner;
+            if (Current(player) != null || !Investigation.RegisterJun(player)) return Access.NoJun;
+            if (!ClientHasQuestFlag(player, BetrayalEncounter.CompleteFlag)) return Access.Locked;
+            return FieldOf(player) == null ? Access.Ready : Access.Busy;
+        }
+        if (!OwnHideout(player)) return Access.NotOwner;
+        if (MapDeviceHere(player) is null || MapDevice.OpenPortalsFromDevice is null) return Access.Locked;
+        lock (player.Npcs)
+            if (!player.Npcs.Values.Any(n => n.Npc.Id == "Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout"))
+                return Access.NoJun;
+        // The previous device can be in another town. An expired run there has no visible
+        // portals here to click and clear. Preserve unopened, pending and live runs.
+        string ownerName = CharacterName(player);
+        if (MapDevice.OpenOf(ownerName) is not { PortalsLeft: > 0 } open) return Access.Ready;
+        if (open.EntryPending || open.Instance == 0 || !await AreaInstances.Gone(player, open.Area.Hash16, open.Instance))
+            return Access.Busy;
+        return ReferenceEquals(open, MapDevice.OpenOf(ownerName)) ? Access.Ready : Access.Busy;
+    }
+
+    static bool Eligible(BetrayalBoard board, Job job) => board.Intelligence.GetValueOrDefault(job) >= 100
+        && board.Free(board.Leaders.GetValueOrDefault(job));
+
+    // 0x1421bb9a0 reads five native u32 values. The board looks up the job row, including row 0.
+    internal static async ValueTask<byte[]> Availability(Player player, BetrayalBoard board)
+    {
+        var location = await Location(player);
+        var data = new BlobWriter().U32((uint)Access.Locked);
+        for (var job = Job.Fortification; job <= Job.Research; job++)
+            data.U32((uint)(location != Access.Ready ? location : !Eligible(board, job) ? Access.Insufficient
+                : Area(job) is null ? Access.Locked : Access.Ready));
+        return new LoginWriter().U16(0x0252).Fixed(data.ToArray(), data.Length).ToArray();
+    }
+
+    // The native button sends a BetrayalJobs row. Keep the earned intelligence until the leader is actually dealt with.
+    public static async Task<bool> Open(Player player, byte[] bytes)
+    {
+        if (bytes is not [_, _, >= 1 and <= 4] || player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+        var job = (Job)bytes[2];
+        async Task<bool> Reply(Access result)
+        {
+            await Send(player, new LoginWriter().U16(0x0253).U8((byte)result).ToArray(), $"0x0253 {job} raid: {result}");
+            return true;
+        }
+        var access = await Location(player);
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+        if (access != Access.Ready) return await Reply(access);
+        if (Area(job) is not { } area)
+            return await Reply(Access.Locked);
+        var board = BetrayalBoard.Load(player);
+        if (!Eligible(board, job)) return await Reply(Access.Insufficient);
+        int leader = board.Leaders[job];
+        var members = board.Available().Where(m => m.Job == job).OrderByDescending(m => m.Row == leader).ToArray();
+        if (members.Length == 0 || members[0].Row != leader || members.Any(m => Monsters.Find(m.Variety) is not { Supported: true }))
+            return await Reply(Access.Locked);
+        var gates = MapDevices.IsMapArea(player.Layout.Hash) ? Positions(player) : null;
+        if (gates is { Length: 0 }) return await Reply(Access.NoRoom);
+        var raid = new Raid(Guid.NewGuid(), job, leader, members);
+        if (!BetrayalBoard.Change(player, b =>
+        {
+            if (b.Revision != board.Revision) return false;
+            b.RaidTokens[raid.Job] = raid.Token;
+            return true;
+        })) return await Reply(Access.Insufficient);
+        var data = new Dictionary<string, string> { [Key] = JsonSerializer.Serialize(raid) };
+        bool opened = gates != null ? await OpenField(player, raid, area.Hash16, gates)
+            : MapDevice.OpenPortalsFromDevice is { } open && await open(player, area, MapMods.None, data, MapDevice.PortalCount) != null;
+        if (!opened)
+        {
+            BetrayalBoard.Change(player, b =>
+            {
+                if (!b.Owns(raid)) return false;
+                if (board.RaidTokens.TryGetValue(raid.Job, out var prior)) b.RaidTokens[raid.Job] = prior;
+                else b.RaidTokens.Remove(raid.Job);
+                return true;
+            });
+            return await Reply(Access.NoRoom);
+        }
+        await Reply(Access.Ready);
+        await PlayerOf(player).Tell("Defeat the Safehouse leader to unlock the reward chests.");
+        return true;
+    }
+
+    internal static Raid? Current(Player player) =>
+        MapRunOf(player)?.ContentData?.GetValueOrDefault(Key) is { } text ? JsonSerializer.Deserialize<Raid>(text) : null;
+
+    // The local AreaTransition leads to a disconnected arena. Test reachability from its destination.
+    internal static List<BetrayalEncounter.Live> Place(AreaPopulated area, Raid raid, Random rng)
+    {
+        var layout = area.Player.Layout;
+        if (layout.Level is { } level && level.RoomObjects.FirstOrDefault(o =>
+                o.Type == "Metadata/Terrain/Leagues/Betrayal/Objects/BetrayalSafehouseController") is { } controller
+            && level.Exits.FirstOrDefault(e => e.Enabled && e.Target is { } cell
+                && double.Hypot(controller.X - cell.X, controller.Y - cell.Y) < 200)?.Target is { } arrival
+            && Plan(layout, raid, area.Level, rng, arrival, (controller.X, controller.Y)) is { Count: > 0 } defenders)
+            return defenders;
+        var spawn = (X: layout.SpawnX, Y: layout.SpawnY);
+        var spot = AreaPopulation.EncounterSpot(area, area.Taken, rng) ?? spawn;
+        var fallback = Plan(layout, raid, area.Level, rng, spawn, spot);
+        return fallback.Count > 0 ? fallback : Plan(layout, raid, area.Level, rng, spawn, spawn);
+    }
+
+    internal static List<BetrayalEncounter.Live> Plan(AreaLayout layout, Raid raid, byte level, Random rng,
+        (int X, int Y) arrival, (int X, int Y) target)
+    {
+        if (layout.Walkable is not { } walkable) return [];
+        var reachable = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, layout.Near(arrival));
+        bool Floor(int x, int y) => (uint)x < layout.GridW && (uint)y < layout.GridH
+            && (reachable == null || reachable[y * layout.GridW + x]) && layout.WalkableFor(x, y, 1);
+        if (BetrayalPlan.Snap(Floor, target, 25) is not { } spot) return [];
+        var result = new List<BetrayalEncounter.Live>();
+        var rooms = layout.Level?.Rooms;
+        var halls = rooms?.Where(r => r.Path.Contains("/Arena/Rooms/loothallway", StringComparison.OrdinalIgnoreCase)).ToArray() ?? [];
+        var used = new List<(int X, int Y)>();
+        bool Free(int x, int y) => Floor(x, y) && used.All(t => double.Hypot(t.X - x, t.Y - y) >= 10);
+        foreach (var member in raid.Members)
+        {
+            var cell = BetrayalPlan.Snap(Floor, (spot.X + rng.Next(-12, 13), spot.Y + rng.Next(-12, 13)), 10) ?? spot;
+            // Some layouts contain only the loot hallways. Spread the caches across those instead.
+            var room = rooms?.FirstOrDefault(r => r.Path.Equals(member.RewardRoom, StringComparison.OrdinalIgnoreCase))
+                ?? (halls.Length > 0 ? halls[result.Count % halls.Length] : null);
+            var centre = room == null ? cell : (room.X + room.Width / 2, room.Y + room.Height / 2);
+            var reward = BetrayalPlan.Snap(Free, centre, 40) ?? BetrayalPlan.Snap(Free, cell, 20) ?? cell;
+            used.Add(reward);
+            var plan = new BetrayalPlan.Plan(member, cell, 0, spot, 0, 0, [], [], [])
+                { Raid = raid, ActivationCell = spot, RewardCell = reward };
+            result.Add(new(new(plan, level)) { Reinforcement = member.Row != raid.Leader });
+        }
+        Console.WriteLine($"[betrayal] {raid.Job} leader at {spot}, caches at {string.Join(", ", used)}");
+        return result;
+    }
+
+    internal static async Task CreateChest(Player player, BetrayalRun run)
+    {
+        if (run.Cache != 0) return;
+        if (run.Plan.RewardCell is not { } cell || BetrayalRewards.Chest(run.Plan.Member, LeagueFor(player).HardMode) is not { } chest)
+        {
+            await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank));
+            return;
+        }
+        if (await Cadiro.Create(player, run, cell)) return;
+        if (!LeagueFor(player).HardMode && run.Plan.Member is { Job: Job.Transportation, Id: "Haku" }
+            && StrongboxCatalog.RollUnique(run.Level, AreaRng(player)) is { } special)
+        {
+            var request = new MapStrongboxes.SpawnRequest(cell.X, cell.Y, null, run.Level, MapMods.None)
+                { Unique = special.Unique.Id };
+            if (await MapStrongboxes.SpawnAt(player, [request], AreaRng(player)) > 0) return;
+        }
+        var obj = new QuestObject(cell.X, cell.Y, chest.Components, Model: chest.Model) { InteractionFlags = 1 };
+        var id = player.Instance.World.TakeObjectId();
+        if (await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(chest.Type), obj.Blob()),
+            $"0x02bb {run.Plan.Member.Id} reward chest 0x{id:x} at {cell}", awaitBirth: false))
+            run.Cache = id;
+        else await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank));
+    }
+
+    internal static bool Trapped(Member member, bool hardMode) =>
+        ClientTables.TableOrEmpty("BetrayalTraitorRewards").Any(row =>
+            row.IntOrNull("BetrayalTargetsKey") == member.Row && row.IntOrNull("BetrayalJobsKey") == (int)member.Job
+            && row.IntOrNull("BetrayalRanksKey") == member.Rank
+            && row.TextOrNull(hardMode ? "Description2" : "Description")?.Contains("Trapped Chests", StringComparison.Ordinal) == true);
+
+    // BetrayalTraitorRewards identifies trapped caches, but does not give the relative weights
+    // of chest spells and guard waves. Use the ordinary chest daemons, or the division's guards.
+    static readonly string[] Traps = ["ChestIceNova", "ChestExplosion", "ChestFreeze", "ChestIgnite"];
+
+    static async Task Ambush(Player player, BetrayalRun run, (int X, int Y) cell)
+    {
+        var (melee, ranged) = run.Plan.Member.Job switch
+        {
+            Job.Fortification => ("Metadata/Monsters/LeagueBetrayal/BetrayalSkeletonMeleeSiegeGuard",
+                "Metadata/Monsters/LeagueBetrayal/BetrayalSkeletonRangedSiegeGuard"),
+            Job.Research => ("Metadata/Monsters/LeagueBetrayal/LaboratoryScientist1Safehouse_",
+                "Metadata/Monsters/LeagueBetrayal/LaboratoryScientist2Safehouse"),
+            _ => ("Metadata/Monsters/LeagueBetrayal/BetrayalOriathBlackguardMelee1",
+                "Metadata/Monsters/LeagueBetrayal/BetrayalOriathBlackguardRanged"),
+        };
+        var layout = player.Layout;
+        int count = 2 + run.Plan.Member.Rank;
+        for (int i = 0; i < count; i++)
+        {
+            if (Monsters.Find(i % 2 == 0 ? melee : ranged) is not { Supported: true } guard) continue;
+            double angle = Math.Tau * i / count;
+            var at = layout.Near((cell.X + (int)(Math.Cos(angle) * 9), cell.Y + (int)(Math.Sin(angle) * 9)));
+            if (layout.WalkableFor(at.X, at.Y, 1))
+                await SpawnMonster(player, guard, run.Level, MonsterRarity.Normal, at.X, at.Y);
+        }
+    }
+
+    internal static async Task OpenChest(Player player, BetrayalRun run)
+    {
+        uint id = run.Cache;
+        if (id == 0 || run.Plan.Raid == null) return;
+        if (await BetrayalEncounter.OpenCraft(player, run)) return;
+        run.Cache = 0;
+        await ChestAnimations.Open(player, id);
+        if (run.Plan.RewardCell is { } cell && Trapped(run.Plan.Member, LeagueFor(player).HardMode))
+        {
+            int roll = AreaRng(player).Next(Traps.Length + 1);
+            if (roll == Traps.Length || !MapStrongboxes.TriggerChestTrap(player, id, cell, Traps[roll]))
+                await Ambush(player, run, cell);
+        }
+        await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank), fromChest: true);
+    }
+}

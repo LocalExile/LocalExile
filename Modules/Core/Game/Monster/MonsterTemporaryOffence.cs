@@ -4,7 +4,16 @@ public static partial class Game
 {
     public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, MonsterAttack attack, Random random)
     {
-        var hit = MonsterTemporaryHit(monster, attack.Damage, random, attack: !attack.Spell && !attack.Secondary);
+        bool isAttack = !attack.Spell && !attack.Secondary;
+        var hit = MonsterTemporaryHit(monster, attack.Damage, random, attack: isAttack);
+        // The active skill's final modifiers apply after conversion, including temporary gains as elements.
+        var effects = monster.Mods.Effects;
+        if (isAttack && effects[Stat.ActiveSkillAttackDamagePlusPctFinal] is int more and not 0)
+            hit = hit.Scale(Math.Max(0, 1 + more / 100d));
+        if (effects[Stat.ActiveSkillElementalDamagePlusPctFinal] is int elemental and not 0)
+            hit = ScaleElements(hit, Math.Max(0, 1 + elemental / 100d));
+        static DamagePacket ScaleElements(DamagePacket packet, double factor) =>
+            packet.Select((type, range) => DamageTypes.IsElemental(type) ? range.Scale(factor) : range);
         return attack.OnlyDamageType is { } type && !ReferenceEquals(hit, attack.Damage)
             ? DamagePacket.Of(type, hit[type]) : hit;
     }

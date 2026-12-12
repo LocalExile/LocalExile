@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using GameServer.Core;
 using static GameServer.Modules.Betrayal.BetrayalTables;
 
@@ -47,6 +48,9 @@ public static class BetrayalPlan
         IReadOnlyList<(int Tier, (int X, int Y) Cell)> Spawners)
     {
         public Job Job => Member.Job;
+        public (int X, int Y)? RewardCell { get; init; }
+        public int MastermindStage { get; init; }
+        [JsonInclude] internal Safehouses.Raid? Raid { get; init; }
         public (int X, int Y)? ActivationCell { get; init; }
         /// <summary>Where the member comes out: the first cart, or the spot.</summary>
         public (int X, int Y) MemberCell => Carts.Count > 0 ? Carts[0] : Spot;
@@ -89,10 +93,10 @@ public static class BetrayalPlan
         }
         else
         {
+            // Leaving after Jun explains the board sets 592 but leaves the quest unfinished.
             if (areaId is "2_9_3" or "2_9_5"
                 && Program.ActingPlayer.Value is { } actor
-                && !actor.Character.HasQuestFlag(BetrayalEncounter.CompleteFlag)
-                && !actor.Character.LeagueQuestFlags.Contains(BetrayalEncounter.JunTutorialCompleteLeagueFlag))
+                && !actor.Character.LeagueQuestFlags.Contains(BetrayalEncounter.CampaignCompleteLeagueFlag))
                 return true;
             chance = hardMode ? LeagueChances.Current.ChanceOf(areaId, LeagueRow, alternate: true).Chance : normalChance;
         }
@@ -112,24 +116,17 @@ public static class BetrayalPlan
 
     public static int JobBit(Job job) => job is >= Job.Fortification and <= Job.Research ? 1 << ((int)job - 1) : 0;
 
-    public static Member? Pick(IReadOnlyDictionary<int, BetrayalRanks.Target> board, Random rng) => Pick(board, rng, null);
-
-    internal static Member? Pick(IReadOnlyDictionary<int, BetrayalRanks.Target> board, Random rng, Job? planned)
+    internal static Member? Pick(BetrayalBoard board, Random rng, Job? planned = null)
     {
-        var eligible = Candidates.Where(m =>
-        {
-            var status = BetrayalRanks.Of(board, m);
-            return status.Turns == 0 && Monsters.Find(m.Variety.ToString()) is { Supported: true }
-                && (planned is { } job ? m.Job == job || m.Job == Job.Unassigned || status.Rank == 0
-                    : m.Job is Job.Unassigned or Job.Transportation or Job.Intervention);
-        }).ToArray();
+        var eligible = board.Available().Where(m => Monsters.Find(m.Variety.ToString()) is { Supported: true }
+            && (planned is { } job ? m.Job == job || m.Job == Job.Unassigned
+                : m.Job is Job.Unassigned or Job.Transportation or Job.Intervention)).ToArray();
         if (eligible.Length == 0) return null;
         var member = eligible[rng.Next(eligible.Length)];
-        int rank = BetrayalRanks.Of(board, member).Rank;
-        var job = planned ?? (member.Job == Job.Unassigned || rank == 0
+        var job = planned ?? (member.Job == Job.Unassigned
             ? rng.Next(2) == 0 ? Job.Transportation : Job.Intervention
             : member.Job);
-        return member with { Rank = rank, Job = job };
+        return member with { Job = job };
     }
 
     internal static Plan? PlaceTerrain(Member member, ServerLevels.Level? level, Func<int, int, bool> floor)
@@ -167,7 +164,7 @@ public static class BetrayalPlan
     public static double CartRotation(double angle) => Math.Atan2(-Math.Cos(angle), Math.Sin(angle)) % Math.Tau;
 
     /// <summary>The nearest floor cell to <paramref name="cell"/> within a square of <paramref name="r"/>, or null.</summary>
-    static (int X, int Y)? Snap(Func<int, int, bool> floor, (int X, int Y) cell, int r)
+    internal static (int X, int Y)? Snap(Func<int, int, bool> floor, (int X, int Y) cell, int r)
     {
         if (floor(cell.X, cell.Y)) return cell;
         (int X, int Y)? best = null;

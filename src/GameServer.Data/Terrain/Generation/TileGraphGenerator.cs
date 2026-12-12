@@ -420,7 +420,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
     /// the subgraph record <paramref name="primary"/> says is the first (the passes that take the record index). True
     /// when a Vaal side area entrance was kept (the generator's +0xa is then cleared).</summary>
     internal static bool Prepare(TileGraph graph, LevelRandom rng, bool vaalSideArea, bool hideout, bool primary, ExtraRoomPool? pool,
-        LabyrinthPass? labyrinth = null)
+        LabyrinthPass? labyrinth = null, Func<int, string?>? safehouseTag = null)
     {
         foreach (var n in graph.Nodes)
         {
@@ -466,14 +466,18 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
                 }
         // 0x141f30020, the Betrayal plugin (generator plugin vtable +0x40) for a record after the first: the
         // "targetroom2" nodes take a Next(count) draw and a shuffle, "targetroom1" goes in front, and each takes the
-        // server's next Betrayal target (BetrayalTargets.dat +0x59, its room) or exist 0 when none is left. The server
-        // sends no targets, so all of them drop (the Betrayal safe houses).
+        // server's next Betrayal target (BetrayalTargets.dat +0x59, its room) or exist 0 when none is left.
         if (!primary && graph.Nodes.Any(n => n.Tag is "targetroom1" or "targetroom2"))
         {
             var targets = graph.Nodes.Where(n => n.Tag == "targetroom2").ToList();
             rng.Next((uint)targets.Count);
             rng.Shuffle(targets);
-            foreach (var n in graph.Nodes.Where(n => n.Tag == "targetroom1").Take(1).Concat(targets)) n.Exist = 0;
+            int slot = 0;
+            foreach (var n in graph.Nodes.Where(n => n.Tag == "targetroom1").Take(1).Concat(targets))
+            {
+                if (safehouseTag?.Invoke(slot++) is { } tag) n.Tag = tag;
+                else n.Exist = 0;
+            }
         }
         // 0x142037be0: exist rolls, nodes then edges; failed edges go first, then failed nodes.
         var nodesOut = new List<GraphNode>();

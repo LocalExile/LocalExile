@@ -1,0 +1,207 @@
+using GameServer.Core.Protocol.Instance;
+using static GameServer.Modules.Betrayal.BetrayalTables;
+using GearCast = GameServer.Modules.Betrayal.BetrayalRun.GearCast;
+
+namespace GameServer.Modules.Betrayal;
+
+public sealed partial class BetrayalEncounter
+{
+    // Run the upgrade's daemon on its wearer. Only the area's monster runner advances it, on the same
+    // clock as the fight. Initial delay, placement, corpse search and gaze radii are encounter tuning.
+    internal static GearCast[] GearCasts(Upgrade[] upgrades, double now) =>
+        [.. upgrades.Where(u => u.Skill != null).Select(u => new GearCast(u.Skill!.Value, now + 2, []))];
+
+    // Translate the character-style stats on these attachments to the monster combat readers.
+    internal static MonsterModEffects GearEffects(Upgrade[] upgrades, Random rng)
+    {
+        var effects = MonsterModRolls.SpeciesEffects(upgrades.Where(u => u.Skill == null)
+            .SelectMany(u => u.Mods).ToArray(), rng);
+        if (effects[Stat.GlobalMaimOnHit] != 0) effects = effects.Plus(Stat.MaimOnHitPct, 100);
+        if (effects[Stat.BaseAvoidChillPct] is int avoidance and > 0)
+            effects = effects.Plus(Stat.AvoidAllElementalStatusPct, avoidance)
+                .Plus(Stat.BaseAvoidIgnitePct, -effects[Stat.BaseAvoidIgnitePct])
+                .Plus(Stat.AvoidBleedPct, effects[Stat.BaseAvoidBleedPct])
+                .Plus(Stat.AvoidPoisonPct, effects[Stat.BaseAvoidPoisonPct]);
+        return effects.Plus(Stat.MonsterBaseBlockPct, effects[Stat.AdditionalBlockPct]);
+    }
+
+    static async Task Retire(Player player, BetrayalRun run, GearCast cast)
+    {
+        foreach (uint id in cast.Summons)
+        {
+            using (ProjectileMutation(player))
+            {
+                if (!player.Area.Monsters.TryGetValue(id, out var child) || child.SummonerId != run.Member
+                    || child.Dead || !player.Area.Monsters.Remove(id)) continue;
+                child.Dead = true;
+                child.Life = 0;
+                child.ActionGeneration++;
+            }
+            await SendWorldRemoval(player, id, "Betrayal equipment summon expired");
+        }
+    }
+
+    static async Task DismissGear(Player player, BetrayalRun run)
+    {
+        foreach (var cast in run.Casts) await Retire(player, run, cast);
+        run.Casts = [];
+    }
+
+    async Task AdvanceGear(Player player, Live live, SpawnedMonster body)
+    {
+        var run = live.Run;
+        double now = AreaTime(player);
+        for (int i = 0; i < run.Casts.Length; i++)
+        {
+            var cast = run.Casts[i];
+            if (cast.Ready > now || body.Dead || body.Life == 0 || body.ScriptHeld) continue;
+            run.Casts[i] = await CastGear(player, run, body, cast, now);
+            Persist(player, live);
+        }
+    }
+
+    // As for SummonPetrificationStatue, a target can break the gaze by stepping out before the third pulse.
+    internal static bool InGaze((int X, int Y) origin, (int X, int Y) aim, (int X, int Y) target)
+    {
+        double distance = Distance(origin, target);
+        if (distance > PetrificationStatueRange) return false;
+        double dot = (double)(target.X - origin.X) * (aim.X - origin.X) + (double)(target.Y - origin.Y) * (aim.Y - origin.Y);
+        return distance <= 2 || dot >= .35 * distance * Distance(origin, aim);
+    }
+
+    static readonly Dictionary<uint, int> Petrified = new()
+    {
+        [Stat.IsPetrified] = 1, [Stat.ActionSpeedMinusPct] = 100,
+    };
+
+    static async Task<GearCast> CastGear(Player player, BetrayalRun run, SpawnedMonster body, GearCast cast, double now)
+    {
+        var catalog = SkillsFor(player);
+        int effect = cast.Effect;
+        int level = catalog.MaxLevelAt(effect, run.Level);
+        double cooldown = Math.Max(1, catalog.CooldownMs(effect, level) / 1000.0);
+        var next = new GearCast(effect, now + cooldown, []);
+        var here = body.Walk.Position(now);
+        var skill = catalog.EffectId(effect);
+        var instance = player.Instance;
+        int Value(uint key) => catalog.EffectStats(effect, level).FirstOrDefault(s => s.Item1 == key).Item2;
+        bool Near(Player c, (int X, int Y) at, double radius) => c.Instance == instance && c.PlayerLife > 0
+            && !InGracePeriod(c) && Distance(c.Walk.Position(now), at) <= radius;
+        if (catalog.MonsterSummon(effect, level) is { } summon && Monsters.Find(summon.Variety) is { Supported: true } minion)
+        {
+            // Keep at most one wave per attachment. A living sentinel or relic occupies its slot.
+            var ids = cast.Summons.Where(id => player.Area.Monsters.GetValueOrDefault(id) is { Dead: false } m
+                && m.SummonerId == run.Member).ToList();
+            for (int i = ids.Count; i < summon.Count; i++)
+            {
+                double angle = Math.Tau * i / summon.Count;
+                var at = player.Layout.Near((here.X + (int)(Math.Cos(angle) * 8), here.Y + (int)(Math.Sin(angle) * 8)));
+                uint id = await SpawnMonster(player, minion, run.Level, MonsterRarity.Normal, at.X, at.Y,
+                    owned: (_, m) =>
+                    {
+                        m.SummonerId = run.Member;
+                        m.NoRewards = true;
+                        m.ExcludedFromRemaining = true;
+                        m.Aggro = true;
+                    });
+                if (id != 0) ids.Add(id);
+            }
+            return next with { Summons = [.. ids] };
+        }
+
+        if (skill == "BetrayalUpgradeModPetrificationStatue")
+        {
+            double duration = Value(Stat.BaseSkillEffectDuration) / 1000.0;
+            if (cast.Pending)
+            {
+                if (now >= cast.Expires || cast.Summons.Length == 0
+                    || player.Area.Monsters.GetValueOrDefault(cast.Summons[0]) is not { Dead: false } active
+                    || active.SummonerId != run.Member)
+                {
+                    await Retire(player, run, cast);
+                    return next with { Ready = now + Math.Max(1, cooldown - duration) };
+                }
+                var origin = active.Walk.Position(now);
+                var gaze = new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = Value(Stat.PetrificationStatueTargetActionSpeedMinusPct) };
+                var pulses = new Dictionary<uint, int>();
+                foreach (var c in Clients(player))
+                {
+                    if (!Near(c, origin, PetrificationStatueRange) || !InGaze(origin, (cast.X, cast.Y), c.Walk.Position(now))
+                        || c.Immune || CharacterPlayerStats(c).GetValueOrDefault(Stat.ImmuneToPetrification) > 0
+                        || HasPlayerDebuff(c, PetrificationStatuePetrifiedBuffRow)) continue;
+                    int count = 1 + (cast.Gaze?.GetValueOrDefault(c.Id) ?? 0);
+                    if (count >= 3)
+                        await AddPlayerDebuff(c, PetrificationStatuePetrifiedBuffRow, cast.Summons[0], Petrified,
+                            Value(Stat.PetrificationStatuePertrifyDurationMs) / 1000d);
+                    else
+                    {
+                        pulses[c.Id] = count;
+                        await AddPlayerDebuff(c, PetrificationStatueGazeBuffRow, cast.Summons[0], gaze, .65);
+                    }
+                }
+                return cast with { Ready = Math.Min(cast.Expires, now + .5), Gaze = pulses };
+            }
+            if (Monsters.Find("Metadata/Monsters/Statue/PetrificationStatue") is not { Supported: true } statue) return next;
+            var at = player.Layout.Near((here.X + 6, here.Y));
+            if (Clients(player).Where(c => Near(c, at, PetrificationStatueRange))
+                .MinBy(c => Distance(c.Walk.Position(now), at)) is not { } victim) return next with { Ready = now + .5 };
+            var aim = victim.Walk.Position(now);
+            uint id = await SpawnMonster(player, statue, run.Level, MonsterRarity.Normal, at.X, at.Y,
+                scripted: true, nonBlocking: true, owned: (_, m) =>
+                {
+                    m.SummonerId = run.Member;
+                    m.NoRewards = true;
+                    m.ExcludedFromRemaining = true;
+                    m.DamageImmune = true;
+                });
+            if (id == 0) return next;
+            return new(effect, now + .5, [id], true, aim.X, aim.Y, now + duration);
+        }
+
+        if (cast.Pending)
+        {
+            var target = (cast.X, cast.Y);
+            if (skill == "BetrayalModUpgradeVinesExplode")
+            {
+                var vines = BuffWithValues("grasping_vines_buff", [-20, 0, 0, 0]);
+                foreach (var c in Clients(player))
+                    if (Near(c, target, 18)) GainTimedBuff(c, vines, 3);
+            }
+            else if (skill == "MonsterDetonateDeadBetrayalUpgrade")
+            {
+                var hit = BossKits.AttackFor(player, body.Variety!, body.Level, effect, 0);
+                double radius = BossKits.AreaRadius(catalog, effect, body.Level) ?? 16;
+                foreach (var c in Clients(player))
+                    await ArenaHazards.Hit(c, run.Member, body, hit, pos => Distance(pos, target) <= radius,
+                        () => !body.Dead && c.Instance == instance);
+            }
+            return next with { Ready = now + Math.Max(1, cooldown - 1) };
+        }
+
+        bool devour = skill == "BetrayalModUpgradeDevour";
+        if (devour && body.Life >= body.MaxLife) return next;
+        uint consumed = 0;
+        (int X, int Y) spot = default;
+        using (ProjectileMutation(player))
+        {
+            foreach (var (id, corpse) in player.Area.SyncDeadMonsters())
+            {
+                if (!corpse.Hostile || !corpse.Dead || corpse.Life > 0 || corpse.CorpseConsumed || corpse.CreatedAsCorpse
+                    || corpse.Ailments.Shattered || corpse.OwnerId != null || corpse.Rarity == MonsterRarity.Unique
+                    || corpse.Effects[Stat.CorpseCannotBeDestroyed] != 0 || corpse.Effects[Stat.IsSpectreCorpse] != 0
+                    || corpse.Variety?.LifeData.IsUsableAsCorpse(corpse.Life) != true) continue;
+                spot = corpse.Walk.Position(now);
+                if (Distance(spot, here) > 45) continue;
+                corpse.CorpseConsumed = true;
+                consumed = id;
+                if (devour) body.Life = (uint)Math.Min(body.MaxLife, body.Life + (long)Math.Max(0, Value(Stat.CorpseConsumptionLifeToGain)));
+                break;
+            }
+        }
+        if (consumed == 0) return next;
+        await SendWorldRemoval(player, consumed, $"Betrayal {skill} consumed corpse");
+        if (!devour) return new(effect, now + 1, [], true, spot.X, spot.Y);
+        await SendWorldRecord(player, run.Member, InstanceProtocol.LifeUpdate(run.Member, body.Life), "Betrayal devour");
+        return next;
+    }
+}

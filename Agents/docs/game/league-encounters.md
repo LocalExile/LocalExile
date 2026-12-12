@@ -357,12 +357,49 @@ room hashes and the server graph's open-edge mask. The d-client's item reader fo
 ordering and polarity remain unverified. The past-room terrain section, temple area and its reward encounters remain
 base-module work.
 
-The four Betrayal inputs use the supported Transportation and Intervention encounters. Available unassigned targets
-can join either supported mission; all writable Syndicate targets can reinforce it. Each member owns its kneel and
-Interrogate choice. Interrogation excludes the target for three subsequent completed encounters, then releases it
-with one rank lost unless the retained scarab roll preserves it. Reinforcement odds use a calibrated 40% baseline,
-scaled by the map's increased chance. Board relationships, recruitment/Execute choices, Fortification/Research,
-safehouses and Catarina remain separate work. The Allflame scarab multiplies the client table's pack substitution
+Jun's Investigation uses the game's board and choice windows. The 3.29.3d client reads a 187-byte block after
+`0x024a` and four bytes after `0x0248` (target, partner, action, division). The board places four six-byte divisions
+before 14 nine-byte members, three two-byte prisoners at offset 150 and two-bit relationships at offset 161.
+The choice buttons reply with `0x0249` (target, first option, release). The client requests the board with `0x024c`
+and a safehouse with `0x024f` (BetrayalJobs row). The board also needs `0x0252` (five little-endian u32
+access results, including row zero, reader `0x1421bb9a0`). A full intelligence bar alone leaves the button
+disabled. `0x0253` returns the one-byte result of the request. Zero means success in both messages.
+The map owner's board supplies the roster even when a guest enters first. Only the owner decides.
+BetrayalChoiceActions 0–23 cover field choices. Removing a member brings in a reserve, preserving
+the 14 slots. The character's first board imports
+`Betrayal.ranks.v1`. Unassigned prisoners from that save lack a division and earn no retroactive intelligence.
+
+The client calculates intelligence from rank, leadership and the area's intelligence modifier. Interrogation lasts
+three subsequent encounters. The oldest prisoner leaves when all slots are occupied. The 40% reinforcement base,
+relationship weights, choice frequencies and replacement leader order are server estimates. Jun's tutorial flag
+comes from her Investigation dialogue. The campaign tracker checks a different flag, 588 (QuestStates 1129).
+Janus's reveal, full intelligence, a safehouse clear and entering the
+Mastermind area stand in for the unverified timings of her Janus, safehouse, Catarina and Syndicate Leader gossip.
+
+A full division opens six portals through Jun and the owner's idle hideout Map Device. After a map encounter
+the owner can also open them near Jun. The map keeps its own portals and the party shares the raid's six
+entries. The first successful transfer fixes the instance for later entries. Executing its leader
+spends the intelligence once. Each division has its own claim, so opening a second division
+keeps the first raid playable. Reopening the same division supersedes its previous claim.
+Caravan uses seed 3 instead of 1 (client and server tile hash 2924078193).
+The generated arena is behind a local transition. A member without a placed reward room gets a chest in the
+loot hall. The client opens a safehouse craft with window 0x23 (object, inventory, BYOCrafting row) and
+submits 0x0259 with the object id. Match the action to the division's current reward before offering a craft.
+Cadiro's Research offers survive a closed window and allow one purchase per raid. Stock, gold prices, chest
+quantities and reward weights are estimates. The reward descriptions identify trapped chests but omit
+the trap distribution. A cache triggers one division guard wave or one ordinary chest spell (Ice Nova,
+explosion, freeze or ignite). The statue uses the skill's four-second lifetime and three-second petrification
+with the player statue's estimated three half-second pulses. Ruthless uses the second reward column.
+In a live Fortification raid (seed 403595024) Vagan's statue petrified the player for three seconds.
+His stash froze the player and dropped three Enshrouded uniques. Leo's and Guff's stashes cast Ice Nova.
+
+A cleared safehouse awards a Syndicate Medallion. MapDeviceRecipes row 65 opens the Mastermind's Lair with one.
+QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution. Only execution rolls
+the boss pool and makes the Bloodline sculpture available to those present. The four add waves use
+the Sculpture Garden's target markers. Each channel locks the next life interval until a player charges
+the active corner. Thresholds, charge duration and staff and pillar attack timing are estimates.
+
+The Allflame scarab multiplies the client table's pack substitution
 counts; Ember-specific reward and behaviour scripts are separate from this count effect.
 
 Pandemonium rolls per non-unique population pack and replaces the entire selected pack with one supported standalone

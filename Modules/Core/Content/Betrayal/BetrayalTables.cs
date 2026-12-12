@@ -18,6 +18,10 @@ public static class BetrayalTables
     public sealed record Member(int Row, string Id, Job Job, ushort Variety)
     {
         public int Rank { get; init; }
+        public int? WeaponClass { get; init; }
+        public string? RewardRoom { get; init; }
+        public bool OnInitialBoard { get; init; }
+        public int[] Upgrades { get; init; } = [];
     }
 
     /// <summary>BetrayalDialogue cue categories (__col1).</summary>
@@ -25,6 +29,8 @@ public static class BetrayalTables
 
     sealed record DialogueEntry(int? Job, int? PartnerRow, ushort NpcRow, ushort AudioRow);
 
+    internal sealed record Upgrade(int Row, int Slot, int[] Mods, int? WeaponClass, int? Skill);
+    internal static Upgrade[] Upgrades { get; private set; } = [];
     static int leagueRow = -1;
     static byte? assassinationRules;
     static IReadOnlyList<Member> members = [], targets = [], candidates = [];
@@ -60,9 +66,42 @@ public static class BetrayalTables
         targets = [.. ClientTables.TableOrEmpty("BetrayalTargets")
             .Where(r => r.Index > 0 && r.IntOrNull("MonsterVarietiesKey") is >= 0 and <= ushort.MaxValue)
             .Select(r => new Member(r.Index, r.TextOrNull("Id") ?? "", (Job)(r.IntOrNull("BetrayalJobsKey") ?? 0),
-                (ushort)r.Int("MonsterVarietiesKey")) { Rank = r.IntOrNull("BetrayalRanksKey") ?? 0 })];
+                (ushort)r.Int("MonsterVarietiesKey"))
+                {
+                    Rank = r.IntOrNull("BetrayalRanksKey") ?? 0,
+                    WeaponClass = r.IntOrNull("ItemClasses"),
+                    RewardRoom = r.TextOrNull("Safehouse_ARMFile"),
+                    OnInitialBoard = r.IntOrNull("BetrayalJobsKey") is >= 0 and <= 4,
+                })];
         members = [.. targets.Where(m => m.Job is >= Job.Fortification and <= Job.Research)];
-        candidates = [.. targets.Where(m => m.Job is >= Job.Unassigned and <= Job.Research)];
+        candidates = [.. targets.Where(m => m.OnInitialBoard)];
+        // Mods without a primary stat can instead grant a daemon through MonsterMetadata.
+        var mods = ClientTables.TableOrEmpty("Mods");
+        var abilities = ClientTables.TableOrEmpty("GrantedEffects");
+        var daemons = ClientTables.TableOrEmpty("MonsterVarieties")
+            .Where(r => r.TextOrNull("Id")?.Contains("/BetrayalUpgrades/BetrayalDaemon", StringComparison.Ordinal) == true)
+            .ToDictionary(r => r.Text("Id")!, r => r.Ints("GrantedEffectsKeys").Where(i =>
+                abilities.Row(i)?.TextOrNull("Id") is "BetrayalModSummonUnholySentinel" or "BetrayalModSummonUnholyRelic"
+                    or "BetrayalModUpgradeDevour" or "BetrayalUpgradeModPetrificationStatue"
+                    or "MonsterDetonateDeadBetrayalUpgrade" or "BetrayalModUpgradeVinesExplode").Cast<int?>().FirstOrDefault());
+        int? Skill(int row) => mods.Row(row)?.TextOrNull("MonsterMetadata") is { } path ? daemons.GetValueOrDefault(path) : null;
+        Upgrades = [.. ClientTables.TableOrEmpty("BetrayalUpgrades")
+            .Where(r => r.Index is > 0 and <= byte.MaxValue && r.IntOrNull("BetrayalUpgradeSlotsKey") is >= 0 and < 5)
+            .Select(r =>
+            {
+                var rows = r.Ints("ModsKey");
+                return new Upgrade(r.Index, r.Int("BetrayalUpgradeSlotsKey"), rows, r.IntOrNull("ItemClassesKey"),
+                    rows.Length == 1 ? Skill(rows[0]) : null);
+            })
+            .Where(u => u.Skill != null || u.Mods.Length > 0 && u.Mods.All(row => mods.Row(row)?.IntOrNull("StatsKey1") is int primary
+                && (MonsterModCatalog.Modelled.Contains((uint)primary + 1) || (uint)primary + 1 is
+                    Stat.CannotBeKnockedBack or Stat.BaseAvoidChillPct or Stat.GlobalMaimOnHit
+                    or Stat.AddEnduranceChargeOnSkillHitPct or Stat.AdditionalBlockPct
+                    or Stat.LifeLeechFromPhysicalAttackDamagePermyriad or Stat.SpellsChanceToHinderOnHitPct
+                    or Stat.UniqueGainOnslaughtWhenHitDurationMs or Stat.BaseChanceToStunPct
+                    or Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange or Stat.KeystonePointBlank
+                    or Stat.ActiveSkillAttackDamagePlusPctFinal or Stat.ActiveSkillElementalDamagePlusPctFinal
+                    or Stat.ChanceToFortifyOnMeleeHitPlusPct or Stat.GainArcaneSurgeOnSpellHitByYouOrYourTotems)))];
         lifeScaling = ClientTables.TableOrEmpty("BetrayalTargetLifeScalingPerLevel")
             .Where(row => row.IntOrNull("Level") is > 0)
             .ToDictionary(row => row.Int("Level"), row => row.Int("MoreLife"));

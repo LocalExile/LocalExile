@@ -1,0 +1,133 @@
+using System.Text.Json;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Modding;
+using static GameServer.Modules.Betrayal.BetrayalTables;
+
+namespace GameServer.Modules.Betrayal;
+
+// Janus's Research room uses the CadiroLow/Medium/High NPCShopSets. Keep the stock in the
+// raid and the temporary purchase ids in the current window, as with the Atlas dealers.
+internal static class Cadiro
+{
+    const string Key = "Betrayal.Cadiro";
+    const uint Tab = NpcShops.FirstTabId + 0x31;
+    internal sealed record Deal(string Npc, int X, int Y, uint Price, CharacterSaves.SavedItem[] Items);
+    sealed record Window(InstanceState Instance, uint Npc, string Stock, Dictionary<uint, InventoryItem> Offers);
+    static readonly Store<Player, Window> Open = new();
+
+    static bool Owner(Player player) => MapRunOf(player) is { } map
+        && string.Equals(map.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+
+    internal static string Npc(int rank) => "Metadata/NPC/League/Betrayal/CadiroBetrayal" +
+        (rank switch { 3 => "High", 2 => "Medium", _ => "" });
+
+    internal static Deal? Roll(ItemCatalog items, ItemDrops drops, int rank, int level, int x, int y, Random rng)
+    {
+        var stock = new List<CharacterSaves.SavedItem>();
+        var shown = new HashSet<uint>();
+        for (int i = 0; i < 24 && stock.Count < rank + 1; i++)
+            if (drops.UniqueDrop(level, rng) is { } drop && shown.Add(drop.Item.TypeHash))
+                stock.Add(CharacterSaves.ToSaved(drop.Item with { Identified = true }, items.Mods));
+        // Stock count and gold price are server calibration. The purchase uses the price shown on the item.
+        return stock.Count == 0 ? null : new(Npc(rank), x, y, (uint)(level * 10 * rank), [.. stock]);
+    }
+
+    public static void Register(string id)
+    {
+        GameEvents.AreaQuestFlags.Add(id, player => Owner(player) && Safehouses.Current(player)?.Job == Job.Research
+            ? ["IsMapOwner"] : []);
+        GameEvents.PlayerEntered.Add(id, Enter);
+        GameEvents.NpcOptionPicked.Add(id, OpenDealer);
+        GameEvents.NpcDialogueClosing.Add(id, Close);
+        GameEvents.PlayerLeaving.Add(id, (player, _) => Close(player));
+        GameEvents.PlayerDied.Add(id, (player, _) => Close(player));
+        GameEvents.Packet(InstanceNpcs.BuyId).Add(id, (player, bytes) =>
+            InstanceNpcs.BuyLength(bytes) is null ? Task.FromResult(false) : Buy(player, InstanceNpcs.ReadBuy(bytes).ItemId));
+        GameEvents.Packet(InstanceNpcs.CtrlBuyId).Add(id, (player, bytes) =>
+            InstanceNpcs.CtrlBuyLength(bytes) is null ? Task.FromResult(false) : Buy(player, InstanceNpcs.ReadCtrlBuy(bytes).ItemId));
+    }
+
+    static Task Close(Player player)
+    {
+        Open.Remove(player);
+        return Task.CompletedTask;
+    }
+
+    public static async Task<bool> Create(Player player, BetrayalRun run, (int X, int Y) cell)
+    {
+        if (run.Plan.Member is not { Id: "Janus", Job: Job.Research } janus || LeagueFor(player).HardMode
+            || !GameEvents.AllowsLoot(player) || Npcs.Find(Npc(janus.Rank)) is not { Supported: true }
+            || ItemsFor(player).ById(ItemDrops.GoldId) is null
+            || Roll(ItemsFor(player), DropsFor(player), janus.Rank, run.Level, cell.X, cell.Y, AreaRng(player)) is not { } deal)
+            return false;
+        if (player.Instance.ContentState.TryAdd(Key, JsonSerializer.Serialize(deal))) await Enter(player);
+        return true;
+    }
+
+    static async Task Enter(Player player)
+    {
+        if (!player.Instance.ContentState.TryGetValue(Key, out string? stock) || !Owner(player)
+            || JsonSerializer.Deserialize<Deal>(stock) is not { } deal || Npcs.Find(deal.Npc) is not { Supported: true } npc)
+            return;
+        lock (player.Npcs)
+            if (player.Npcs.Values.Any(n => n.Npc.Id == deal.Npc)) return;
+        await SpawnNpc(player, npc, deal.X, deal.Y, 0f);
+    }
+
+    // Handle before generic NPCTalk sets CadiroOfferSeen. Opening and closing without buying
+    // must preserve the same offer, and taking it must only consume it in this raid.
+    static async Task<bool> OpenDealer(Player player, NpcCatalog.Talk talk)
+    {
+        if (talk.Row is not (3754 or 3764 or 3774) || Safehouses.Current(player)?.Job != Job.Research) return true;
+        if (!Owner(player) || !GameEvents.AllowsLoot(player) || player.TalkingTo == 0) return false;
+        if (!player.Instance.ContentState.TryGetValue(Key, out string? stock))
+        {
+            await PlayerOf(player).Tell("Cadiro has no more offers.");
+            return false;
+        }
+        if (JsonSerializer.Deserialize<Deal>(stock) is not { } deal || ItemsFor(player).ById(ItemDrops.GoldId) is not { } gold)
+            return false;
+        uint npc = player.TalkingTo;
+        lock (player.Npcs)
+            if (player.Npcs.GetValueOrDefault(npc)?.Npc.Id != deal.Npc) return false;
+        var items = ItemsOf(player);
+        var arranged = QuestRewardCatalog.Arrange(deal.Items.Select(saved =>
+            (items.NewItemId(), CharacterSaves.FromSaved(saved, ItemsFor(player)) with { Price = [(gold.Hash, deal.Price)] })), ItemsFor(player));
+        Open.AddOrUpdate(player, new(player.Instance, npc, stock, arranged.ToDictionary(i => i.Id)));
+        player.Shop = null;
+        player.InNpcTalk = false;
+        await Send(player, InstanceInventories.AddInventory(Tab, NpcShops.Tab, NpcShops.Manager, arranged),
+            $"0x00c0 Cadiro: {arranged.Count} offers at {deal.Price} gold");
+        await Send(player, InstanceNpcs.Dialogue(npc, 0, false, [Tab], [new InstanceNpcs.Choice(0, talk.Option)]),
+            "0x008c Cadiro's Offer");
+        await PlayerOf(player).Tell("You may purchase one of Cadiro's items.");
+        return false;
+    }
+
+    static async Task<bool> Buy(Player player, uint id)
+    {
+        if (!Open.TryGetValue(player, out var window) || player.Instance != window.Instance || player.TalkingTo != window.Npc
+            || player.Shop != null || player.ModuleWindow != null || player.StashOpen || player.BenchOpen
+            || !window.Offers.TryGetValue(id, out var offer)) return false;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || !Owner(player) || !GameEvents.AllowsLoot(player))
+            return true;
+        var items = ItemsOf(player);
+        var gold = PersonalStashOf(player);
+        var bought = ItemMoves.PurchaseVendor(items, null, gold, offer.Item, ItemsFor(player), ShapeOf,
+            () => window.Instance.ContentState.TryRemove(new KeyValuePair<string, string>(Key, window.Stock)));
+        if (bought == null)
+        {
+            await PlayerOf(player).Tell("You need enough gold and space in your inventory.");
+            return true;
+        }
+        Open.Remove(player);
+        const byte row = PlayerInventories.MainInventory;
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [], bought.Bought),
+            "0x00bf Cadiro purchase");
+        await Send(player, InstanceEntities.Gold(gold.Gold), "0x02aa Cadiro gold balance");
+        await Send(player, InstanceItems.InventoryChange(Tab, 1, [.. window.Offers.Keys], [], NpcShops.Manager),
+            "0x00bf consume Cadiro offer");
+        await WorldOf(player).NpcClose("0x0084 close Cadiro");
+        return true;
+    }
+}

@@ -1,0 +1,186 @@
+using System.Text.Json;
+using GameServer.Core.Protocol.Instance;
+
+namespace GameServer.Modules.Betrayal;
+
+public sealed partial class BetrayalEncounter
+{
+    const string GardenKey = "Betrayal.Catarina.garden";
+    const string Pillar = "Metadata/Monsters/LeagueBetrayal/BetrayalCatarinaPillarDaemon_";
+    const string StaffGround = "Metadata/Monsters/LeagueBetrayal/CatarinaArenaObjects/StaffObjectGroundEffect";
+    const string StaffSpark = "BetrayalCatarinaStaffSpark";
+    const string PillarWave = "BetrayalCatarinaPillarWave";
+
+    internal sealed record Corner(int X, int Y, uint Rune, uint Totem);
+    internal sealed class GardenFight
+    {
+        public List<Corner> Corners { get; set; } = [];
+        public int Active { get; set; } = -1;
+        public double Charge { get; set; }
+        public double NextAttack { get; set; }
+        public int Strike { get; set; }
+        public int X { get; set; }
+        public int Y { get; set; }
+        public List<uint> Ground { get; set; } = [];
+        public int OriginX { get; set; }
+        public int OriginY { get; set; }
+        public void Save(Player p) => p.Instance.ContentState[GardenKey] = JsonSerializer.Serialize(this);
+    }
+
+    // GraveyardTotem has the lamp's three Life pools and DelveLight, plus two states before Buffs.
+    static readonly StateMachineData Totem = new([1, 0], 0, ["teal_mode", "fire_engaged"]);
+    static readonly StateMachineData Runes = new([0, 0], 0, ["bbq_active", "fight_end"]);
+    static byte[] TotemBody(int x, int y, float angle)
+    {
+        var w = new BlobWriter().U8(0).U8(0).Positioned(x, y, angle).U8(0).U8(1).Stats([]).U32(0).U32(0).U8(0);
+        Totem.Write(w);
+        w.U16(0);
+        for (int i = 0; i < 3; i++) w.U32(i == 0 ? 1u : 0u).U32(0).U16(0).U32(0).U32(0);
+        return w.U8(0).F32(25).U32(0).U8(0).U8(0).U8(0).ToArray();
+    }
+
+    static async Task<GardenFight> GardenOf(Player p, Live live)
+    {
+        if (live.GardenState != null) return live.GardenState;
+        if (p.Instance.ContentState.TryGetValue(GardenKey, out var data)
+            && JsonSerializer.Deserialize<GardenFight>(data) is { } loaded)
+            return live.GardenState = loaded;
+        var fight = new GardenFight { NextAttack = AreaTime(p) + 3 };
+        var objects = p.Layout.Level!.RoomObjects;
+        var pillar = objects.FirstOrDefault(o => o.Type == Pillar);
+        fight.OriginX = pillar?.X ?? live.Run.Plan.MemberCell.X;
+        fight.OriginY = pillar?.Y ?? live.Run.Plan.MemberCell.Y;
+        foreach (var rune in objects.Where(o => o.Type == "Metadata/Monsters/LeagueBetrayal/CatarinaArenaObjects/GraveyardRunes").OrderBy(o => Math.Atan2(o.Y - fight.OriginY, o.X - fight.OriginX)).Take(4))
+        {
+            var totem = objects.Where(o => o.Type == "Metadata/Monsters/LeagueBetrayal/CatarinaArenaObjects/GraveyardTotem").MinBy(o => double.Hypot(o.X - rune.X, o.Y - rune.Y));
+            if (totem == null) continue;
+            uint t = p.Instance.World.TakeObjectId(), r = p.Instance.World.TakeObjectId();
+            var obj = new QuestObject(rune.X, rune.Y,
+                ["Positioned", "Preload", "Buffs", "BaseEvents", "Animated", "Transitionable", "StateMachine", "Functions"],
+                (float)rune.Rotation) { StateMachine = Runes };
+            await SendWorldCreate(p, t, () => BetrayalWire.Create(t, totem.Type, TotemBody(totem.X, totem.Y, (float)totem.Rotation)),
+                $"0x02bb Graveyard totem at ({totem.X}, {totem.Y})", wake: true, awaitBirth: false);
+            await SendWorldCreate(p, r, () => BetrayalWire.Create(r, rune.Type, obj.Blob()),
+                $"0x02bb Graveyard rune at ({rune.X}, {rune.Y})", wake: true, awaitBirth: false);
+            fight.Corners.Add(new(rune.X, rune.Y, r, t));
+        }
+        fight.Save(p);
+        return live.GardenState = fight;
+    }
+
+    static async Task Channel(Player p, BetrayalRun run, SpawnedMonster body, GardenFight garden, int wave)
+    {
+        var corner = garden.Corners[wave];
+        garden.Active = wave;
+        garden.Charge = 0;
+        garden.Save(p);
+        body.ScriptHeld = true;
+        body.ActionGeneration++;
+        body.Walk.StopAt(AreaTime(p));
+        await SetMonsterStateAsync(p, run.Member, body, "totem_channel", 1);
+        await SendWorldRecord(p, corner.Rune, InstanceEntities.TransitionableUpdate(corner.Rune, 5, 2),
+            $"0x02bc charge rune {wave + 1} at ({corner.X}, {corner.Y})");
+        await SendWorldRecord(p, corner.Rune, InstanceEntities.StateMachineUpdate(corner.Rune, 6, Runes.Set("bbq_active", 1)),
+            "0x02bc rune active");
+    }
+
+    static async Task AdvanceChannel(Player p, BetrayalRun run, SpawnedMonster body, LifePhaseGate phases, GardenFight garden, double seconds)
+    {
+        var corner = garden.Corners[garden.Active];
+        double now = AreaTime(p);
+        // The area runner owns the timer. A second player on the rune cannot double its charge rate.
+        if (!Clients(p).Any(c => c.PlayerLife > 0 && !InGracePeriod(c) && Distance(c.Walk.Position(now), (corner.X, corner.Y)) <= 18)) return;
+        garden.Charge += seconds;
+        if (garden.Charge < 1.5) return;
+        await SendWorldRecord(p, corner.Totem, InstanceEntities.StateMachineUpdate(corner.Totem, 5, Totem.Set("fire_engaged", 1)),
+            $"0x02bc Graveyard totem {garden.Active + 1} destroyed");
+        await SetMonsterStateAsync(p, run.Member, body, "totem_channel", 0);
+        using (ProjectileMutation(p))
+        {
+            body.ScriptHeld = false;
+            phases.Finish();
+        }
+        p.Instance.ContentState[WaveKey] = phases.Completed.ToString();
+        garden.Active = -1;
+        garden.Save(p);
+    }
+
+    // Alternate a telegraphed strike under a living player with a pulse from the central pillar.
+    // Cadence, radii without an effect stat and charge time are encounter tuning.
+    static async Task AdvanceStaff(Player p, BetrayalRun run, SpawnedMonster body, GardenFight garden)
+    {
+        double now = AreaTime(p);
+        if (now < garden.NextAttack || body.Dead) return;
+        bool pulse = garden.Strike % 2 != 0;
+        var clients = Clients(p);
+        var origin = (garden.OriginX, garden.OriginY);
+        if (garden.Ground.Count == 0)
+        {
+            garden.NextAttack = now + .5;
+            var targets = clients.Where(c => c.PlayerLife > 0 && !InGracePeriod(c) && Distance(c.Walk.Position(now), origin) < 150).ToList();
+            if (targets.Count == 0) return;
+            (garden.X, garden.Y) = targets[garden.Strike % targets.Count].Walk.Position(now);
+            // Keep the visible path and damaging segment in sync even if the target moves.
+            int count = pulse ? Math.Clamp((int)Math.Ceiling(Distance(origin, (garden.X, garden.Y)) / 14), 1, 10) : 1;
+            for (int i = 1; i <= count; i++)
+            {
+                int x = garden.OriginX + (garden.X - garden.OriginX) * i / count;
+                int y = garden.OriginY + (garden.Y - garden.OriginY) * i / count;
+                uint id = p.Instance.World.TakeObjectId();
+                var obj = new QuestObject(x, y, ["Positioned", "BaseEvents", "Buffs", "Animated", "Transitionable"], TransitionState: 2);
+                if (await SendWorldCreate(p, id, () => BetrayalWire.Create(id, StaffGround, obj.Blob()),
+                    $"0x02bb Catarina staff warning at ({x}, {y})", wake: true, awaitBirth: false))
+                    garden.Ground.Add(id);
+            }
+            await SetMonsterStateAsync(p, run.Member, body, "staff_empower", 0);
+            await SetMonsterStateAsync(p, run.Member, body, "staff_pre_empower", 1);
+            garden.NextAttack = now + 1.25;
+        }
+        else
+        {
+            var target = (garden.X, garden.Y);
+            await SetMonsterStateAsync(p, run.Member, body, "staff_pre_empower", 0);
+            await SetMonsterStateAsync(p, run.Member, body, "staff_empower", 1);
+            var catalog = SkillsFor(p);
+            int effect = catalog.EffectRow(pulse ? PillarWave : StaffSpark);
+            if (effect >= 0)
+            {
+                var hit = BossKits.AttackFor(p, body.Variety!, body.Level, effect, 0);
+                double radius = BossKits.AreaRadius(catalog, effect, body.Level) ?? 15;
+                var instance = p.Instance;
+                foreach (var c in clients)
+                    await ArenaHazards.Hit(c, run.Member, body, hit, pos => pulse
+                        ? OnSegment(origin, target, pos, 9) : Distance(pos, target) <= radius,
+                        () => !body.Dead && ReferenceEquals(c.Instance, instance));
+            }
+            await EndWarning(p, garden);
+            garden.Strike++;
+            garden.NextAttack = now + 3;
+        }
+        garden.Save(p);
+    }
+
+    static bool OnSegment((int X, int Y) a, (int X, int Y) b, (int X, int Y) p, double radius)
+    {
+        double dx = b.X - a.X, dy = b.Y - a.Y;
+        double t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / Math.Max(1, dx * dx + dy * dy), 0, 1);
+        return double.Hypot(p.X - a.X - t * dx, p.Y - a.Y - t * dy) <= radius;
+    }
+
+    static async Task EndWarning(Player p, GardenFight garden)
+    {
+        foreach (uint id in garden.Ground) await SendWorldRemoval(p, id, "0x02bd Catarina staff strike");
+        garden.Ground.Clear();
+    }
+
+    static async Task EndGarden(Player p, BetrayalRun run, SpawnedMonster body, GardenFight garden)
+    {
+        await EndWarning(p, garden);
+        foreach (var c in garden.Corners)
+            await SendWorldRecord(p, c.Rune, InstanceEntities.StateMachineUpdate(c.Rune, 6, Runes.Set("fight_end", 1)),
+                "0x02bc extinguish rune");
+        await SetMonsterStateAsync(p, run.Member, body, "staff_pre_empower", 0);
+        await SetMonsterStateAsync(p, run.Member, body, "staff_empower", 0);
+        garden.Save(p);
+    }
+}

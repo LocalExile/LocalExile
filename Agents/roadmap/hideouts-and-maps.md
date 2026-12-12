@@ -28,6 +28,12 @@ bench.
 
 ## 2. The world
 
+### Betrayal
+
+Verify Jun's gossip milestones, leader succession, offer weights and reward rates against retail encounters.
+Verify party re-entry, native room placement, dealer stock and trap weights against live encounters.
+Calibrate Catarina's waves, rune charge time and staff and pillar attacks.
+
 ### Maps and the Atlas (3.29)
 
 - **Known:** the 3.29 rules and the 20 generic map bases (`MapKeyTier1` … `MapKeyTier16` and four special ones) are in
@@ -37,7 +43,7 @@ bench.
   Memory Vaults, 3.29 Atlas Anomalies, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
 - **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick, rewards for the
-  content anomalies; Mansion (HeistMansion9) and the Caravan Syndicate Hideout need server-generated areas. The rest of
+  content anomalies. Mansion (HeistMansion9) needs a server-generated area. The rest of
   the Atlas anomalies are done (see Status).
 - **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;
   the map stash tab's layout (18 A5); unique maps' own mechanics (Grandmaster build fidelity,
