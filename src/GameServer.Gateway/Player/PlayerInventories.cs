@@ -349,7 +349,7 @@ public sealed partial class PlayerInventories
                 && held.Item.MercenaryContract is null && under.Item.MercenaryContract is null
                 && held.Item.ContentData is not { Count: > 0 } && under.Item.ContentData is not { Count: > 0 }
                 && !HasSocketedGem(held.Item) && !HasSocketedGem(under.Item)
-                && under.Item.StackSize < shape.MaxStack
+                && under.Item.StackSize < shape.MaxStack && under.Item.HeaderFlags == held.Item.HeaderFlags
                 && CanMergeNotes(under.Item.Note, held.Item.Note) ? null : under;
         }
     }
@@ -430,6 +430,7 @@ public sealed partial class PlayerInventories
                 && held.Item.ContentData is not { Count: > 0 } && mergeTarget.Item.ContentData is not { Count: > 0 }
                 && !HasSocketedGem(held.Item) && !HasSocketedGem(mergeTarget.Item)
                 && shape.MaxStack > 1 && mergeTarget.Item.StackSize < shape.MaxStack
+                && mergeTarget.Item.HeaderFlags == held.Item.HeaderFlags
                 && CanMergeNotes(mergeTarget.Item.Note, held.Item.Note);
             if (!allowDisplace && inTheWay.Count > 0 && !canMerge) { why = "cell is occupied"; return null; }
             if (inTheWay is [var lockedTarget] && lockedTarget.Item.MercenaryLocked && !IsPermanentMercenaryRow(row))
@@ -1562,7 +1563,7 @@ public sealed partial class PlayerInventories
         if (max > 1 && item.MercenaryContract is null && item.ContentData is not { Count: > 0 })
             foreach (var s in items.Where(i => !_offered.ContainsKey(i.Id) && i.Item.MercenaryContract is null
                          && i.Item.ContentData is not { Count: > 0 } && !HasSocketedGem(i.Item) && i.Item.TypeHash == item.TypeHash
-                         && i.Item.StackSize < max && CanMergeNotes(i.Item.Note, item.Note))
+                         && i.Item.StackSize < max && i.Item.HeaderFlags == item.HeaderFlags && CanMergeNotes(i.Item.Note, item.Note))
                          .OrderBy(i => string.Equals(i.Item.Note, item.Note, StringComparison.Ordinal) ? 0 : 1)
                          .ThenByDescending(i => i.Item.StackSize).ToList())
             {
