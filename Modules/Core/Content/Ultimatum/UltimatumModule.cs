@@ -12,6 +12,9 @@ namespace GameServer.Modules.Ultimatum;
 public sealed partial class UltimatumModule : IModule
 {
     const string StateKey = "Ultimatum/Trial";
+    // ClientUltimatum (0x14175fb50, 0x14068db80) clears votes and closes the panel in stage 1.
+    // Stage 2 retains the selection and honours the stop-time flag.
+    const uint CombatStage = 1, DecisionStage = 2;
     const uint PreviewInventory = 0x554c;
     static string PreviewKey(Player p) => $"Ultimatum/Preview/{p.Id}";
     readonly ConditionalWeakTable<InstanceState, Live> runs = new();
@@ -848,8 +851,9 @@ public sealed partial class UltimatumModule : IModule
         else if (npc != 0) await channel.Send(InstanceRulesets.Event("altar_wake", npc));
         uint stage = live.Run.Current switch
         {
-            UltimatumRun.Stage.Waiting => 0, UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Complete => 1,
-            UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting => 2, _ => 0,
+            UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Complete => DecisionStage,
+            UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting => CombatStage,
+            _ => 0,
         };
         float remaining = live.Run.Current == UltimatumRun.Stage.Choosing && live.Party.Active.Count() > 1
             ? (float)live.Decision.Remaining : Remaining(live);

@@ -202,7 +202,7 @@ public sealed partial class UltimatumModule
             await ShowObjectives(peer, live);
             await Progress(peer, live);
             if (live.Run.Current == UltimatumRun.Stage.Fighting && ObjectiveKind(live) == UltimatumObjective.Kind.Survival)
-                await PlayerOf(peer).Send(InstanceUltimatum.Choices(2, Remaining(live), (byte)live.Run.Completed, 0, 0, false, 255,
+                await PlayerOf(peer).Send(InstanceUltimatum.Choices(CombatStage, Remaining(live), (byte)live.Run.Completed, 0, 0, false, 255,
                     UltimatumTables.WireRows(live.Run.Active), UltimatumTables.WireRows(live.Run.Offered)));
         }
     }
