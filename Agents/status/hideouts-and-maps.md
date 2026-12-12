@@ -219,7 +219,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   and drop fully revealed Blueprints. Open caches stay open on re-entry.
 - Rogue Harbour has NPCs, stashes and Heist screens (0x34, 0x35, 0x36). Contract planning checks rogue job levels
   and predicts the destination, introduction, entrance and goal. A signed contract opens the mission portal.
-- Rogue Harbour: NPCs and stashes at the room's cells; Heist screens open (0x34–0x36); a Rogue's Marker opens a portal.
+- Rogue Harbour: NPCs and stashes at the room's cells; Heist screens open (0x34–0x36); a Rogue's Marker opens a portal;
+  both Gondoliers are its waypoint (World panel on click; waypoint arrivals land at the north one).
 - Tier 17 Marked for Death follows rare/unique kills; monster impales detonate on the fifth stack (checked offline).
 - Rogue Harbour: PlanningNPCs, 0x27c/0x164, 0x279/0x27d–0x27f planning ([21](../docs/protocol/21-hideouts.md)).
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania

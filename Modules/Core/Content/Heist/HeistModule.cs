@@ -200,6 +200,7 @@ public sealed partial class HeistModule : IModule
         });
 
         HeistTrip.Register(module);
+        HeistGondolier.Register(module);
         HeistWingEncounter.Register(module, _missions);
         GameEvents.AreaTick.Add(id, start =>
             HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash) ? _missions.OnTick : null);
@@ -284,7 +285,8 @@ public sealed partial class HeistModule : IModule
             return;
         }
         if (AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is { } harbour && player.Layout.Hash != harbour)
-            await ChangeArea(player, new PendingTransfer(harbour, 0, false, AtSpawn: true)
+            // Arrives by waypoint: beside the Gondolier, the harbour's waypoint.
+            await ChangeArea(player, new PendingTransfer(harbour, 0, false, AtWaypoint: true)
             {
                 TransitionType = InstanceTransfer.TransitionWaypoint,
             }, why);
