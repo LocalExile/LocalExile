@@ -320,8 +320,8 @@ public sealed class HeistCacheEncounter
 
         // 2. Contracts (DropLevel <= areaLevel, L48-60+; scaled by Atlas map_heist_contract_item_drop_chance_+% and league rules).
         double leagueScale = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
-        var contracts = HeistContracts.Eligible(catalog, level);
-        if (contracts.Length > 0)
+        var contracts = new HeistContractDrops(catalog, level, isCampaign ? null : stats);
+        if (contracts.Count > 0)
         {
             double contractScale = Math.Max(0, 100 + stats.GetValueOrDefault(Stat.MapHeistContractItemDropChancePlusPct)) / 100.0 * leagueScale;
             double expected = (rng.Next(100) < ContractDoubleChance.Value ? 2.0 : 1.0) * contractScale;
@@ -329,16 +329,15 @@ public sealed class HeistCacheEncounter
             int contractCount = (int)Math.Floor(expected) + (contractScale != 1.0 && rng.NextDouble() < expected - Math.Floor(expected) ? 1 : 0);
             for (int i = 0; i < contractCount; i++)
             {
-                var contract = contracts[rng.Next(contracts.Length)];
-                if (HeistContracts.Roll(contract, level, isCampaign ? null : stats, rng) is { } item)
-                    drops.Add(new(RollHeistItemRarity(item, rolls, rng), contract.Type));
+                if (contracts.Roll(rng) is { } drop)
+                    drops.Add(drop with { Item = RollHeistItemRarity(drop.Item, rolls, rng) });
             }
         }
 
         // 3. Blueprints (DropLevel <= areaLevel, L50+; scaled by Atlas map_heist_blueprint_drop_chance_+% and league rules).
         if (level >= 50)
         {
-            int bpChance = (int)(contracts.Length > 0 ? BlueprintChanceWithContracts.Value : BlueprintChanceNoContracts.Value);
+            int bpChance = (int)(contracts.Count > 0 ? BlueprintChanceWithContracts.Value : BlueprintChanceNoContracts.Value);
             long increasedChance = isCampaign ? 0
                 : (long)stats.GetValueOrDefault(Stat.MapHeistBlueprintDropChancePlusPct)
                     + stats.GetValueOrDefault(Stat.MapSmugglersCacheBlueprintDropChancePlusPct)

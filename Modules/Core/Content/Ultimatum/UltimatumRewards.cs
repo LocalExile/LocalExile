@@ -58,6 +58,8 @@ public sealed partial class UltimatumModule
     {
         var items = ItemsFor(p);
         if (category == "gem") return GemPools.GetOrCreateValue(items).AtLevel(items, level);
+        if (category == "heist" && Stats(p).GetValueOrDefault(Stat.MapDisableHeistCoinContractBlueprintDrops) > 0)
+            return [];
         var live = liveScarabs;
         IEnumerable<ItemCatalog.BaseType> candidates = category switch
         {
@@ -87,8 +89,7 @@ public sealed partial class UltimatumModule
                     && !t.Id.EndsWith("Uber", StringComparison.Ordinal),
                 "blight" => t.Id.StartsWith("Metadata/Items/Currency/Mushrune", StringComparison.Ordinal),
                 "delirium" => t.Id.Contains("Delirium", StringComparison.Ordinal) && t.Class is "StackableCurrency" or "MapFragment",
-                "heist" => t.Id == "Metadata/Items/Heist/HeistCoin"
-                    || t.Class == "HeistContract" && !t.Id.Contains("/QuestContracts/", StringComparison.Ordinal),
+                "heist" => t.Id == "Metadata/Items/Heist/HeistCoin",
                 "corrupted_rares" => ItemDrops.EquipmentClasses.Contains(t.Class) && ItemDrops.Droppable(t),
                 "inscribed_ultimatums" => t.Id == UltimatumTables.ItemisedTrial,
                 _ => false,
@@ -110,6 +111,13 @@ public sealed partial class UltimatumModule
         long pick = rng.NextInt64(total);
         var chosen = pools[^1];
         foreach (var candidate in pools) if ((pick -= candidate.Weight) < 0) { chosen = candidate; break; }
+        if (chosen.Category == "heist")
+        {
+            var contracts = new HeistContractDrops(p, level);
+            // One candidate per eligible contract alongside the ordinary Marker stack.
+            if (contracts.Count > 0 && rng.Next(contracts.Count + chosen.Pool.Length) < contracts.Count)
+                return contracts.Roll(rng)?.Item;
+        }
         if (chosen.Category == "inscribed_ultimatums") return CreateInscribedReward(p, level, rng);
         if (chosen.Category == "unique_items")
         {

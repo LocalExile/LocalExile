@@ -576,7 +576,6 @@ public static class ExpeditionTables
         public ItemCatalog.BaseType[] BreachSplinters { get; }
         public ItemCatalog.BaseType[] AtziriFragments { get; }
         public ItemCatalog.BaseType[] Catalysts { get; }
-        public ItemCatalog.BaseType[] HeistContracts { get; }
         public ItemCatalog.BaseType[] Talismans { get; }
         public ItemCatalog.BaseType[] HarbingerCurrency { get; }
         public ItemCatalog.BaseType[] VaalGems { get; }
@@ -632,7 +631,6 @@ public static class ExpeditionTables
             var breach = new List<ItemCatalog.BaseType>();
             var atziri = new List<ItemCatalog.BaseType>();
             var catalysts = new List<ItemCatalog.BaseType>();
-            var heist = new List<ItemCatalog.BaseType>();
             var talismans = new List<ItemCatalog.BaseType>();
             var harbinger = new List<ItemCatalog.BaseType>();
             var vaalGems = new List<ItemCatalog.BaseType>();
@@ -653,7 +651,6 @@ public static class ExpeditionTables
                     && t.Id.EndsWith("Shard", StringComparison.Ordinal)) breach.Add(t);
                 else if (t.Id.StartsWith("Metadata/Items/MapFragments/CurrencyVaalFragment1_", StringComparison.Ordinal)) atziri.Add(t);
                 else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyJewelleryQuality", StringComparison.Ordinal)) catalysts.Add(t);
-                else if (t.Class == "HeistContract" && !t.Id.Contains("QuestContracts", StringComparison.Ordinal)) heist.Add(t);
                 else if (t.Id.StartsWith("Metadata/Items/Amulets/Talismans/Talisman", StringComparison.Ordinal)) talismans.Add(t);
                 else if (HarbingerItemIds.Contains(t.Id)) harbinger.Add(t);
                 else if (t.Class == "Active Skill Gem" && t.Name.StartsWith("Vaal ", StringComparison.Ordinal)) vaalGems.Add(t);
@@ -676,7 +673,6 @@ public static class ExpeditionTables
             BreachSplinters = [.. breach];
             AtziriFragments = [.. atziri];
             Catalysts = [.. catalysts];
-            HeistContracts = [.. heist];
             Talismans = [.. talismans];
             HarbingerCurrency = [.. harbinger];
             VaalGems = [.. vaalGems];

@@ -1872,8 +1872,12 @@ public sealed class ExpeditionEncounter : IDisposable
             PickFrom(pools.AtziriFragments, t => AddStackable(t, 1), respectDropLevel: false));
         ForChance(stats.MetamorphCatalysts, () =>
             PickFrom(pools.Catalysts, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale, rng)))));
+        HeistContractDrops? contracts = null;
         ForChance(stats.HeistContracts, () =>
-            PickFrom(pools.HeistContracts, t => dest.Add(new(ItemCatalog.Create(t) with { ItemLevel = (byte)level }, t))));
+        {
+            contracts ??= new(player, level);
+            if (contracts.Roll(rng) is { } contract) dest.Add(contract);
+        });
         ForChance(stats.Uniques, () =>
         {
             var uniqueCatalog = UniquesFor(player);
@@ -2123,8 +2127,9 @@ public sealed class ExpeditionEncounter : IDisposable
                         PickFrom(pools.HarbingerCurrency, t => AddStackable(t, t.Id.EndsWith("Shard", StringComparison.Ordinal) ? rng.Next(2, 6) : 1), respectDropLevel: false);
                     break;
                 case "Heist":
+                    var contracts = new HeistContractDrops(player, level);
                     for (int c = 0; c < Math.Max(1, themedCount - 1); c++)
-                        PickFrom(pools.HeistContracts, t => rolled.Add(new(ItemCatalog.Create(t) with { ItemLevel = (byte)level }, t)));
+                        if (contracts.Roll(rng) is { } contract) rolled.Add(contract);
                     break;
                 case "Metamorph":
                     for (int c = 0; c < themedCount; c++)
