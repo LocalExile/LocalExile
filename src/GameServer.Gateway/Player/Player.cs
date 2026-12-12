@@ -1356,12 +1356,12 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 if (Area.DormantMonsters.Count == 0)
                 {
                     foreach (var (id, m) in Area.Monsters)
-                        if (!m.AlliedMinion && MonsterBody(id, m, now) is { } body) list.Add(body);
+                        if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
                 }
                 else
                 {
                     foreach (var (id, m) in CollisionMonsters)
-                        if (!m.AlliedMinion && MonsterBody(id, m, now) is { } body) list.Add(body);
+                        if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
                 }
                 // Another player stands where its own walk has it.
                 var peers = Instance?.PlayersExcept(Id);
