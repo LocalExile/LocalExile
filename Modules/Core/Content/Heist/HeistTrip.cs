@@ -23,9 +23,6 @@ static class HeistTrip
     const string LaunchType = "Metadata/Terrain/Leagues/Heist/Objects/MissionEntryPortal", LaunchFlag = "HeistMissionPortalOpen";
     static readonly uint LaunchTypeHash = InstanceEntities.ObjectTypeHash(LaunchType);
     const int LaunchX = 92 + 152, LaunchY = 92 + 289;
-    // Added to the placed doodad's rotation. Live probe in the harbour: -45° still faces slightly left,
-    // -90° faces right on screen.
-    const float LaunchRotation = -90 * MathF.PI / 180;
     sealed record Launch(uint Id, int X, int Y, ushort Area, uint Seed, MapDevice.Run Run, byte Machine, StateMachineData States, GameArea World);
     static readonly ConditionalWeakTable<Player, Launch> Launches = new();
 
@@ -124,7 +121,7 @@ static class HeistTrip
             || info.Components.ToList().IndexOf("StateMachine") is not (>= 0 and var machine)) return false;
         var placed = player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == LaunchType);
         var (x, y) = placed is not null ? (placed.X, placed.Y) : player.Layout.Near((LaunchX, LaunchY));
-        float rotation = (placed?.Rotation ?? 0) + LaunchRotation;
+        float rotation = placed?.Rotation ?? 0;
         float? z = placed is not null && !float.IsNaN(placed.Z) ? placed.Z : null;
         var open = states.Set("open", 1);
         await SetQuestFlags(player, [LaunchFlag]);

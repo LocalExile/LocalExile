@@ -291,12 +291,11 @@ public sealed partial class HeistModule : IModule
     }
 
     // The portal a Rogue's Marker opened, while the player stays in that area (one per player, as a Portal Scroll's):
-    // retail's own Heist/Objects/CoinPortal (AdiyahPortal/rig.ao). Unlike a map portal it does not face the camera, so it
-    // is turned like the harbour's mission portal, and its Render lifts the "The Rogue Harbour" label (display_text_area
+    // retail's own Heist/Objects/CoinPortal (AdiyahPortal/rig.ao). Unlike a map portal it does not face the camera: it keeps
+    // its unturned facing, like the harbour's mission portal, and its Render lifts the "The Rogue Harbour" label (display_text_area
     // HeistHub) to selection_height_override 300. Shared state open = 0 plays its opening into the idle loop, 2 closes it.
     const string MarkerType = "Metadata/Terrain/Leagues/Heist/Objects/CoinPortal";
     static readonly uint MarkerTypeHash = InstanceEntities.ObjectTypeHash(MarkerType);
-    const float MarkerRotation = -90 * MathF.PI / 180;
     sealed record Marker(uint Id, int X, int Y, ushort Harbour, byte Machine, StateMachineData States, GameArea World);
     static readonly ConditionalWeakTable<Player, Marker> MarkerPortals = new();
 
@@ -311,7 +310,7 @@ public sealed partial class HeistModule : IModule
         if (player.Layout.Walkable?.Invoke(x, y) == false) (x, y) = player.Layout.Near((x, y));
         var open = states.Set("open", 0);
         uint id = player.Instance.World.TakeObjectId();
-        var obj = new QuestObject(x, y, info.Components, MarkerRotation) { StateMachine = open, InteractionFlags = 1 };
+        var obj = new QuestObject(x, y, info.Components) { StateMachine = open, InteractionFlags = 1 };
         if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, MarkerTypeHash, obj.Blob()),
             $"0x02bb Rogue's Marker portal 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false)) return false;
         MarkerPortals.AddOrUpdate(player, new Marker(id, x, y, harbour, (byte)machine, open, player.Area));
