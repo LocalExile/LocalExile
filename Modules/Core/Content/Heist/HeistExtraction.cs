@@ -69,7 +69,10 @@ static class HeistExtraction
         if (HeistTrip.WingAt(p) is not { } plan || !Taken(p, plan)) return;
         p.Instance.ClearState(Member(plan, p));
         if (HeistTrip.IsOwner(p) && !p.Instance.HasState(Secured(plan)))
+        {
             p.Instance.SetState(Lost(plan));
+            if (plan.Quest != null) HeistQuest.Clear(p.Instance);
+        }
     }
 
     static Item? Reward(Player p, HeistContractPlan plan, int index) =>

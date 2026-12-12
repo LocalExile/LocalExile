@@ -19,12 +19,6 @@ static partial class HeistQuest
         GameEvents.MonsterKilled.Add(id, kill => Killed(kill, missions));
         GameEvents.AreaTick.Add(id, start => HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash)
             ? (p, _) => Update(p, missions) : null);
-        GameEvents.PlayerDied.Add(id, (p, _) =>
-        {
-            if (Tracks.TryGetValue(p.Instance, out var tracker) && tracker.Plan is { } plan
-                && HeistTrip.IsOwner(p) && HeistExtraction.Taken(p, plan)) Tracks.Remove(p.Instance);
-            return Task.CompletedTask;
-        });
     }
 
     static uint ObjectId(InstanceState instance, string key) =>
@@ -125,8 +119,11 @@ static partial class HeistQuest
     static async Task Update(Player p, HeistMissionController missions)
     {
         var instance = p.Instance;
-        if (!Tracks.TryGetValue(instance, out var tracker) || tracker.Plan is not { } plan || p.Paused
-            || p.PlayerLife == 0 || p.Closed || p.LeavingArea || !HeistTrip.IsOwner(p) || HeistExtraction.Taken(p, plan)) return;
+        if (p.Paused || p.PlayerLife == 0 || p.Closed || p.LeavingArea
+            || Active(instance) is not { } tracker || !HeistTrip.IsOwner(p)) return;
+        if (tracker.Plan is null && tracker.Flags.Contains("HeistMissionEnteredWing")
+            && HeistTrip.Current(p) is { Quest: not null } current) EnteredWing(p, tracker, current);
+        if (tracker.Plan is not { } plan || HeistExtraction.Taken(p, plan)) return;
         if (plan.BossRecord > 0)
         {
             // The last boss may fall to a party member while the leader is absent.

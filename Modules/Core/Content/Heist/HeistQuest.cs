@@ -186,33 +186,49 @@ static partial class HeistQuest
         GameEvents.MessagesHandled.Add(id, (p, ids) => ids.Contains(InstanceHeist.LockerMoveId)
             || ids.Contains(InstanceItems.MissionSlotMoveId) ? CheckUniqueContracts(p) : Task.CompletedTask);
         GameEvents.PlayerEntered.Add(id, CheckUniqueContracts);
-        GameEvents.AreaQuestFlags.Add(id, p => p.Instance is { } instance && Tracks.TryGetValue(instance, out var tracker)
+        GameEvents.AreaQuestFlags.Add(id, p => p.Instance is { } instance && Active(instance) is { } tracker
             && HeistTrip.IsOwner(p) ? tracker.Flags : []);
         RegisterTargets(id, missions);
     }
 
     // Keep the mission and contraband flags on the instance. A relog to the
     // Harbour after a failed run must not leave the character in an active heist.
-    sealed class Tracker
+    const string Phase = "Heist.quest.phase";
+
+    sealed class Tracker(InstanceState instance)
     {
-        public volatile string[] Flags = [];
+        public volatile string[] Flags = instance.ContentState.TryGetValue(Phase, out var text) ? text.Split(',') : [];
         public HeistContractPlan? Plan;
         public (int X, int Y)? Goal;
         public int Alarm;
+
+        public bool Add(string[] flags)
+        {
+            lock (this)
+            {
+                var next = Flags.Union(flags).ToArray();
+                if (next.Length == Flags.Length) return false;
+                instance.ContentState[Phase] = string.Join(',', next);
+                Flags = next;
+                return true;
+            }
+        }
     }
     static readonly ConditionalWeakTable<InstanceState, Tracker> Tracks = new();
 
-    static Task Track(Player p, params string[] flags)
+    static Tracker Get(InstanceState instance) => Tracks.GetValue(instance, static state => new(state));
+
+    static Tracker? Active(InstanceState instance) => Tracks.TryGetValue(instance, out var tracker) ? tracker
+        : instance.ContentState.ContainsKey(Phase) ? Get(instance) : null;
+
+    public static void Clear(InstanceState instance)
     {
-        var tracker = Tracks.GetOrCreateValue(p.Instance);
-        lock (tracker)
-        {
-            var next = tracker.Flags.Union(flags).ToArray();
-            if (next.Length == tracker.Flags.Length) return Task.CompletedTask;
-            tracker.Flags = next;
-        }
-        return SendPlayerQuestFlags(p, $"Heist phase {string.Join(", ", flags)}");
+        instance.ContentState.TryRemove(Phase, out _);
+        Tracks.Remove(instance);
     }
+
+    static Task Track(Player p, params string[] flags) => Get(p.Instance).Add(flags)
+        ? SendPlayerQuestFlags(p, $"Heist phase {string.Join(", ", flags)}") : Task.CompletedTask;
 
     public static async Task Start(Player p, HeistContractPlan plan)
     {
@@ -221,15 +237,25 @@ static partial class HeistQuest
         await Track(p, Flag(q, "QuestActive"), "HeistMissionInArea");
     }
 
+    // Module reload drops references to the previous code's plan and level objects.
+    // Rebuild geometry only. The instance still owns the actors and objective claim.
+    static void EnteredWing(Player p, Tracker tracker, HeistContractPlan plan)
+    {
+        if (tracker.Plan != null) return;
+        if (!tracker.Flags.Contains("HeistMissionReachedObjective"))
+        {
+            if (plan.Quest is { Index: 0 }) tracker.Goal = TutorialGoal(p.Layout.Level!, plan);
+            else if (Target(p.Layout.Level) is { } target) tracker.Goal = (target.X, target.Y);
+        }
+        tracker.Plan = plan;
+    }
+
     public static async Task Enter(Player p, HeistContractPlan plan)
     {
         if (plan.Quest is not { } q || HeistExtraction.Taken(p, plan)) return;
         if (HeistTrip.IsOwner(p))
         {
-            var tracker = Tracks.GetOrCreateValue(p.Instance);
-            if (q.Index == 0) tracker.Goal = TutorialGoal(p.Layout.Level!, plan);
-            else if (Target(p.Layout.Level) is { } target) tracker.Goal = (target.X, target.Y);
-            tracker.Plan = plan;
+            EnteredWing(p, Get(p.Instance), plan);
             await Track(p, Flag(q, "QuestActive"), "HeistMissionInArea", "HeistMissionEnteredWing");
         }
         if (plan.BossRecord != 0) await Arena(p, plan, q);
@@ -244,7 +270,7 @@ static partial class HeistQuest
     public static async Task Complete(Player p, HeistContractPlan plan)
     {
         if (plan.Quest is not { } q) return;
-        Tracks.Remove(p.Instance);
+        Clear(p.Instance);
         if (q.IntOrNull("HaveObjective") != null)
         {
             await SetQuestFlags(p, [Flag(q, "HaveObjective")]);
