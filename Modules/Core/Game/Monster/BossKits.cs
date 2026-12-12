@@ -201,7 +201,9 @@ public static class BossKits
             || (catalog.IsMovement(effect) && !hydraTeleport && !(forSummon && catalog.IsAttack(effect)))
             // An aura is no move: it stands on the monster from its spawn (MonsterSkills.Auras).
             || catalog.IsAura(effect) && !(auraAttacks && catalog.IsAttack(effect))) return false;
-        if (DistantMemory.IsPhaseEffect(variety, effect))
+        if (DistantMemory.IsQuicksandEffect(variety, effect)
+            || SyntheteMark.Handles(variety, effect) || SyntheteVolatiles.Handles(variety, effect)
+            || DistantMemory.IsPhaseEffect(variety, effect))
             return !MonsterKitHooks.HasEffectFilters || MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect));
         string? id = catalog.EffectId(effect);
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) return false;
@@ -496,6 +498,36 @@ public static class BossKits
                 kit.Add(new(effect, phaseAttack, Math.Max(cooldown, 8)) { MinRange = phaseMinRange, CooldownGroup = phaseGroup });
                 continue;
             }
+            if (SyntheteVolatiles.Handles(variety, effect))
+            {
+                if (player.Layout.Id == SyntheteMark.Area)
+                    kit.Add(SyntheteVolatiles.Skill(catalog, variety, effect, (ushort)(0x4000 + kit.Count)));
+                continue;
+            }
+            bool memoryQuicksand = DistantMemory.IsQuicksandEffect(variety, effect);
+            if (memoryQuicksand && !DistantMemory.IsGuardianArea(player.Layout.Id, variety.Row)) continue;
+            if (SyntheteMark.Handles(variety, effect))
+            {
+                if (player.Layout.Id != SyntheteMark.Area) continue;
+                ushort markId = (ushort)(0x4000 + kit.Count);
+                var mark = AttackFor(player, variety, level, effect, markId) with { Effect = effect };
+                var markUse = SyntheteMark.Use(catalog, level);
+                var markStats = GolemData.Skill(catalog, effect, level).Stats;
+                double range = catalog.IsSpell(effect)
+                    ? Math.Max(mark.Range, Math.Min(variety.AggroRange, ActionClasses.SpellActionDistance(effect, key => markStats.GetValueOrDefault(key))))
+                    : Math.Max(variety.AggroRange, mark.Range);
+                var (minimum, group) = KitSkillConstraints(catalog, effect, level, range);
+                kit.Add(new(effect, ScaleNewNativeAction(mark with { Use = markUse, Range = range }), Math.Max(cooldown, markUse.Seconds + 2))
+                    { MinRange = minimum, CooldownGroup = group });
+                continue;
+            }
+            if (memoryQuicksand)
+            {
+                var sand = DistantMemory.QuicksandAttack(player, variety, level, AttackFor(player, variety, level, effect, (ushort)(0x4000 + kit.Count)) with { Effect = effect }, effect);
+                var (sandMinRange, sandGroup) = KitSkillConstraints(catalog, effect, level, sand.Range);
+                kit.Add(new(effect, ScaleNewNativeAction(sand), cooldown) { MinRange = sandMinRange, CooldownGroup = sandGroup });
+                continue;
+            }
             bool isBarrage = BossMoves.IsBarrage(catalog, effect);
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
@@ -660,6 +692,9 @@ public static class BossKits
                 TriggerThreshold = trigger, IsTeleport = isTeleport, IsBarrage = isBarrage,
                 MinRange = minRange, CooldownGroup = cdGroup,
             });
+
+            MonsterAttack ScaleNewNativeAction(MonsterAttack action) =>
+                modifiers is null ? ApplyNativeConversion(action) : ScaleAttack(action);
 
             MonsterAttack Scaled(MonsterAttack action)
             {
