@@ -452,6 +452,15 @@ public sealed class PlayerElementalAilments
             || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return;
         effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source));
         addedCounts[(int)kind]++;
+        uint prevention = kind switch
+        {
+            Kind.Chill => Stat.ChillPreventionMsWhenChilled,
+            Kind.Freeze => Stat.FreezePreventionMsWhenFrozen,
+            Kind.Ignite => Stat.IgnitePreventionMsWhenIgnited,
+            _ => Stat.ShockPreventionMsWhenShocked,
+        };
+        if (get(prevention) is > 0 and var milliseconds)
+            protectedUntil[(int)kind] = now + milliseconds / 1000d;
         if (kind == Kind.Ignite) latestIgniteStart = now;
         else if (kind == Kind.Shock) latestShockStart = now;
         Changed?.Invoke();
