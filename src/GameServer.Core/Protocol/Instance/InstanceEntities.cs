@@ -1245,6 +1245,9 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     public static IReadOnlyList<string> AnomalyComponents { get; } = Array.AsReadOnly(
         new[] { "Positioned", "Stats", "Buffs", "Life", "BaseEvents", "Animated", "Pathfinding", "StateMachine", "Actor" });
 
+    // Stationary terrain can have life and buffs without an Actor or a monster variety.
+    static readonly string[] StationaryLifeComponents = ["Positioned", "BaseEvents", "Animated", "StateMachine", "Stats", "Buffs", "Life"];
+
     /// <summary>Components a type may add after the base list that this blob can write. StateMachine (per-type state
     /// lists from the .ot) needs <see cref="StateMachineData"/>; DiesAfterTime's primary vtable 0x1435a7888 and Timer's
     /// only vtable 0x1435ab790 (Solaris and Lunaris, The Harbour Bridge) have a bare `ret` slot 17, so they read nothing;
@@ -1280,7 +1283,7 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     /// <param name="chain">The type's .ot chain (object-types.json). A lineage-gated extra is allowed only when
     /// the chain includes its base type; null or empty allows none.</param>
     public static bool CanSerialize(IReadOnlyList<string> components, bool haveStateMachine = false, IReadOnlyList<string>? chain = null) =>
-        haveStateMachine && components.SequenceEqual(AnomalyComponents)
+        haveStateMachine && (components.SequenceEqual(AnomalyComponents) || components.SequenceEqual(StationaryLifeComponents))
         || components.Count == GrandmasterComponents.Length && components[^1] == "PlayerClass" && components.SequenceEqual(GrandmasterComponents)
         || components.Count >= BaseComponents.Length && components.Take(BaseComponents.Length).SequenceEqual(BaseComponents)
         && components.Skip(BaseComponents.Length).All(c => (Extras.Contains(c) || c == "ControlZone" || IsLineageExtra(c, chain))

@@ -127,6 +127,8 @@ static class HeistBarriers
             }
         }
         finally { area.Gate.Release(); }
+        await HeistHazards.Show(p, plan, alarm);
+        await HeistSecurity.Show(p, plan);
     }
 
     static async Task Update(Player p, Site site, bool alarm, bool closed)
@@ -143,6 +145,7 @@ static class HeistBarriers
 
     public static async Task Lockdown(Player p, HeistContractPlan plan)
     {
+        await HeistHazards.Lockdown(p, plan);
         if (!Areas.TryGetValue(p.Instance, out var area)) return;
         foreach (var site in area.Sites.Values)
             if (site.Wing == plan.WingIndex && site.Shape.Security && !p.Instance.HasState(site.Key))
@@ -151,10 +154,20 @@ static class HeistBarriers
 
     public static void Register(IModuleContext module, HeistMissionController missions)
     {
+        HeistHazards.Register(module, missions);
+        HeistSecurity.Register(module, missions);
         GameEvents.ObjectUse.Add(module.Manifest.Id, (p, use, at) => Use(p, use.TargetId, at, missions));
         GameEvents.Packet(InstanceHeist.BeginJobId).Add(module.Manifest.Id, (p, bytes) =>
             InstanceHeist.TryReadBeginJob(bytes, out uint target)
                 ? Use(p, target, AreaTime(p), missions) : Task.FromResult(false));
+    }
+
+    public static async Task OpenRelated(Player p, HeistContractPlan plan, int room)
+    {
+        if (!Areas.TryGetValue(p.Instance, out var area)) return;
+        foreach (var site in area.Sites.Values)
+            if (site.Wing == plan.WingIndex && site.Room == room && !site.Shape.Security && p.Instance.SetState(site.Key))
+                await Update(p, site, false, false);
     }
 
     static async Task<bool> Use(Player p, uint id, double at, HeistMissionController missions)
@@ -185,6 +198,7 @@ static class HeistBarriers
         {
             if (!Current() || !instance.SetState(site.Key)) return;
             await Update(player, site, mission.LockdownFinished, false);
+            if (site.Room > 0) await HeistHazards.DoorOpened(player, site.Wing, site.Room);
             if (site.Shape.Components == Dial)
                 foreach (var door in area.Sites.Values)
                     if (door.Wing == site.Wing && door.Shape.Components == Vault && instance.SetState(door.Key))
