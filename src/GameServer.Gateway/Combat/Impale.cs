@@ -11,7 +11,13 @@ public sealed class ImpaleState
 
     public readonly record struct ReflectedStack(double Stored, int IgnorePhysicalReductionChance = 0, int OverwhelmPhysicalReductionPct = 0);
 
-    readonly List<(double Stored, int HitsLeft, double ExpiresAt, int IgnorePhysicalReductionChance, int OverwhelmPhysicalReductionPct)> _stacks = [];
+    readonly record struct Stack(double Stored, double MatureStored, double MaturesAt, int HitsLeft, double ExpiresAt,
+        int IgnorePhysicalReductionChance, int OverwhelmPhysicalReductionPct)
+    {
+        public double StoredAt(double now) => now >= MaturesAt ? MatureStored : Stored;
+    }
+
+    readonly List<Stack> _stacks = [];
     double _cannotBeImpaledUntil = double.NegativeInfinity;
     int _lastStoredCount, _lastStoredEffect;
     ulong _nextStoredToken, _lastStoredToken;
@@ -22,6 +28,7 @@ public sealed class ImpaleState
 
     /// <summary>Stored physical damage after the most recent expiry/consumption observation.</summary>
     public double Bonus => _stacks.Sum(s => s.Stored);
+    public double BonusAt(double now) => _stacks.Sum(s => s.StoredAt(now));
 
     public void Expire(double now) => _stacks.RemoveAll(s => s.ExpiresAt <= now);
 
@@ -42,15 +49,17 @@ public sealed class ImpaleState
     static readonly string[] ReflectedInputs = ["stored", "hits_left", "consume_all"];
 
     bool Store(double physicalDamage, double now, int effectPercent, int hits, double duration, int count,
-        int ignorePhysicalReductionChance, int overwhelmPhysicalReductionPct)
+        int ignorePhysicalReductionChance, int overwhelmPhysicalReductionPct, int matureEffectPercent = 0)
     {
         if (now < _cannotBeImpaledUntil) return false;
         double stored = physicalDamage * StoredShare * Math.Max(0, 1 + effectPercent / 100.0);
         if (Quantities.HasOverrides)
             stored = Quantities.OfDouble("impale_stored_damage", stored, StoredInputs, [physicalDamage, StoredShare, effectPercent]);
         if (!double.IsFinite(stored) || stored <= 0 || hits <= 0 || !double.IsFinite(duration) || duration <= 0) return false;
+        double mature = matureEffectPercent == 0 ? stored
+            : stored * Math.Max(0, 100L + effectPercent + matureEffectPercent) / (100L + effectPercent);
         for (int i = 0; i < count; i++)
-            _stacks.Add((stored, hits, now + duration, ignorePhysicalReductionChance, overwhelmPhysicalReductionPct));
+            _stacks.Add(new(stored, mature, now + 1, hits, now + duration, ignorePhysicalReductionChance, overwhelmPhysicalReductionPct));
         _lastStoredCount = count;
         _lastStoredEffect = effectPercent;
         _lastStoredToken = ++_nextStoredToken;
@@ -71,7 +80,7 @@ public sealed class ImpaleState
         for (int i = _stacks.Count - count; i < _stacks.Count; i++)
         {
             var s = _stacks[i];
-            _stacks[i] = (s.Stored * ratio, s.HitsLeft, s.ExpiresAt, s.IgnorePhysicalReductionChance, s.OverwhelmPhysicalReductionPct);
+            _stacks[i] = s with { Stored = s.Stored * ratio, MatureStored = Math.Max(0, s.MatureStored + s.Stored * (ratio - 1)) };
         }
         return true;
     }
@@ -90,8 +99,7 @@ public sealed class ImpaleState
             if (Quantities.HasOverrides)
                 nextHits = (int)Math.Clamp(Quantities.Of("impale_remaining_hits", nextHits, RemainingHitsInputs, [stack.HitsLeft]), 0, int.MaxValue);
             if (nextHits <= 0) _stacks.RemoveAt(i);
-            else _stacks[i] = (stack.Stored, nextHits, stack.ExpiresAt,
-                stack.IgnorePhysicalReductionChance, stack.OverwhelmPhysicalReductionPct);
+            else _stacks[i] = stack with { HitsLeft = nextHits };
         }
     }
 
@@ -105,13 +113,19 @@ public sealed class ImpaleState
     /// <summary>Attempts to apply <paramref name="applications"/> stacks at <paramref name="now"/>, preserving the creator's physical-reduction modifiers.</summary>
     public bool TryInflict(double physicalDamage, double now, int effectPercent, int hits, double duration,
         int applications, double reapplicationDelay, Random random, int avoidChance = 0,
-        int ignorePhysicalReductionChance = 0, int overwhelmPhysicalReductionPct = 0)
+        int ignorePhysicalReductionChance = 0, int overwhelmPhysicalReductionPct = 0) =>
+        TryInflict(physicalDamage, now, effectPercent, hits, duration, applications, reapplicationDelay, random,
+            avoidChance, ignorePhysicalReductionChance, overwhelmPhysicalReductionPct, matureEffectPercent: 0);
+
+    public bool TryInflict(double physicalDamage, double now, int effectPercent, int hits, double duration,
+        int applications, double reapplicationDelay, Random random, int avoidChance,
+        int ignorePhysicalReductionChance, int overwhelmPhysicalReductionPct, int matureEffectPercent)
     {
         Expire(now);
         if (now < _cannotBeImpaledUntil
             || avoidChance > 0 && random.Next(100) < Math.Clamp(avoidChance, 0, 100)) return false;
         bool applied = Store(physicalDamage, now, effectPercent, hits, duration, Math.Max(1, applications),
-            ignorePhysicalReductionChance, overwhelmPhysicalReductionPct);
+            ignorePhysicalReductionChance, overwhelmPhysicalReductionPct, matureEffectPercent);
         if (applied && reapplicationDelay > 0) _cannotBeImpaledUntil = now + reapplicationDelay;
         return applied;
     }
@@ -152,9 +166,10 @@ public sealed class ImpaleState
         for (int i = 0; i < _stacks.Count; i++)
         {
             var stack = _stacks[i];
-            double amount = consumeAll ? stack.Stored * stack.HitsLeft : stack.Stored;
+            double stored = stack.StoredAt(now);
+            double amount = consumeAll ? stored * stack.HitsLeft : stored;
             if (Quantities.HasOverrides)
-                amount = Quantities.OfDouble("impale_reflected_amount", amount, ReflectedInputs, [stack.Stored, stack.HitsLeft, consumeAll ? 1 : 0]);
+                amount = Quantities.OfDouble("impale_reflected_amount", amount, ReflectedInputs, [stored, stack.HitsLeft, consumeAll ? 1 : 0]);
             into.Add(new(amount, stack.IgnorePhysicalReductionChance, stack.OverwhelmPhysicalReductionPct));
         }
         if (consumeAll) _stacks.Clear();
@@ -165,7 +180,7 @@ public sealed class ImpaleState
         int avoidChance = 0)
     {
         Expire(now);
-        double reflected = Bonus;
+        double reflected = BonusAt(now);
         AfterHit(now);
         bool applied = physicalDamage > 0 && settings.Chance > 0 && random.Next(100) < settings.Chance
             && TryInflict(physicalDamage, now, settings, random, avoidChance);
@@ -177,7 +192,7 @@ public sealed class ImpaleState
     {
         Expire(now);
         var remaining = (Count: _stacks.Count, Reflected: 0d);
-        foreach (var stack in _stacks) remaining.Reflected += stack.Stored * stack.HitsLeft;
+        foreach (var stack in _stacks) remaining.Reflected += stack.StoredAt(now) * stack.HitsLeft;
         _stacks.Clear();
         return remaining;
     }

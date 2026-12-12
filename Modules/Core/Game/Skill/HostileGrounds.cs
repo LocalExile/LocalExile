@@ -293,17 +293,14 @@ public static partial class Game
             if (!m.Hostile || m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null
                 || m.Life == 0 || m.Life >= m.MaxLife
                 || m.Effects[Stat.CannotRecoverLife] != 0
-                || PanelStats.ZealotsOath(key => m.Effects[key])
-                || m.HasCurses && m.Curses.PreventsRegeneration(now)
-                || MonsterCannotRegenLifeFromPoison(m, now)) continue;
+                || PanelStats.ZealotsOath(key => m.Effects[key])) continue;
             var pos = m.Walk.Position(now);
             int bestRate = 0;
             foreach (var cg in consecrated)
                 if (Dist(pos, cg.At) <= cg.Radius)
                     bestRate = Math.Max(bestRate, cg.Stats.GetValueOrDefault(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct));
             if (bestRate <= 0) continue;
-            double regenFactor = Math.Max(0, 1 + m.Effects[Stat.LifeRegenerationRatePlusPct] / 100.0)
-                * Math.Max(0, 1 + m.Effects[Stat.LifeRecoveryRatePlusPct] / 100.0);
+            double regenFactor = Math.Max(0, 1 + m.Effects[Stat.LifeRecoveryRatePlusPct] / 100.0);
             if (regenFactor <= 0) continue;
             double elapsed = ConsecratedGroundEffectiveSeconds(m, from, now);
             if (elapsed <= 0) continue;
@@ -347,9 +344,14 @@ public static partial class Game
                 elapsed -= baseElapsed * blightReduction;
             return Math.Max(0, elapsed);
         }
-        return Enervations.TryGetValue(m, out var enervation) && enervation.Started < now && enervation.Until > from
-            ? RecoveryBetween(from, enervation.Started) + RecoveryBetween(enervation.Until, now)
-            : RecoveryBetween(from, now);
+        double AfterEnervation(double first, double last) =>
+            Enervations.TryGetValue(m, out var enervation) && enervation.Started < last && enervation.Until > first
+                ? RecoveryBetween(first, enervation.Started) + RecoveryBetween(enervation.Until, last)
+                : RecoveryBetween(first, last);
+        double AfterPoison(double first, double last) => m.Poisons.LifeRegenerationTime(first, last, AfterEnervation);
+        int rate = m.Effects[Stat.LifeRegenerationRatePlusPct];
+        return m.ExistingCurses?.LifeRegenerationTime(from, now, rate, AfterPoison)
+            ?? AfterPoison(from, now) * Math.Max(0, 1 + rate / 100d);
     }
 
     /// <summary>Each AI step: the grounds whose time is up (or of another area) go, and the player standing in grounds

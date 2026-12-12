@@ -143,8 +143,8 @@ public static partial class Game
             if (OwnedFighter(left, id) is { } fighter)
             {
                 ClearItemHarbingerLocked(left, fighter);
-                ClearEffigyHexesLocked(fighter);
-                ClearSkitterAuraLocked(fighter);
+                ClearEffigyHexesLocked(fighter, AreaTime(left));
+                ClearSkitterAuraLocked(fighter, AreaTime(left));
                 ClearSpectreSpecialAuras(left, fighter);
                 ClearSharedMinionAuras(left, id);
             }
