@@ -1420,6 +1420,10 @@ public static partial class Game
                     markLevel = Math.Max(markLevel, ItemModStats.LocalValue(equipped.Item, catalog.Mods, itemMark));
             if (markLevel > 0) sources[itemMark] = markLevel;
         }
+        // The conditional modifier folds into the wearer's regeneration. Retain the item roll for nearby allies.
+        const uint matua = Stat.YouAndNearbyAlliesLifeRegenerationRatePerMinutePctIfHaveBlockedRecently;
+        if (WornItemSum(player, itemBonuses).GetValueOrDefault(matua) is > 0 and var sharedRegen)
+            sources[matua] = sharedRegen;
         ApplyMinionSocketConversions(active, catalog, sources);
         // Clamp only this outgoing integer view; the authoritative attribute inputs remain wide beside it.
         foreach (var (name, value) in rawAttributes)
