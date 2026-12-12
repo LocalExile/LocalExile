@@ -8,8 +8,7 @@ namespace GameServer.Modules.Incursion;
 sealed class OmnitectTurrets
 {
     const string Fire = "Metadata/Monsters/LeagueIncursion/VaalSaucerRoomTurret";
-    const string Lightning = "Metadata/Monsters/LeagueIncursion/VaalSaucerTurret5";
-    const string Initiator = "Metadata/Monsters/LeagueIncursion/WallTurrets/WallTurretInitiator";
+    readonly OmnitectWalls walls = new();
     sealed class Gun(uint id, SpawnedMonster actor, MonsterAttack[] attacks, double first)
     {
         public readonly uint Id = id;
@@ -25,14 +24,15 @@ sealed class OmnitectTurrets
     public Task Tick(Player player, uint bossId, SpawnedMonster boss)
     {
         if (busy || (!started && !boss.Aggro && boss.Life == boss.MaxLife)
-            || (started && guns.Count == 0)) return Task.CompletedTask;
+            || (started && guns.Count == 0 && walls.Count == 0)) return Task.CompletedTask;
         return Update(player, bossId, boss);
     }
 
-    public Task Stop(Player player) => busy || guns.Count == 0 ? Task.CompletedTask : Clear(player);
+    public Task Stop(Player player) => busy || guns.Count == 0 && walls.Count == 0 ? Task.CompletedTask : Clear(player);
 
     async Task Clear(Player player)
     {
+        await walls.Clear(player);
         var old = guns.ToArray();
         guns.Clear();
         foreach (var gun in old)
@@ -56,6 +56,7 @@ sealed class OmnitectTurrets
                 return;
             }
             double now = AreaTime(player);
+            await walls.Tick(player, bossId, boss, now);
             foreach (var gun in guns)
                 if (!gun.Actor.Dead && now >= gun.Pulse)
                     await FireAt(player, boss, gun, now);
@@ -77,21 +78,19 @@ sealed class OmnitectTurrets
             return 0;
         }
         int fire = Tier('B'), lightning = Tier('C');
+        if (lightning > 0) await walls.Start(player, boss, lightning);
         foreach (var spot in level.RoomObjects)
         {
             bool isFire = spot.Type == Fire || (fire == 3 && spot.Type == Fire + "Upgrade");
-            bool isWall = spot.Type == Initiator || (lightning == 3 && spot.Type == Initiator + "2");
-            if (!(isFire && fire > 0 || isWall && lightning > 0)) continue;
-            // WallTurretInitiator is an object, not a monster. Use the lightning room's TurretMonster
-            // (6719) at that origin with its native LightningMechanism skill.
-            string type = isFire ? spot.Type : Lightning;
+            if (!isFire || fire == 0) continue;
+            string type = spot.Type;
             if (Monsters.Find(type) is not { Supported: true } variety) continue;
             var attacks = new List<MonsterAttack>();
             var skills = new List<GrantedSkill>();
             var catalog = SkillsFor(player);
             foreach (int effect in variety.GrantedEffects ?? [])
             {
-                if (isFire ? effect is not (8738 or 8739) : effect != 9558) continue;
+                if (effect is not (8738 or 8739)) continue;
                 ushort slot = (ushort)(0x4000 + skills.Count);
                 var attack = BossKits.AttackFor(player, variety, boss.Level, effect, slot);
                 int rank = catalog.MaxLevelAt(effect, boss.Level);
@@ -99,10 +98,10 @@ sealed class OmnitectTurrets
                 skills.Add(skill);
                 // [ESTIMATE] Scale the pulse by the monster's base damage where the skill only triggers a secondary effect.
                 var (min, max) = Monsters.BaseDamage(variety, boss.Level) ?? default;
-                var element = isFire ? DamageType.Fire : DamageType.Lightning;
+                const DamageType element = DamageType.Fire;
                 var damage = attack.Damage[element];
                 if (damage.Max <= 0) damage = new(min, max);
-                double factor = (isFire ? .25 : 1) * ((isFire ? fire : lightning) >= 2 ? 1.1 : 1);
+                double factor = .25 * (fire >= 2 ? 1.1 : 1);
                 attacks.Add(attack with { Damage = DamagePacket.Of(element, damage.Min, damage.Max).Scale(factor),
                     Spell = true, Scripted = true, Effect = effect });
             }
@@ -116,18 +115,17 @@ sealed class OmnitectTurrets
                     scripted: true, placement: MonsterPlacement.Established, instanceOwned: true,
                     owned: (_, m) => { m.SummonerId = bossId; m.DamageImmune = true; m.NoRewards = true; });
             if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var actor)) continue;
-            if (isFire) await SetMonsterStateAsync(player, id, actor, "fight", 1);
+            await SetMonsterStateAsync(player, id, actor, "fight", 1);
             guns.Add(new(id, actor, [.. attacks], AreaTime(player) + 1 + guns.Count * .75));
         }
-        Console.WriteLine($"[gateway] Omnitect turrets: fire tier {fire}, lightning tier {lightning}, {guns.Count} armed");
+        Console.WriteLine($"[gateway] Omnitect turrets: fire tier {fire}, lightning tier {lightning}, {guns.Count} fire, {walls.Count} walls armed");
     }
 
-    // [ESTIMATE] Six-second alternating sweeps. Lightning locks a cell, then discharges after its cast.
+    // [ESTIMATE] Six-second alternating sweeps.
     static async Task FireAt(Player player, SpawnedMonster boss, Gun gun, double now)
     {
         var actor = gun.Actor;
         var from = actor.Walk.Position(now);
-        bool flame = actor.Variety?.Id != Lightning;
         if (now >= gun.Next)
         {
             gun.Pulse = now + .25;
@@ -147,14 +145,14 @@ sealed class OmnitectTurrets
                 () => [.. InstanceProtocol.ActionStarted(gun.Id, from.X, from.Y, target.X, target.Y,
                     attack.SkillId, player.NextActionSequence(), 0x0408), .. InstanceProtocol.ActionEnded(gun.Id)], null)) return;
             gun.Began = now;
-            gun.Next = now + (flame ? 9 : 5);
-            gun.Pulse = now + (flame ? .25 : 1);
+            gun.Next = now + 9;
+            gun.Pulse = now + .25;
             return;
         }
         if (gun.Began == 0) { gun.Pulse = gun.Next; return; }
         var skill = gun.Attacks[(gun.Shot - 1) % gun.Attacks.Length];
         double elapsed = now - gun.Began;
-        gun.Pulse = flame && elapsed < 6 ? now + .25 : gun.Next;
+        gun.Pulse = elapsed < 6 ? now + .25 : gun.Next;
         double angle = Math.Atan2(gun.Aim.Y - from.Y, gun.Aim.X - from.X)
             + (skill.Effect == 8738 ? 1 : -1) * (elapsed / 6 - .5) * Math.PI / 2;
         foreach (var member in player.Instance.PlayersExcept(player.Id).Prepend(player))
@@ -166,9 +164,8 @@ sealed class OmnitectTurrets
                     || member.Paused || InGracePeriod(member) || actor.Dead || boss.Dead) return null;
                 var pos = member.Walk.Position(now);
                 int x = pos.X - from.X, y = pos.Y - from.Y;
-                if (flame ? Math.Abs(x * Math.Sin(angle) - y * Math.Cos(angle)) > 5
-                    || x * Math.Cos(angle) + y * Math.Sin(angle) is < 0 or > 85
-                    : double.Hypot(pos.X - gun.Aim.X, pos.Y - gun.Aim.Y) > 13) return null;
+                if (Math.Abs(x * Math.Sin(angle) - y * Math.Cos(angle)) > 5
+                    || x * Math.Cos(angle) + y * Math.Sin(angle) is < 0 or > 85) return null;
                 outcome = CommitMonsterHitLocked(member, gun.Id, actor, skill, now, pos, from, false, member.NextActionSequence());
                 return outcome?.HitPacket;
             });
