@@ -76,7 +76,9 @@ static class PortalsFeature
         var origin = MapReturnOrigin(player);
         var hideout = HomeHideout(player);
         ushort fallbackTown = player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch;
-        if (origin is null && !MapDevices.IsMapArea(player.Layout.Hash)) return;
+        // A recipe destination may also host a separate encounter with its own extraction portal.
+        // RandomContentBlueprintWing shares HeistMansion9 with Adiyah's contracts, for example.
+        if (origin is null && (!MapDevices.IsMapArea(player.Layout.Hash) || GameEvents.IsPortalBlocked(player))) return;
         // Another player's or own town portal in this map instance stands instead (SpawnTownPortals): don't place an extra one at start.
         if (ActiveMapPortal(player.Layout.Hash, player.InstanceNumber) is not null) return;
         ushort destination = origin?.Area ?? hideout?.AreaHash16 ?? fallbackTown;
