@@ -194,8 +194,14 @@ internal static class BetrayalRewards
         }
         if (id == "Tora" && drops.GemDrop(level, rng) is { } gem) return gem.Item with { Quality = (byte)(5 + rank * 5) };
         if (id == "Gravicius") return drops.Card(rng, level)?.Item;
-        if (id is "Leo" or "Riker" or "ItThatFled" && job != Job.Research && drops.UniqueDrop(level, rng) is { } unique)
-            return unique.Item with { Corrupted = unique.Item.Corrupted || id is "Leo" or "ItThatFled" };
+        if (id is "Leo" or "ItThatFled" && job != Job.Research
+            && drops.UniqueDrop(level, rng, t => t.CanBeCorrupted && !t.Unmodifiable) is { } unique)
+        {
+            // These stashes promise a unique even if the corruption would brick it into a rare.
+            var result = CorruptOneDrop(items, rolls, Uniques, MapDevices, drops.UniqueWeight, unique, rng).Item;
+            return result is { Rarity: ItemRarity.Unique, Corrupted: true } ? result : unique.Item with { Corrupted = true };
+        }
+        if (id == "Riker" && job != Job.Research) return drops.UniqueDrop(level, rng)?.Item;
         if (id is "Cameria" or "Jorgin" or "Guff" || job == Job.Fortification && id is "Elreon" or "Korell"
             || id == "Hillock" || job == Job.Research && id == "Vagan")
         {
@@ -203,7 +209,8 @@ internal static class BetrayalRewards
                 && ((id, job) switch
                 {
                     ("Jorgin", Job.Research) => t.Id.Contains("/Amulets/Talismans/", StringComparison.Ordinal),
-                    ("Jorgin", Job.Fortification) => t.Class == "Amulet" && ItemDrops.Droppable(t),
+                    ("Jorgin", Job.Fortification) => ItemDrops.Droppable(t) && (t.Class == "Amulet"
+                        || t.Tags.Contains("one_hand_weapon") || t.Tags.Contains("two_hand_weapon")),
                     ("Guff", Job.Research) => t.Class is "Ring" or "Amulet" && t.CanBeMirrored && ItemDrops.Droppable(t),
                     ("Cameria", _) => t.Class == "Jewel" && ItemDrops.Droppable(t),
                     _ => t.CanHaveVeiledMods && t.CanBeFractured && ItemDrops.Droppable(t),
@@ -219,20 +226,56 @@ internal static class BetrayalRewards
             if (rolls.Pool(type, blank).Count == 0) return null;
             if (id == "Jorgin" && job == Job.Fortification)
             {
-                var mod = items.Mods.ById(rng.Next(2) == 0 ? "MaximumMinionCountAmuletZombieDelve" : "MaximumMinionCountAmuletSkeletonDelve__");
-                return mod == null ? null : rolls.Roll(blank, ItemRarity.Rare, rng, guaranteed: mod);
+                var mod = DelvePrefix(items, type, rng);
+                return mod == null || mod.Level > level ? null : rolls.Roll(blank, ItemRarity.Rare, rng, guaranteed: mod);
             }
+            if (id == "Guff" && job == Job.Fortification)
+                return WellRolled(rolls, type, blank, rank, rng) with { Identified = true };
             var item = rolls.Roll(blank, ItemRarity.Rare, rng) with { Identified = true };
             if (id == "Guff" && job == Job.Research && rolls.ReflectRefusal(item) == null) return rolls.Reflect(item, rng).Kept;
             return id switch
             {
                 "Hillock" => InfluencedItems.WithInfluencedAffix(rolls, type, item, rng),
                 "Vagan" => ItemRolls.FractureDropped(item, type, rng),
-                "Elreon" or "Jorgin" => item with { Corrupted = true },
+                "Elreon" => CorruptOneDrop(items, rolls, Uniques, MapDevices, drops.UniqueWeight, new(item, type), rng).Item,
+                "Jorgin" => item with { Corrupted = true },
                 _ => item,
             };
         }
         return null;
+    }
+
+    // Delve-only prefixes have zero natural weight. Use the named amulet mods and the
+    // matching one/two-handed versions of the local and spell weapon hybrids. Which
+    // eligible base and element Jorgin supplies is a local roll.
+    static ModCatalog.Mod? DelvePrefix(ItemCatalog items, ItemCatalog.BaseType type, Random rng)
+    {
+        if (type.Class == "Amulet")
+            return items.Mods.ById(rng.Next(2) == 0 ? "MaximumMinionCountAmuletZombieDelve" : "MaximumMinionCountAmuletSkeletonDelve__");
+        bool spell = type.Class is "Wand" or "Sceptre" or "Rune Dagger" or "Staff";
+        string element = rng.Next(spell ? 5 : 4) switch
+        {
+            0 => "Fire", 1 => "Cold", 2 => "Lightning", 3 => "Chaos", _ => "Physical",
+        };
+        string hand = type.Tags.Contains("two_hand_weapon") ? "TwoHand" : "";
+        string name = (spell ? "SpellAdded" : "Local") + element + "DamageHybrid" + hand + "Delve";
+        return items.Mods.ById(name == "SpellAddedColdDamageHybridDelve" ? name + "_" : name);
+    }
+
+    // BetrayalChestWellRolledRares. Group tiers as for gambling, keeping the usual
+    // weights among survivors. Skipping one low tier per rank is local balance.
+    static Item WellRolled(ItemRolls rolls, ItemCatalog.BaseType type, Item blank, int rank, Random rng)
+    {
+        HashSet<ushort> excluded = [];
+        foreach (var group in rolls.Pool(type, blank).Select(p => p.Mod)
+            .GroupBy(m => (m.GenerationType, m.ModType, m.Families.FirstOrDefault())))
+        {
+            var levels = group.Select(m => m.Level).Distinct().Order().ToArray();
+            int minimum = levels[Math.Min(rank, levels.Length - 1)];
+            foreach (var mod in group)
+                if (mod.Level < minimum) excluded.Add(mod.Hash);
+        }
+        return rolls.Roll(blank, ItemRarity.Rare, rng, mod => !excluded.Contains(mod.Hash));
     }
 
     internal static Item? Bargain(ItemDrops drops, BetrayalRun.Due reward, int level, Random rng) => reward switch
