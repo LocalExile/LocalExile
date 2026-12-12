@@ -726,6 +726,11 @@ public static partial class Game
             if (!HasAppliedSource(mods.AppliedSources, "MapMods"))
             {
                 var mapEffects = mods.Effects;
+                // A workshop applies its explicit boss bonus to the area's own Omnitect.
+                // Temple runs don't qualify for the separate Atlas map-tier multipliers below.
+                if (rarity == MonsterRarity.Unique && mapMods.Get(Stat.MapPacksAreMechanicalTotems) > 0
+                    && !MapDevices.IsMapArea(player.Layout.Hash) && Packs.For(player.Layout.Id)?.Bosses.Contains(variety.Row) == true)
+                    mapEffects = mapEffects.Combine(MapBossEffects(mapMods));
                 int regen = rarity switch
                 {
                     MonsterRarity.Normal => mapMods.Get(Stat.MapNormalMonsterLifeRegenerationRatePerMinutePct),

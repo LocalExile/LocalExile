@@ -138,8 +138,13 @@ public static class MapStatMonsters
     /// <summary>One or two totems with each of the area's ordinary packs, at its rarity and in its pack.</summary>
     public static void AddTotems(List<AreaPopulation.Spawn> spawns, MapMods? mods, uint seed, Func<int, int, bool> walkable)
     {
-        if (mods?.Get(Stat.MapPacksAreTotems) is not > 0) return;
-        var totems = MapTotems.Select(Monsters.Find).OfType<MonsterCatalog.Variety>().Where(v => v.Supported).ToArray();
+        bool mechanical = mods?.Get(Stat.MapPacksAreMechanicalTotems) > 0;
+        if (!mechanical && mods?.Get(Stat.MapPacksAreTotems) is not > 0) return;
+        // Workshop tiers I–III name the Incursion mechanical family. No count accompanies
+        // the flag, so use the same one or two attendants per pack as the general totem mod.
+        var totems = mechanical
+            ? Monsters.All.Where(v => v.Supported && v.Id.StartsWith("Metadata/Monsters/Totems/IncursionMechanicalTotem", StringComparison.Ordinal)).ToArray()
+            : MapTotems.Select(Monsters.Find).OfType<MonsterCatalog.Variety>().Where(v => v.Supported).ToArray();
         if (totems.Length == 0) return;
 
         var rng = new Random(unchecked((int)(seed ^ 0x544f544d)));
