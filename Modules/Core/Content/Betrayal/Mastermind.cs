@@ -81,7 +81,7 @@ public sealed partial class BetrayalEncounter
     static LifePhaseGate MastermindGates(Player player) =>
         MastermindGates(int.TryParse(player.Instance.ContentState.GetValueOrDefault(WaveKey), out int n) ? n : 0);
 
-    async Task AdvanceMastermind(Player player, Live live)
+    async Task AdvanceMastermind(Player player, Live live, double seconds)
     {
         var run = live.Run;
         bool last = run.Plan.MastermindStage == 2;
@@ -107,6 +107,18 @@ public sealed partial class BetrayalEncounter
             return;
         }
         if (run.MemberBody is not SpawnedMonster body || body.LifePhases is not { } phases) return;
+        var garden = last ? await GardenOf(player, live) : null;
+        if (garden != null && !body.Dead)
+        {
+            await AdvanceStaff(player, run, body, garden);
+            if (garden.Active >= 0)
+            {
+                using (ProjectileMutation(player)) phases.Begin(body.Life, body.MaxLife);
+                body.ScriptHeld = true;
+                await AdvanceChannel(player, run, body, phases, garden, seconds);
+                return;
+            }
+        }
         using (ProjectileMutation(player))
             if (!body.Dead && !phases.Begin(body.Life, body.MaxLife)) return;
         if (last && !body.Dead && phases.NextPercent > KneelLifePercent)
@@ -129,12 +141,18 @@ public sealed partial class BetrayalEncounter
             }
             finally
             {
-                using (ProjectileMutation(player)) phases.Finish();
-                player.Instance.ContentState[WaveKey] = phases.Completed.ToString();
+                if (garden != null && wave < garden.Corners.Count)
+                    await Channel(player, run, body, garden, wave);
+                else
+                {
+                    using (ProjectileMutation(player)) phases.Finish();
+                    player.Instance.ContentState[WaveKey] = phases.Completed.ToString();
+                }
             }
             return;
         }
         if (!run.Advance(Stage.Fight)) return;
+        if (garden != null) await EndGarden(player, run, body, garden);
         if (last) await AdvanceVolatiles(player, retire: true);
         if (!last)
         {

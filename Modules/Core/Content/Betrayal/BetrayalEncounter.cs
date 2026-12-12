@@ -44,6 +44,7 @@ public sealed partial class BetrayalEncounter
         public readonly BetrayalRun Run = run;
         public readonly SemaphoreSlim Gate = new(1, 1);
         public StateMachineData? Kneel;
+        public GardenFight? GardenState;
         public bool Reinforcement;
         public Saved? Snapshot;
     }
@@ -370,7 +371,7 @@ public sealed partial class BetrayalEncounter
             foreach (var due in run.Step(seconds)) await Run(player, live, due);
             if (run.Plan.MastermindStage > 0)
             {
-                await AdvanceMastermind(player, live);
+                await AdvanceMastermind(player, live, seconds);
                 return;
             }
             switch (run.Current)
