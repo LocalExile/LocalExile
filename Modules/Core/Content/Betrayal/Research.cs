@@ -11,11 +11,14 @@ public sealed partial class BetrayalEncounter
     // The .arm markers distinguish tall evidence (BetrayalEvidence5–8) from short
     // evidence (1–4 and 9–13). The laboratory rooms pair 54 evidence markers with
     // 54 named scientist points. Their separate BeamTarget objects are server-only.
-    static async Task StartResearch(Player player, BetrayalRun run)
+    static async Task StartResearch(Player player, Live live)
     {
+        var run = live.Run;
         if (player.Layout.Level is not { } level) return;
         var rng = AreaRng(player);
         var targets = new List<BetrayalRun.Evidence>();
+        var pylons = level.RoomObjects.Where(o => o.Type == BeamTarget).ToList();
+        var beams = new List<Reflection>();
         var positions = level.RoomObjects.Where(o => o.Type is Scientist + "1" or Scientist + "2").ToList();
         foreach (var marker in level.RoomObjects.Where(o => o.Type is EvidenceMarker or EvidenceMarker + "High"))
         {
@@ -40,10 +43,25 @@ public sealed partial class BetrayalEncounter
             uint agent = await SpawnMonster(player, scientist, run.Level, MonsterRarity.Normal, point.X, point.Y,
                 rotation: point.Rotation, placement: MonsterPlacement.Established);
             targets.Add(new(id, agent));
+            if (agent == 0 || scientist.GrantedEffects?.Contains(ReflectionSkill) != true) continue;
+            var path = new List<Pylon>();
+            var at = (point.X, point.Y);
+            while (pylons.Where(p => ReferenceEquals(point.SourceRoom, p.SourceRoom))
+                .MinBy(p => Distance(at, (p.X, p.Y))) is { } target)
+            {
+                pylons.Remove(target);
+                uint anchor = player.Instance.World.TakeObjectId();
+                if (!await SendWorldCreate(player, anchor, () => BetrayalWire.Create(anchor, BeamTarget, PylonBody(target)),
+                    "0x02bb Research reflector", wake: true, awaitBirth: false)) continue;
+                path.Add(new(anchor, target.X, target.Y));
+                at = (target.X, target.Y);
+            }
+            if (path.Count != 0) beams.Add(new(agent, [.. path]));
         }
         if (targets.Count == 0) return;
+        if (beams.Count != 0) live.Beams = new([.. beams]);
         run.Research = new(AreaTime(player), [.. targets], 0);
-        Console.WriteLine($"[betrayal] Research: {targets.Count} evidence caches");
+        Console.WriteLine($"[betrayal] Research: {targets.Count} evidence caches, {beams.Count} reflection paths");
     }
 
     // BetrayalEvidence.ot has four damaged effects before destruction. Each scientist

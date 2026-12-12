@@ -49,6 +49,7 @@ public sealed partial class BetrayalEncounter
         public StateMachineData? Kneel;
         public GardenFight? GardenState;
         public Revival? Revive;
+        public Reflectors? Beams;
         public int[]? CartLegs;
         public Healing? Fort;
         public Wave[] Waves = [];
@@ -65,6 +66,7 @@ public sealed partial class BetrayalEncounter
     {
         public Wave[]? Waves { get; init; }
         public Revival? Revive { get; init; }
+        public Reflectors? Beams { get; init; }
     }
     const string SaveKey = "Betrayal.encounter.v1";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
@@ -74,6 +76,7 @@ public sealed partial class BetrayalEncounter
         live.Snapshot = new(live.Run.Save(), live.Reinforcement, live.Kneel)
         {
             Revive = live.Revive,
+            Beams = live.Beams,
             Waves = live.Waves.Length == 0 ? null : [.. live.Waves]
         };
         if (!lives.TryGetValue(player.Instance, out var all)) return;
@@ -96,7 +99,7 @@ public sealed partial class BetrayalEncounter
         {
             if (!instance.ContentState.TryGetValue(SaveKey, out var text)) return [];
             all = lives.GetValue(instance, _ => [.. (JsonSerializer.Deserialize<Saved[]>(text, Json) ?? []).Select(s =>
-                new Live(BetrayalRun.Restore(s.Run)) { Reinforcement = s.Reinforcement, Kneel = s.Kneel, Revive = s.Revive, Waves = s.Waves ?? [], Snapshot = s })]);
+                new Live(BetrayalRun.Restore(s.Run)) { Reinforcement = s.Reinforcement, Kneel = s.Kneel, Revive = s.Revive, Beams = s.Beams, Waves = s.Waves ?? [], Snapshot = s })]);
         }
         Live[] snapshot;
         lock (all)
@@ -422,11 +425,13 @@ public sealed partial class BetrayalEncounter
             await HealFort(player, all, AreaTime(player));
         if (primary.Run.Transport is { StoppedAt: null } && await MoveCarts(player, primary, AreaTime(player)))
             await Retreat(player, all);
-        if (primary.Run.Research is { } lab && all.Any(l => l.Run.Current == BetrayalRun.Stage.Fight))
+        if (primary.Run.Research is { } lab)
         {
-            bool failed = await ResearchFailed(player, primary.Run, AreaTime(player));
-            if (failed) await Retreat(player, all);
-            else if (primary.Run.Research != lab) Persist(player, primary);
+            bool fighting = all.Any(l => l.Run.Current == BetrayalRun.Stage.Fight);
+            double now = AreaTime(player);
+            if (fighting && await ResearchFailed(player, primary.Run, now)) await Retreat(player, all);
+            else if (await AdvanceBeams(player, primary, now, fighting) || primary.Run.Research != lab)
+                Persist(player, primary);
         }
     }
 
@@ -562,7 +567,7 @@ public sealed partial class BetrayalEncounter
         }
         if (plan.Raid == null && !live.Reinforcement && run.Member != 0 && lives.TryGetValue(instance, out var mission))
         {
-            if (plan.Job == Job.Research) await StartResearch(player, run);
+            if (plan.Job == Job.Research) await StartResearch(player, live);
             if (plan.Job == Job.Transportation && Route(player.Layout, plan, AreaTime(player)) is { } route)
             {
                 run.Transport = route;

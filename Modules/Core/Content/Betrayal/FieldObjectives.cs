@@ -53,6 +53,7 @@ public sealed partial class BetrayalEncounter
             // Do not leave a partially failed mission visible if a member is busy.
             for (; locked < all.Length; locked++)
                 if (!all[locked].Gate.Wait(0)) return; // retry next frame
+            await AdvanceBeams(player, all[0], AreaTime(player), false);
             foreach (var live in all)
             {
                 var run = live.Run;
