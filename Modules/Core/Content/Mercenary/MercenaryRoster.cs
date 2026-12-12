@@ -988,6 +988,14 @@ public sealed partial class MercenaryModule
 
             RecordEntitySync(player, entityId, looks, computed.ClientStats, life);
 
+            // A party member joining after a gear or skill change starts from the follower's create.
+            if (updatedSkills is not null && (looksChanged || statsChanged || skillsChanged || removedSkillIds.Length > 0)
+                && player.MinionOrigins.TryGetValue(entityId, out var origin))
+                player.MinionOrigins.TryUpdate(entityId, origin with
+                {
+                    Object = origin.Object with { Equipped = looks, Skills = updatedSkills },
+                }, origin);
+
             if (looksChanged && variety is not null)
             {
                 var dummyObj = new MonsterObject(0, 0, life, variety.ComponentsOrBase) { Equipped = looks };

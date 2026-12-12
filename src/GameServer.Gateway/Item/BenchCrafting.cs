@@ -256,11 +256,11 @@ public sealed class BenchCrafting
         var (maxPrefix, maxSuffix) = rolls.RareMaxAffixes(item);
         for (int n = 0; n < count; n++)
         {
-            var pool = rolls.Pool(type, item).Where(p =>
+            var pool = ItemRolls.FilterAffixes([.. rolls.Pool(type, item).Where(p =>
                 rules.Allows(p.Mod) &&
                 present.Count(m => m.GenerationType == p.Mod.GenerationType)
                     < (p.Mod.GenerationType == ItemRolls.Prefix ? maxPrefix : maxSuffix) &&
-                !present.Any(m => m.Hash == p.Mod.Hash || m.Families.Intersect(p.Mod.Families).Any())).ToList();
+                !present.Any(m => m.Hash == p.Mod.Hash || m.Families.Intersect(p.Mod.Families).Any()))]);
             if (pool.Count == 0) return null;
             long value = rng.NextInt64(pool.Sum(p => (long)p.Weight));
             var selected = pool[^1].Mod;

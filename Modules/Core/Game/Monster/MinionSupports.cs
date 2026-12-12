@@ -11,7 +11,8 @@ public static partial class Game
         if (!MinionDamageScalings.TryGetValue(accepted, out var scaling)) return current;
         var stats = new Dictionary<uint, int>(current.Stats);
         foreach (var pair in scaling.Overrides) stats[pair.Key] = pair.Value;
-        return MinionDamageScale(current, scaling.HitMore, scaling.AilmentMore, stats, accepted.RepeatCriticalRoll);
+        return MinionDamageScale(current, scaling.HitMore, scaling.AilmentMore, stats, accepted.RepeatCriticalRoll,
+            accepted.Radius, accepted.RepeatDoubleDamageChance);
     }
 
     static readonly RuleTable<GolemState.Golem, Dictionary<ushort, int>> MinionRuthlessCounts = new();
@@ -44,10 +45,17 @@ public static partial class Game
     }
 
     static GolemState.Ability MinionDamageScale(GolemState.Ability original, double hitMore, double ailmentMore,
-        IReadOnlyDictionary<uint, int>? stats = null, int? criticalRoll = null)
+        IReadOnlyDictionary<uint, int>? stats = null, int? criticalRoll = null, double? radius = null,
+        int? repeatDoubleDamageChance = null)
     {
-        var scaled = original with { Attack = original.Attack with { Damage = original.Attack.Damage.Scale(hitMore) },
-            Stats = stats ?? original.Stats, RepeatCriticalRoll = criticalRoll ?? original.RepeatCriticalRoll };
+        var scaled = original with
+        {
+            Attack = original.Attack with { Damage = original.Attack.Damage.Scale(hitMore) },
+            Stats = stats ?? original.Stats,
+            Radius = radius ?? original.Radius,
+            RepeatCriticalRoll = criticalRoll ?? original.RepeatCriticalRoll,
+            RepeatDoubleDamageChance = repeatDoubleDamageChance ?? original.RepeatDoubleDamageChance,
+        };
         if (MinionHitProfiles.TryGetValue(original, out var profile))
         {
             MonsterIgnites.Settings Scale(MonsterIgnites.Settings s) => s with
@@ -69,6 +77,21 @@ public static partial class Game
         return scaled;
     }
 
+    // The host keeps pending actions across a module reload, but their hit profiles belong to this load.
+    // Each fighter has its own original abilities and can run only one repeat sequence at a time.
+    sealed record MinionEcho(int Count, int DoubleChance);
+    static readonly RuleTable<GolemState.Ability, MinionEcho> MinionEchoes = new();
+
+    static bool MinionEchoCurrent(Player player, GolemState.Golem fighter, GolemState.Action action)
+    {
+        if (action.RepeatCriticalRoll is null) return true;
+        if (action.Original is not { } original || !MinionEchoes.TryGetValue(original, out var echo)) return false;
+        int Own(uint n) => GolemStat(fighter.Own, n);
+        // Eligibility of the original effect is fixed for this load. The linked supports can change.
+        return echo.DoubleChance == Own(Stat.SpellEchoPlusChanceDoubleDamagePctFinal)
+            && echo.Count == SpellRepeats(player, original.Effect, Own);
+    }
+
     static GolemState.Ability MinionSupportAction(Player player, GolemState.Golem fighter, GolemState.Action action)
     {
         var original = action.Original ?? action.Ability;
@@ -77,13 +100,16 @@ public static partial class Game
         {
             if (action.RepeatIndex == 0 && MinionSpellEchoRepeats(player, original.Effect, Own) is > 0 and int repeats)
             {
+                MinionEchoes.AddOrUpdate(original, new(repeats, Own(Stat.SpellEchoPlusChanceDoubleDamagePctFinal)));
                 action.Original = original;
                 action.RepeatsRemaining = repeats;
                 action.RepeatCriticalRoll = AreaRng(player).Next(10_000);
             }
             if (action.RepeatCriticalRoll is not int roll) return original;
-            double echoMore = GreaterEchoHitMore(action.RepeatIndex, Own);
-            return MinionDamageScale(original, echoMore, 1, criticalRoll: roll);
+            bool finalRepeat = action.RepeatIndex > 0 && action.RepeatsRemaining == 0;
+            int extraArea = RepeatSpellAreaIncrease(Own, action.RepeatIndex, finalRepeat);
+            return MinionEchoHit(fighter, original, roll, GreaterEchoHitMore(action.RepeatIndex, Own), extraArea,
+                finalRepeat ? Own(Stat.SpellEchoPlusChanceDoubleDamagePctFinal) : 0);
         }
         if (!MinionMelee(player, original)) return original;
         if (action.RepeatIndex == 0)
@@ -103,6 +129,35 @@ public static partial class Game
         return MinionDamageScale(original, action.UseDamageMore * more, action.UseAilmentMore * more, stats);
     }
 
+    // Some spectres cast one effect and hit with another. Carry only the accepted repeat modifiers
+    // across that boundary, keeping the impact's own damage, base radius and skill stats.
+    static GolemState.Ability MinionEchoImpact(GolemState.Golem fighter, GolemState.Action cast, GolemState.Ability impact)
+    {
+        if (cast.Ability.RepeatCriticalRoll is not int roll || cast.Original is not { } original
+            || !MinionDamageScalings.TryGetValue(cast.Ability, out var scaling)) return impact;
+        const uint area = Stat.BaseSkillAreaOfEffectPlusPct;
+        int extraArea = GolemStat(cast.Ability.Stats, area) - GolemStat(original.Stats, area);
+        return MinionEchoHit(fighter, impact, roll, scaling.HitMore, extraArea, cast.Ability.RepeatDoubleDamageChance);
+    }
+
+    static GolemState.Ability MinionEchoHit(GolemState.Golem fighter, GolemState.Ability original, int roll,
+        double hitMore, int extraArea, int doubleChance)
+    {
+        IReadOnlyDictionary<uint, int>? spellStats = null;
+        double? radius = null;
+        if (extraArea != 0)
+        {
+            const uint areaKey = Stat.BaseSkillAreaOfEffectPlusPct;
+            spellStats = new Dictionary<uint, int>(original.Stats)
+            {
+                [areaKey] = ActorScale.Saturate((long)GolemStat(original.Stats, areaKey) + extraArea),
+            };
+            radius = GolemSkillRadius(fighter, original.Effect, original.Id, fighter.Monster.Mods.Effects,
+                spellStats.GetValueOrDefault);
+        }
+        return MinionDamageScale(original, hitMore, 1, spellStats, roll, radius, doubleChance);
+    }
+
     static double MinionRepeatDamageMore(int index, Func<uint, int> own) => index == 0 ? 1
         : Math.Max(0, 1 + own(index switch
         {
@@ -118,7 +173,7 @@ public static partial class Game
         int Own(uint n) => GolemStat(fighter.Own, n);
         if (repeat.Generation != fighter.Monster.ActionGeneration || repeat.RepeatsRemaining <= 0 || repeat.Original is not { } a
             || Own(Stat.DisableSkillRepeats) != 0) return false;
-        if (a.Attack.Spell ? MinionSpellEchoRepeats(player, a.Effect, Own) <= 0
+        if (a.Attack.Spell ? !MinionEchoCurrent(player, fighter, repeat)
             : Own(Stat.BaseMeleeAttackRepeatCount) <= 0 || Own(Stat.DisableAttackRepeats) != 0) return false;
         var at = fighter.Monster.Walk.Position(now);
         var target = player.Area.MonstersNear(at, a.Attack.Range).Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0
