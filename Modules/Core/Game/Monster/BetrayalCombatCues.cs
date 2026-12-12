@@ -40,7 +40,7 @@ internal static class BetrayalCombatCues
     {
         if (step.ChildEffect != ThaneMortar || !IsThane(variety) || step.Point is null || MortarIndex(step.EventName) is not (> 0 and var index))
             return null;
-        var stats = Game.GolemData.Skill(catalog, ThaneMortar, level).Stats;
+        if (Game.NativeMonsterSkillStats(catalog, ThaneMortar, level) is not { } stats) return null;
         int distance = stats.GetValueOrDefault(Stat.MortarProjectileDistanceOverride);
         if (distance <= 0 || aim == actor) return null;
         int spread = Math.Max(0, stats.GetValueOrDefault(Stat.ProjectileSpreadRadius));
