@@ -25,6 +25,11 @@ public sealed partial class BetrayalEncounter
         public List<uint> Ground { get; set; } = [];
         public int OriginX { get; set; }
         public int OriginY { get; set; }
+        // Re-bind once on module reload. An empty arena never scans the instance per frame.
+        List<uint>? skeletons;
+        public List<uint> Skeletons(Player p) => skeletons ??= [.. p.Area.Monsters
+            .Where(pair => pair.Value is { Dead: false, Scripted: true, Variety.Id: Volatile }).Select(pair => pair.Key)];
+
         public void Save(Player p) => p.Instance.ContentState[GardenKey] = JsonSerializer.Serialize(this);
     }
 

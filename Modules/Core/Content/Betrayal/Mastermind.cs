@@ -28,7 +28,7 @@ public sealed partial class BetrayalEncounter
             // The pack planner has already placed mapboss1 and mapboss2 before AreaPopulated.
             // Own these same monsters, including their origins and rewards, for the whole fight.
             var pair = area.Player.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Row == variety.Row && !p.Value.Dead);
-            var cell = pair.Value?.Walk.Position(AreaTime(area.Player)) ?? layout.Near((point.X, point.Y));
+            var cell = pair.Value?.Walk.Position(AreaTime(area.Player)) ?? (point.X, point.Y);
             var member = new Member(0, "Catarina", Job.Unassigned, (ushort)variety.Row);
             var plan = new BetrayalPlan.Plan(member, cell, 0, cell, 0, point.Rotation, [], [], []) { MastermindStage = stage };
             var run = new BetrayalRun(plan, area.Level) { Member = pair.Key, MemberBody = pair.Value };
@@ -86,11 +86,6 @@ public sealed partial class BetrayalEncounter
     {
         var run = live.Run;
         bool last = run.Plan.MastermindStage == 2;
-        if (last && run.Current == Stage.Fight)
-        {
-            if (live.Waves.Length != 0) await AdvanceGuards(player, live, AreaTime(player));
-            await AdvanceVolatiles(player);
-        }
         if (run.Current >= Stage.Defeated) return;
         var all = AllOf(player);
         if (run.Current == Stage.Waiting)
@@ -115,6 +110,8 @@ public sealed partial class BetrayalEncounter
         var garden = last ? await GardenOf(player, live) : null;
         if (garden != null && !body.Dead)
         {
+            if (live.Waves.Length != 0) await AdvanceGuards(player, live, AreaTime(player));
+            await AdvanceVolatiles(player, garden);
             await AdvanceStaff(player, run, body, garden);
             if (garden.Active >= 0)
             {
@@ -136,12 +133,7 @@ public sealed partial class BetrayalEncounter
                 var centre = point == null ? run.Plan.MemberCell : (X: point.X, Y: point.Y);
                 if (garden != null && wave < garden.Corners.Count)
                     RaiseGraves(player, live, garden, wave);
-                if (Monsters.Find(Volatile) is { Supported: true } add)
-                {
-                    var at = player.Layout.Near(centre);
-                    await SpawnMonster(player, add, run.Level, MonsterRarity.Normal, at.X, at.Y,
-                        scripted: true, owned: (_, skeleton) => skeleton.NoRewards = true);
-                }
+                if (garden != null) await RaiseSkeleton(player, run, garden, centre);
             }
             finally
             {
@@ -156,11 +148,11 @@ public sealed partial class BetrayalEncounter
             return;
         }
         if (!run.Advance(Stage.Fight)) return;
-        if (garden != null) await EndGarden(player, run, body, garden);
-        if (last)
+        if (garden != null)
         {
+            await EndGarden(player, run, body, garden);
             await ClearGuards(player, live);
-            await AdvanceVolatiles(player, retire: true);
+            await AdvanceVolatiles(player, garden, retire: true);
         }
         if (!last)
         {
@@ -190,24 +182,48 @@ public sealed partial class BetrayalEncounter
         if (Owner(player) is { } tracker) await MastermindTracker(tracker, all);
     }
 
+    // CatarinaHalfSkeleton.ot forces placement and grants Emerge and these defences.
+    static readonly MonsterModSet SkeletonMods = new([], [], MonsterModEffects.None
+        .Plus(Stat.ImmuneToCurses, 1).Plus(Stat.ImmuneToAurasFromOtherEntities, 1)
+        .Plus(Stat.BaseCannotBeStunned, 1).Plus(Stat.CannotBeKnockedBack, 1));
+
+    static async Task RaiseSkeleton(Player player, BetrayalRun run, GardenFight garden, (int X, int Y) at)
+    {
+        if (Monsters.Find(Volatile) is not { Supported: true } add) return;
+        var skeletons = garden.Skeletons(player);
+        uint id = await SpawnMonster(player, add, run.Level, MonsterRarity.Normal, at.X, at.Y,
+            scripted: true, placement: MonsterPlacement.Established, extraMods: SkeletonMods,
+            owned: (_, skeleton) => skeleton.NoRewards = true);
+        if (id == 0) return;
+        skeletons.Add(id);
+        await PlayEmerge(player, id, add);
+    }
+
     // The half skeleton grants only BetrayalCatarinaVolatileExplode. Its actor has no SpellAreaOfEffect
     // clip for a cast. Chase and trigger the geometry spell on contact, once, without a normal attack.
-    static async Task AdvanceVolatiles(Player player, bool retire = false)
+    static Task AdvanceVolatiles(Player player, GardenFight garden, bool retire = false) =>
+        garden.Skeletons(player) is { Count: > 0 } skeletons ? AdvanceVolatiles(player, skeletons, retire) : Task.CompletedTask;
+
+    static async Task AdvanceVolatiles(Player player, List<uint> skeletons, bool retire)
     {
         double now = AreaTime(player);
-        var skeletons = player.Area.Monsters.Where(p => p.Value is { Dead: false, Scripted: true, Variety.Id: Volatile }).ToArray();
-        if (skeletons.Length == 0) return;
-        var clients = Clients(player);
+        List<Player>? clients = null;
         var instance = player.Instance;
         var catalog = SkillsFor(player);
         bool removed = false;
-        foreach (var (id, body) in skeletons)
+        for (int i = skeletons.Count - 1; i >= 0; i--)
         {
-            if (body.Dead) continue;
+            uint id = skeletons[i];
+            if (player.Area.Monsters.GetValueOrDefault(id) is not { Dead: false, Scripted: true, Variety.Id: Volatile } body)
+            {
+                skeletons.RemoveAt(i);
+                continue;
+            }
             var at = body.Walk.Position(now);
             if (!retire)
             {
                 if (body.Asleep || body.BusyUntil > now || MonsterActionFactor(body, now) <= 0) continue;
+                clients ??= Clients(player);
                 if (clients.Where(c => c.PlayerLife > 0 && !InGracePeriod(c))
                     .MinBy(c => Distance(at, c.Walk.Position(now))) is not { } target) continue;
                 var goal = target.Walk.Position(now);
@@ -225,9 +241,9 @@ public sealed partial class BetrayalEncounter
                     continue;
                 }
                 var skill = body.SkillIds.FirstOrDefault(s => catalog.EffectId(s.Effect) == "BetrayalCatarinaVolatileExplode");
-                if (skill.Id != 0)
+                // The spawned attack has already applied the skill's 50% physical-to-fire conversion.
+                if (skill.Id != 0 && body.Attack is { } blast && blast.Effect == skill.Effect)
                 {
-                    var blast = BossKits.AttackFor(player, body.Variety, body.Level, skill.Effect, skill.Id) with { Effect = skill.Effect };
                     // Use the common contact blast estimate when the geometry action supplies no radius.
                     double radius = BossKits.AreaRadius(catalog, skill.Effect, body.Level) ?? 15;
                     body.Walk.StopAt(now);
@@ -238,7 +254,9 @@ public sealed partial class BetrayalEncounter
             }
             using (ProjectileMutation(player))
             {
-                if (body.Dead || !ReferenceEquals(player.Instance, instance) || player.Area.Monsters.GetValueOrDefault(id) != body) continue;
+                if (!ReferenceEquals(player.Instance, instance)) return;
+                skeletons.RemoveAt(i);
+                if (body.Dead || player.Area.Monsters.GetValueOrDefault(id) != body) continue;
                 body.Dead = true;
                 body.Life = 0;
                 body.ActionGeneration++;
