@@ -65,6 +65,8 @@ public sealed class BetrayalModule : IModule
         BetrayalEncounter.RegisterTimedRewards(id);
         module.Lifetime.Own(MemberSkills.Register());
         module.Lifetime.Own(MonsterKitHooks.AddStateTransitions(SyndicateBanner.Initial));
+        module.Lifetime.Own(MonsterKitHooks.AddStateTransitions(BetrayalEncounter.MapBossStaff));
+        module.Lifetime.Own(MonsterKitHooks.AddActionLifecycleObserver(BetrayalEncounter.EngageMapBoss));
         module.Lifetime.Own(MonsterKitHooks.AddContactOwner(BetrayalEncounter.OwnContact));
         InstanceEvents.TerrainPluginStates.Add(id, Safehouses.Terrain);
         GameEvents.Packet(BetrayalEncounter.CraftId).Add(id, encounter.CraftRequest);

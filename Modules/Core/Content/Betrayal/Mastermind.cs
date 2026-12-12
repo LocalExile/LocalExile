@@ -14,6 +14,24 @@ public sealed partial class BetrayalEncounter
     const string Volatile = "Metadata/Monsters/LeagueBetrayal/BetrayalCatarinaHalfSkeleton";
     const string WaveKey = "Betrayal.Catarina.wave";
 
+    // The Ziggurat boss has no Garden controller. Her .ot hides the staff on
+    // create_state_engage_0, while the default no_normal_staff=0 shows it.
+    // Keep both mesh callbacks consistent until her first committed attack.
+    // The standalone variant (7357) declares the states but has no callbacks.
+    internal static StateMachineData? MapBossStaff(MonsterCatalog.Variety variety, StateMachineData? states) =>
+        variety.Row == 7356 && states != null && states.TryGet("engage", out int engaged) && engaged == 0
+            ? states.Set("no_normal_staff", 1) : states;
+
+    internal static void EngageMapBoss(Player player, uint id, SpawnedMonster body, int effect,
+        MonsterKitHooks.ActionLifecyclePhase phase, double now)
+    {
+        if (phase != MonsterKitHooks.ActionLifecyclePhase.Started || body.Variety?.Row != 7356 || !body.Hostile
+            || body.States == null || !body.States.TryGet("engage", out int engaged) || engaged != 0) return;
+        SendAfter(player, 0, () => MonsterPresent(player, id, body)
+            ? SetMonsterStateAsync(player, id, body, [("engage", 1), ("no_normal_staff", 0)], "0x02bc Ziggurat Catarina engages")
+            : Task.CompletedTask);
+    }
+
     // The entrance, gauntlet and Sculpture Garden are separate walk grids joined by generated transitions.
     // Both arena markers belong to this level. Never place the second fight in the entrance component.
     internal static List<Live> PlaceMastermind(AreaPopulated area)
