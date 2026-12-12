@@ -127,10 +127,25 @@ public sealed partial class BetrayalEncounter
                 });
             if (id == 0) return null;
             if (run.Plan.MastermindStage == 2 && wave.Type != GraveyardTomb)
-                await GraveyardEmerge(player, id, add);
+                await PlayEmerge(player, id, add);
             return new(id, variety, now);
         }
         return null;
+    }
+
+    // Graveyard adds and Unholy Relics support Emerge without a Transitionable
+    // component. Tomb defenders use a different WalkEmerge and join the chase on foot.
+    static Task PlayEmerge(Player player, uint id, MonsterCatalog.Variety variety)
+    {
+        if (Emerges.SkillId is not { } skill || Emerges.ClipIndex(variety) == null
+            || player.Area.Monsters.GetValueOrDefault(id) is not { Dead: false } body) return Task.CompletedTask;
+        double now = AreaTime(player), duration = Emerges.Seconds(variety);
+        var at = body.Walk.Position(now);
+        body.BusyUntil = Math.Max(body.BusyUntil, now + duration);
+        EmergeStartsLocked(player, body, duration);
+        return SendWorldRecord(player, id,
+            InstanceProtocol.ActionStartedNow(id, at.X, at.Y, at.X, at.Y, skill, body.NextSequence(), 0x0800, id),
+            $"0x01ab {variety.Id} 0x{id:x} emerges for {duration:0.00}s");
     }
 
     async Task AdvanceGuards(Player player, Live live, double now)

@@ -96,27 +96,39 @@ public sealed partial class BetrayalEncounter
         int Value(uint key) => catalog.EffectStats(effect, level).FirstOrDefault(s => s.Item1 == key).Item2;
         bool Near(Player c, (int X, int Y) at, double radius) => c.Instance == instance && c.PlayerLife > 0
             && !InGracePeriod(c) && Distance(c.Walk.Position(now), at) <= radius;
+        bool Floor(int x, int y) => (uint)x < player.Layout.GridW && (uint)y < player.Layout.GridH
+            && player.Layout.WalkableFor(x, y, 0) && !player.Barrier.Contains((x, y));
         if (catalog.MonsterSummon(effect, level) is { } summon && Monsters.Find(summon.Variety) is { Supported: true } minion)
         {
-            // Keep at most one wave per attachment. A living sentinel or relic occupies its slot.
+            bool relic = skill == "BetrayalModSummonUnholyRelic";
+            if (relic && cast.Summons.Length != 0)
+                return await AdvanceRelics(player, run, minion, cast, now);
+            // A living sentinel occupies its slot.
             var ids = cast.Summons.Where(id => player.Area.Monsters.GetValueOrDefault(id) is { Dead: false } m
                 && m.SummonerId == run.Member).ToList();
             double radius = summon.Count > 1 && summon.PlacementRadiusPercent is int pct ? 20 * (1 + pct / 100d) : 8;
+            double start = summon.Count > 1 ? AreaRng(player).NextDouble() * Math.Tau : 0;
             for (int i = ids.Count; i < summon.Count; i++)
             {
-                double angle = Math.Tau * i / summon.Count;
-                var at = player.Layout.Near((here.X + (int)(Math.Cos(angle) * radius), here.Y + (int)(Math.Sin(angle) * radius)));
-                if (player.Barrier.Contains(at)) at = here;
+                double angle = start + Math.Tau * i / summon.Count;
+                var target = (here.X + (int)Math.Round(Math.Cos(angle) * radius), here.Y + (int)Math.Round(Math.Sin(angle) * radius));
+                var at = BetrayalPlan.Snap(Floor, target, 6) ?? here;
                 uint id = await SpawnMonster(player, minion, run.Level, MonsterRarity.Normal, at.X, at.Y,
-                    extraKit: BossKits.SummonKit(player, minion, run.Level), owned: (_, m) =>
+                    scripted: relic, nonBlocking: relic, extraMods: relic ? RelicMods : null,
+                    placement: relic ? MonsterPlacement.Established : MonsterPlacement.Proposed,
+                    extraKit: relic ? null : BossKits.SummonKit(player, minion, run.Level), owned: (_, m) =>
                     {
                         m.SummonerId = run.Member;
                         m.NoRewards = true;
                         m.ExcludedFromRemaining = true;
                         m.Aggro = true;
                     });
-                if (id != 0) ids.Add(id);
+                if (id == 0) continue;
+                ids.Add(id);
+                if (relic) await PlayEmerge(player, id, minion);
             }
+            if (relic && ids.Count != 0)
+                return new(effect, now + Emerges.Seconds(minion), [.. ids], Expires: now + cooldown);
             return next with { Summons = [.. ids] };
         }
 
@@ -153,12 +165,14 @@ public sealed partial class BetrayalEncounter
                 return cast with { Ready = Math.Min(cast.Expires, now + .5), Gaze = pulses };
             }
             if (Monsters.Find("Metadata/Monsters/Statue/PetrificationStatue") is not { Supported: true } statue) return next;
-            var at = player.Layout.Near((here.X + 6, here.Y));
+            var at = BetrayalPlan.Snap(Floor, (here.X + 6, here.Y), 6) ?? here;
             if (Clients(player).Where(c => Near(c, at, PetrificationStatueRange))
                 .MinBy(c => Distance(c.Walk.Position(now), at)) is not { } victim) return next with { Ready = now + .5 };
             var aim = victim.Walk.Position(now);
+            if (at == aim) aim = (at.X + 1, at.Y);
             uint id = await SpawnMonster(player, statue, run.Level, MonsterRarity.Normal, at.X, at.Y,
-                scripted: true, nonBlocking: true, owned: (_, m) =>
+                scripted: true, nonBlocking: true, rotation: MathF.Atan2(aim.X - at.X, at.Y - aim.Y),
+                placement: MonsterPlacement.Established, ownedMaximumLife: 1, owned: (_, m) =>
                 {
                     m.SummonerId = run.Member;
                     m.NoRewards = true;
@@ -166,7 +180,17 @@ public sealed partial class BetrayalEncounter
                     m.DamageImmune = true;
                 });
             if (id == 0) return next;
-            return new(effect, now + .5, [id], true, aim.X, aim.Y, now + duration);
+            double firstPulse = .5;
+            // PetrificationStatue.ot grants EmptyActionSpellPetrificationStatue on the
+            // actor. The SpellBuff clip's start event is the first visible gaze.
+            if (catalog.MonsterContactPool(statue.Id, "SpellBuff")?.FirstOrDefault() is { } gazeClip)
+            {
+                if (gazeClip.Events.FirstOrDefault(e => e.Name == "start") is { } start)
+                    firstPulse = start.Ms / 1000d;
+                await SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, gazeClip.Index),
+                    $"0x01b2 Betrayal petrification gaze 0x{id:x}");
+            }
+            return new(effect, now + firstPulse, [id], true, aim.X, aim.Y, now + duration);
         }
 
         double delay = catalog.CastTimeMs(effect) / 1000d;

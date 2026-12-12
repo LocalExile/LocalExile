@@ -93,22 +93,6 @@ public sealed partial class BetrayalEncounter
         Persist(player, live);
     }
 
-    // These skeletons, zombies and phantasms have an Emerge clip without a
-    // Transitionable component. Use the basic action alone. Tomb defenders
-    // have a different WalkEmerge and join the chase on foot.
-    static Task GraveyardEmerge(Player player, uint id, MonsterCatalog.Variety variety)
-    {
-        if (Emerges.SkillId is not { } skill || Emerges.ClipIndex(variety) == null
-            || player.Area.Monsters.GetValueOrDefault(id) is not { Dead: false } body) return Task.CompletedTask;
-        double now = AreaTime(player), duration = Emerges.Seconds(variety);
-        var at = body.Walk.Position(now);
-        body.BusyUntil = Math.Max(body.BusyUntil, now + duration);
-        EmergeStartsLocked(player, body, duration);
-        return SendWorldRecord(player, id,
-            InstanceProtocol.ActionStartedNow(id, at.X, at.Y, at.X, at.Y, skill, body.NextSequence(), 0x0800, id),
-            $"0x01ab Graveyard monster 0x{id:x} emerges for {duration:0.00}s");
-    }
-
     static async Task Channel(Player p, BetrayalRun run, SpawnedMonster body, GardenFight garden, int wave)
     {
         var corner = garden.Corners[wave];
