@@ -174,6 +174,10 @@ static class AtlasBosses
     internal const int NeglectBeamDamageEffect = 7634;
     internal const int NeglectLaserBeamEffect = 7636;
     internal const int NeglectLaserBeam2Effect = 7637;
+    internal const int NeglectSkyFallEffect = 10366;
+    internal const int NeglectSkyFallHitEffect = 7646;
+    internal const int NeglectSkyFallUberEffect = 10367;
+    internal const int NeglectSkyFallUberHitEffect = 7647;
 
     internal const int FearGroundSlamEffect = 7628;
     internal const int FearBurningSlamEffect = 7629;
@@ -476,7 +480,16 @@ static class AtlasBosses
         BrainProjBlastCastEffect, BrainLargeBarrageCastEffect, BrainProjBlastEffect, BrainLargeBarrageEffect,
         BrainSmallBarrageEffect, BrainDecelProjEffect];
     internal static readonly int[] NeglectEffects = [BossMeleeEffect, NeglectSpawnLasersEffect, NeglectAccelProjEffect,
-        NeglectIceNovaSlamEffect, NeglectBigBlastEffect, NeglectBeamDamageEffect, NeglectLaserBeamEffect, NeglectLaserBeam2Effect];
+        NeglectIceNovaSlamEffect, NeglectBigBlastEffect, NeglectBeamDamageEffect, NeglectLaserBeamEffect, NeglectLaserBeam2Effect,
+        NeglectSkyFallEffect, NeglectSkyFallHitEffect];
+    internal static readonly int[] NeglectUberEffects = [.. NeglectEffects.Select(e => e switch
+    {
+        NeglectSkyFallEffect => NeglectSkyFallUberEffect,
+        NeglectSkyFallHitEffect => NeglectSkyFallUberHitEffect,
+        _ => e,
+    })];
+    internal static bool IsNeglectUber(MonsterCatalog.Variety? variety) => variety?.Id is NeglectBossUber or NeglectBossUberGauntlet;
+
     internal static readonly int[] FearEffects = [UniqueMeleeEffect, FearGroundSlamEffect, FearBurningSlamEffect,
         FearStompEffect, FearSolarNovaEffect, FearSummonOrbEffect, FearFissureProjEffect, FearFissureSlamEffect, FearLeapEffect,
         FearLeapAttackEffect, FearGigaBeamEffect, FearBeamBarrageEffect, FearOrbShatterEffect, FearBigStompEffect,
@@ -530,6 +543,7 @@ static class AtlasBosses
         : IsSearingExarch(variety) ? ExarchEffects
         : IsMaven(variety) ? MavenEffects
         : IsMavenBrain(variety) ? MavenBrainEffects
+        : IsNeglectUber(variety) ? NeglectUberEffects
         : IsNeglect(variety) ? NeglectEffects
         : IsFearUber(variety) ? FearUberEffects
         : IsFear(variety) ? FearEffects

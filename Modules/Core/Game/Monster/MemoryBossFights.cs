@@ -16,7 +16,9 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
     const string IceWaveArt = Art + "ice_wave_primary.ao";
     const string LargeMarkerArt = Art + "large_marker.ao";
     const string LargeAoeArt = Art + "large_aoe.ao";
-    const string MeteorDropArt = Art + "meteor_drop.ao";
+    const string SkyFallArt = Art + "meteor_drop.ao";
+    internal const double SkyFallFlight = 1.95;
+    sealed record SkyFall(double ShowAt, (int X, int Y) At, bool Shown = false);
     const double BeamWidth = 4;
     const double BeamTrackingDelay = .35, BeamLockDelay = .95, BeamFireDelay = 1.4;
 
@@ -28,7 +30,8 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
     (int X, int Y)? stage;
     protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
 
-    double nextMelee, nextProj, nextNova, nextBigBlast, nextBeam, nextChase;
+    double nextMelee, nextProj, nextNova, nextBigBlast, nextBeam, nextChase, nextSkyFall;
+    readonly List<SkyFall> skyFalls = [];
     readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack, string ImpactArt)> pending = [];
     bool intermission;
     int waves;
@@ -63,6 +66,34 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
 
     protected override async Task Ticks(Player player, double now)
     {
+        for (int i = skyFalls.Count - 1; i >= 0; i--)
+        {
+            var fall = skyFalls[i];
+            if (now < fall.ShowAt) continue;
+            if (!fall.Shown)
+            {
+                await Effect(player, fall.At, SkyFallArt, SkyFallFlight + .65);
+                skyFalls[i] = fall with { ShowAt = now + SkyFallFlight, Shown = true };
+                continue;
+            }
+            skyFalls.RemoveAt(i);
+            int skill = AtlasBosses.IsNeglectUber(Variety) ? AtlasBosses.NeglectSkyFallUberHitEffect : AtlasBosses.NeglectSkyFallHitEffect;
+            var native = GolemData.Skill(SkillsFor(player), skill, boss.Level);
+            var (min, max) = Monsters.BaseDamage(Variety, boss.Level) ?? (1, 1);
+            var impact = Attack(player, skill) with
+            {
+                Effect = skill,
+                Spell = true,
+                Damage = DamagePacket.Of(DamageType.Cold, min, max).Scale(native.Multiplier),
+                Ailments = IncomingAilmentSettings(stat => native.Stats.GetValueOrDefault(stat)),
+            };
+            double radius = (ClientTables.TableOrNull("GeometryAttack")?.Row(1178)?.Int("__col6") ?? 15)
+                * boss.Effects.AreaScaleFactor;
+            foreach (var peer in Watchers())
+                if (Distance(peer.Walk.Position(now), fall.At) <= radius)
+                    await Hit(peer, impact, fall.At);
+        }
+
         foreach (var beam in beams.ToArray())
         {
             var target = beam.Target;
@@ -131,6 +162,25 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
             pending.Add((now + 1.1, pos, 18, nova with { Damage = nova.Damage.Scale(1.35) }, IceWaveArt));
             return;
         }
+        if (now >= nextSkyFall && distance <= 72)
+        {
+            nextSkyFall = now + 17;
+            int cast = AtlasBosses.IsNeglectUber(Variety) ? AtlasBosses.NeglectSkyFallUberEffect : AtlasBosses.NeglectSkyFallEffect;
+            SwingWith(player, Attack(player, cast) with { Damage = DamagePacket.Empty, NoContact = true }, cast);
+            var pattern = ClientTables.TableOrNull("GeometryTrigger")?.Row(449);
+            double span = (pattern?.Int("__col4") ?? 7000) / 1000d;
+            int count = Math.Clamp(pattern?.Int("__col3") ?? 14, 2, 32);
+            double outer = pattern?.Int("__col7") ?? 72;
+            double inner = pattern?.Int("__col6") ?? 4;
+            double rotation = AreaRng(player).NextDouble() * Math.Tau;
+            var cells = new HashSet<(int X, int Y)>();
+            for (int i = 0; i < count; i++)
+            {
+                var at = player.Layout.Near(SkyFallCell(playerAt, i, count, inner, outer, rotation));
+                if (cells.Add(at)) skyFalls.Add(new(now + .45 + span * i / count, at));
+            }
+            return;
+        }
         if (now >= nextBigBlast)
         {
             nextBigBlast = now + 15;
@@ -184,6 +234,16 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
             await StartBeam(player, peer, now, (waves & 1) != 0, Stage(player));
         waveAt = now + 2.0;
         busyUntil = now + 1.6;
+    }
+
+    internal static (int X, int Y) SkyFallCell((int X, int Y) around, int index, int count,
+        double inner, double outer, double rotation)
+    {
+        if (index == 0) return around;
+        double radius = inner + (outer - inner) * Math.Sqrt((double)index / count);
+        double angle = rotation + index * Math.PI * (3 - Math.Sqrt(5));
+        return (around.X + (int)Math.Round(radius * Math.Cos(angle)),
+            around.Y + (int)Math.Round(radius * Math.Sin(angle)));
     }
 
     internal static bool BeamCovers((int X, int Y) player, (int X, int Y) source, (int X, int Y) aim) =>
