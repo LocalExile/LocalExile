@@ -1397,7 +1397,7 @@ public static partial class Game
             var resonance = canBenefitResonance
                 ? WithResonanceHitLocked(Player, shot.SkillStats, rolled, shot.ResistanceMods, shot.Penetration.ResolveTarget(targetBlinded), at)
                 : (Packet: rolled, Mods: shot.ResistanceMods, Penetration: shot.Penetration.ResolveTarget(targetBlinded));
-            rolled = resonance.Packet;
+            rolled = HitRollModifiers.ApplyStrikeDamage(resonance.Packet, critical, player);
             bool projectileAttack = !shot.Spell
                 && (shot.ProjectileAttack ?? (shot.Effect < 0 || SkillsFor(Player).IsProjectile(shot.Effect)));
             bool kineticism = projectileAttack && player.GetValueOrDefault(Stat.KeystoneBarbedTips) != 0;

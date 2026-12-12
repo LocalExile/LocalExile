@@ -1997,6 +1997,7 @@ public static partial class Game
         bool critical = RollCriticalStrike(player, critChance, out bool twiceCritical, gem.Stats, attack: false, playerStats: playerStats);
         var hitRolls = (critical ? multipliers.Critical : multipliers.Ordinary).Against(m, now);
         rolled = hitRolls.ApplyDamageMultiplier(rolled, AreaRng(player));
+        rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
         int critMult = CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, gem, hitWeapon: null, playerStats),
             now, playerStats, gem.Stats);
 

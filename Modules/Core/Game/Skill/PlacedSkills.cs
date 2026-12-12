@@ -1802,6 +1802,7 @@ public static partial class Game
             int damage;
             bool critical = Critical(id, m, out bool twiceCritical);
             rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, owner, placed.Own).ApplyDamageMultiplier(rolled, AreaRng(player));
+            rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, owner);
             HitTakenRules takenRules;
             if (resolveHit)
             {

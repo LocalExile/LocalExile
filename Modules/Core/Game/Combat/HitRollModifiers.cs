@@ -238,6 +238,17 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         return rolled;
     }
 
+    // The hit still counts as a critical strike even when its damage is suppressed.
+    internal static DamagePacket ApplyStrikeDamage(DamagePacket rolled, bool critical,
+        IReadOnlyDictionary<uint, int> stats)
+    {
+        uint excluded = critical ? Stat.CriticalStrikesDealNoDamage : Stat.NonCriticalStrikesDealNoDamage;
+        if (stats.GetValueOrDefault(excluded) != 0) return DamagePacket.Empty;
+        if (critical) return rolled;
+        int less = stats.GetValueOrDefault(Stat.NonCriticalDamageMultiplierPlusPct);
+        return less == 0 ? rolled : rolled.Scale(Math.Max(0, 1 + less / 100.0));
+    }
+
     internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage,
         PreCriticalLightningRoll lightningLuck = default)
     {

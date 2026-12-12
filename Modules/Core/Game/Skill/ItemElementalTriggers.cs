@@ -369,8 +369,10 @@ public static partial class Game
                         continue;
                     bool critical = critChance > 0
                         && RollCriticalStrike(player, critChance, gem.Stats, attack: false, criticalRoll, playerStats);
+                    var rolled = HitRollModifiers.ApplyStrikeDamage(
+                        hitRolls.RollBeforeDamageMultiplier(packet, rng), critical, playerStats);
                     var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                        hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: false, now, mods,
+                        rolled, critical: critical, attack: false, now, mods,
                         PenetrationAgainst(player, id, now, penetration),
                         hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: true);
                     if (critical)
@@ -478,8 +480,10 @@ public static partial class Game
                     if (bestMonster is null) continue;
                     hitSet.Add(bestId);
                     bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: true, criticalRoll, playerStats);
+                    var rolled = HitRollModifiers.ApplyStrikeDamage(
+                        hitRolls.RollBeforeDamageMultiplier(packet, rng), critical, playerStats);
                     var (damage, _, resisted, takenRules) = ResolveMonsterHit(bestMonster,
-                        hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: true, now, mods,
+                        rolled, critical: critical, attack: true, now, mods,
                         PenetrationAgainst(player, bestId, now, penetration),
                         hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: false);
                     if (critical)
