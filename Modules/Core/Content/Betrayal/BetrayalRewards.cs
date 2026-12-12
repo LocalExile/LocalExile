@@ -74,14 +74,14 @@ internal static class BetrayalRewards
         await SendGroundItem(player, id, ground, $"0x02bb Syndicate Medallion 0x{id:x}", justDropped: true);
     }
 
-    internal static QuestObjectTypes.Info? Chest(Member member)
+    internal static QuestObjectTypes.Info? Chest(Member member, bool hardMode = false)
     {
-        string theme = Scarab(member) is { } family ? "Scarab" + family.Replace("New", "") : member.Id switch
+        string theme = hardMode ? RuthlessRewards.Theme(member) : Scarab(member) is { } family ? "Scarab" + family.Replace("New", "") : member.Id switch
         {
             "Gravicius" => "DivinationCard", "Tora" => "QualityGems", "Vorici" => "SocketCurrency",
             "Korell" => "Essence", "Cameria" => "Jewels", "Guff" => "RegularCurrency", _ => "Generic",
         };
-        string prefix = "Metadata/Chests/BetrayalChests/BetrayalChest";
+        string prefix = "Metadata/Chests/BetrayalChests/" + (hardMode ? "HardMode" : "BetrayalChest");
         string rank = Math.Clamp(member.Rank, 1, 3).ToString();
         var chests = ClientTables.TableOrEmpty("Chests");
         foreach (string wanted in new[] { prefix + theme + rank, prefix + "Generic" + rank })
@@ -195,14 +195,18 @@ internal static class BetrayalRewards
         var cell = (fromChest ? run.Plan.RewardCell : run.ChoiceCell) ?? run.Plan.MemberCell;
         int chance = MapModsOf(player)?.Get(Stat.MapBetrayalPctChanceVeiledItemsToDropWithFracturedVeiledMod) ?? 0;
         var items = ItemsFor(player);
+        bool ruthlessRaid = run.Plan.Raid != null && LeagueFor(player).HardMode;
         for (int i = 0; i < count; i++)
         {
-            var item = run.Plan.Raid != null && !LeagueFor(player).HardMode
-                ? Reward(items, RollsFor(player), DropsFor(player), EssencesFor(player), run.Plan.Member, run.Level, rng) : null;
-            item ??= Veiled(items, RollsFor(player), run.Plan.Member, run.Level, rng.Next(100) < chance, rng);
+            var item = ruthlessRaid
+                ? RuthlessRewards.Roll(items, RollsFor(player), DropsFor(player), run.Plan.Member, run.Level, rng)
+                : run.Plan.Raid != null
+                    ? Reward(items, RollsFor(player), DropsFor(player), EssencesFor(player), run.Plan.Member, run.Level, rng) : null;
+            if (ruthlessRaid) item ??= DropsFor(player).CurrencyDrop(run.Level, rng, excludeScrolls: true)?.Item;
+            else item ??= Veiled(items, RollsFor(player), run.Plan.Member, run.Level, rng.Next(100) < chance, rng);
             if (item == null)
             {
-                Console.WriteLine($"[betrayal] no eligible veiled base for {run.Plan.Member.Id} at level {run.Level}");
+                Console.WriteLine($"[betrayal] no eligible reward for {run.Plan.Member.Id} at level {run.Level}");
                 continue;
             }
             var at = player.Layout.Near((cell.X + rng.Next(-5, 6), cell.Y + rng.Next(-5, 6)));

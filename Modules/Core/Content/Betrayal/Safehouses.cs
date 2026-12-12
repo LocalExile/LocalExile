@@ -140,7 +140,7 @@ internal static class Safehouses
     internal static async Task CreateChest(Player player, BetrayalRun run)
     {
         if (run.Cache != 0) return;
-        if (run.Plan.RewardCell is not { } cell || BetrayalRewards.Chest(run.Plan.Member) is not { } chest)
+        if (run.Plan.RewardCell is not { } cell || BetrayalRewards.Chest(run.Plan.Member, LeagueFor(player).HardMode) is not { } chest)
         {
             await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank));
             return;
