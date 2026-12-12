@@ -76,8 +76,14 @@ internal static class TowerPair
             still: Current, awaitBirth: false)) return;
         if (Current() && !Links.TryGetValue(area, out _))
             Links.AddOrUpdate(area, link);
-        else if (ReferenceEquals(player.Area, area))
-            await SendWorldRemoval(player, beamId, null);
+        else
+            ArenaHazards.RetireObjects(area, [beamId]);
+    }
+
+    internal static void CleanupOnUnload()
+    {
+        foreach (var (area, link) in Links)
+            ArenaHazards.RetireObjects(area, [link.BeamId]);
     }
 
     internal static async Task Tick(Player player)

@@ -12,7 +12,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Shavronne summons a spectral Brutus slam in Cells.
 - Jeinei uses Blink Arrow, Mirror Arrow and a clone trap in Iceberg.
 - Ordinary melee with resolved clip metadata follows native timing ([11](../docs/protocol/11-skills.md) §6).
-- Encounter phases and landings: Vinktar staff, Altered Synthete reinforcements, Silo sawblade and Matriarch mortar.
+- Encounter phases and landings: Vinktar staff, Silo sawblade and Matriarch mortar.
 - Breaker Toruul's spectral hammers return to their caster ([11](../docs/protocol/11-skills.md)).
 - Bearded Skycaller's Orb of Storms can hit party members who enter its range ([11](../docs/protocol/11-skills.md)).
 - Monsters belong to the area instance: re-entering it finds the living ones where they were, with their damage, and

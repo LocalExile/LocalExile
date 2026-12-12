@@ -10,6 +10,9 @@ internal static class JeineiCloneArrows
     internal static bool Handles(MonsterCatalog.Variety? variety, int? effect) =>
         variety?.Row == 4585 && effect is Blink or Mirror or Trap;
 
+    internal static bool IsTrap(MonsterCatalog.Variety? variety, int? effect) =>
+        effect == Trap && Handles(variety, effect);
+
     internal static async Task Play(Player player, uint id, SpawnedMonster boss, int action, MonsterAttack attack)
     {
         if (attack.Effect is not int effect) return;
@@ -51,6 +54,8 @@ internal static class JeineiCloneArrows
         if (count <= 0 || duration <= 0) return;
         var clone = new SkillCatalog.MonsterSummonInfo(4587, count, 0, NoRewards: true, 0, 0)
         {
+            DiesWithParent = true,
+            DiesWhenParentDeleted = true,
             Lifetime = duration / 1000d,
             Limit = stats.GetValueOrDefault(Stat.Of("base_number_of_clones_allowed")),
         };

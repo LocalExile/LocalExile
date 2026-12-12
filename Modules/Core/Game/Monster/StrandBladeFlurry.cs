@@ -52,6 +52,7 @@ public static partial class Game
         {
             var target = AreaPlayers(player)
                 .Where(peer => ReferenceEquals(peer.Area, area) && !peer.Closed && !peer.LeavingArea
+                    && peer.Connection.PlayerSent && peer.PendingTransfer is null && !peer.Paused
                     && peer.PlayerLife > 0 && !InGracePeriod(peer))
                 .Select(peer => peer.Walk.Position(at))
                 .Where(cell => Dist(cell, search) <= acquisition

@@ -28,13 +28,13 @@ public static partial class Game
         })) return;
 
         double bearing = Math.Atan2(aim.Y - from.Y, aim.X - from.X);
-        double reach = Math.Min(42, Dist(from, aim) + 6);
+        double reach = Math.Min(attack.Range, Dist(from, aim) + 6);
         var releases = attack.Effect == 6715 ? TowerBarrageReleases : TowerLevitationReleases;
         var payload = attack with { Use = null, Projectile = shot with { Count = 1 } };
         for (int i = 0; i < releases.Length; i++)
         {
             double angle = bearing + TowerProjectileLanes[i % TowerProjectileLanes.Length] * .24;
-            var target = player.Layout.Near((from.X + (int)Math.Round(Math.Cos(angle) * reach),
+            var target = CampaignBossHelpers.WalkableNear(player, (from.X + (int)Math.Round(Math.Cos(angle) * reach),
                 from.Y + (int)Math.Round(Math.Sin(angle) * reach)));
             double release = start + releases[i] * seconds / baseCast;
             using var frame = ProjectileMutation(player);

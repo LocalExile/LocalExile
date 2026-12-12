@@ -15,10 +15,13 @@ internal static class DistantMemory
     {
         [Stat.BaseDamageTakenPlusPct] = -90,
     };
-    static readonly RuleTable<SpawnedMonster, Wave> Waves = new();
+    static readonly RuleTable<GameArea, Dictionary<SpawnedMonster, Wave>> Waves = new();
 
-    sealed class Wave
+    sealed class Wave(Player player, uint id)
     {
+        public readonly Player Player = player;
+        public readonly uint Id = id;
+        public readonly List<SpawnedMonster> Children = [];
         public bool Starting = true;
         public readonly List<CampaignBossHelpers.TimedEffect> Effects = [];
     }
@@ -92,25 +95,27 @@ internal static class DistantMemory
 
     internal static async Task BeginWave(Player player, uint id, SpawnedMonster boss)
     {
-        if (!MonsterSummonerCurrentLocked(player, id, boss) || Waves.TryGetValue(boss, out _)
+        if (!MonsterSummonerCurrentLocked(player, id, boss)
             || boss.TemporaryStats.ContainsKey(ShieldKey)
             || boss.Variety is not { } guardian || !IsGuardianArea(player.Layout.Id, guardian.Row)
             || Monsters.Find(Reinforcement(guardian.Row).ToString()) is not { Supported: true } variety) return;
-        var wave = new Wave();
-        Waves.AddOrUpdate(boss, wave);
+        var area = player.Area;
+        var waves = Waves.GetOrCreateValue(area);
+        var wave = new Wave(player, id);
+        if (!waves.TryAdd(boss, wave)) return;
         boss.ScriptHeld = true;
         boss.BusyUntil = double.PositiveInfinity;
         boss.ActionGeneration++;
         boss.SetTemporaryStats(ShieldKey, ShieldStats);
-        var area = player.Area;
-        bool Current() => ReferenceEquals(area, player.Area) && MonsterSummonerCurrentLocked(player, id, boss);
+        bool Current() => ReferenceEquals(area, player.Area) && MonsterSummonerCurrentLocked(player, id, boss)
+            && ReferenceEquals(waves.GetValueOrDefault(boss), wave);
         double now = AreaTime(player);
         var center = boss.Walk.Position(now);
         try
         {
             // Rewritten has a separate golem action and no minion_phase state.
             if (guardian.Row == Rewritten)
-                await CampaignBossHelpers.SpawnTimedEffect(player, wave.Effects, center, ShieldArt, now + ShieldDuration);
+                await CampaignBossHelpers.SpawnTimedEffect(player, wave.Effects, center, ShieldArt, now + ShieldDuration, still: Current);
             else
                 await SetMonsterStateAsync(player, id, boss, "minion_phase", 1);
             const int count = 4;
@@ -128,6 +133,7 @@ internal static class DistantMemory
                     {
                         RegisterMonsterSummonLocked(child, id, boss, summon);
                         child.ExpiresAt = now + ShieldDuration;
+                        wave.Children.Add(child);
                     });
             }
         }
@@ -143,24 +149,48 @@ internal static class DistantMemory
             await SyntheteMark.Tick(player);
             await SyntheteVolatiles.Tick(player);
         }
-        foreach (var (id, boss) in player.Area.Monsters.ToArray())
+        var area = player.Area;
+        if (!Waves.TryGetValue(area, out var waves) || waves.Count == 0) return;
+        foreach (var (boss, wave) in waves)
         {
-            if (!IsShielded(boss) || boss.Variety is not { } guardian) continue;
-            if (Waves.TryGetValue(boss, out var wave) && wave.Starting) continue;
-            if (!boss.Dead && player.Area.Monsters.Values.Any(m => m.SummonerId == id
-                && m.Variety?.Row == Reinforcement(guardian.Row) && !m.Dead && m.Life > 0))
+            if (wave.Starting) continue;
+            if (!boss.Dead && boss.Life > 0 && ReferenceEquals(area.Monsters.GetValueOrDefault(wave.Id), boss)
+                && wave.Children.Any(child => !child.Dead && child.Life > 0
+                    && ReferenceEquals(area.Monsters.GetValueOrDefault(child.ObjectId), child)))
             {
                 boss.ScriptHeld = true;
                 boss.BusyUntil = double.PositiveInfinity;
                 continue;
             }
-            boss.ScriptHeld = false;
-            boss.BusyUntil = AreaTime(player);
-            boss.RemoveTemporaryStats(ShieldKey);
-            Waves.Remove(boss);
-            if (wave is { Effects.Count: > 0 }) await CampaignBossHelpers.ClearAllEffects(player, wave.Effects);
-            if (!boss.Dead && guardian.Row != Rewritten)
-                await SetMonsterStateAsync(player, id, boss, "minion_phase", 0);
+            waves.Remove(boss);
+            EndWave(area, boss, wave, player);
+        }
+    }
+
+    static void EndWave(GameArea area, SpawnedMonster boss, Wave wave, Player player)
+    {
+        boss.ScriptHeld = false;
+        boss.BusyUntil = area.Time;
+        boss.RemoveTemporaryStats(ShieldKey);
+        if (wave.Effects.Count > 0) ArenaHazards.RetireObjects(area, [.. wave.Effects.Select(fx => fx.Id)]);
+        if (!boss.Dead && boss.Variety?.Row != Rewritten && ReferenceEquals(area.Monsters.GetValueOrDefault(wave.Id), boss)
+            && ReferenceEquals(player.Area, area)
+            && MonsterStateMachine.TrySet(player, wave.Id, boss, "minion_phase", 0, out var packet) && packet is not null)
+            area.Delta.Add(wave.Id, packet);
+    }
+
+    internal static void CleanupOnUnload()
+    {
+        foreach (var (area, waves) in Waves)
+        {
+            void Clear(GameArea world)
+            {
+                foreach (var (boss, wave) in waves)
+                    EndWave(world, boss, wave, wave.Player);
+                waves.Clear();
+            }
+            if (area.Driven && !area.Owned) area.Defer(Clear);
+            else Clear(area);
         }
     }
 }

@@ -55,6 +55,10 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RetirePactConditions();
         Rules.ClearReaveCounters();
         Rules.RemoveMonsterMarkersOnUnload();
+        Rules.RemoveCloneTrapsOnUnload();
+        Rules.RemoveTowerWarningsOnUnload();
+        global::TowerPair.CleanupOnUnload();
+        global::DistantMemory.CleanupOnUnload();
         Rules.RemoveMemoryGroundsOnUnload();
         global::SyntheteMark.CleanupOnUnload();
         global::SyntheteVolatiles.CleanupOnUnload();

@@ -3,6 +3,15 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    sealed record TowerWarning(GameArea Area, uint Id);
+    static readonly RuleTable<SpawnedMonster, TowerWarning> TowerWarnings = new();
+
+    internal static void RemoveTowerWarningsOnUnload()
+    {
+        foreach (var (_, warning) in TowerWarnings)
+            ArenaHazards.RetireObjects(warning.Area, [warning.Id]);
+    }
+
     internal static bool TowerLevitation(MonsterCatalog.Variety? variety, int? effect) =>
         variety?.Row == TowerPair.Bazur && effect == 6369;
 
@@ -12,7 +21,6 @@ public static partial class Game
         const string warning = "Metadata/Effects/Spells/monsters_effects/act4/shavronne/lightning_touch/lightningtouchglow_shav.ao";
         const string impact = "Metadata/Effects/Spells/monsters_effects/act4/shavronne/bruteslam_big.ao";
         var area = player.Area;
-        var instance = player.Instance;
         double start = 0, seconds = 0;
         ushort sequence = 0;
         if (!await SendMonsterAction(player, id, boss, action, () =>
@@ -38,6 +46,10 @@ public static partial class Game
         bool shown = await SendWorldCreate(player, telegraph, () => InstanceEntities.CreateObject(telegraph,
             InstanceEntities.ObjectTypeHash(EffectObject.TypePath), marker.Blob()), null, still: Current,
             wake: true, awaitBirth: false);
+        if (!shown) return;
+        if (TowerWarnings.TryGetValue(boss, out var previous))
+            ArenaHazards.RetireObjects(previous.Area, [previous.Id]);
+        TowerWarnings.AddOrUpdate(boss, new(area, telegraph));
         try
         {
             if (!await WaitMonsterActionTime(player, id, boss, action, start + seconds * (3.172 / 4))) return;
@@ -54,8 +66,11 @@ public static partial class Game
         }
         finally
         {
-            if (shown && LiveAreaPlayer(player, instance) is { } runner && ReferenceEquals(runner.Area, area))
-                await SendWorldRemoval(runner, telegraph, null);
+            if (TowerWarnings.TryGetValue(boss, out var active) && active.Id == telegraph)
+            {
+                TowerWarnings.Remove(boss);
+                ArenaHazards.RetireObjects(area, [telegraph]);
+            }
         }
     }
 }
