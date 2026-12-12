@@ -443,7 +443,10 @@ public static partial class Game
                         : Math.Max(at, player.ProjectileRuntime?.Runtime.Now / 120000d ?? 0);
                     delayActionAt = actionAt;
                     at = Math.Max(at, player.ProjectileRuntime?.Runtime.Now / 120000d ?? 0);
-                    if (lockstep) StepWalkers(player, actionAt);
+                    // A held Move replaces the previous path. Check its outstanding steps before
+                    // the new start cell can be sampled inside a moving monster.
+                    if (lockstep || (actionName == "Move" && IsMonsterRunner(player) && player.Walk.ArrivesAt > player.WalkersSteppedTo))
+                        StepWalkers(player, actionAt);
                     AdvanceShieldChargeForUse(player, actionAt, attack);
                     if (chargeBonus == 0) EndShieldChargeIfInterrupted(player);
                     CancelMeleeRepeats(player, at);
