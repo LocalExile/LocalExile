@@ -178,7 +178,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`MapWorldsElderArena`, TheElder; TheElderUber) and Sirus (`AtlasExilesBoss5` "Eye of the Storm", AtlasExile5;
   the Gauntlet and standalone rows fight the same way) fight with their own kits instead of one granted effect as a plain
   swing. All are scripted (the ordinary AI skips them), own their whole effect list on the actor under ids 0x4000-0x4005
-  (Shaper), 0x4010-0x4015 (Elder) and 0x4020-0x402c (Sirus) — never a gem id — and play it from one controller per
+  (Shaper), 0x4010-0x4015 (Elder) and 0x4200-0x4247 (Sirus, 36 effects) — never a gem id — and play it from one controller per
   monster: the Shaper's melee (481), Celestial Beam (6093, a three-second degen whose fire/cold/lightning come from its
   per-minute stats), accelerating projectiles (6106), flicker slam (6091), retreat (6089) and the bullet-hell ring (6111,
   twelve in a circle) behind `immune_shield.ao` at 75/50/25%; the Elder's melee (406), siphon (9058, a physical degen
@@ -328,7 +328,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`MonsterStates.DefaultVisibleStates`) and `MonsterStateMachine` runtime `0x2bc` state updates.
   Code: `MonsterCombos.cs`, `MonsterKits.cs`, `MonsterKitHooks.cs`, `MonsterStates.cs`, `MonsterStateMachine.cs`,
   `scripts/re/monster_contacts.py`, `scripts/re/ot_components.py`. Docs: [11](../docs/protocol/11-skills.md) §6.
-- Normal Sirus: entry, four phases and rewards; AI/drop tuning provisional ([14](../docs/protocol/14-monster-packs.md)).
+- Normal Sirus: entry, the confrontation with Kirac and Zana, the six portals, four phases, the storms and rewards.
+  One controller owns the arena (`Sirus.cs`), not the Shaper/Elder framework, which used to give the throne — a seated
+  stage with no granted effects of its own — a whole rotation beside the encounter.
+  His kit is the client's own 36 body and 20 apparition `GrantedEffectsKeys` in order, under ids `0x4200-0x4247`.
+  The corridor puts the player in its middle with symmetric wall faces; the maze's rings are 20 cells apart with one
+  independent exit per ring; the beam bomb and the clone ring rotate and fire on the client's own event times; the
+  safe ring is taken down for every intermission and the storms are held outside it.
+  AI weighting, the storm radii, the portal's label and the death storms are still provisional.
+  Code: `Modules/Core/Game/Monster/Sirus*.cs`.
+  Docs: [sirus](../docs/game/sirus.md), [sirus-client](../docs/game/sirus-client.md).
 - Act 11 pinnacle bosses (arenas and spawns verified live in 3.29.3d; full AI/combat tuning pending): The Maven (with
   Nucleus and Ruleset 112 memory game), The Infinite Hunger (drown swamp), The Black Star (astral polarity), The Eater
   of Worlds (energising orbs), The Searing Exarch (ball phase), and the Zana Memory Incarnations of Neglect, Fear, and

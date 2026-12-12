@@ -5,6 +5,10 @@ using static Program;
 static partial class Sirus
 {
     const string Kirac = "Metadata/Monsters/Masters/KiracOrionThroneRoom", Zana = "Metadata/Monsters/Masters/ZanaOrionThroneRoom";
+    /// <summary>Whether the 58 s laboratory confrontation plays. It is a staging scene, not part of the fight, and it
+    /// costs a minute before anything can be tested, so `Sirus_SkipIntro=1` opts into skipping it; the normal encounter
+    /// plays by default, as the client's own area and its six portals expect.</summary>
+    internal static readonly bool SkipIntro = Environment.GetEnvironmentVariable("Sirus_SkipIntro") == "1";
     internal sealed partial class Fight
     {
         uint introSirus, kirac, zana;
@@ -40,9 +44,18 @@ static partial class Sirus
         }
         async Task Intro(Player c, Player target, double now)
         {
-            if (scene.Trigger is not { } trigger)
+            // The 58 s laboratory confrontation (Kirac, Zana, the six portals) is the staging scene the area is built
+            // around; `Sirus_SkipIntro=1` starts the fight on the arena floor as if it had finished. The skip still has
+            // to show the six portals, or a player who arrived in the laboratory has no way to reach Oriath.
+            if (SkipIntro || scene.Trigger is not { } trigger)
             {
-                c.Instance.SetState(Flag("IntroDone")); stage = 2; return;
+                c.Instance.SetState(Flag("IntroDone")); stage = 2;
+                if (SkipIntro)
+                {
+                    foreach (var p in Present.ToArray()) await UpdateShownTransitions(p, "Sirus fled to Oriath");
+                    Console.WriteLine("[Sirus] intro skipped (Sirus_SkipIntro)");
+                }
+                return;
             }
             if (stage == 0)
             {

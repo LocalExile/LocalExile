@@ -7,13 +7,14 @@ static partial class Sirus
 {
     internal static DamagePacket Dot(Player c, int effect, bool minion)
     {
+        byte level = (byte)LevelFor(c);
         var packet = DamagePacket.Empty;
         foreach (var type in DamageTypes.ConversionOrder)
         {
-            double dps = Stat(c, effect, 84, global::Stat.Of("base_" + type.ToString().ToLowerInvariant() + "_damage_to_deal_per_minute")) / 60d;
+            double dps = Stat(c, effect, level, global::Stat.Of("base_" + type.ToString().ToLowerInvariant() + "_damage_to_deal_per_minute")) / 60d;
             if (dps > 0) packet = packet.Add(type, new(dps, dps));
         }
-        double penalty = minion ? Math.Max(0, 1 + Stat(c, effect, 84,
+        double penalty = minion ? Math.Max(0, 1 + Stat(c, effect, level,
             global::Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d) : 1;
         // Conversion affects hits only; the stat set already specifies each degeneration type.
         return packet.Scale(penalty);
@@ -21,16 +22,23 @@ static partial class Sirus
 
     internal sealed partial class Fight
     {
+        /// <summary>`BuffDefinitions` 1449 `atlas_orion_meteor_ground` — "Desolation of the Awakener". The client
+        /// draws `GroundEffects` 159 (`meteor_ground.ao`, `loop`) from this buff, and its granted stats are the
+        /// reduced maximum fire/chaos/lightning resistance plus "cannot Recover Life".</summary>
+        const ushort MeteorGroundBuff = 1449;
         DamagePacket Ground(Player c, (int X, int Y) at, bool minion, double now)
         {
             var packet = DamagePacket.Empty;
             if (storms.Any(s => Distance(at, s.Monster.Walk.Position(now)) < 38)) packet = packet.Add(Dot(c, minion ? 10981 : 6833, minion));
             if (storms.Any(s => Distance(at, s.Monster.Walk.Position(now)) < 13)) packet = packet.Add(Dot(c, minion ? 10982 : 6834, minion));
-            if (quads.Any(q => now >= q.From && Enumerable.Range(0, 4).Any(i =>
-                KitavaActTen.LineDistance(at, q.At, (q.At.X + (int)(Math.Cos(q.Angle + (now - q.From) * .32 + i * Math.PI / 2) * 80),
-                    q.At.Y + (int)(Math.Sin(q.Angle + (now - q.From) * .32 + i * Math.PI / 2) * 80))) < 3)))
-                packet = packet.Add(Dot(c, 10973, minion));
-            if (patches.Any(g => Distance(at, g.At) <= g.Radius)) packet = packet.Add(Dot(c, 10945, minion));
+            // The rotating arms turn about the core at `q.Pivot`, where the four clones converged (`OrionBeamBomb`
+            // attaches `SleepableBeamEffect` to `+0x130` and rotates `OrionBeamBomb.ot` there).
+            if (quads.Any(q => now >= q.From && Enumerable.Range(0, q.Arms).Any(i =>
+                KitavaActTen.LineDistance(at, q.Pivot, (q.Pivot.X + (int)(Math.Cos(q.Angle + (now - q.From) * QuadSpin + i * Math.Tau / q.Arms) * 80),
+                    q.Pivot.Y + (int)(Math.Sin(q.Angle + (now - q.From) * QuadSpin + i * Math.Tau / q.Arms) * 80))) < 3)))
+                packet = packet.Add(Dot(c, Uber(c) ? 10974 : 10973, minion));
+            var burn = patches.FirstOrDefault(g => Distance(at, g.At) <= g.Radius);
+            if (burn is not null) packet = packet.Add(Dot(c, burn.Effect, minion));
             return packet;
         }
 
@@ -46,6 +54,9 @@ static partial class Sirus
                 var raw = p.PlayerLife == 0 || p.Immune || Get(global::Stat.BaseCannotBeDamaged) > 0 || InGracePeriod(p)
                     ? DamagePacket.Empty
                     : PlayerDamageTaken.ShiftOverTime(Ground(p, p.Walk.Position(now), false, now), Get);
+                if (patches.Any(g => Distance(p.Walk.Position(now), g.At) <= g.Radius))
+                    p.Area.Buffs.Set(p.Id, new(MeteorGroundBuff, p.Id, U68: Buff.Seconds(1)));
+                else p.Area.Buffs.Clear(p.Id, MeteorGroundBuff);
                 var immune = PlayerImmunities(p);
                 double shieldBefore = p.EnergyShield.Current;
                 uint lifeBefore = p.PlayerLife;
