@@ -1351,7 +1351,7 @@ brick's "much lower" chance and the chance to keep the base's implicit have no p
   fizzles to no-change when none exist, giving socketless gear an effective 50% no-change rate); a weighted
   `GenerationType = 5` (`Domain = 1`, `Level <= ilvl <= MaxLevel`) corrupted implicit (replacing one random existing
   implicit when Eldritch implicits are present, otherwise replacing implicits); or bricking into a 6-affix corrupted
-  rare (respecting base affix caps, preserving fractured mods, keeping a unique's artwork and clearing its hidden mods,
+  rare (respecting base affix caps, preserving fractured mods, keeping a unique's artwork (saved: `CharacterSaves.ToSaved` keeps the art of corrupted items) and clearing its hidden mods,
   with freshly rolled sockets/links and a 1/36 chance for maximum sockets fully linked when no gems are socketed).
 - **Maps and MapKeys** (normal, magic, rare and unique): non-unique maps roll four equal outcomes (poewiki Vaal Orb) —
   corrupted only; one added map corruption implicit (domain 5, `GenerationType = 5`, weighted by the map's own implicit
