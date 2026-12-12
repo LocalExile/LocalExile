@@ -181,9 +181,14 @@ public static class SupportedAttackDamage
         if (weapon.LocalSources is { } source)
         {
             if (dexterityGroups > 0)
+            {
                 added = added.Add(DamageType.Cold, new(
                     dexterityGroups * (double)source.GetValueOrDefault(ColdPerDexterityMin),
                     dexterityGroups * (double)source.GetValueOrDefault(ColdPerDexterityMax)));
+                added = added.Add(DamageType.Lightning, new(
+                    dexterityGroups * (double)source.GetValueOrDefault(Stat.AttackMinimumAddedLightningDamagePer10Dex),
+                    dexterityGroups * (double)source.GetValueOrDefault(Stat.AttackMaximumAddedLightningDamagePer10Dex)));
+            }
             int esPct = source.GetValueOrDefault(EphemeralEdgeLightningFromEs);
             if (esPct > 0 && get(Stat.MaximumEnergyShield) is int maxEnergyShield and > 0)
                 added = added.Add(DamageType.Lightning, new(0, (long)maxEnergyShield * esPct / 100.0));

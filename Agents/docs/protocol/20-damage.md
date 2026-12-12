@@ -358,8 +358,10 @@ Only the qualified attacking weapon supplies the pair; each complete ten final D
 before the skill's added effectiveness, without item quality or local elemental increases.
 Pinned PoB `16de4b82`, `ModParser.lua` lines 1188 and 1471, attaches the attacking-hand condition and Dexterity
 `PerStat` divisor; `CalcOffence.lua` lines 3350–3356 separates that added input from the weapon base.
-The remaining weapon-scoped fire per Strength and lightning per Dexterity/Intelligence pairs
-(`attack_minimum_added_fire_damage_per_10_strength`, `attack_minimum_added_lightning_damage_per_10_dex/int`) and the spell
+The lightning per Dexterity pair is local to the attacking weapon (`IsLocal=1`, `IsWeaponLocal=1`); its rolled
+range also enters added damage per complete ten Dexterity, before added effectiveness. Global sources of the same
+stat pair are read separately from the character.
+The remaining weapon-scoped fire per Strength and lightning per Intelligence pairs and the spell
 `spell_minimum_added_lightning_damage_per_10_intelligence` are not read yet.
 
 Damage-type prohibitions (`DamageStats.Prohibited`) remove a final-type portion after conversion.

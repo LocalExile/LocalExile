@@ -206,6 +206,8 @@ public static class DamageStats
             Stat.MaximumAddedChaosDamageToAttacksPer50Strength, Stat.Strength, 80),
         (DamageType.Fire, Stat.AttackMinimumAddedFireDamagePer10Strength,
             Stat.AttackMaximumAddedFireDamagePer10Strength, Stat.Strength, 10),
+        (DamageType.Lightning, Stat.AttackMinimumAddedLightningDamagePer10Dex,
+            Stat.AttackMaximumAddedLightningDamagePer10Dex, Stat.Dexterity, 10),
         (DamageType.Lightning, Stat.AttackMinimumAddedLightningDamagePer10Int,
             Stat.AttackMaximumAddedLightningDamagePer10Int, Stat.Intelligence, 10),
         (DamageType.Physical, Stat.AttackMinimumAddedPhysicalDamagePerLevel,
