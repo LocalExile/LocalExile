@@ -1,0 +1,52 @@
+using GameServer.Core.Protocol.Instance;
+using GameServer.Modding;
+using static Program;
+
+namespace GameServer.Modules.Atlas;
+
+/// <summary>
+/// Memory Strands on drops in a Memory Influenced (Originator) map, one with <c>map_zana_influence</c>: non-unique,
+/// uncorrupted equipment may drop with strands, more often by <c>map_zana_influence_equipment_item_chance_+%</c>, the
+/// count rolled twice with the best kept at <c>map_zana_influence_equipment_item_lucky_chance_%</c>. Then every found
+/// item with strands, these or <see cref="VoidstoneRewards"/>' ones, gets <c>map_item_zana_influence_+</c> more (the
+/// Orb of Intention's enchant). Petals are not implemented.
+/// ESTIMATED: retail publishes neither the chance nor the count; poewiki only says Originator maps stay the best
+/// source, above the 2% of every map after the Incarnation of Dread.
+/// </summary>
+internal static class OriginatorStrandDrops
+{
+    const int BaseChancePct = 10;
+    const int MaxRolledStrands = 50;
+
+    internal static void Equipment(DropRoll roll)
+    {
+        var player = roll.Player;
+        if (global::Game.MapModsOf(player) is not { } mods || mods.Get(Stat.MapZanaInfluence) <= 0) return;
+        double chancePct = BaseChancePct * Math.Max(0, 100 + mods.Get(Stat.MapZanaInfluenceEquipmentItemChancePlusPct)) / 100.0;
+        int luckyPct = mods.Get(Stat.MapZanaInfluenceEquipmentItemLuckyChancePct);
+        int extra = mods.Get(Stat.MapItemZanaInfluencePlus);
+        roll.Changes.Add((drop, random) =>
+        {
+            var type = drop.Type;
+            bool equipment = type.Components.Contains("Weapon") || type.Components.Contains("Armour")
+                || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver";
+            if (!equipment || drop.Item.Rarity == ItemRarity.Unique || drop.Item.Corrupted) return [drop];
+            int strands = drop.Item.MemoryStrands;
+            if (strands == 0 && random.NextDouble() * 100 < chancePct)
+            {
+                strands = Roll(random);
+                if (random.Next(100) < luckyPct) strands = Math.Max(strands, Roll(random));
+            }
+            if (strands > 0) strands = Math.Clamp(strands + extra, 1, byte.MaxValue);
+            return strands == drop.Item.MemoryStrands ? [drop]
+                : [drop with { Item = drop.Item with { MemoryStrands = (byte)strands } }];
+        });
+    }
+
+    // 1-50, low counts likelier (mean about 17).
+    static int Roll(Random random)
+    {
+        double u = random.NextDouble();
+        return 1 + (int)(u * u * MaxRolledStrands);
+    }
+}

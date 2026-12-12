@@ -65,6 +65,12 @@ public sealed record LeagueRules
     public IReadOnlyList<string>? GemVendors { get; init; }
     /// <summary>Support gems are in the gem tabs.</summary>
     public bool SellsSupportGems { get; init; } = true;
+    /// <summary>Progression gem tabs show only gems usable at the character's level.</summary>
+    public bool GemVendorsFollowLevel { get; init; }
+    /// <summary>Any NPC can hand out an active quest reward offer opened by a module.</summary>
+    public bool QuestRewardsAtAnyNpc { get; init; }
+    /// <summary>An unascended character with earned points can choose a class in a hideout.</summary>
+    public bool AscendancyChoiceInHideout { get; init; }
     /// <summary>Gems in the ordinary stock are for sale.</summary>
     public bool SellsGemsInGoods { get; init; } = true;
     /// <summary>Item classes left out of every shop's ordinary stock.</summary>

@@ -68,7 +68,7 @@ public static partial class Game
 
     static bool RageOnHitWithWeaponLocked(Player player, bool attack, bool melee, bool critical, string? weaponClass,
         IReadOnlyDictionary<uint, int>? own = null, Random? random = null, IReadOnlyDictionary<uint, int>? playerStats = null,
-        string? secondWeaponClass = null, SpawnedMonster? target = null)
+        string? secondWeaponClass = null, SpawnedMonster? target = null, bool retaliation = false)
     {
         if (player.Character.Name is null || player.Closed || player.LeavingArea || player.RageRetired
             || player.Paused || player.PlayerLife == 0) return false;
@@ -76,6 +76,12 @@ public static partial class Game
         int Get(uint name) => (int)Math.Clamp((long)RageStat(playerStats, name)
             + (own is null ? 0 : RageStat(own, name)), int.MinValue, int.MaxValue);
         var inputs = RageStats.Inputs(player, Get);
+        if (retaliation && target is { Hostile: true, Invulnerable: false }
+            && Get(Stat.RetaliationSkillsGainXRagePerEnemyHit) is > 0 and var retaliationRage)
+        {
+            // Retaliation adds to the same on-hit grant and uses its existing cooldown.
+            inputs = inputs with { GainOnHit = ActorScale.Saturate((long)inputs.GainOnHit + retaliationRage) };
+        }
         if (attack)
         {
             string? primary = WeaponTypeDamage.FamilyOf(weaponClass);

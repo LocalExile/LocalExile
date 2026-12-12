@@ -25,7 +25,10 @@ public static class ItemMoves
     /// items that arrived; or the item id that left the tab and what is left of it there).</summary>
     public sealed record Transfer(byte Row, uint InventoryItemId, InventoryItem? LeftInInventory, int Tab,
         IReadOnlyList<InventoryItem> TabChanged, IReadOnlyList<InventoryItem> TabAdded,
-        IReadOnlyList<InventoryItem> InventoryChanged, IReadOnlyList<InventoryItem> InventoryAdded, uint TabItemId = 0, InventoryItem? LeftInTab = null);
+        IReadOnlyList<InventoryItem> InventoryChanged, IReadOnlyList<InventoryItem> InventoryAdded, uint TabItemId = 0, InventoryItem? LeftInTab = null)
+    {
+        public IReadOnlyList<uint> InventoryGone { get; init; } = [];
+    }
 
     /// <summary>
     /// An item out of a stash tab into the main inventory (Ctrl + click, C→S 0xe3): a stack onto the inventory's stacks of
@@ -47,7 +50,8 @@ public static class ItemMoves
             var leftInTab = moved == inTab.Item.StackSize ? null : stash.Shrink(tab, itemId, moved);
             if (leftInTab is null) stash.Take(tab, itemId);
             stash.SetLastTab(tab);
-            return new Transfer(Main, 0, null, tab, [], [], stacked.Changed, stacked.Added, itemId, leftInTab);
+            return new Transfer(Main, 0, null, tab, [], [], stacked.Changed, stacked.Added, itemId, leftInTab)
+            { InventoryGone = stacked.Gone };
         }
         if (items.FreeCell(Main, shape.Width, shape.Height, shapeOf) is not { } cell || stash.Take(tab, itemId) is not { } taken) return null;
         stash.SetLastTab(tab);
@@ -550,10 +554,14 @@ public static class ItemMoves
 
     /// <summary>All currencies and the crafted item commit together, including multi-currency flask crafts.</summary>
     public static BenchResult? CraftAtBench(PlayerInventories items, AccountStash stash, BenchCrafting bench,
-        int recipe, Random random) => Saves.Atomically<BenchResult?>(() =>
+        int recipe, Random random) => CraftAtBench(items, stash, bench, recipe, random, chanceUnique: null);
+
+    /// <summary>All currencies and the crafted item commit together, with an optional chance-to-unique hook for bench Action 7.</summary>
+    public static BenchResult? CraftAtBench(PlayerInventories items, AccountStash stash, BenchCrafting bench,
+        int recipe, Random random, Func<Item, Random, Item?>? chanceUnique) => Saves.Atomically<BenchResult?>(() =>
     {
         var targets = items.Items(PlayerInventories.CraftingBench);
-        if (targets.Count != 1 || bench.Apply(recipe, targets[0].Item, random) is not { } craft) return null;
+        if (targets.Count != 1 || MemoryStrands.Bench(bench, recipe, targets[0].Item, random, chanceUnique) is not { } craft) return null;
         foreach (var (currency, amount) in craft.Costs)
             if (amount < 0 || (long)items.Count(Main, currency) + stash.CountOf(currency) < amount) return null;
         var payments = new List<Price>();
