@@ -31,19 +31,19 @@ public sealed class DeliriumMirrorEncounter
     const int MaxSpawnTotal = 160;
     const double SpawnIntervalSeconds = 2.5;
     const double FogDifficultyInterval = .25;
-    const string FogDifficultySource = "delirium-mirror-fog";
-    static readonly IReadOnlyDictionary<uint, int>[] FogDifficulty = [.. Enumerable.Range(0, 21).Select(band =>
+    readonly string FogDifficultySource = $"delirium-mirror-fog-{Guid.NewGuid():N}";
+    static readonly Dictionary<MonsterRarity, IReadOnlyDictionary<uint, int>[]> FogDifficulty =
+        Enum.GetValues<MonsterRarity>().Distinct().ToDictionary(rarity => rarity, rarity => Enumerable.Range(0, 21).Select(band =>
     {
         double depth = band / 20d;
-        // Use the mirror's existing local damage and effective-life curve.
         return (IReadOnlyDictionary<uint, int>)new Dictionary<uint, int>
         {
             [Stat.MonsterIsInAfflictionFog] = 1,
             [Stat.IsInAfflictionFog] = 1,
             [Stat.MonsterRarityDamagePlusPctFinal] = (int)Math.Round(30 * depth),
-            [Stat.DamageTakenPlusPctFinalFromAfflictionDepth] = (int)Math.Round(100 / (1 + 1.2 * depth) - 100),
+            [Stat.DamageTakenPlusPctFinalFromAfflictionDepth] = -LessDamageTakenPct(rarity, depth),
         };
-    })];
+    }).ToArray());
     static int MaxRewardTiles => MirrorRewardPool.Length;
 
     static readonly string[] FallbackMirrorComponents = ["Positioned", "BaseEvents", "Functions", "Animated", "MinimapIcon", "StateMachine"];
@@ -113,6 +113,7 @@ public sealed class DeliriumMirrorEncounter
         [System.Text.Json.Serialization.JsonIgnore] public byte[]? LastTiles;
         [System.Text.Json.Serialization.JsonIgnore] public bool TilesDirty;
         [System.Text.Json.Serialization.JsonIgnore] public bool Spawning;
+        [System.Text.Json.Serialization.JsonIgnore] internal GameArea? FogArea;
         [System.Text.Json.Serialization.JsonIgnore] internal readonly Dictionary<SpawnedMonster, int> FogMonsters = [];
         [System.Text.Json.Serialization.JsonIgnore] internal double NextFogDifficultyAt;
 
@@ -251,7 +252,12 @@ public sealed class DeliriumMirrorEncounter
     public void Clear()
     {
         foreach (var (_, state) in _states)
-            lock (state) ClearFogDifficulty(state);
+            lock (state)
+                if (state.FogArea is { } area)
+                {
+                    if (area.Owned) ClearFogDifficulty(state);
+                    else area.Defer(_ => { lock (state) ClearFogDifficulty(state); });
+                }
         _states.Clear();
         _spawnedByMirror.Clear();
     }
@@ -966,7 +972,8 @@ public sealed class DeliriumMirrorEncounter
 
     void UpdateFogDifficulty(Player player, MirrorState state, double now)
     {
-        foreach (var monster in state.FogMonsters.Keys.ToArray())
+        state.FogArea = player.Area;
+        foreach (var monster in state.FogMonsters.Keys)
         {
             var at = monster.Walk.Position(now);
             if (monster is { Hostile: true, Dead: false, Life: > 0 } && state.IsCellInFog(at.X, at.Y)
@@ -986,14 +993,15 @@ public sealed class DeliriumMirrorEncounter
             int band = state.DepthAt(at.X, at.Y) / 5;
             if (state.FogMonsters.TryGetValue(monster, out int previous) && previous == band) continue;
             state.FogMonsters[monster] = band;
-            monster.SetTemporaryStats(FogDifficultySource, FogDifficulty[band]);
+            monster.SetTemporaryStats(FogDifficultySource, FogDifficulty[monster.Rarity][band]);
         }
     }
 
-    static void ClearFogDifficulty(MirrorState state)
+    void ClearFogDifficulty(MirrorState state)
     {
         foreach (var monster in state.FogMonsters.Keys) monster.RemoveTemporaryStats(FogDifficultySource);
         state.FogMonsters.Clear();
+        state.FogArea = null;
     }
 
     static void ApplyMapCompletionRewardsLocked(Player player, MirrorState state, bool checkCurrentMonsters = false)
