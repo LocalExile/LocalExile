@@ -2594,7 +2594,8 @@ public static partial class Game
             if (a.Projectile is { Count: > 1 } barrageShot && a.Effect is int seqBarrage
                 && BossMoves.IsSequentialBarrage(SkillsFor(player), seqBarrage))
             {
-                int count = Math.Clamp(barrageShot.Count, 1, 256);
+                var barrageStats = NativeMonsterSkillStats(SkillsFor(player), seqBarrage, m.Level);
+                int count = MonsterVolleyCount(m, barrageShot.Count, barrageStats);
                 double first = MonsterLaunchDelay(a, contact, seconds);
                 // The contact marks the first release. Fit the remaining arrows inside the same action.
                 double interval = Math.Max(0, seconds - first) / count;
@@ -2810,7 +2811,8 @@ public static partial class Game
             || attack.Use is not null || attack.ComboSteps is not null || attack.Effect is not int effect) return attack;
         var catalog = SkillsFor(player);
         if (OrdinaryRangedAttack.MonsterShot(catalog, variety, effect) is not { } shot) return attack;
-        if (extraProjectiles > 0) shot = shot with { Count = shot.Count + extraProjectiles };
+        int count = BossKits.SkillProjectileCount(NativeMonsterSkillStats(catalog, effect, level)) + extraProjectiles;
+        if (count != shot.Count) shot = shot with { Count = count };
         // A plain weapon keeps its stance contact. A variation names the clip that supplies the release point.
         return shot.AnimationKey is null ? attack with { Projectile = shot }
             : attack with { Projectile = shot, ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot) };
@@ -2819,12 +2821,14 @@ public static partial class Game
     static SkillCatalog.MonsterProjectileInfo OrdinaryMonsterProjectileInfo(Player player, SpawnedMonster m, MonsterAttack a)
     {
         var skills = SkillsFor(player);
+        int count = BossKits.SkillProjectileCount(NativeMonsterSkillStats(skills, a.Effect ?? -1, m.Level))
+            + m.Mods.Effects.AdditionalProjectiles;
         if (a.Effect is int eff && skills.MonsterProjectile(eff, includeWeaponAttacks: true) is { } native)
-            return native with { Count = Math.Max(1, native.Count) + m.Mods.Effects.AdditionalProjectiles };
+            return native with { Count = count };
         int speed = skills.Projectile(OrdinaryRangedAttack.Arrow)?.Speed is > 0 and var s ? s : 3260;
         return new(OrdinaryRangedAttack.Arrow, speed, Lobbed: false, 1.0)
         {
-            Count = Math.Max(1, 1 + m.Mods.Effects.AdditionalProjectiles),
+            Count = count,
         };
     }
 

@@ -25,6 +25,14 @@ public static partial class Game
     // Match the native override's absolute percentage of the shared deceleration.
     internal static double ToruulDeceleration(int value) => value > 0 ? value / 100d : 1;
 
+    // Prepared shots include skill arrows and spawn modifiers. The only remaining input is the live
+    // change in extra projectiles. Fixed volleys can still emit fewer shots in a specialized release.
+    internal static int MonsterVolleyCount(SpawnedMonster monster, int prepared, IReadOnlyDictionary<uint, int>? skill) =>
+        NativeMonsterStat(skill, Stat.NumberOfProjectilesOverride) is > 0 and var fixedCount
+            ? Math.Clamp(prepared, 1, Math.Min(fixedCount, 256))
+            : (int)Math.Clamp((long)prepared + monster.Effects.AdditionalProjectiles
+                - monster.Mods.Effects.AdditionalProjectiles, 1, 256);
+
     /// <summary>The use for a monster's ranged attack released now: straight mortars and weapon shots keep their
     /// ordered aim independently of which side draws them. A
     /// mortar lands there and damages the area; a straight shot flies on past it. Team 2, so only the player (and friendly
@@ -70,9 +78,11 @@ public static partial class Game
         bool toruulThrow = grantedEffect is int throwEffect && IsToruulSpectralThrow(throwEffect);
         var skill = grantedEffect is int sourceEffect ? NativeMonsterSkillStats(SkillsFor(player), sourceEffect, m.Level) : null;
         int SkillStat(uint key) => NativeMonsterStat(skill, key);
-        int count = (int)Math.Clamp((long)projectile.Count + effects.AdditionalProjectiles - m.Mods.Effects.AdditionalProjectiles
-            + SkillStat(Stat.NumberOfAdditionalArrows), 1, 256);
-        projectile = projectile with { Count = count };
+        // The sequential barrage already spent its volley budget on individual scheduled releases.
+        bool singleRelease = projectile.Count == 1 && a.Projectile is { Count: > 1 }
+            && grantedEffect is int barrage && BossMoves.IsSequentialBarrage(SkillsFor(player), barrage);
+        int count = singleRelease ? 1 : MonsterVolleyCount(m, projectile.Count, skill);
+        if (count != projectile.Count) projectile = projectile with { Count = count };
         int EffectStat(uint id) => effects[id];
         int nativeEffect = grantedEffect ?? -1;
         bool ballLightning = MonsterBallLightningArt(nativeEffect) is not null;
