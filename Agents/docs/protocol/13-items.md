@@ -844,6 +844,10 @@ tables; it changes nothing itself, the server's 0xbf does.
 - **Full stacks become their item:** CurrencyItems `FullStack_BaseItemTypesKey` (28 types: 5 Scroll Fragments → a
   Scroll of Wisdom, 20 shards → their orb, 100 splinters → their Breachstone or Emblem …). A stack that reaches its max
   by a merge or an add turns into one of that item in the same cell, with the same id (`PlayerInventories.Completed`).
+  When items go in (`StackInto`: pickup, `/item`, sell and trade rewards, Ctrl+click out of the stash, Stacked Deck and
+  Ritual/Bestiary/Blight returns), that one goes onto the fullest stack of its item with room instead and the filled
+  stack's id is removed (`Stacking.Gone`, `FoldFull`); with no such stack it stays in the cell. A manual cursor merge
+  still completes in place.
 - **Adding** (`PlayerInventories.AddStacked`): items picked up from the ground into the main inventory, `/item <type>
   <count>` (count = how many, up to a full main inventory: 60 stacks; the rest is reported as no room) and the sell window's reward go onto the stacks of their type first
   (fullest first), then as new stacks of at most the max in free cells. A ground stack is picked up only when all of it
@@ -1347,7 +1351,7 @@ brick's "much lower" chance and the chance to keep the base's implicit have no p
   fizzles to no-change when none exist, giving socketless gear an effective 50% no-change rate); a weighted
   `GenerationType = 5` (`Domain = 1`, `Level <= ilvl <= MaxLevel`) corrupted implicit (replacing one random existing
   implicit when Eldritch implicits are present, otherwise replacing implicits); or bricking into a 6-affix corrupted
-  rare (respecting base affix caps, preserving fractured mods, restoring base artwork and clearing unique hidden mods,
+  rare (respecting base affix caps, preserving fractured mods, keeping a unique's artwork (saved: `CharacterSaves.ToSaved` keeps the art of corrupted items) and clearing its hidden mods,
   with freshly rolled sockets/links and a 1/36 chance for maximum sockets fully linked when no gems are socketed).
 - **Maps and MapKeys** (normal, magic, rare and unique): non-unique maps roll four equal outcomes (poewiki Vaal Orb) —
   corrupted only; one added map corruption implicit (domain 5, `GenerationType = 5`, weighted by the map's own implicit

@@ -4,7 +4,7 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    const int BeardedSkycallerOrbOfStorms = 5387;
+    internal const int BeardedSkycallerOrbOfStorms = 5387;
     static bool OrbOfStormsEffect(string? effect) => effect is "OrbOfStorms" or "OrbOfStormsAltX";
 
     public sealed partial class ProjectileSession
