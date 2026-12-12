@@ -53,6 +53,7 @@ public sealed partial class BetrayalEncounter
         public Healing? Fort;
         public Wave[] Waves = [];
         public double NextGuardCheck;
+        public readonly SyndicateBanner Banners = new();
         public List<AmbushPoint>? Ambushes;
         public double NextAmbushCheck;
         public bool Reinforcement;
@@ -392,7 +393,11 @@ public sealed partial class BetrayalEncounter
     // ---- the tick ------------------------------------------------------------------------------------------------
 
     /// <summary>Whether the instance has a mission still to advance.</summary>
-    public bool Has(Player player) => AllOf(player).Any(l => l.Run.Current != BetrayalRun.Stage.Done);
+    public bool Has(Player player)
+    {
+        var all = AllOf(player);
+        return all.Length > 0 && (all[0].Banners.NeedsTick(player.Area) || all.Any(l => l.Run.Current != BetrayalRun.Stage.Done));
+    }
 
     public bool IsActivePause(Player player) => AllOf(player).Any(l => l.Run.Current == BetrayalRun.Stage.Fight);
 
@@ -403,6 +408,8 @@ public sealed partial class BetrayalEncounter
         if (!IsMonsterRunner(player) || !Current(player)) return;
         var all = AllOf(player);
         if (all.Length == 0) return;
+        all[0].Banners.Step(player.Area, AreaTime(player));
+        if (all.All(l => l.Run.Current == BetrayalRun.Stage.Done)) return;
         if (player.Instance.ContentState.ContainsKey(FailedKey))
         {
             await Retreat(player, all);
@@ -1122,6 +1129,11 @@ public sealed partial class BetrayalEncounter
     /// died. The messages go after the kill's commit.</summary>
     public void Killed(KillContext kill)
     {
+        if (kill.Monster.Variety?.Row == SyndicateBanner.Variety)
+        {
+            kill.Later(() => SetMonsterStateAsync(kill.Player, kill.Monster.ObjectId, kill.Monster, "banner_state", 2));
+            return;
+        }
         if (kill.Monster.Variety?.Id is Wall or Wall + "Safehouse")
         {
             kill.Later(() => OpenWall(kill.Player, kill.Monster.ObjectId));
