@@ -121,6 +121,7 @@ public static partial class Game
         public long FxOverlayRevision = -1;
         public long StatConditionsRevision = -1;
         public long StatsEventRevision = -1;
+        public long DerivedStatsEventRevision = -1;
         public long PlayerStatSourcesEventRevision = -1;
         public long RequirementAttributeRevision = -1;
         public long SkillHooksRevision = -1;
@@ -389,6 +390,12 @@ public static partial class Game
         {
             if (frame.StatsEventRevision >= 0) graph.MarkRule((int)PlayerStatStep.Subscribers);
             frame.StatsEventRevision = statsRev;
+        }
+        long derivedRev = GameEvents.DerivedStats.Revision;
+        if (frame.DerivedStatsEventRevision != derivedRev)
+        {
+            if (frame.DerivedStatsEventRevision >= 0) graph.MarkRule((int)PlayerStatStep.TailOffence);
+            frame.DerivedStatsEventRevision = derivedRev;
         }
         long sourcesRev = GameEvents.PlayerStatSources.Revision;
         if (frame.PlayerStatSourcesEventRevision != sourcesRev)

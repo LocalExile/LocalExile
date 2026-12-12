@@ -77,6 +77,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Player stats refresh on the next frame when a `DerivedStats` handler is added or removed.
+
 - One owner for an area's state, its frame (`AreaFrames`, `GameArea`): sessions only read and queue messages, and the
   frame's input phase handles them; every continuation of game code runs in the frame (its SynchronizationContext), so
   the monsters (`GameArea.Monsters`, no longer reached through a player) have no lock, only a Debug owner check. The
