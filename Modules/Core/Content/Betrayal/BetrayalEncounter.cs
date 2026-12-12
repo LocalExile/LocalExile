@@ -1,9 +1,11 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static GameServer.Modules.Betrayal.BetrayalTables;
+using Departure = GameServer.Modules.Betrayal.BetrayalRun.Departure;
 using Choice = GameServer.Modules.Betrayal.BetrayalBoard.Choice;
 
 namespace GameServer.Modules.Betrayal;
@@ -439,6 +441,9 @@ public sealed partial class BetrayalEncounter
                         && run.Advance(BetrayalRun.Stage.Waiting))
                         await Start(player, live);
                     break;
+                case BetrayalRun.Stage.Chosen when run.ExecutedAt is double start:
+                    await AdvanceExecution(player, live, AreaTime(player) - start);
+                    break;
                 case BetrayalRun.Stage.Fight:
                     if (run.MemberBody is SpawnedMonster body
                         && (body.Dead || body.Life == 0 || body.LifePhases is { } phases && phases.Begin(body.Life, body.MaxLife))
@@ -641,6 +646,8 @@ public sealed partial class BetrayalEncounter
                     run.After(BetrayalRun.ShacklesFrames, BetrayalRun.Due.Shackles);
                 }
                 await SetStates(player, live, body, (byte)machine, states, "kneels");
+                // All 17 member ACTs use stance2 for idle_interrogate_01 and assassinated_01.
+                await ActorStance(player, run.Member, 1, plan.Member.Id);
             }
             // The NPC component's two fields (InstanceNpcs.DialogueAvailability's): 01 01 at the kneel [capture 4/4].
             if (npc >= 0)
@@ -758,6 +765,15 @@ public sealed partial class BetrayalEncounter
         }
         if (!credited.Closed && !credited.LeavingArea && credited.Instance == instance)
             await DropLoot(credited, body, cell);
+    }
+
+    static Task ActorStance(Player p, uint id, byte stance, string label)
+    {
+        if (!p.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) || origin.Object.ActorStance == stance)
+            return Task.CompletedTask;
+        p.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { ActorStance = stance } };
+        return SendWorldRecord(p, id, InstanceProtocol.SetStance(id, stance, InstanceProtocol.WorldOrderKey(id), 0xa001),
+            $"0x01b5 {label} 0x{id:x} stance {stance}");
     }
 
     /// <summary>The member's states change: the update, and the instance's copy for whoever enters later.</summary>
@@ -894,7 +910,7 @@ public sealed partial class BetrayalEncounter
             {
                 // Another area already imprisoned or replaced this member. Retire the old
                 // interaction without paying out, advancing turns again or changing the new roster.
-                if (run.Choose(interrogate: false)) await Choose(player, live, Choice.Release);
+                if (run.Choose(Departure.Release, now)) await Choose(player, live, Departure.Release);
                 return true;
             }
             if (offer == null || !await Investigation.Show(player, board) || !Current(player)
@@ -931,7 +947,8 @@ public sealed partial class BetrayalEncounter
                 ? choice == Choice.ExecuteSafehouse && pending.Offer.Revision == board.Revision && board.Finish(raid)
                 : board.Apply(pending.Offer, choice, id => mods?.Get(id) ?? 0,
                     new Random(unchecked((int)player.Seed ^ pending.Offer.Row * 7919))))) return true;
-            if (run.Choose(choice == Choice.Interrogate))
+            var departure = (Departure)ClientTables.Table("BetrayalChoiceActions")[(int)choice].Int("BetrayalChoicesKey");
+            if (run.Choose(departure, AreaTime(player)))
             {
                 Console.WriteLine($"[betrayal] 0x0249 {run.Plan.Member.Id} {bytes[3]}/{bytes[4]} committed {choice}");
                 // The native choice pauses the area. Publish item creates on the first running frame, like the
@@ -960,13 +977,13 @@ public sealed partial class BetrayalEncounter
                         await defender.Gate.WaitAsync();
                         try
                         {
-                            if (defender.Run.Choose(interrogate: false))
+                            if (defender.Run.Choose(Departure.Release, AreaTime(player)))
                                 defender.Run.After(1, BetrayalRun.Due.Cache);
                         }
                         finally { Persist(player, defender); defender.Gate.Release(); }
                     }
                 }
-                await Choose(player, live, choice);
+                await Choose(player, live, departure);
                 var board = BetrayalBoard.Load(player);
                 await Investigation.Progress(player, board, safehouseCleared: run.Plan.Raid != null);
                 await Investigation.Show(player, board);
@@ -980,11 +997,39 @@ public sealed partial class BetrayalEncounter
         return true;
     }
 
-    async Task Choose(Player player, Live live, Choice choice)
+    // The execution's six-second assassinated_01 precedes retrieve_corpse_01 (9 s, Tora 6.666 s).
+    // Use absolute area time so reloads keep both clips without serializing every frame.
+    async Task AdvanceExecution(Player player, Live live, double elapsed)
+    {
+        if (elapsed < 6) return;
+        var run = live.Run;
+        if (elapsed >= 6 + (run.Plan.Member.Id == "Tora" ? 6.666 : 9))
+        {
+            await Leave(player, live);
+            return;
+        }
+        if (run.MemberBody is not SpawnedMonster member || live.Kneel is not { } states
+            || member.Variety?.StateMachineComponentIndex is not (int machine and >= 0)
+            || !states.TryGet("retrieve_corpse", out int active) || active != 0) return;
+        await SetStates(player, live, member, (byte)machine, states.Set("retrieve_corpse", 1), "retrieve corpse");
+        Persist(player, live);
+    }
+
+    async Task Choose(Player player, Live live, Departure choice)
     {
         var run = live.Run;
         var plan = run.Plan;
-        if (choice is Choice.Interrogate or Choice.Execute or Choice.ExecuteSafehouse && Monsters.All.ElementAtOrDefault(plan.Member.Variety) is { } variety
+        if (choice != Departure.Interrogate && run.MemberBody is SpawnedMonster target
+            && target.Variety?.StateMachineComponentIndex is int machine and >= 0 && live.Kneel is { } states)
+        {
+            if (states.TryGet("shackles", out int shackles) && shackles is 1 or 2)
+                states = states.Set("shackles", 3);
+            if (choice == Departure.Execute) states = states.Set("executed", 1);
+            if (choice == Departure.Bargain) states = states.Set("bargain", 1);
+            if (!ReferenceEquals(states, live.Kneel))
+                await SetStates(player, live, target, (byte)machine, states, choice.ToString());
+        }
+        if (choice is Departure.Interrogate or Departure.Execute && Monsters.All.ElementAtOrDefault(plan.Member.Variety) is { } variety
             && variety.ComponentsOrBase.ToList().IndexOf("Life") is int life and >= 0)
         {
             await SendWorldRecord(player, run.Member, InstanceEntities.ComponentUpdate(run.Member, (byte)life, [0]), "0x02bc member Life 00");
@@ -995,14 +1040,14 @@ public sealed partial class BetrayalEncounter
         }
         await SendWorldRemoval(player, run.Choice, $"0x02bd MakeChoice 0x{run.Choice:x}");
         run.Choice = 0;
-        if (choice == Choice.Interrogate)
+        if (choice == Departure.Interrogate)
         {
             if (!live.Reinforcement && plan.Job == Job.Fortification && MapRunOf(player) == null
                 && !player.Character.LeagueQuestFlags.Contains(CampaignCompleteLeagueFlag))
                 await Investigation.Mark(player, Investigation.FirstFortInterrogated);
             await SayMember(player, live, CueInterrogated, "interrogated");
         }
-        if (!live.Reinforcement && choice == Choice.Interrogate) await SayJun(player, JunInterrogateAudio, "interrogate");
+        if (!live.Reinforcement && choice == Departure.Interrogate) await SayJun(player, JunInterrogateAudio, "interrogate");
         if (MissionComplete(AllOf(player)))
         {
             await MissionTracker(player, plan, true, false, true);

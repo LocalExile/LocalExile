@@ -103,15 +103,6 @@ public sealed partial class BetrayalEncounter
     // BetrayalCatarinaFinal.act: root idle, stance2 flying, stance3 channel_totem,
     // stance4 idle_interrogate_01. The wire and the joiner's actor use zero-based indices.
     const byte GroundStance = 0, ChannelStance = 2, KneelStance = 3;
-    static Task GardenStance(Player p, uint id, byte stance)
-    {
-        if (!p.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) || origin.Object.ActorStance == stance)
-            return Task.CompletedTask;
-        p.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { ActorStance = stance } };
-        return SendWorldRecord(p, id, InstanceProtocol.SetStance(id, stance, InstanceProtocol.WorldOrderKey(id), 0xa001),
-            $"0x01b5 Catarina 0x{id:x} stance {stance}");
-    }
-
     static async Task Channel(Player p, BetrayalRun run, SpawnedMonster body, GardenFight garden, int wave)
     {
         var corner = garden.Corners[wave];
@@ -122,7 +113,7 @@ public sealed partial class BetrayalEncounter
         body.ActionGeneration++;
         body.Walk.StopAt(AreaTime(p));
         await SetMonsterStateAsync(p, run.Member, body, "totem_channel", 1);
-        await GardenStance(p, run.Member, ChannelStance);
+        await ActorStance(p, run.Member, ChannelStance, "Catarina");
         await SendWorldRecord(p, corner.Rune, InstanceEntities.TransitionableUpdate(corner.Rune, 5, 2),
             $"0x02bc charge rune {wave + 1} at ({corner.X}, {corner.Y})");
         await SendWorldRecord(p, corner.Rune, InstanceEntities.StateMachineUpdate(corner.Rune, 6, Runes.Set("bbq_active", 1)),
@@ -144,7 +135,7 @@ public sealed partial class BetrayalEncounter
         await SendWorldRecord(p, corner.Totem, InstanceEntities.StateMachineUpdate(corner.Totem, 5, Totem.Set("fire_engaged", 1)),
             $"0x02bc Graveyard totem {garden.Active + 1} destroyed");
         await SetMonsterStateAsync(p, run.Member, body, "totem_channel", 0);
-        await GardenStance(p, run.Member, GroundStance);
+        await ActorStance(p, run.Member, GroundStance, "Catarina");
         using (ProjectileMutation(p))
         {
             body.ScriptHeld = false;

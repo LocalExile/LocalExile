@@ -46,20 +46,25 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     public sealed record Laboratory(double Start, Evidence[] Targets, int Damage);
     internal Laboratory? Research { get; set; }
 
+    // BetrayalChoices row, shared by multiple BetrayalChoiceActions.
+    internal enum Departure { Interrogate, Execute, Betray, Bargain, Release }
+    internal double? ExecutedAt { get; private set; }
+
     public sealed record Snapshot(BetrayalPlan.Plan Plan, byte Level, Stage Stage, double Clock,
         (double At, Due What)[] Timers, uint Jun, uint[] Carts, uint[] Spawners, uint Portal, uint Member,
-        uint Choice, (int X, int Y)? ChoiceCell, uint Cache = 0, GearCast[]? Casts = null, Laboratory? Research = null, Convoy? Transport = null);
+        uint Choice, (int X, int Y)? ChoiceCell, uint Cache = 0, GearCast[]? Casts = null, Laboratory? Research = null, Convoy? Transport = null,
+        double? ExecutedAt = null);
 
     public Snapshot Save()
     {
-        lock (gate) return new(Plan, Level, stage, clock, [.. timers], Jun, [.. Carts], [.. Spawners], Portal, Member, Choice, ChoiceCell, Cache, Casts.Length == 0 ? null : [.. Casts], Research, Transport);
+        lock (gate) return new(Plan, Level, stage, clock, [.. timers], Jun, [.. Carts], [.. Spawners], Portal, Member, Choice, ChoiceCell, Cache, Casts.Length == 0 ? null : [.. Casts], Research, Transport, ExecutedAt);
     }
 
     public static BetrayalRun Restore(Snapshot saved)
     {
         var run = new BetrayalRun(saved.Plan, saved.Level)
         {
-            stage = saved.Stage, clock = saved.Clock, Jun = saved.Jun, Portal = saved.Portal,
+            stage = saved.Stage, clock = saved.Clock, ExecutedAt = saved.ExecutedAt, Jun = saved.Jun, Portal = saved.Portal,
             Member = saved.Member, Choice = saved.Choice, ChoiceCell = saved.ChoiceCell, Cache = saved.Cache, Casts = saved.Casts ?? [], Research = saved.Research, Transport = saved.Transport,
         };
         foreach (var (at, what) in saved.Timers)
@@ -114,13 +119,19 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
 
     // Arm departure before the first network send. The owner may leave during
     // dialogue and a party member may then drive the next world tick.
-    internal bool Choose(bool interrogate)
+    internal bool Choose(Departure action, double now)
     {
         lock (gate)
         {
             if (!Advance(Stage.Defeated)) return false;
-            if (interrogate) After(InterrogateFrames, Due.Interrogate);
-            After(LeaveFrames, Due.Leave);
+            if (action == Departure.Execute)
+                ExecutedAt = now;
+            else
+            {
+                if (action == Departure.Interrogate) After(InterrogateFrames, Due.Interrogate);
+                // All member rigs use the same 2333 ms bargain_01.
+                After(action == Departure.Bargain ? 70 : LeaveFrames, Due.Leave);
+            }
             return true;
         }
     }
