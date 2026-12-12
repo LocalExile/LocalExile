@@ -27,7 +27,8 @@ public static class HeistPlanning
     {
         var baseType = ItemsFor(player).ByHash(item.TypeHash);
         if (row == HeistTables.ContractMissionRow)
-            return baseType?.Class == "HeistContract" ? null : "Only a Heist Contract can be placed here.";
+            return baseType is { Class: "HeistContract" } && HeistContractPlan.CanSign(item, baseType.Row)
+                ? null : "Place an unsigned regular Heist Contract here.";
         if (row == HeistTables.BlueprintMissionRow)
             return baseType?.Class == "HeistBlueprint" ? null : "Only a Heist Blueprint can be placed here.";
         if (row == HeistTables.HeistLockerRow)
@@ -150,7 +151,8 @@ public static class HeistPlanning
         if (target == InstanceHeist.RevealTargetEscapeRoute)
         {
             var rooms = wing.Rooms.ToList();
-            int idx = rooms.FindIndex(r => !r.Revealed && (HeistTables.EscapeRoomRow == 0xff || r.Row == HeistTables.EscapeRoomRow));
+            if (HeistTables.EscapeRoomRow == 0xff) return false;
+            int idx = rooms.FindIndex(r => !r.Revealed && r.Row == HeistTables.EscapeRoomRow);
             if (idx < 0) return false;
             rooms[idx] = rooms[idx] with { Revealed = true };
             updated = wing with { Rooms = rooms };
@@ -185,19 +187,10 @@ public static class HeistPlanning
             var wing = bp.Wings[req.WingIndex];
             if (!wing.Revealed || req.Crew.Length != wing.Jobs.Count) return;
 
-            var progress = HeistProgress.Load(player);
-            var assigned = new HashSet<byte>();
-            for (int i = 0; i < req.Crew.Length; i++)
-            {
-                byte rogue = req.Crew[i];
-                if (rogue == InstanceHeist.EmptyRogueSlot) continue;
-                if (rogue >= InstanceHeist.RogueCount || !assigned.Add(rogue)) return;
-                var job = wing.Jobs[i];
-                if (HeistProgress.EffectiveJobLevel(player, progress, rogue, job.Row) < job.Level) return;
-            }
-
+            var assigned = wing with { Crew = req.Crew };
+            if (!ValidAssignments(player, HeistProgress.Load(player), assigned, allowEmpty: true)) return;
             var nextWings = bp.Wings.ToList();
-            nextWings[req.WingIndex] = wing with { Crew = req.Crew };
+            nextWings[req.WingIndex] = assigned;
             var nextBpItem = bpEntry.Item with { HeistBlueprint = bp with { Wings = nextWings } };
 
             if (items.Remove(HeistTables.BlueprintMissionRow, bpEntry.Id) is null)
@@ -247,7 +240,7 @@ public static class HeistPlanning
 
             var revealedWings = bp.Wings.Where(w => w.Revealed).ToArray();
             var progress = HeistProgress.Load(player);
-            if (revealedWings.Length == 0 || !CrewQualified(player, progress, revealedWings))
+            if (!CrewQualified(player, progress, revealedWings))
             {
                 failure = "Assign qualified rogues to every job slot in your revealed wings first.";
                 return;
@@ -298,19 +291,21 @@ public static class HeistPlanning
         return true;
     }
 
-    static bool CrewQualified(Player player, HeistProgress.ProgressData progress, HeistWing[] revealedWings)
+    static bool CrewQualified(Player player, HeistProgress.ProgressData progress, HeistWing[] revealedWings) =>
+        revealedWings.Length > 0 && revealedWings.All(wing => ValidAssignments(player, progress, wing, allowEmpty: false));
+
+    static bool ValidAssignments(Player player, HeistProgress.ProgressData progress, HeistWing wing, bool allowEmpty)
     {
-        foreach (var wing in revealedWings)
+        if (!wing.Revealed || wing.Jobs.Count == 0 || wing.Crew.Count != wing.Jobs.Count) return false;
+        var seen = new HashSet<byte>();
+        for (int i = 0; i < wing.Jobs.Count; i++)
         {
-            if (wing.Crew.Count != wing.Jobs.Count) return false;
-            var seen = new HashSet<byte>();
-            for (int i = 0; i < wing.Jobs.Count; i++)
-            {
-                byte rogue = wing.Crew[i];
-                if (rogue >= InstanceHeist.RogueCount || !seen.Add(rogue)) return false;
-                var job = wing.Jobs[i];
-                if (HeistProgress.EffectiveJobLevel(player, progress, rogue, job.Row) < job.Level) return false;
-            }
+            var job = wing.Jobs[i];
+            if (job.Level == 0 || !HeistTables.XpThresholds.ContainsKey((job.Row, job.Level))) return false;
+            byte rogue = wing.Crew[i];
+            if (allowEmpty && rogue == InstanceHeist.EmptyRogueSlot) continue;
+            if (rogue >= InstanceHeist.RogueCount || !seen.Add(rogue)
+                || HeistProgress.EffectiveJobLevel(player, progress, rogue, job.Row) < job.Level) return false;
         }
         return true;
     }

@@ -215,7 +215,7 @@ public sealed partial class HeistModule : IModule
             if (talk.Category == "EndlessHeistContracts")
             {
                 await WorldOf(talk.Player).NpcClose("0x0084 close NPC dialogue for Heist screen");
-                await talk.ModPlayer.Tell("Adiyah's contract shop requires HeistContract item support and the unported HeistPlugin terrain generator.");
+                await talk.ModPlayer.Tell("Adiyah's Endless Heist contract shop is unavailable.");
                 return true;
             }
 

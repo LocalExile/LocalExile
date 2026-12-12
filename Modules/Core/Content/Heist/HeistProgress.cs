@@ -27,6 +27,7 @@ public static class HeistProgress
         public void Normalize()
         {
             const int expected = InstanceHeist.RogueCount * InstanceHeist.JobSlotsPerRogue;
+            JobXp ??= [];
             if (JobXp.Length != expected)
             {
                 var next = new uint[expected];
@@ -143,7 +144,8 @@ public static class HeistProgress
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
         bool IsContract(InventoryItem entry) =>
-            catalog.ByHash(entry.Item.TypeHash) is { Class: "HeistContract" };
+            catalog.ByHash(entry.Item.TypeHash) is { Class: "HeistContract" } type
+            && HeistContractPlan.CanSign(entry.Item, type.Row);
         return items.Items(HeistTables.ContractMissionRow).Any(IsContract)
             || items.Items(PlayerInventories.MainInventory).Any(IsContract);
     }

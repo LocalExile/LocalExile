@@ -9,41 +9,44 @@ namespace GameServer.Modules.Heist;
 sealed record HeistContractPlan(string Area, byte AreaLevel, uint Seed, int ContractRow, byte Objective, HeistWing Wing,
     int Intro, int Entrance, bool Flipped, int Goal)
 {
+    // Only cache contracts are supported. A quest or already signed component can still
+    // survive a save round trip without being advertised to Adiyah for another signature.
+    static (byte[] Data, ClientRow Area, int Contract)? ReadUnsigned(Item item, int baseRow)
+    {
+        if (item.ContractBytes() is not { } data || data[6] != 1 || data[7] != 0) return null;
+        var objective = ClientTables.Table("HeistObjectives")[data[5]];
+        if (objective.Real("ValueMulti") <= 0 || string.IsNullOrEmpty(objective.TextOrNull("Client"))) return null;
+        int job = data[8], tier = data[9];
+        if (!HeistJobTiers.At(data[4]).TryGetValue(job, out var tiers) || !tiers.Contains(tier)) return null;
+        var areas = ClientTables.Table("HeistAreas");
+        foreach (var row in ClientTables.Table("HeistContracts").By("BaseItemTypesKey")[baseRow])
+            if (areas.Row(row.Int("HeistAreasKey")) is { } area
+                && area.IntOrNull("Contract_BaseItemTypesKey") == baseRow && area.Ints("HeistJobsKeys").Contains(job))
+                return (data, area, row.Index);
+        return null;
+    }
+
+    public static bool CanSign(Item item, int baseRow) => ReadUnsigned(item, baseRow) is not null;
+
     public static HeistContractPlan? Build(Item item, int baseRow, byte[] crew)
     {
-        // Only unsigned regular contracts from the cache have this shape.
-        if (item.ContractBytes() is not { } data || data[7] != 0 || data[6] != crew.Length
-            || crew.Length > InstanceHeist.RogueCount || crew.Any(r => r >= InstanceHeist.RogueCount)) return null;
+        if (crew is not [< InstanceHeist.RogueCount] || ReadUnsigned(item, baseRow) is not { } contract) return null;
+        var (data, area, contractRow) = contract;
         byte level = data[4];
-        var tables = ClientTables.Table("HeistContracts");
-        var areas = ClientTables.Table("HeistAreas");
-        foreach (var row in tables.By("BaseItemTypesKey")[baseRow])
+        // 0x1424c2610 walks the area's *ordered* list. Some ids end in an underscore.
+        string? destination = null;
+        var world = ClientTables.Table("WorldAreas");
+        foreach (int key in area.Ints("WorldAreasKeys"))
         {
-            if (areas.Row(row.Int("HeistAreasKey")) is not { } area
-                || area.IntOrNull("Contract_BaseItemTypesKey") != baseRow) continue;
-            // 0x1424c2610 walks the area's *ordered* list. Some ids end in an underscore.
-            string? destination = null;
-            var world = ClientTables.Table("WorldAreas");
-            foreach (int key in area.Ints("WorldAreasKeys"))
-            {
-                if (world.Row(key) is not { } candidate || candidate.Int("AreaLevel") > level) break;
-                destination = candidate.TextOrNull("Id");
-            }
-            if (destination is null) return null;
-            var jobs = new HeistJob[crew.Length];
-            var allowed = area.Ints("HeistJobsKeys");
-            for (int i = 0; i < jobs.Length; i++)
-            {
-                jobs[i] = new(data[8 + 2 * i], data[9 + 2 * i]);
-                if (!allowed.Contains((int)jobs[i].Row)) return null;
-            }
-            uint seed = BinaryPrimitives.ReadUInt32LittleEndian(data);
-            var wing = new HeistWing(true, jobs, crew, []);
-            int intro = IntroFor(area.Index, level, seed);
-            if (intro < 0 || Endpoints(area.Index, level, seed, wing) is not { } ends) return null;
-            return new(destination, level, seed, row.Index, data[5], wing, intro, ends.Entrance, ends.Flipped, ends.Goal);
+            if (world.Row(key) is not { } candidate || candidate.Int("AreaLevel") > level) break;
+            destination = candidate.TextOrNull("Id");
         }
-        return null;
+        if (destination is null) return null;
+        uint seed = BinaryPrimitives.ReadUInt32LittleEndian(data);
+        var wing = new HeistWing(true, [new(data[8], data[9])], crew, []);
+        int intro = IntroFor(area.Index, level, seed);
+        if (intro < 0 || Endpoints(area.Index, level, seed, wing) is not { } ends) return null;
+        return new(destination, level, seed, contractRow, data[5], wing, intro, ends.Entrance, ends.Flipped, ends.Goal);
     }
 
     // The shared introduction uses the separate wing index 0xff. +0x18 is its minimum
