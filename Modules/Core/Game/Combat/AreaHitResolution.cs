@@ -1035,7 +1035,7 @@ public static partial class Game
                     VaalCleaveOnKillLocked(player, m, skillStats, playerStats);
                 bool fortifiedThisHit = !state.FortificationGranted && (state.FortificationGranted = FortificationOnHitLocked(player, m,
                     fortificationDamage, snap.IsMeleeSkill, playerStats, snap.FortifySkill, random: null,
-                    movement: snap.IsMovementSkill,
+                    movement: snap.IsMovementSkill, retaliation: state.Retaliation,
                     extraFortifyMs: ClusterNotableMechanics.OverlordFortifyMs(playerStats, snap.SweepWeaponClass, snap.SecondSweepWeaponClass)));
                 if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                 stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
