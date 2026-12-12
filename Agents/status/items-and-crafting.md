@@ -18,7 +18,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [13](../docs/protocol/13-items.md) §8.
 - Utility flasks and the Iron Flask's Ward. Docs: [13](../docs/protocol/13-items.md) §8a,
   [Antiquarian](../docs/game/antiquarian.md).
-- Items: the start kit, moving, equipping, sockets, dropping, stacks (a filled shard or fragment stack goes onto its orb's stack) and `/item`.
+- Items: the start kit, moving, equipping, sockets, dropping, stacks (a filled shard or fragment stack goes onto its
+  orb's stack) and `/item`.
   Docs: [13](../docs/protocol/13-items.md) §4a.
 - Item mods: rarities, mod lists, magic and rare rolls, identification and their stats on the character.
   Battle royale mods (Id containing `Royale`) never roll.
@@ -180,7 +181,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Vaal Orb and corruption** (fresh client check pending): full 3.29 retail outcomes across gems, equipment (normal
   through unique, 3.29 white-to-coloured socket corruption, `GenerationType = 5` implicits, one of several implicits
   replaced, metamod-respecting 6-affix rare bricks with 1/36 max-link, a bricked unique keeping its art), maps/MapKeys
-  (map implicit, 8-mod, reroll with a 50% tier gain and T16 to a rare Vaal Temple ~2.25%, unique maps), jewels (standard, Abyss, Cluster, corrupted-only
+  (map implicit, 8-mod, reroll with a 50% tier gain and T16 to a rare Vaal Temple ~2.25%, unique maps), jewels
+  (standard, Abyss, Cluster, corrupted-only
   uniques) and flasks (-10% to +10% quality); unidentified items and tinctures are refused, and Hinekora's Lock
   previews match commits.
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption", [notes](../docs/re/vaal-coe.md).
