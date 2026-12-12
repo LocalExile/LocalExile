@@ -31,6 +31,7 @@ public sealed class MonsterElementalAilments
         internal ulong? AuraSource { get; init; }
         internal bool FixedGroundExpiry { get; init; }
         internal int ShockStackLimit { get; init; }
+        internal int PhysicalToLightning { get; init; }
         public double Duration { get; init; }
     }
     public readonly record struct ShockRules(int MagnitudeLimit, int StackLimit)
@@ -164,6 +165,18 @@ public sealed class MonsterElementalAilments
         if (spread.TryGetValue(kind, out var shared) && shared.From <= now && !Expired(shared, now))
             max = Math.Max(max, shared.Magnitude);
         return max;
+    }
+
+    public int ShockPhysicalConversion(double now)
+    {
+        int percent = 0;
+        foreach (var shock in effects)
+            if (shock.Kind == Kind.Shock && shock.PhysicalToLightning > percent
+                && shock.From <= now && !Expired(shock, now))
+                percent = shock.PhysicalToLightning;
+        if (spread.TryGetValue(Kind.Shock, out var shared) && shared.From <= now && !Expired(shared, now))
+            percent = Math.Max(percent, shared.PhysicalToLightning);
+        return percent;
     }
 
     double ShockMagnitude(double now)
@@ -847,6 +860,7 @@ public sealed class MonsterElementalAilments
             {
                 Magnitude = rules.Shock.ClampMagnitude(effect.Magnitude),
                 ShockStackLimit = rules.Shock.StackLimit,
+                PhysicalToLightning = attacker(Stat.EnemiesShockedByYouHavePhysicalDamagePctConvertedToLightning),
                 CastSpeedPct = attacker(Stat.EnemiesYouShockCastSpeedPlusPct),
                 MovementSpeedPct = attacker(Stat.EnemiesYouShockMovementSpeedPlusPct),
             };
@@ -860,7 +874,7 @@ public sealed class MonsterElementalAilments
         effects.RemoveAll(e => e.ShockStackLimit == 0 && effect.ShockStackLimit == 0
             && e.FreezeDamageTakenPct == effect.FreezeDamageTakenPct
             && e.Kind == kind && e.Magnitude <= effect.Magnitude && e.Until <= effect.Until
-            && e.ColdTaken == effect.ColdTaken
+            && e.ColdTaken == effect.ColdTaken && e.PhysicalToLightning == effect.PhysicalToLightning
             && (e.MoreTaken, e.LessDealt, e.Spread) == (effect.MoreTaken, effect.LessDealt, effect.Spread)
             && e.CastSpeedPct == effect.CastSpeedPct && e.MovementSpeedPct == effect.MovementSpeedPct
             && e.ThawChillMagnitude == effect.ThawChillMagnitude && e.ThawChillSeconds == effect.ThawChillSeconds

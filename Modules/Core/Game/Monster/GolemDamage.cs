@@ -272,9 +272,17 @@ public static partial class Game
                 * LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, source, attack, now, currentPlayer)
                 * SigilEnemyDamageFactor(player, source, now)
                 * PlaguebringerEnemyDamageFactorLocked(player, source, now));
-        if (!reflectedPhysical && source.Ignites.ActivePhysicalConversion(now) is > 0 and var conversion)
-            rolled = rolled.Convert(DamageStats.Conversion(
-                new Dictionary<uint, int> { [Stat.BasePhysicalDamagePctToConvertToFire] = conversion }, Stats, attack: true));
+        if (!reflectedPhysical)
+        {
+            int fire = source.Ignites.ActivePhysicalConversion(now);
+            int lightning = source.Ailments.ShockPhysicalConversion(now);
+            if (fire > 0 || lightning > 0)
+            {
+                var conversions = new Dictionary<uint, int>();
+                AddAilmentConversions(conversions, fire, lightning);
+                rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+            }
+        }
         bool elementalImmune = GolemElementalImmune(g);
         bool chaosNoBypass = Player(Stat.MinionChaosDamageDoesNotBypassEnergyShield) != 0
             || effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0;
