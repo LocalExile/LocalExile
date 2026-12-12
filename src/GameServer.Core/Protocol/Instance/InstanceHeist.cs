@@ -21,6 +21,7 @@ public static class InstanceHeist
     public const ushort AlertLevelId = 0x0164;
     public const ushort RevealResultId = 0x023b;
     public const ushort SignContractId = 0x0279;
+    public const ushort BeginJobId = 0x027a;
     public const ushort HeistStateId = 0x027c;
     public const ushort RevealBlueprintId = 0x027d;
     public const ushort ConfirmBlueprintId = 0x027e;
@@ -48,6 +49,15 @@ public static class InstanceHeist
 
     /// <summary><c>S→C 0x0164</c> kind byte routing to the Heist alert bar (<c>instance +0x4ff8</c> → PC HUD <c>+0xce8</c>).</summary>
     public const byte AlertBarKind = 2;
+
+    /// <summary>Clicking the world job icon or pressing the league hotkey sends 0x027a + the target's u32 id.</summary>
+    public static bool TryReadBeginJob(ReadOnlySpan<byte> packet, out uint target)
+    {
+        target = 0;
+        if (packet.Length != 6 || BinaryPrimitives.ReadUInt16BigEndian(packet) != BeginJobId) return false;
+        target = BinaryPrimitives.ReadUInt32BigEndian(packet[2..]);
+        return target != 0;
+    }
 
     public readonly record struct RevealBlueprintRequest(byte WingIndex, byte RoomTarget, byte RevealerRow);
     public readonly record struct SetBlueprintCrewRequest(byte WingIndex, byte[] Crew);

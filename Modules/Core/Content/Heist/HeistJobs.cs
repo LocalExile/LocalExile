@@ -1,0 +1,116 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
+
+namespace GameServer.Modules.Heist;
+
+static class HeistJobs
+{
+    static readonly uint[] Speed =
+    [
+        Stat.HeistJobLockpickingSpeedPlusPct, Stat.HeistJobBruteForceSpeedPlusPct,
+        Stat.HeistJobPerceptionSpeedPlusPct, Stat.HeistJobDemolitionSpeedPlusPct,
+        Stat.HeistJobCounterThaumaturgySpeedPlusPct, Stat.HeistJobTrapDisarmamentSpeedPlusPct,
+        Stat.HeistJobAgilitySpeedPlusPct, Stat.HeistJobDeceptionSpeedPlusPct, Stat.HeistJobEngineeringSpeedPlusPct,
+    ];
+
+    sealed class Order(Player leader, int wing, int job, int level, uint target, double duration, Func<Player, Task> complete)
+    {
+        public readonly Player Leader = leader;
+        public readonly int Wing = wing, Job = job, Tier = level;
+        public readonly uint Target = target;
+        public readonly double Duration = duration;
+        public readonly Func<Player, Task> Complete = complete;
+        public double Starts = double.PositiveInfinity;
+        public double Ends => Starts + Duration;
+        public bool Working;
+    }
+    static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<uint, Order>> Orders = new();
+
+    public static async Task Begin(Player p, HeistContractPlan plan, int job, uint target, int x, int y, int timeMs,
+        Func<Player, Task> complete, byte? specialist = null)
+    {
+        int slot = specialist is byte npc ? plan.Wing.Crew.ToList().IndexOf(npc) : HeistCrew.Slot(plan, job);
+        if (slot < 0 || (uint)job >= Speed.Length) return;
+        byte hired = plan.Wing.Crew[slot];
+        var instance = p.Instance;
+        uint id = HeistWingGuards.CompanionId(p, plan, hired);
+        if (id == 0 || !p.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead) return;
+        var orders = Orders.GetOrCreateValue(instance);
+        double seconds = timeMs / 1000d * Math.Max(1, 100 + HeistCrew.Bonus(p, plan, Stat.HeistContractObjectiveCompletionTimePlusPct, hired))
+            / Math.Max(10, 100 + HeistCrew.Bonus(p, plan, Speed[job], hired));
+        int tier = HeistTables.TryFindRogueJobSlot(hired, (byte)job, out _, out byte level) ? level : plan.Wing.Jobs[slot].Level;
+        var order = new Order(p, plan.WingIndex, job, tier, target, Math.Clamp(seconds, 0.1, 30), complete);
+        if (!orders.TryAdd(id, order)) return;
+        bool sent = false;
+        try
+        {
+            sent = await SendWorldRecord(p, id, () =>
+            {
+                if (p.Instance != instance || p.LeavingArea || p.Closed || p.PlayerLife == 0 || ally.Dead) return null;
+                double now = AreaTime(p);
+                var at = p.Walk.Position(now);
+                var from = ally.Walk.Position(now);
+                ally.LastTarget = null;
+                ally.Aggro = false;
+                var to = ally.Walk.Order(at.X, at.Y, now);
+                bool jump = ally.Walk.ArrivesAt > now + 2 || Math.Abs(to.X - x) > 20 || Math.Abs(to.Y - y) > 20;
+                order.Starts = jump ? now : Math.Max(now, ally.Walk.ArrivesAt);
+                ally.BusyUntil = order.Ends;
+                if (!jump) return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, p.MonsterOrderFlags);
+                ally.Walk.Teleport(at.X, at.Y, now);
+                return InstanceProtocol.Teleport(id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+            }, $"Heist rogue {hired} takes job {job} at ({x}, {y})");
+        }
+        finally { if (!sent) orders.TryRemove(id, out _); }
+    }
+
+    // The player can fight or move while the rogue works. Never hold a packet
+    // handler or world lock for the duration of the walk or the job.
+    public static async Task Tick(Player runner)
+    {
+        if (!Orders.TryGetValue(runner.Instance, out var orders) || orders.IsEmpty) return;
+        double now = AreaTime(runner);
+        foreach (var (id, order) in orders)
+        {
+            if (now < order.Starts) continue;
+            var p = order.Leader;
+            bool live = p.Instance == runner.Instance && !p.Closed && !p.LeavingArea && p.PlayerLife != 0
+                && HeistTrip.WingAt(p)?.WingIndex == order.Wing && p.Area.Objects.Has(order.Target);
+            if (!runner.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead)
+            {
+                orders.TryRemove(id, out _);
+                continue;
+            }
+            if (live && now < order.Ends)
+            {
+                if (!order.Working)
+                {
+                    order.Working = true;
+                    await JobState(runner, id, ally, order.Job, order.Tier);
+                    string? skill = ClientTables.Table("HeistJobs")[order.Job].Text("Name");
+                    await PlayerOf(p).Tell($"{ally.Variety?.Name} is performing {skill}.");
+                }
+                continue;
+            }
+            if (!orders.TryRemove(id, out _)) continue;
+            if (ally.BusyUntil == order.Ends)
+            {
+                ally.Aggro = true;
+                ally.BusyUntil = 0;
+            }
+            if (order.Working) await JobState(runner, id, ally, -1, -1);
+            if (live) await order.Complete(p);
+        }
+    }
+
+    static async Task JobState(Player p, uint id, SpawnedMonster ally, int job, int tier)
+    {
+        int index = ally.Variety?.ComponentsOrBase.ToList().IndexOf("StateMachine") ?? -1;
+        if (index < 0 || (ally.States ?? ally.Variety?.StateMachine) is not { } states) return;
+        states = states.Set("current_job_index", job).Set("current_job_level", tier);
+        ally.States = states;
+        await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, (byte)index, states), $"Heist rogue 0x{id:x} job {job} tier {tier}");
+    }
+}
