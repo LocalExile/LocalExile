@@ -280,6 +280,7 @@ public static partial class Game
         state.InfernalStrike = overlay.InfernalBlast is null && IsInfernalBlow(state.EffectId);
         state.ViperStrike = IsViperStrike(state.EffectId);
         state.Immolation = state.EffectId == "InfernalBlowAltX";
+        if (state.InfernalStrike && state.Immolation) state.ImmolationUse = overlay.ImmolationUse ?? new();
         state.PestilentStrike = IsPestilentStrike(state.EffectId);
         state.KatabasisStrike = state.EffectId == "FrostBladesAltX";
         state.FlickerStrike = !state.Spell && state.AreaAction == FlickerStrike.Action;

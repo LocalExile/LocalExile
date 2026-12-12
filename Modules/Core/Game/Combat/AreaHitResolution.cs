@@ -934,12 +934,11 @@ public static partial class Game
                     is { } eoBuff)
                     ProjectilesFor(player).Packet(eoBuff, $"elemental overload on skill 0x{skillId:x4}");
                 state.Landed++;
-                if (state.InfernalStrike && (!state.Immolation || !state.GainedImmolationCharge))
+                if (state.InfernalStrike && (!state.Immolation || state.ImmolationUse!.TryGain()))
                 {
                     var use = new InfernalBlowUse(skillId, gem, state.AdmittedGem, state.CriticalRoll, context.Sequence, state.Ruthless,
                         context.Repeat, state.CryExerted == true, state.OwnerContact);
                     ApplyInfernalBlowContact(player, id, m, use, state.Immolation, !state.Immolation && isSplashVictim, playerStats, at);
-                    state.GainedImmolationCharge |= state.Immolation;
                 }
                 else if (overlay.InfernalBlast is not null && !state.Immolation
                     && (m.Life == 0 || RandomRolls.Chance(

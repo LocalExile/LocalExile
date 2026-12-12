@@ -2818,6 +2818,7 @@ public static partial class Game
             return ScheduleLeapSlam(player, skillId, gem, leap, criticalRoll,
                 sequence, fistMore, seismicRadiusMore * fistRadiusMore, cryExerted, seismicArea.HasValue, rallyingDamage);
         var sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem);
+        var immolationUse = SkillsFor(player).EffectId(gem.Effect) == "InfernalBlowAltX" ? new ImmolationChargeAdmission() : null;
         // Spell Cascade: the spell also lands in the areas beside the target, one per side along the aim and, with
         // support_spell_cascade_sideways, one per side across it. Each centre is one effective radius from the aim
         // (live 2026-11-04: Reap at the character's area of effect had radius 28.5 and repeats 28-29 cells apart; the
@@ -2864,7 +2865,7 @@ public static partial class Game
                 damageMore: (repeat == 0 ? fistMore : 1) * MeleeRepeatDamageMore(player, skillId, repeat), discharge: discharge,
                 cryExerted: cryExerted, hitAndAilmentMore: (beidat?.More ?? 1) * useDamageMore,
                 seismicExerted: seismicArea.HasValue, ancestralTargets: ancestralTargets,
-                rallyingDamage: rallyingDamage, traumaUse: traumaUse, repeatTargets: null);
+                rallyingDamage: rallyingDamage, traumaUse: traumaUse, repeatTargets: null, immolationUse: immolationUse);
 
             await Swing(0, start);
             double baseEnd = start + (1 + meleeRepeats) * repeatInterval;
@@ -3134,6 +3135,7 @@ public static partial class Game
                 UseOverlay = new()
                 {
                     RuthlessUse = repeatRuthless, CriticalRoll = criticalRoll, RadiusMore = seismicRadiusMore * (repeat == 0 ? fistRadiusMore : 1),
+                    ImmolationUse = immolationUse,
                     Sacrifice = sacrifice,
                     DamageMore = (repeat == 0 ? fistMore : 1) * reoccurrenceScale
                         * (meleeRepeats > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1),
@@ -3846,7 +3848,7 @@ public static partial class Game
         int? rallyingDamage = null, RetainedAreaAttack? retainedAttack = null, IReadOnlyList<uint>? contactTargets = null,
         double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
         TraumaUse? traumaUse = null, SupportedGem? triggeredSpellSource = null, MeleeRepeatTargets? repeatTargets = null,
-        double decayMore = 1, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null,
+        double decayMore = 1, ImmolationChargeAdmission? immolationUse = null, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null,
         SuspendedAreaSpell? suspendedSpell = null, bool projectileImpact = false) =>
         AreaSkillHitStrike(player, skillId, gem, from, to, immediate, sequence, actionToken, cooldownUse,
             melee, damageMore, excludeMonster, criticalRoll, channelGeneration, targetId, repeat, radiusOverride, once,
@@ -3861,7 +3863,7 @@ public static partial class Game
             flurryRelease: flurryRelease, nearbyOnly: nearbyOnly, seismicExerted: seismicExerted, ancestralTargets: ancestralTargets,
             rallyingDamage: rallyingDamage, contactTargets: contactTargets, hitMore: hitMore, spellMore: spellMore, ailmentMore: ailmentMore,
             forceCritical: forceCritical, incinerateWave: incinerateWave, traumaUse: traumaUse,
-            triggeredSpellSource: triggeredSpellSource, repeatTargets: repeatTargets, decayMore: decayMore,
+            triggeredSpellSource: triggeredSpellSource, repeatTargets: repeatTargets, decayMore: decayMore, immolationUse: immolationUse,
             suspendExtraAreas: suspendExtraAreas, suspendedSpell: suspendedSpell, projectileImpact: projectileImpact);
 
     private static Task AreaSkillHitStrike(Player player,
@@ -3885,7 +3887,7 @@ public static partial class Game
         LacerateUse? lacerate = null, SupportedGem? triggeredSpellSource = null, bool seismicExerted = false,
         int ancestralTargets = 0, int? rallyingDamage = null, TraumaUse? traumaUse = null, int extraOtherWarcries = 0,
         double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
-        MeleeRepeatTargets? repeatTargets = null, double decayMore = 1,
+        MeleeRepeatTargets? repeatTargets = null, double decayMore = 1, ImmolationChargeAdmission? immolationUse = null,
 
         IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null, SuspendedAreaSpell? suspendedSpell = null, bool projectileImpact = false) =>
         ExecuteAreaSkillHitAsync(new SkillCastContext
@@ -3919,6 +3921,7 @@ public static partial class Game
                 Lacerate = lacerate, TriggeredSpellSource = triggeredSpellSource, IncinerateWave = incinerateWave,
                 SavedVaalPayment = savedVaalPayment, FlickerCuts = flickerCuts,
 
+                ImmolationUse = immolationUse,
                 SuspendExtraAreas = suspendExtraAreas, SuspendedSpell = suspendedSpell,
                 OnHit = onHit, OnDirectHit = onDirectHit, ScheduledSession = scheduledSession, ProjectileImpact = projectileImpact,
             },

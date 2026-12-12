@@ -28,6 +28,7 @@ public static partial class Game
         public bool? Melee { get; init; }
         public int? RadiusOverride { get; init; }
         public double RadiusMore { get; init; } = 1;
+        public ImmolationChargeAdmission? ImmolationUse { get; init; }
         public bool NearbyOnly { get; init; }
         public bool AllowMeleeSplash { get; init; } = true;
         public bool OffHandWeapon { get; init; }
@@ -393,7 +394,7 @@ public static partial class Game
         public bool BloodSpell;
         public bool Reap;
         public int Landed;
-        public bool GainedImmolationCharge;
+        public ImmolationChargeAdmission? ImmolationUse;
         public bool PrimaryChargeUsed;
         public string? ImpactArt;
         public readonly List<(uint Id, SpawnedMonster M)> Deaths = [];
