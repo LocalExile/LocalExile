@@ -19,6 +19,32 @@ public sealed partial class BetrayalEncounter
         };
     }
 
+    // A victim dying advances every monster's generation. Keep releases for other
+    // party members, as Piety's Arc does. A flinch or new order still cancels
+    // the attack, and the victim's epoch prevents it following a resurrection.
+    readonly record struct Recipient(Player Player, InstanceState Area, int Epoch, int Release)
+    {
+        public Recipient(Player player, SpawnedMonster body, int action)
+            : this(player, player.Instance, player.IncomingHitEpoch, unchecked(action - body.RecipientDeathInvalidations)) { }
+
+        public int Action(SpawnedMonster body) => unchecked(Release + body.RecipientDeathInvalidations);
+        public bool Valid(uint id, SpawnedMonster body) => ReferenceEquals(Player.Instance, Area)
+            && Player.IncomingHitEpoch == Epoch && body.Hostile && !body.ScriptHeld
+            && MonsterActionCurrent(Player, id, body, Action(body));
+    }
+
+    static void DelayedHit(Player player, uint id, SpawnedMonster body, MonsterAttack hit, int action, double due,
+        Func<(int X, int Y), bool> inside, double minionFactor)
+    {
+        foreach (var peer in Clients(player))
+        {
+            if (peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
+            var recipient = new Recipient(peer, body, action);
+            SendAfter(peer, Math.Max(0, due - AreaTime(peer)), () =>
+                ArenaHazards.Hit(peer, id, body, hit, inside, () => recipient.Valid(id, body), minionFactor));
+        }
+    }
+
     static bool FrostBlast(Player player, uint id, SpawnedMonster body, MonsterAttack attack, int action)
     {
         double start = body.SwingOrderedAt, duration = body.BusyUntil - start - player.LockstepActionTail;
@@ -29,18 +55,11 @@ public sealed partial class BetrayalEncounter
         var shape = Geometry(catalog, 8533);
         var from = body.Walk.Position(start);
         var aim = player.Walk.Position(start);
-        var instance = player.Instance;
         double due = start + duration * contact + shape.Int("__col3") / 1000d;
-        SendAfter(player, Math.Max(0, due - AreaTime(player)), async () =>
-        {
-            if (!ReferenceEquals(player.Instance, instance) || !MonsterActionCurrent(player, id, body, action)) return;
-            int length = (int)(shape.Int("__col6") * body.Effects.AreaScaleFactor);
-            int width = (int)(shape.Int("__col7") * body.Effects.AreaScaleFactor);
-            foreach (var peer in Clients(player))
-                await ArenaHazards.Hit(peer, id, body, attack with { AreaRadius = width / 2d },
-                    pos => InWave(from, aim, pos, length, width),
-                    () => !body.Dead && body.ActionGeneration == action && body.Hostile && ReferenceEquals(peer.Instance, instance));
-        });
+        int length = (int)(shape.Int("__col6") * body.Effects.AreaScaleFactor);
+        int width = (int)(shape.Int("__col7") * body.Effects.AreaScaleFactor);
+        DelayedHit(player, id, body, attack with { AreaRadius = width / 2d }, action, due,
+            pos => InWave(from, aim, pos, length, width), DamageToMinions(catalog, 8533, body.Level));
         return true;
     }
 
@@ -62,16 +81,8 @@ public sealed partial class BetrayalEncounter
         double radius = attack.AreaRadius > 0 ? attack.AreaRadius : MonsterMortarRadius();
         radius *= body.Effects.AreaScaleFactor;
         var aim = player.Walk.Position(start);
-        var instance = player.Instance;
-        var hit = attack with { AreaRadius = radius };
-        double factor = DamageToMinions(catalog, effect, body.Level);
-        SendAfter(player, Math.Max(0, start + delay - AreaTime(player)), async () =>
-        {
-            if (!ReferenceEquals(player.Instance, instance) || !MonsterActionCurrent(player, id, body, action)) return;
-            foreach (var peer in Clients(player))
-                await ArenaHazards.Hit(peer, id, body, hit, pos => Distance(pos, aim) <= radius,
-                    () => !body.Dead && body.Hostile && body.ActionGeneration == action && ReferenceEquals(peer.Instance, instance), factor);
-        });
+        DelayedHit(player, id, body, attack with { AreaRadius = radius }, action, start + delay,
+            pos => Distance(pos, aim) <= radius, DamageToMinions(catalog, effect, body.Level));
         return true;
     }
 
@@ -110,7 +121,6 @@ public sealed partial class BetrayalEncounter
         var hit = attack with { Projectile = shot };
         // One visual for the party. Each player's session resolves its own
         // contacts using the same ordered aim, release clock and scatter seed.
-        var instance = player.Instance;
         var sessions = Clients(player).Where(c => c.PlayerLife > 0 && !InGracePeriod(c)).Select(ProjectilesFor).ToArray();
         foreach (var session in sessions) session.Advance();
         int spread = Get(Stat.ProjectileSpreadRadius), min = Get(Stat.ProjectileMinimumRange);
@@ -121,13 +131,14 @@ public sealed partial class BetrayalEncounter
                 ? origin + (target - origin).Unit.Rotate(Math.Tau * i / (clip.Contacts.Count * shot.Count)) * Math.Max(1, attack.Range)
                 : MonsterMortarTarget(origin, origin, target, min, spread, sequence, id, i);
             var cell = ((int)Math.Round(point.X), (int)Math.Round(point.Y));
+            // Claim the visual at release, as the first connection can leave after scheduling.
+            int shown = 0;
             foreach (var session in sessions)
             {
-                bool hidden = session != sessions[0];
-                session.Schedule(at, () => ReferenceEquals(session.Player.Instance, instance) && body.Hostile
-                    && !body.ScriptHeld && MonsterActionCurrent(session.Player, id, body, action),
-                    () => MonsterProjectileUse(session, id, body, hit, shot, action,
-                        orderedAim: cell, sequence: sequence, releasedFrom: from, hideVisual: hidden));
+                var recipient = new Recipient(session.Player, body, action);
+                session.Schedule(at, () => recipient.Valid(id, body),
+                    () => MonsterProjectileUse(session, id, body, hit, shot, recipient.Action(body),
+                        orderedAim: cell, sequence: sequence, releasedFrom: from, hideVisual: Interlocked.Exchange(ref shown, 1) != 0));
             }
         }
         return true;
