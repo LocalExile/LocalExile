@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using GameServer.Core;
+using GameServer.Modding;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
 
@@ -12,9 +13,21 @@ static partial class HeistWingGuards
     static HeistWingGuards() =>
         MonsterObject.AllowExtraFor("Brackets", "Metadata/Monsters/LeagueHeist/NPCAllies/NPCAlliesBase");
 
-    public static void Register(string id)
+    // These are the ground payloads of the oil vase and roll, and the
+    // captain's beam. They lack standalone SpellAreaOfEffect (torch and
+    // clockwork golem) or SpellProjectileLightning (polearm) clips in .act.
+    static bool AllowEffect(MonsterCatalog.Variety type, int _, string? effect) => effect switch
     {
-        GameEvents.Experience.Add(id, gain =>
+        "CGEHeistThugTarGround" => !type.Id.StartsWith("Metadata/Monsters/LeagueHeist/Thug/ThugTorch1", StringComparison.Ordinal),
+        "CGEHeistRobotGolemBurningGround" => !type.Id.StartsWith("Metadata/Monsters/LeagueHeist/Robot/RobotClockworkGolem", StringComparison.Ordinal),
+        "HeistPolearmMinibossBeam" => !type.Id.StartsWith("Metadata/Monsters/LeagueHeist/Military/MilitaryMelee4Miniboss", StringComparison.Ordinal),
+        _ => true,
+    };
+
+    public static void Register(IModuleContext module)
+    {
+        module.Lifetime.Own(MonsterKitHooks.AddEffectFilter(AllowEffect));
+        GameEvents.Experience.Add(module.Manifest.Id, gain =>
         {
             if (!HeistTables.MissionAreaHashes.Contains(gain.Player.Layout.Hash)
                 || HeistTrip.WingAt(gain.Player) is not { } plan) return;
