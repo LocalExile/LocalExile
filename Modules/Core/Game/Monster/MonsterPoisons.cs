@@ -21,8 +21,16 @@ public static partial class Game
 
     static MonsterPoisons.Settings PoisonSettingsFrom(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
         IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false,
-        bool applyTriggeredSpellPoison = false, Player? player = null)
+        bool applyTriggeredSpellPoison = false, Player? player = null, bool melee = false, string? weaponClass = null)
     {
+        int daggerChance = hand is "main_hand" or "off_hand" ? get(Stat.ChanceToPoisonOnCriticalStrikeWithDaggerPct) : 0;
+        if (daggerChance != 0)
+        {
+            if (weaponClass is null && player is not null)
+                weaponClass = HandWeapon(player, hand == "off_hand" ? AttackHand.Off : AttackHand.Main).ItemClass;
+            if (WeaponTypeDamage.FamilyOf(weaponClass) != "dagger" && !WeaponIdentity.AllOneHandMelee(local))
+                daggerChance = 0;
+        }
         var settings = MonsterPoisons.Settings.From(rows, hand, get, local, projectileAttack,
             UnappliedAilmentDurationPct(player, StatConditions.PoisonedEnemy, get));
         double factor = Math.Max(0, 1 + get(Stat.UniqueVolkuursClutchPoisonDurationPlusPctFinal) / 100d);
@@ -34,6 +42,8 @@ public static partial class Game
                 ? captured.Seconds(RecentPoisonDurationPct(player, captured.PerPoison, AreaTime(player)))
                 : settings.Seconds * factor,
             RecentDuration = duration,
+            MeleeAttack = melee && !projectileAttack,
+            WeaponCriticalChance = ActorScale.Saturate((long)settings.WeaponCriticalChance + daggerChance),
             Chance = alwaysPoisons ? 100 : settings.Chance,
             TriggeredSpellPoisonsOnHit = alwaysPoisons,
             AllDamageWithTriggeredSpell = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
@@ -54,7 +64,8 @@ public static partial class Game
         var rows = inputs is null ? [] : SupportedAilmentRowsFrom(inputs, hand, additionalIncreased, capturePoisonAgainstVines: true);
         return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get,
             spell ? null : weapon is null ? MainHandLocalSources(player) : weapon.LocalSources,
-            applyTriggeredSpellPoison: inputs?.ApplyTriggeredSpellPoison == true, player: player));
+            applyTriggeredSpellPoison: inputs?.ApplyTriggeredSpellPoison == true, player: player,
+            melee: inputs?.Melee == true, weaponClass: weapon?.ItemClass));
     }
 
     /// <summary>The default melee attack's poison, from the rows <see cref="DefaultAttackIgnite"/> reads.</summary>
@@ -84,7 +95,7 @@ public static partial class Game
                 PoisonDotMultiplierPlus = Get(Stat.KeystoneAilmentCrit) == 0 ? poisonDotMultiplierPlus : 0,
             },
             raw, damageConversion, Get, additionalIncreased),
-            "main_hand", Get, sourceWeapon.LocalSources, player: player) with { TargetConditionsApplied = freshTargetIncrease.HasValue };
+            "main_hand", Get, sourceWeapon.LocalSources, player: player, melee: true, weaponClass: sourceWeapon.ItemClass) with { TargetConditionsApplied = freshTargetIncrease.HasValue };
     }
 
     // A landed hit's poison: the chance the panel shows (virtual_total_{hand}_chance_to_poison_on_hit_%: the caster's and
@@ -147,6 +158,7 @@ public static partial class Game
                 ? Get(Stat.SpellsChanceToPoisonOnHitPct)
                 : settings.Secondary ? 0
                 : Get(Stat.ChanceToPoisonOnHitWithAttacksPct) + settings.WeaponChance + settings.ProjectileChance);
+        if (!spell && !settings.Secondary && settings.MeleeAttack) chance += Get(Stat.ChanceToPoisonOnMeleeHitPct);
         if (!spell && !settings.Secondary && critical) chance += settings.WeaponCriticalChance;
         if (chaos > 0) chance += Get(Stat.ChaosDamageChanceToPoisonPct);
         bool cursed = cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now));
@@ -174,6 +186,11 @@ public static partial class Game
         int extraWithWeapon = additionalAllowed && !spell && !settings.Secondary ? settings.AdditionalWithWeapon : 0;
         int extraFromChance = additionalAllowed
             && RandomRolls.Chance(Get(Stat.AdditionalPoisonChancePctWhenInflictingPoison), 100, random) ? 1 : 0;
+        poisonSkill = poisonSkill with
+        {
+            AppliedByPlayer = playerOwned,
+            QuadrupleChance = !spell && !settings.Secondary ? settings.WeaponQuadrupleDamageChance : 0,
+        };
         if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, out int appliedCount, doubleChance, random,
             ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill), player,
             preventsLifeRegeneration: playerOwned && Player(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0)) return false;
@@ -227,7 +244,9 @@ public static partial class Game
         {
             double dps = totalDouble > 0 && random is not null && RandomRolls.Chance(totalDouble, 100, random)
                 ? perSecond * 2 : perSecond;
-            if (!target.Add(now, dps, seconds, loot, owner, preventsLifeRegeneration)) return false;
+            if (poisonSkill.QuadrupleChance > 0 && random is not null
+                && RandomRolls.Chance(poisonSkill.QuadrupleChance, 100, random)) dps *= 4;
+            if (!target.Add(now, dps, seconds, loot, owner, preventsLifeRegeneration, poisonSkill.AppliedByPlayer)) return false;
             totalDps += dps;
             count++;
             return true;

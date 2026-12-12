@@ -38,6 +38,7 @@ public sealed class MonsterPoisons
         // Perfect Agony: "Non-Critical Strikes cannot inflict Ailments".
         bool OnlyFromCrit = false)
     {
+        public bool MeleeAttack { get; init; }
         public static readonly Settings None = new(0, 0, 0, 0, 0, 0);
 
         public bool AllDamageWithWeapon { get; init; }
@@ -61,6 +62,7 @@ public sealed class MonsterPoisons
             };
         }
         public int WeaponCriticalChance { get; init; }
+        public int WeaponQuadrupleDamageChance { get; init; }
         public bool AllDamageWithTriggeredSpell { get; init; }
         public bool TriggeredSpellPoisonsOnHit { get; init; }
         public int AdditionalWithWeapon { get; init; }
@@ -130,6 +132,7 @@ public sealed class MonsterPoisons
             {
                 AllDamageWithWeapon = local?.GetValueOrDefault(Stat.LocalAllDamageCanPoison) is not (null or 0),
                 WeaponCriticalChance = local?.GetValueOrDefault(Stat.LocalPoisonOnCriticalStrikeChancePct) ?? 0,
+                WeaponQuadrupleDamageChance = local?.GetValueOrDefault(Stat.LocalChanceForPoisonDamagePlus300PctFinalInflictedWithWeapon) ?? 0,
                 AdditionalWithWeapon = local?.GetValueOrDefault(Stat.LocalNumAdditionalPoisonsToInflictWhenInflictingPoison) ?? 0,
                 RecentDuration = duration.PerPoison == 0 ? null : duration,
                 AllDamageAgainstVines = againstVines ? ReadRanges(0, true) : null,
