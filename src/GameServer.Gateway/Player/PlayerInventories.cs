@@ -430,6 +430,7 @@ public sealed partial class PlayerInventories
                 inTheWay = [.. ItemsIn(row).Where(i => shapeOf(i.Item) is { } s && i.X < x + shape.Width && x < i.X + s.Width && i.Y < y + shape.Height && y < i.Y + s.Height)];
             }
             if (inTheWay.Count > 1) { why = $"{inTheWay.Count} items in the way"; return null; }
+            if (inTheWay.Any(i => i.Item.Reservation is not null)) { why = "item is reserved"; return null; }
             if (inTheWay.Any(i => _offered.ContainsKey(i.Id))) { why = "an item offered for sale is in the way"; return null; }
             bool canMerge = inTheWay is [var mergeTarget] && mergeTarget.Item.TypeHash == held.Item.TypeHash
                 && mergeTarget.Item.Stolen == held.Item.Stolen
@@ -1383,6 +1384,7 @@ public sealed partial class PlayerInventories
             if (at < 0) { why = "no such item"; return null; }
             if (_offered.ContainsKey(itemId)) { why = "offered for sale"; return null; }
             var stack = items[at];
+            if (stack.Item.Reservation is not null) { why = "item is reserved"; return null; }
             if (stack.Item.MercenaryLocked) { why = "locked mercenary gear cannot be split"; return null; }
             if (amount < 1 || amount >= stack.Item.StackSize) { why = $"cannot split {amount} off a stack of {stack.Item.StackSize}"; return null; }
             items[at] = stack with { Item = stack.Item with { StackSize = (ushort)(stack.Item.StackSize - amount) } };
@@ -1448,7 +1450,7 @@ public sealed partial class PlayerInventories
         {
             var items = ItemsIn(row);
             for (int i = 0; i < items.Count; i++)
-                if (!items[i].Item.Identified && !_offered.ContainsKey(items[i].Id) && items[i].Item.Components.Contains("Mods"))
+                if (!items[i].Item.Identified && !items[i].Item.Stolen && !_offered.ContainsKey(items[i].Id) && items[i].Item.Components.Contains("Mods"))
                     identified.Add(items[i] = items[i] with { Item = items[i].Item with { Identified = true } });
         }
         if (identified.Count > 0) Persist();
@@ -1465,7 +1467,7 @@ public sealed partial class PlayerInventories
             if (_offered.ContainsKey(itemId)) return null;
             var items = ItemsIn(row);
             int at = items.FindIndex(i => i.Id == itemId);
-            if (at < 0) return null;
+            if (at < 0 || items[at].Item.Reservation is not null) return null;
             if (size <= 0) items.RemoveAt(at);
             else result = items[at] = items[at] with { Item = items[at].Item with { StackSize = (ushort)size } };
         }
@@ -1682,7 +1684,7 @@ public sealed partial class PlayerInventories
             var inputs = ItemsIn(inputRow);
             var outputs = ItemsIn(outputRow);
             if (first.Id == second.Id || outputs.Count != 0 || _offered.ContainsKey(first.Id) || _offered.ContainsKey(second.Id)
-                || !inputs.Contains(first) || !inputs.Contains(second)) return false;
+                || first.Item.Stolen || second.Item.Stolen || !inputs.Contains(first) || !inputs.Contains(second)) return false;
             inputs.Remove(first);
             inputs.Remove(second);
             if (result is not null)
@@ -1705,23 +1707,27 @@ public sealed partial class PlayerInventories
     }
 
     /// <summary>As Remove for each id, with one inventory save. Returns only items actually taken.</summary>
-    public IReadOnlyList<(byte Row, InventoryItem Item)> RemoveMany(ReadOnlySpan<(byte Row, uint Id)> ids)
+    public IReadOnlyList<(byte Row, InventoryItem Item)> RemoveMany(ReadOnlySpan<(byte Row, uint Id)> ids) =>
+        RemoveMany(ids, includeReserved: false);
+
+    public IReadOnlyList<(byte Row, InventoryItem Item)> RemoveMany(ReadOnlySpan<(byte Row, uint Id)> ids, bool includeReserved)
     {
         List<(byte, InventoryItem)> taken = [];
         lock (_lock)
             foreach (var (row, id) in ids)
-                if (RemoveCore(row, id) is { } it) taken.Add((row, it));
+                if (RemoveCore(row, id, includeReserved) is { } it) taken.Add((row, it));
         if (taken.Count > 0) Persist();
         return taken;
     }
 
-    InventoryItem? RemoveCore(byte row, uint itemId)
+    InventoryItem? RemoveCore(byte row, uint itemId, bool includeReserved = false)
     {
         lock (_lock)
         {
             if (_offered.ContainsKey(itemId)) return null;   // stays where it is until the sale ends (Sell, TakeBack)
             if (!_items.TryGetValue(row, out var l) || l.FindIndex(i => i.Id == itemId) is var at && at < 0) return null;
             var it = l[at];
+            if (!includeReserved && it.Item.Reservation is not null) return null;
             l.RemoveAt(at);
             if (row == Cursor) _heldFrom = null;
             return it;
@@ -1741,6 +1747,7 @@ public sealed partial class PlayerInventories
             int at = list.FindIndex(i => i.Id == itemId);
             if (at < 0 || _offered.ContainsKey(itemId)) return null;
             var it = list[at];
+            if (it.Item.Stolen) return null;
             if (it.Item.StackSize > 1)
             {
                 var left = it with { Item = it.Item with { StackSize = (ushort)(it.Item.StackSize - 1) } };
@@ -1760,22 +1767,22 @@ public sealed partial class PlayerInventories
     /// <summary>What <see cref="Pay"/> changed in the row: emptied stacks (ids), and stacks left smaller (same ids).</summary>
     public sealed record Payment(IReadOnlyList<uint> Removed, IReadOnlyList<InventoryItem> Changed);
 
+    /// <summary>How many of an item type are available to spend (excluding stolen items and sale offers).</summary>
+    public int Count(byte row, uint typeHash)
+    {
+        lock (_lock) return ItemsIn(row).Where(i => i.Item.TypeHash == typeHash && !i.Item.Stolen && !_offered.ContainsKey(i.Id)).Sum(i => (int)i.Item.StackSize);
+    }
+
     /// <summary>
     /// Takes <paramref name="amount"/> of the item type <paramref name="typeHash"/> from the stacks in <paramref name="row"/>
     /// (smallest stacks first), in one step and one save. Null (nothing changes) when the row holds fewer.
     /// </summary>
-    /// <summary>How many of an item type the row's stacks hold (not counting items offered for sale).</summary>
-    public int Count(byte row, uint typeHash)
-    {
-        lock (_lock) return ItemsIn(row).Where(i => i.Item.TypeHash == typeHash && !_offered.ContainsKey(i.Id)).Sum(i => (int)i.Item.StackSize);
-    }
-
     public Payment? Pay(byte row, uint typeHash, int amount)
     {
         Payment payment;
         lock (_lock)
         {
-            var stacks = ItemsIn(row).Where(i => i.Item.TypeHash == typeHash && !_offered.ContainsKey(i.Id)).OrderBy(i => i.Item.StackSize).ToList();
+            var stacks = ItemsIn(row).Where(i => i.Item.TypeHash == typeHash && !i.Item.Stolen && !_offered.ContainsKey(i.Id)).OrderBy(i => i.Item.StackSize).ToList();
             if (stacks.Sum(i => (int)i.Item.StackSize) < amount) return null;
             var removed = new List<uint>();
             var changed = new List<InventoryItem>();

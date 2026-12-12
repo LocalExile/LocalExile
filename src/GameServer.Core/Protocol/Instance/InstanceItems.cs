@@ -205,12 +205,26 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public bool Stolen => ContentData?.ContainsKey(StolenKey) == true;
     const string StolenKey = "Stolen";
 
-    public Item WithStolen(bool value)
+    /// <summary>An optional claim that keeps a stolen item in its current slot until released.</summary>
+    public string? Reservation => ContentData?.GetValueOrDefault(ReservationKey);
+    const string ReservationKey = "ItemReservation";
+
+    public Item WithStolen(bool value) => WithStolen(value, null);
+
+    public Item WithStolen(bool value, string? reservation)
     {
-        if (value == Stolen) return this;
+        if (value == Stolen && (reservation is null || Reservation == reservation)) return this;
         var data = ContentData is null ? [] : new Dictionary<string, string>(ContentData, StringComparer.Ordinal);
-        if (value) data[StolenKey] = "1";
-        else data.Remove(StolenKey);
+        if (value)
+        {
+            data[StolenKey] = "1";
+            if (reservation is not null) data[ReservationKey] = reservation;
+        }
+        else
+        {
+            data.Remove(StolenKey);
+            data.Remove(ReservationKey);
+        }
         return this with { ContentData = data.Count > 0 ? data : null, RequiredLevel = RequiredLevel };
     }
 
