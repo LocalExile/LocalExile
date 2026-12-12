@@ -29,7 +29,14 @@ static class HeistTrip
         player.Instance.HasState(Paid) ? Plan(MapRunOf(player)) : null;
     public static void MarkPaid(Player player) => player.Instance.SetState(Paid);
 
-    public static IReadOnlyList<PlacedRoom> Rooms(Player player) => player.Layout.Level?.Records.ElementAtOrDefault(2)?.Rooms ?? [];
+    // Extra doorway overlays follow the wing rooms in e.g. the Laboratory and the Courts.
+    // The encounter and guard slots address only the initial room placements.
+    public static IReadOnlyList<PlacedRoom> Rooms(Player player)
+    {
+        if (Plan(MapRunOf(player)) is not { } plan || player.Layout.Level?.Records.ElementAtOrDefault(2)?.Rooms is not { } rooms)
+            return [];
+        return rooms.Count == plan.Route.Rooms.Count ? rooms : rooms.Take(plan.Route.Rooms.Count).ToArray();
+    }
 
     public static (int X, int Y)? Door(Player player, int index)
     {
@@ -39,14 +46,14 @@ static class HeistTrip
         var room = plan.Route.Rooms[index];
         if (room.Entry is not { } entry) return null;
         var origin = plan.Route.Rooms[room.Parent].Origin;
-        int size = (placed[room.Parent].Width - 1) / 6;
-        int Tile(int c, int from, int parent) => 3 + 6 * (c - from) + 3 * (Math.Clamp(c, parent, parent + size - 1) - c);
-        return ((placed[index].X + Tile(entry.X, room.Origin.X, origin.X)) * 23 + 11,
-            (placed[index].Y + Tile(entry.Y, room.Origin.Y, origin.Y)) * 23 + 11);
+        int Tile(int c, int from, int parent, int width) =>
+            3 + 6 * (c - from) + 3 * (Math.Clamp(c, parent, parent + (width - 1) / 6 - 1) - c);
+        return ((placed[index].X + Tile(entry.X, room.Origin.X, origin.X, placed[room.Parent].Width)) * 23 + 11,
+            (placed[index].Y + Tile(entry.Y, room.Origin.Y, origin.Y, placed[room.Parent].Height)) * 23 + 11);
     }
 
     static bool Ready(ServerLevels.Level? level, HeistContractPlan plan) =>
-        level is { Start: not null, Records.Count: 3 } && level.Records[2].Rooms.Count == plan.Route.Rooms.Count
+        level is { Start: not null, Records.Count: 3 } && level.Records[2].Rooms.Count >= plan.Route.Rooms.Count
         && level.Exits.Count(e => e is { Kind: ExitKind.Teleport, Target: not null, Enabled: true }) == 2;
 
     public static async Task<bool> Start(IModuleContext module, Player player, HeistContractPlan plan,
@@ -105,9 +112,10 @@ static class HeistTrip
             }
         });
         // The world create is queued for a frame. Repeat its standalone entry after the client finishes loading.
-        GameEvents.ClientReady.Add(id, async player =>
+        GameEvents.MessagesHandled.Add(id, async (player, messages) =>
         {
-            if (Current(player) is not null && player.Instance.ContentState.TryGetValue(Portal, out var value)
+            if (messages.Contains(InstanceProtocol.ClientLoadedId) && Current(player) is not null
+                && player.Instance.ContentState.TryGetValue(Portal, out var value)
                 && uint.TryParse(value, out uint portal) && AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is { } hub)
                 await ListStandingPortal(player, portal, hub, "Heist extraction");
         });

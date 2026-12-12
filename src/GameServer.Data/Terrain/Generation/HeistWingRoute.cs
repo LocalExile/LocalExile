@@ -6,7 +6,7 @@ namespace GameServer.Data.Terrain.Generation;
 /// <summary>A contract's ordered rooms in wing cells. The main path is followed by the reward branches.</summary>
 public sealed record HeistWingRoute(int Intro, bool Flipped, IReadOnlyList<HeistWingRoute.Room> Rooms)
 {
-    public readonly record struct Room(int Row, Point Origin, Point? Entry, int Parent = -1, int Door = 0, int Reward = -1);
+    public readonly record struct Room(int Row, Point Origin, Point? Entry, int Parent = -1, int Door = 0, int Reward = -1, bool Turned = false);
 
     // The shared introduction uses the separate wing index 0xff. +0x18 is its minimum
     // level, +0x1c the reservoir weight, +0x31 the number of wings (0x141f44c40).
@@ -78,7 +78,11 @@ public sealed record HeistWingRoute(int Intro, bool Flipped, IReadOnlyList<Heist
         int count = random.Range(row.Int("__col4"), row.Int("__col5"));
         if (sides.Length == 0 || rewards.Length == 0) return null;
         var table = ClientTables.Table("HeistRooms");
-        var occupied = path.SelectMany(r => Cells(r.Origin, Size(table[r.Row]))).ToHashSet();
+        var occupied = path.SelectMany(r =>
+        {
+            var size = Size(table[r.Row]);
+            return Cells(r.Origin, r.Turned ? (size.Y, size.X) : size);
+        }).ToHashSet();
         for (int n = 0; n < count; n++)
         {
             var side = sides[random.Range(0, sides.Length - 1)];
@@ -117,6 +121,11 @@ public sealed record HeistWingRoute(int Intro, bool Flipped, IReadOnlyList<Heist
             int roomCount, int doorCount, string column, int job)
         {
             var table = ClientTables.Table("HeistRooms");
+            if (!doors.Any(d => d.IntOrNull(column) == job))
+            {
+                roomCount += doorCount;
+                doorCount = 0;
+            }
             while (roomCount > 0)
             {
                 int row = -1, slot = -1;
@@ -182,10 +191,17 @@ public sealed record HeistWingRoute(int Intro, bool Flipped, IReadOnlyList<Heist
                 }
                 size = Size(room);
                 // 0x141f41b90 considers every origin containing the entry, in row-major order.
-                var origins = Cells((entry.X - size.X + 1, entry.Y - size.Y + 1), size)
-                    .Where(origin => !Cells(origin, size).Any(occupied.Contains));
-                if (Pick(ref random, origins) is not { } origin) break;
-                path[i] = new(room.Index, origin, entry, i - 1);
+                IEnumerable<Point> Options(Point dimensions) =>
+                    Cells((entry.X - dimensions.X + 1, entry.Y - dimensions.Y + 1), dimensions)
+                        .Where(at => !Cells(at, dimensions).Any(occupied.Contains));
+                var options = Options(size).ToList();
+                int upright = options.Count;
+                // The rotated footprint competes in the same reservoir for rectangular vaults.
+                if (size.X != size.Y) options.AddRange(Options((size.Y, size.X)));
+                if (Pick(ref random, options) is not { } origin) break;
+                bool turned = options.IndexOf(origin) >= upright;
+                if (turned) size = (size.Y, size.X);
+                path[i] = new(room.Index, origin, entry, i - 1, Turned: turned);
                 if (i == path.Length - 1) return new(intro, flipped, path);
                 occupied.UnionWith(Cells(origin, size));
             }

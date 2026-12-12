@@ -14,7 +14,7 @@ sealed class HeistGeneration
     readonly ClientTable rooms = ClientTables.Table("HeistRooms");
 
     public static bool Supports(ReadOnlySpan<byte> state) =>
-        state is [_, _, _, _, 1, 0, < 41, 1, 3, 0, >= 1 and <= 5, 1, < 9, 0, 1, _, 0, 0] && state[12] == state[15];
+        state is [_, _, _, _, 1, <= 3 or (>= 5 and <= 9), < 41, 1, 3, <= 8, >= 1 and <= 5, 1, < 9, 0, 1, _, 0, 0] && state[12] == state[15];
 
     public HeistGeneration(AreaInfo area, byte[] state)
     {
@@ -25,8 +25,8 @@ sealed class HeistGeneration
             ?? throw new InvalidDataException("Cannot place the contract's wing");
         intro = ClientTables.Table("HeistIntroAreas")[route.Intro];
         min = (route.Rooms.Min(r => r.Origin.X), route.Rooms.Min(r => r.Origin.Y));
-        wingSize = (route.Rooms.Max(r => r.Origin.X + Size(r)) - min.X,
-            route.Rooms.Max(r => r.Origin.Y + Size(r)) - min.Y);
+        wingSize = (route.Rooms.Max(r => r.Origin.X + Size(r).W) - min.X,
+            route.Rooms.Max(r => r.Origin.Y + Size(r).H) - min.Y);
         // 0x141f43510: convert the two graphs' outer bounds to the main graph's units,
         // then minimise the combined rectangle (0x141f43b10). The introduction leads.
         int step = biome.Int("__col9") - biome.Int("__col11");
@@ -43,7 +43,9 @@ sealed class HeistGeneration
         mainSize = across ? horizontal : vertical;
     }
 
-    int Size(HeistWingRoute.Room room) => rooms[room.Row].Int("__col6");
+    (int W, int H) Size(HeistWingRoute.Room room) => room.Turned
+        ? (rooms[room.Row].Int("__col7"), rooms[room.Row].Int("__col6"))
+        : (rooms[room.Row].Int("__col6"), rooms[room.Row].Int("__col7"));
 
     public (int W, int H)? SizeOf(int record) => record switch { 0 => mainSize, 2 => wingSize, _ => null };
 
@@ -91,8 +93,36 @@ sealed class HeistGeneration
             int direction = from.X > to.X ? 1 : from.X < to.X ? 3 : from.Y > to.Y ? 2 : 0;
             if (type.IntOrNull("HeistJobsKey1") is null && type.IntOrNull("HeistJobsKey2") is not null)
                 direction ^= 2;
-            var pick = variants[(int)rng.Next((uint)variants.Count)];
+            var pick = Pick(variants);
             grid.Place(pick.Tile, direction, x - old.OffsetX, y - old.OffsetY, old.HeightOffset, true);
+
+            // 0x141f49a30 searches a five-tile strip on each side of the doorway for
+            // vents and levers. The first untagged tile with a compatible key wins.
+            int dx = to.X - from.X, dy = to.Y - from.Y;
+            foreach (string tag in type.Texts("__col5")) Accessory(tag, x - dx, y - dy);
+            foreach (string tag in type.Texts("__col6")) Accessory(tag, x + dx, y + dy);
+
+            void Accessory(string tag, int cx, int cy)
+            {
+                for (int i = -2; i <= 2; i++)
+                {
+                    int u = cx + i * Math.Abs(dy), v = cy + i * Math.Abs(dx);
+                    if (grid[u,v] is not { IsOrigin: true } tile || tile.Tile.Tag.Length != 0) continue;
+                    var options = tiles.Candidates(tag, tile.Tile.Key.Rotate(tile.Orientation));
+                    if (options.Count == 0) continue;
+                    var choice = Pick(options);
+                    grid.Place(choice.Tile, choice.Orientation, u, v, tile.HeightOffset, true);
+                    return;
+                }
+            }
+        }
+
+        (TileDef Tile, int Orientation) Pick(List<(TileDef Tile, int Orientation, int Weight)> options)
+        {
+            int roll = (int)rng.Next((uint)options.Sum(o => o.Weight));
+            foreach (var option in options)
+                if ((roll -= option.Weight) < 0) return (option.Tile, option.Orientation);
+            throw new InvalidDataException("Empty Heist door pool");
         }
     }
 
@@ -107,32 +137,38 @@ sealed class HeistGeneration
         const string normal = "Metadata/Terrain/Leagues/Heist/PathRooms.et";
         const string incoming = "Metadata/Terrain/Leagues/Heist/PathRoomsIn.et";
         const string outgoing = "Metadata/Terrain/Leagues/Heist/PathRoomsOut.et";
-        var exits = route.Rooms.Select(r => new string?[4 * Size(r)]).ToArray();
+        var exits = route.Rooms.Select(r => new string?[2 * (Size(r).W + Size(r).H)]).ToArray();
         int main = route.Rooms.TakeWhile(r => r.Reward < 0).Count();
         for (int i = 1; i < route.Rooms.Count; i++)
         {
             var room = route.Rooms[i];
             var parent = route.Rooms[room.Parent];
             var (x, y) = room.Entry!.Value;
-            int s = Size(parent);
-            var adjacent = (Math.Clamp(x, parent.Origin.X, parent.Origin.X + s - 1), Math.Clamp(y, parent.Origin.Y, parent.Origin.Y + s - 1));
+            var (w, h) = Size(parent);
+            var adjacent = (Math.Clamp(x, parent.Origin.X, parent.Origin.X + w - 1), Math.Clamp(y, parent.Origin.Y, parent.Origin.Y + h - 1));
             doors.Add((room.Door, adjacent, (x, y)));
             Connect(i, adjacent, incoming);
-            Connect(room.Parent, (x, y), outgoing);
+            Connect(room.Parent, (x, y), i < main ? outgoing : normal);
         }
         for (int i = 0; i < route.Rooms.Count; i++)
         {
             var room = route.Rooms[i];
-            int size = Size(room);
+            var (w, h) = Size(room);
             string path = rooms[room.Row].Text("ARMFile")!;
             var tag = set.All.First(r => string.Equals(path, r.Path, StringComparison.OrdinalIgnoreCase)).Tag;
-            var variants = set.Variants(tag, map.Directional).Where(v => v.W == size && v.H == size).ToArray();
+            var variants = set.Variants(tag, map.Directional).Where(v => v.W == w && v.H == h).ToArray();
+            bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
             var match = variants.Where(v => v.Exits.Select(x => x.Type).SequenceEqual(exits[i], StringComparer.OrdinalIgnoreCase)).ToArray();
             if (match.Length == 0)
-                match = variants.Where(v => v.Exits.Zip(exits[i]).All(e => e.Second is null || string.Equals(e.First.Type, e.Second, StringComparison.OrdinalIgnoreCase))).ToArray();
+                match = variants.Where(v => v.Exits.Zip(exits[i]).All(e => e.Second is null || Same(e.First.Type, e.Second))).ToArray();
+            // Direction matters along the job itself. A side reward is also accessible through
+            // a spare inbound or outbound exit (0x141f48a30, 0x141f47f10).
+            if (match.Length == 0)
+                match = variants.Where(v => v.Exits.Zip(exits[i]).All(e => e.Second is null ||
+                    (e.Second == normal ? e.First.Type is not null : Same(e.First.Type, e.Second)))).ToArray();
             if (match.Length == 0) throw new InvalidDataException($"No fitting Heist room {path} {tag} {string.Join(",",exits[i])}");
             var v = match[rng.Next((uint)match.Length)];
-            var placed = map.Place(v.Room, v.Orientation, size, size, room.Origin.X - min.X, room.Origin.Y - min.Y, 0,
+            var placed = map.Place(v.Room, v.Orientation, w, h, room.Origin.X - min.X, room.Origin.Y - min.Y, 0,
                 i == 0 ? ["teleport1-HeistEscapeRouteLabel", "telepad2"] : [], null, true, true, 1, 0, null);
             // 0x141f47f10 retains only requested connections, even if the selected variant offers more.
             for (int k = 0; k < exits[i].Length; k++) placed.Exits[k].Type = exits[i][k];
@@ -141,8 +177,9 @@ sealed class HeistGeneration
         void Connect(int index, Point outside, string type)
         {
             var r = route.Rooms[index];
-            int s = Size(r), x = outside.X - r.Origin.X, y = outside.Y - r.Origin.Y;
-            int slot = y < 0 ? x : x >= s ? s + y : y >= s ? 3 * s - 1 - x : 4 * s - 1 - y;
+            var (w, h) = Size(r);
+            int x = outside.X - r.Origin.X, y = outside.Y - r.Origin.Y;
+            int slot = y < 0 ? x : x >= w ? w + y : y >= h ? 2 * w + h - 1 - x : 2 * (w + h) - 1 - y;
             var row = rooms[r.Row];
             bool job = row.IntOrNull("HeistJobsKey1") is not null || row.IntOrNull("HeistJobsKey2") is not null;
             exits[index][slot] = job && index < main - 1 ? type : normal;
