@@ -371,10 +371,12 @@ Character saves retain the original graph order and store closed passages.
 The map owner starts the room and commits progress at timeout. If the owner leaves early,
 party members return to Alva and the room stays available for another attempt.
 
-Currency, map, gem, armour, weapon, jewellery and Storage Room caches use the room's chest markers.
-The client tables supply chest weights and separate Ruthless pools.
-The six Vial families use the matching base uniques in tier-three rooms.
-Treat the cache and cursed treasure rolls and the Omnitect's Vial weights as estimates.
+Armour and weapon caches can be tile markers. Other caches and strongboxes use the room's markers.
+The client supplies chest weights, Ruthless pools and implicit modifiers, including +350% quantity
+on cursed treasure. Base item counts and the contents of each themed pool remain estimates.
+Room Vial weights at tier III total 9932. The Omnitect makes one estimated roll out of 10,000
+in addition to the world boss pool. Both respect each Vial's minimum drop level.
+The Breach room places one Unstable Breach per tier, with 10% and 20% faster time at tiers II and III.
 
 The Locus of Corruption and Doryani's Institute each give the map owner one use.
 The button spends a hidden currency in inventory row 38.
@@ -388,7 +390,9 @@ Wave size, shield increments and the timeout for blocked phantasms are estimates
 The Forge and Lightning rooms activate attacks at the Omnitect's turret and wall positions.
 Each lightning initiator starts five pairs of wall turrets. Tier III adds the perpendicular bank.
 The client scripts give the 1.5 second charge and 250 ms contact delay.
-The spacing between casts and the Forge sweep coverage are estimates.
+Forge sweeps cast for six seconds and cool down in eight. The Hatchery activates nine spider
+spawners, adds two golems at tier II and switches to Augmented Hatchlings at tier III.
+Wall volley spacing, sweep coverage and the interpretation of the spawner interval are estimates.
 
 The Altar of Sacrifice takes one unique equipment item. Tier II and III keep its item class.
 At tier III a matching vial upgrades the unique instead. The eleven pairs come from
@@ -397,7 +401,7 @@ Unused inputs return to the backpack on leaving when space permits.
 
 Explosives rooms place one Flashpowder Cache per tier.
 The Temple needs `IncursionTempleRules` on entry for Place Explosives to appear while carrying a keg.
-Each wall costs one keg. Leaving drops unused kegs in the Temple.
+Each wall or Sealed Coffer costs one keg. Leaving drops unused kegs in the Temple.
 
 The four Betrayal inputs use the supported Transportation and Intervention encounters. Available unassigned targets
 can join either supported mission; all writable Syndicate targets can reinforce it. Each member owns its kneel and

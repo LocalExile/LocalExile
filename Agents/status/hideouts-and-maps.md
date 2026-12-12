@@ -348,6 +348,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - [Alva and Chronicles](../docs/game/league-encounters.md) opened a level 83 temple live.
   Live checks on 3.29.3d covered both corruption altars, a vial upgrade, blasting a passage and walking through,
   the Omnitect’s shield phase, lightning wall hits and portal re-entry after death.
+  Local probes covered 12 incursions across four areas, reloaded saves, typed caches and all nine spider slots.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
   A completed mission sets LQF 592 (Jun's Invite to Hideout); Jun stands in the Oasis vault, Highgate, Karui Shores.
 
