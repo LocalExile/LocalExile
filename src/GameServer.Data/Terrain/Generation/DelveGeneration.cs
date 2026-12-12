@@ -61,7 +61,7 @@ public sealed class DelveGeneration
     readonly RawDat rooms;
     readonly RawDat? biomes, features, scaling, specialRooms, worldAreas;
     readonly Cell[] cells;
-    readonly Dictionary<int, List<string>> injected = [];
+    readonly Dictionary<int, List<DungeonRoom>> injected = [];
     readonly Dictionary<string, MasterData> masters = new(StringComparer.OrdinalIgnoreCase);
 
     sealed record MasterData(TileStore Tiles, Dictionary<string, List<(int Weight, string Path, int Orientation)>> Fills, EdgeCombiner? Combiner);
@@ -155,15 +155,13 @@ public sealed class DelveGeneration
             if (feat == 1) hasEntrance = true;
         }
         HasMineEntrance = hasEntrance;
-        rooms = new RawDat(files.Raw("Data/DelveRooms.datc64") ?? throw new FileNotFoundException("Data/DelveRooms.datc64"));
-        biomes = TryTable("Data/DelveBiomes.datc64");
-        features = TryTable("Data/DelveFeatures.datc64");
-        scaling = TryTable("Data/DelveLevelScaling.datc64");
-        specialRooms = TryTable("Data/SpecialRooms.datc64");
-        worldAreas = TryTable("Data/WorldAreas.datc64");
+        rooms = files.Table("Data/DelveRooms.datc64") ?? throw new FileNotFoundException("Data/DelveRooms.datc64");
+        biomes = files.Table("Data/DelveBiomes.datc64");
+        features = files.Table("Data/DelveFeatures.datc64");
+        scaling = files.Table("Data/DelveLevelScaling.datc64");
+        specialRooms = files.Table("Data/SpecialRooms.datc64");
+        worldAreas = files.Table("Data/WorldAreas.datc64");
     }
-
-    RawDat? TryTable(string path) => files.Raw(path) is { } raw ? new RawDat(raw) : null;
 
     /// <summary><c>0x141f35c90</c> (vtable +0x20): <c>Delve_Hub</c> first, then each active unblocked cell whose
     /// <c>DelveFeatures</c> row names a sub-area (<c>+0x20</c> WorldAreasKey: city chambers and boss arenas).</summary>
@@ -233,17 +231,16 @@ public sealed class DelveGeneration
 
     internal void Inject(DungeonRoomSet set, int record)
     {
-        if (!injected.TryGetValue(record, out var paths)) return;
-        foreach (string path in paths)
-            if (DungeonRoomSet.Parse(files, path, 1, 255) is { } room
-                && !set.All.Any(r => string.Equals(r.Tag, room.Tag, StringComparison.Ordinal)))
+        if (!injected.TryGetValue(record, out var rooms)) return;
+        foreach (var room in rooms)
+            if (!set.All.Any(r => string.Equals(r.Tag, room.Tag, StringComparison.Ordinal)))
                 set.All.Add(room);
     }
 
-    void AddInjected(int record, string path)
+    void AddInjected(int record, DungeonRoom room)
     {
         if (!injected.TryGetValue(record, out var list)) injected[record] = list = [];
-        list.Add(path);
+        list.Add(room);
     }
 
     /// <summary><c>0x141ea9f50</c>: neighbor cell's <c>Blocked</c> bit (<c>flags &amp; 2</c>), or boundary cell's
@@ -394,7 +391,7 @@ public sealed class DelveGeneration
                 var parsed = DungeonRoomSet.Parse(files, armPath, 1, 255) ?? throw new FileNotFoundException(armPath);
                 centre.Tag = parsed.Tag;
                 footprint = parsed.Width;
-                AddInjected(record, armPath);
+                AddInjected(record, parsed);
 
                 switch (cell.Feature)
                 {
@@ -564,7 +561,7 @@ public sealed class DelveGeneration
 
                     string dcArm = rooms.String(dcRow, 0x20);
                     var dcRoom = DungeonRoomSet.Parse(files, dcArm, 1, 255) ?? throw new FileNotFoundException(dcArm);
-                    AddInjected(record, dcArm);
+                    AddInjected(record, dcRoom);
 
                     var chosen = candidates[rng.Next(candidates.Count)];
                     var dcNode = graph.AddNode((chosen.X * graph.CellWidth / graph.Width, chosen.Y * graph.CellHeight / graph.Height));
