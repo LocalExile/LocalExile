@@ -145,7 +145,15 @@ public static class LevelGenerator
     public static Action<string, TileGrid>? HeightStage;
 
     /// <summary>The terrain plugins (TerrainPlugins Id) whose generation is ported, so a state for them can be sent.</summary>
-    public static bool PortsPlugin(string? pluginId) => pluginId is DeepwaterGeneration.PluginId or "SanctumPlugin" or SafehouseGeneration.PluginId;
+    public static bool PortsPlugin(string? pluginId) => PortsPlugin(pluginId, default, checkState: false);
+
+    static bool PortsPlugin(string? pluginId, ReadOnlySpan<byte> state, bool checkState) => pluginId switch
+    {
+        SafehouseGeneration.PluginId => !checkState || SafehouseGeneration.Valid(state),
+        DeepwaterGeneration.PluginId => true,
+        "SanctumPlugin" => true,
+        _ => false,
+    };
 
     /// <summary>
     /// The <c>ExtraTerrainFeatures</c> row a listed terrain plugin that is not the area's own pushes for its state, or
@@ -190,8 +198,7 @@ public static class LevelGenerator
 
     // The ordinary Mirror uses the default Affliction terrain variant and leaves the underlying tiles unchanged.
     public static bool SupportsPluginState(ushort id, ReadOnlySpan<byte> state, ushort? areaPlugin, string? areaPluginName) =>
-        id == 0x0871 ? state is [0] : id == areaPlugin && PortsPlugin(areaPluginName)
-            && (areaPluginName != SafehouseGeneration.PluginId || SafehouseGeneration.Valid(state));
+        id == 0x0871 ? state is [0] : id == areaPlugin && PortsPlugin(areaPluginName, state, checkState: true);
 
     /// <summary>Generates the area. Pass <paramref name="rng"/> (seeded, with the area's randomness flag) to keep its draw
     /// log when generation stops at a part that is not ported, <paramref name="notes"/> to keep its notes and
@@ -272,9 +279,9 @@ public static class LevelGenerator
             var tiler = new DungeonTiler(files, rng, notes, pool)
             {
                 Hideout = hideout, Labyrinth = labyrinth, Delve = delve, Deepwater = deepwater, SanctumState = sanctumState,
+                IncursionPast = incursionPast, Secondaries = secondaries, Master = area.Master, Town = area.IsTown,
                 Safehouse = area.TerrainPluginId == SafehouseGeneration.PluginId && ownState != null
                     ? new SafehouseGeneration(files, ownState) : null,
-                IncursionPast = incursionPast, Secondaries = secondaries, Master = area.Master, Town = area.IsTown,
                 VaalSideArea = features.Any(f => f.Name == ExtraTerrainFeatures.VaalSideArea),
             };
             grid = tiler.Generate(topology.Graph, orientation);
@@ -870,8 +877,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         notes.Add($"dungeon graph {graphPath}: {graph.Nodes.Count} nodes, {graph.Edges.Count} edges after exist rolls");
         var roomSet = RoomSetOf(master, masterPath);
         Delve?.Inject(roomSet, record);
-        IncursionPast?.Inject(roomSet, record);
         Safehouse?.Inject(roomSet, record);
+        IncursionPast?.Inject(roomSet, record);
         var map = new DungeonMap(graph.Width, graph.Height, unit, int.Parse(master.GetValueOrDefault("RoomOverlap", "1")));
         var swap = (master.TryGetValue("SwapDungeonDoorsFrom", out var from) ? TerrainText.Resolve(masterPath, from) : null,
             master.TryGetValue("SwapDungeonDoorsTo", out var to) ? TerrainText.Resolve(masterPath, to) : null);
