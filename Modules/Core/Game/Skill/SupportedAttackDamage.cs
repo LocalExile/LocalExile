@@ -222,6 +222,8 @@ public static class SupportedAttackDamage
                 ? Stat.OffHandPhysicalDamagePctToConvertToARandomElement
                 : Stat.MainHandPhysicalDamagePctToConvertToARandomElement);
         if (randomConvert > 0) conversion.AddPhysicalRandomElementConvert(randomConvert);
+        int coldOrLightningGain = weapon.LocalSources?.GetValueOrDefault(Stat.LocalPhysicalDamagePctToGainAsColdOrLightning) ?? 0;
+        if (coldOrLightningGain > 0) conversion.AddPhysicalColdOrLightningGain(coldOrLightningGain);
         if (weapon.WieldingWand && get is not null)
         {
             conversion.AddGlobal(DamageType.Physical, DamageType.Lightning, get(Stat.WandPhysicalDamagePctToConvertToLightning));
