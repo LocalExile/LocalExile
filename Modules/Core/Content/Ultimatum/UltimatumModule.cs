@@ -158,8 +158,13 @@ public sealed partial class UltimatumModule : IModule
         GameEvents.PlayerLeaving.Add(id, async (p, _) =>
         {
             ClearPlayerEffects(p); visibleTimeStopMarkers.Remove(p);
-            await ClearGroundRecipient(p); await Fail(p);
-            await LeaveStandaloneTrialmaster(p);
+            // Withdraw the vote before a disconnected socket can interrupt effect cleanup.
+            try { await Fail(p); }
+            finally
+            {
+                await ClearGroundRecipient(p);
+                await LeaveStandaloneTrialmaster(p);
+            }
         });
         GameEvents.StateBuilding.Add(id, Describe);
         GameEvents.MapOpening.Add(id, request =>
@@ -191,7 +196,7 @@ public sealed partial class UltimatumModule : IModule
         Kept? saved;
         try { saved = JsonSerializer.Deserialize<Kept>(json); }
         catch (JsonException) { return null; }
-        if (saved is null || UltimatumRun.Restore(saved.Run) is not { } restored
+        if (saved is not { Run: not null, Preview: not null } || UltimatumRun.Restore(saved.Run) is not { } restored
             || saved.Party is { } party && UltimatumParty.Restore(party) is null) return null;
         // A generation interrupted before its complete wave was recorded must never pay that wave.
         restored.CancelBuild();
@@ -221,6 +226,8 @@ public sealed partial class UltimatumModule : IModule
     static bool Owner(Player p, Live run) => CharacterName(p) == run.Owner;
     static bool Active(Player p, Live live) => live.Party.Find(CharacterName(p))?.Status == UltimatumParty.Status.Active;
     static IEnumerable<Player> Challengers(Player p, Live live) => Clients(p).Where(peer => Active(peer, live));
+    static IEnumerable<Player> Voters(Player p, Live live) =>
+        Challengers(p, live).Where(peer => peer.PlayerLife > 0).DistinctBy(CharacterName);
     static UltimatumParty LegacyParty(Kept saved, UltimatumRun run)
     {
         var party = new UltimatumParty();
@@ -318,7 +325,10 @@ public sealed partial class UltimatumModule : IModule
         var stats = Stats(p);
         var run = new UltimatumRun(area.Seed, stats.GetValueOrDefault(Stat.MapUltimatumLasts13Rounds) > 0 ? 13 : 10,
             RollsTrialmaster(area.Level, stats, rng));
-        var saved = new Kept(CharacterName(p), at.X, at.Y, area.Level, encounter.Row, 0, CharacterSaves.ToSaved(preview), run.Save());
+        // A guest can take the first portal. The map opener owns the first offer and the
+        // owner-only catalyst conversion, independently of which connection runs the area.
+        var saved = new Kept(MapOwnerOf(p) ?? CharacterName(p), at.X, at.Y, area.Level, encounter.Row, 0,
+            CharacterSaves.ToSaved(preview), run.Save());
         var live = runs.GetValue(p.Instance, _ => new(saved, run));
         Keep(p, live);
         module.Log($"Ultimatum placed at ({live.X}, {live.Y}) in {p.Layout.Id}, owner={live.Owner}");
@@ -442,7 +452,7 @@ public sealed partial class UltimatumModule : IModule
         {
             var view = views.GetValue(p, _ => new());
             if (view.Npc == 0) lock (p.Npcs) view.Npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
-            if (stopped || p.PlayerLife == 0 || view.Npc == 0) return true;
+            if (stopped || p.Closed || p.LeavingArea || p.PlayerLife == 0 || view.Npc == 0) return true;
             if (live.Run.Current == UltimatumRun.Stage.Waiting && !Begin(p, live, choice)) return true;
             if (!Active(p, live)) return true;
             if (choice.Index == 255 && choice.Confirmed)
@@ -466,10 +476,10 @@ public sealed partial class UltimatumModule : IModule
 
     // The last wave has no next inventory. The native decision window disables both buttons
     // in that state, so settle each challenger under the same gate as an early withdrawal.
-    async Task PayRewards(Player p, Live live)
+    static List<(uint Id, WorldItemObject Ground)>? CommitRewards(Player p, Live live)
     {
-        bool early = live.Run.Current == UltimatumRun.Stage.Choosing && live.Run.Completed > 0;
-        if (live.Party.Withdraw(CharacterName(p)) is not { } rewards) return;
+        if (live.Run.Current is not (UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Complete)
+            || live.Party.Withdraw(CharacterName(p)) is not { } rewards) return null;
         if (!live.Party.Any) live.Run.Claim();
         // The claim is committed before any network await; a replay cannot create another reward.
         var created = new List<(uint Id, WorldItemObject Ground)>();
@@ -479,12 +489,30 @@ public sealed partial class UltimatumModule : IModule
             created.Add((p.Instance.Ground.Add(ground, p, shared: false), ground));
         }
         Keep(p, live);
-        if (early) TrialmasterHistory.Withdraw(CharacterName(p), live.Run.Completed);
-        await Pause(p, live);
-        foreach (var (id, ground) in created)
-            await SendGroundItem(p, id, ground, "Ultimatum earned reward", justDropped: true);
-        if (early) await SayTrialmaster(p, UltimatumTables.WithdrawalAudio, "reward taken");
+        return created;
     }
+
+    async Task PayRewards(Player p, Live live)
+    {
+        bool choosing = live.Run.Current == UltimatumRun.Stage.Choosing;
+        if (CommitRewards(p, live) is not { } created) return;
+        bool early = choosing && live.Run.Completed > 0;
+        if (early) TrialmasterHistory.Withdraw(CharacterName(p), live.Run.Completed);
+        if (choosing) await Pause(p, live);
+        try
+        {
+            foreach (var (id, ground) in created)
+            {
+                if (p.Closed || p.LeavingArea) return;
+                await SendGroundItem(p, id, ground, "Ultimatum earned reward", justDropped: true);
+            }
+            if (early) await SayTrialmaster(p, UltimatumTables.WithdrawalAudio, "reward taken");
+        }
+        catch (Exception e) when (Disconnected(p, e)) { }
+    }
+
+    static bool Disconnected(Player p, Exception error) => (p.Closed || p.LeavingArea)
+        && error is IOException or System.Net.Sockets.SocketException or ObjectDisposedException;
 
     static void BeginDecision(Live live)
     {
@@ -492,18 +520,47 @@ public sealed partial class UltimatumModule : IModule
         live.PublishedChoiceSecond = -1;
     }
 
+    async Task<bool> ForfeitMissing(Player p, Live live)
+    {
+        // A disconnect during a module reload can miss PlayerLeaving. Do not let the absent
+        // voter hold the instance clock forever. A registered peer still loading keeps their place.
+        bool changed = false;
+        var present = p.Instance.PlayersSnapshot;
+        foreach (var member in live.Party.Active.ToArray())
+        {
+            if (present.Any(peer => ReferenceEquals(peer.Instance, p.Instance) && !peer.Closed && !peer.LeavingArea
+                && CharacterName(peer) == member.Name && (!peer.Connection.PlayerSent || peer.PlayerLife > 0))) continue;
+            if (!live.Party.Fail(member.Name)) continue;
+            changed = true;
+            Keep(p, live);
+            if (live.Run.Current == UltimatumRun.Stage.Fighting || live.Run.Completed > 0)
+                await TrialResult(p, member.Name, won: false);
+        }
+        return changed;
+    }
+
     async Task TickDecision(Player p, Live live)
     {
         long at = System.Diagnostics.Stopwatch.GetTimestamp();
         double seconds = System.Diagnostics.Stopwatch.GetElapsedTime(live.ChoiceTick, at).TotalSeconds;
         live.ChoiceTick = at;
-        var active = live.Party.Active.ToArray();
-        bool present = active.Length > 1 && active.All(m => Clients(p).Any(peer =>
-            CharacterName(peer) == m.Name && peer.PlayerLife > 0 && !peer.LeavingArea && peer.Connection.PlayerSent));
-        live.Decision.Advance(seconds, present);
-        if (present && live.Decision.Expired) await StartVotedRound(p, live, expired: true);
+        bool changed = await ForfeitMissing(p, live);
+        if (!live.Party.Any)
+        {
+            await EndFight(p, live);
+            await Publish(p, live);
+            return;
+        }
+
+        int count = live.Party.Active.Count();
+        bool ready = Voters(p, live).Count() == count;
+        live.Decision.Advance(seconds, ready && count > 1);
+        // After a deferred death, departure or reload the last survivor may already have
+        // confirmed. A solo decision has no deadline, so it must not require another packet.
+        if (ready && (live.Party.Decided || count > 1 && live.Decision.Expired))
+            await StartVotedRound(p, live, expired: count > 1 && live.Decision.Expired);
         int remaining = (int)Math.Ceiling(live.Decision.Remaining);
-        if (remaining != live.PublishedChoiceSecond || live.Run.Current != UltimatumRun.Stage.Choosing)
+        if (changed || remaining != live.PublishedChoiceSecond || live.Run.Current != UltimatumRun.Stage.Choosing)
         {
             live.PublishedChoiceSecond = remaining;
             Keep(p, live); await Publish(p, live);
@@ -512,8 +569,9 @@ public sealed partial class UltimatumModule : IModule
 
     async Task StartVotedRound(Player p, Live live, bool expired = false)
     {
-        if (live.Run.Current != UltimatumRun.Stage.Choosing
-            || Challengers(p, live).Where(peer => peer.PlayerLife > 0).MinBy(peer => peer.Id) is not { } driver
+        if (live.Run.Current != UltimatumRun.Stage.Choosing) return;
+        var challengers = Voters(p, live).ToArray();
+        if (challengers.Length != live.Party.Active.Count() || challengers.MinBy(peer => peer.Id) is not { } driver
             || live.Party.Resolve(live.Run.Seed ^ live.Run.Completed, live.Run.Offered.Count, expired) is not byte index
             || live.Run.Accept(index, true) is null) return;
         p = driver;
@@ -526,6 +584,8 @@ public sealed partial class UltimatumModule : IModule
         await BuildWave(p, live);
         if (live.Run.Current == UltimatumRun.Stage.Fighting)
         {
+            if ((p.Closed || p.LeavingArea || p.PlayerLife == 0) && Voters(p, live).MinBy(peer => peer.Id) is { } next)
+                p = next;
             var line = UltimatumTables.RoundStartAudio(ObjectiveKind(live));
             foreach (var peer in Clients(p)) await SayTrialmaster(peer, line, $"round {live.Run.Completed + 1} start");
             try { await BuildHazards(p, live); }
@@ -563,6 +623,13 @@ public sealed partial class UltimatumModule : IModule
             ? ruin.ToDictionary(pair => pair.Guard.Id.Replace("Ruin", "", StringComparison.Ordinal)) : null;
         for (int i = 0; i < count && !stopped; i++)
         {
+            // Spawning yields between monsters. The driver can leave while its departure handler
+            // waits for this gate. Continue the same wave through a living participant.
+            if (p.Closed || p.LeavingArea || p.PlayerLife == 0)
+            {
+                if (Voters(p, live).MinBy(peer => peer.Id) is not { } next) break;
+                p = next;
+            }
             var special = wager && ruin.Length > 0 ? ruin[rng.Next(ruin.Length)] : default;
             var variety = live.Run.BossRound ? Monsters.Find(UltimatumTables.Boss)
                 : special.Guard ?? (UltimatumTables.Monsters is { Count: > 0 } pool ? pool[rng.Next(pool.Count)] : null);
@@ -766,13 +833,37 @@ public sealed partial class UltimatumModule : IModule
     {
         if (!live.Run.Ready) return;
         bool defeatedTrialmaster = live.Run.BossRound;
+        await ForfeitMissing(p, live);
+        if (!live.Party.Any) { await EndFight(p, live); return; }
         await RemoveFighters(p, live);
         if (!live.Run.Finish(live.Preview, live.Encounter, OfferRules(p))) return;
+        live.Party.Bank(name => new Random(RewardSeed(live.Run.Seed, name, live.Run.Completed)).Next(100)
+            < Math.Clamp(S(p, "map_ultimatum_reward_duplicated_chance_%"), 0, 100));
+        var challengers = Challengers(p, live).ToArray();
+        if (live.Run.Current == UltimatumRun.Stage.Complete)
+        {
+            // Bank every winner before a disconnect can interrupt quest flags, speech or a peer's payout.
+            Keep(p, live);
+            var winners = live.Party.Active.Select(member => member.Name).ToArray();
+            await Task.WhenAll(challengers.Select(peer => PayRewards(peer, live)));
+            await Task.WhenAll(winners.Select(name => TrialResult(p, name, won: true)));
+        }
+        else
+        {
+            BeginDecision(live);
+            foreach (var peer in challengers)
+            {
+                var rng = new Random(RewardSeed(live.Run.Seed, CharacterName(peer), live.Run.Completed + 1));
+                if (Reward(peer, live.Level, live.Run.Completed + 1, rng, Owner(peer, live)) is { } next)
+                    live.Party.Preview(CharacterName(peer), CharacterSaves.ToSaved(next));
+            }
+            Keep(p, live);
+        }
         if (defeatedTrialmaster)
         {
             var eligible = p.Frames.Players()
                 .Where(peer => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, p.Instance))
-                .Concat(Challengers(p, live))
+                .Concat(challengers)
                 .Prepend(p)
                 .Distinct()
                 .ToArray();
@@ -781,18 +872,6 @@ public sealed partial class UltimatumModule : IModule
             foreach (var peer in eligible)
                 await SetQuestFlags(peer, ["TrialmasterDefeatedInCombat"]);
         }
-        live.Party.Bank(name => new Random(RewardSeed(live.Run.Seed, name, live.Run.Completed)).Next(100)
-            < Math.Clamp(S(p, "map_ultimatum_reward_duplicated_chance_%"), 0, 100));
-        BeginDecision(live);
-        foreach (var peer in Challengers(p, live))
-        {
-            var rng = new Random(RewardSeed(live.Run.Seed, CharacterName(peer), live.Run.Completed + 1));
-            if (Reward(peer, live.Level, live.Run.Completed + 1, rng, Owner(peer, live)) is { } next)
-                live.Party.Preview(CharacterName(peer), CharacterSaves.ToSaved(next));
-        }
-        Keep(p, live);
-        if (live.Run.Current == UltimatumRun.Stage.Complete)
-            await Task.WhenAll(live.Party.Active.Select(member => TrialResult(p, member.Name, won: true)));
         await Pause(p, live);
         await ShowAllObjectives(p, live);
     }
@@ -962,7 +1041,13 @@ public sealed partial class UltimatumModule : IModule
 
     async Task Publish(Player p, Live live)
     {
-        foreach (var peer in Clients(p)) await Present(peer, live);
+        // A socket can go away after the final wave is banked. Continue delivering the other
+        // challengers' private drops. The departed player's bank or ground items survive re-entry.
+        foreach (var peer in Clients(p))
+        {
+            try { await Present(peer, live); }
+            catch (Exception e) when (Disconnected(peer, e)) { }
+        }
     }
 
     void Describe(Player p, JsonObject state)
