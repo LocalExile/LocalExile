@@ -356,7 +356,7 @@ public sealed class PlayerElementalAilments
             // the ordinary chance roll still applies.
             bool hasOverrides = Quantities.HasOverrides;
             bool forced = critical && get(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
-            if (forced || RandomRolls.Chance(settings.IgniteChance, 100, random))
+            if (!settings.NeverIgnite && (forced || RandomRolls.Chance(settings.IgniteChance, 100, random)))
             {
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
                 double burnPct = (settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)

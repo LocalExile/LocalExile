@@ -3652,9 +3652,6 @@ public static partial class Game
         int baseCritPermyriad = MonsterAttackCriticalBase(player, m, a);
         long enemyCritAgainstSelf = (long)StatOf(Stat.BaseEnemyCriticalStrikeChancePlusPctAgainstSelf)
             + 20L * StatOf(Stat.EnemyCriticalStrikeChancePlusPctAgainstSelf20TimesValue);
-        if (StatOf(Stat.EnemiesYouBlindHaveCriticalStrikeChancePlusPct) is int blindEnemyCrit and not 0
-            && Blinded(player, id, now))
-            enemyCritAgainstSelf += blindEnemyCrit;
         var rolledBeforeModHit = rolled;
         bool cannotCrit = MonsterAttackCannotCrit(player, m, a)
             // Stun Mastery: "Hits against you Cannot be Critical Strikes if you've been Stunned Recently" folds
