@@ -1018,7 +1018,11 @@ public sealed class DeliriumMirrorEncounter
 
         double radius = state.Wave.OuterRadius(state.OuterElapsed);
         if (radius <= 0) return;
-        foreach (var (_, monster) in player.Area.MonstersNear((state.MirrorX, state.MirrorY), radius))
+        // Permanent fog keeps expanding. Beyond the map diagonal a grid query only adds empty cells.
+        var candidates = radius >= double.Hypot(player.Layout.GridW, player.Layout.GridH)
+            ? player.Area.Monsters
+            : player.Area.MonstersNear((state.MirrorX, state.MirrorY), radius);
+        foreach (var (_, monster) in candidates)
         {
             if (monster is not { Hostile: true, Dead: false, Life: > 0 } || _spawnedByMirror.TryGetValue(monster, out _)
                 || monster.Variety?.Id.StartsWith("Metadata/Monsters/LeagueAffliction/", StringComparison.Ordinal) == true) continue;
