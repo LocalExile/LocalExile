@@ -90,23 +90,33 @@ public static partial class MapStrongboxes
     }
 
     // Reward chests can trigger a single trap without becoming a strongbox. Exclude skills
-    // that need a tracked strongbox's guard list or persistent zones.
-    public static bool TriggerChestTrap(Player player, uint id, (int X, int Y) at, string modId)
+    // that need a tracked strongbox's guard list.
+    public static async ValueTask<bool> TriggerChestTrap(Player player, uint id, (int X, int Y) at, string modId)
     {
         if (ItemsFor(player).Mods.ById(modId) is not { } mod
             || GameServer.Core.ClientTables.TableOrEmpty("Mods").Row(mod.Row)?.TextOrNull("MonsterMetadata") is not { Length: > 0 } path
             || Monsters.Find(path) is not { Supported: true } daemon) return false;
         var effects = GameServer.Core.ClientTables.TableOrEmpty("GrantedEffects");
         var skills = GameServer.Core.ClientTables.TableOrEmpty("MonsterVarieties").Row(daemon.Row)?.Ints("GrantedEffectsKeys") ?? [];
-        foreach (int row in skills)
+        var choices = skills.Select(row => effects.Row(row)?.TextOrNull("Id")).OfType<string>()
+            .Where(skill => CurseSkills.ContainsKey(skill) || skill is "ChestIceNova" or "ChestExplode"
+                or "ChestFreeze" or "ChestIgnite" or "ChestFirestorm" or "ChestLightningStorm" or "ChestCausticCloud")
+            .ToArray();
+        if (choices.Length == 0) return false;
+        var instance = player.Instance;
+        var area = Areas.GetOrCreateValue(instance);
+        // TickZones runs even without strongboxes. Keep any existing saved boxes across module reload.
+        await area.Gate.WaitAsync();
+        try
         {
-            if (effects.Row(row)?.TextOrNull("Id") is not string skill
-                || skill is not ("ChestIceNova" or "ChestExplode" or "ChestFreeze" or "ChestIgnite")) continue;
-            _ = Run(player, Areas.GetOrCreateValue(player.Instance), new Box(id, -1, at.X, at.Y, modId),
-                modId, path, skill, AreaRng(player).Next());
-            return true;
+            if (player.Instance != instance) return false;
+            if (area.Boxes == null)
+                area.Boxes = instance.ContentState.TryGetValue(SaveKey, out var saved) ? LoadSavedLocked(player, area, saved) : [];
         }
-        return false;
+        finally { area.Gate.Release(); }
+        var random = AreaRng(player);
+        _ = Run(player, area, new Box(id, -1, at.X, at.Y, modId), modId, path, choices[random.Next(choices.Length)], random.Next());
+        return true;
     }
 
     static bool IsSpell(string skill) => skill is "ChestIceNova" or "ChestExplode" or "ChestFirestorm" or "ChestLightningStorm"
@@ -188,7 +198,9 @@ public static partial class MapStrongboxes
         bool InOriginalInstance(Player member) => !member.Closed && !member.LeavingArea
             && ReferenceEquals(member.Instance, instance);
         Player? Runner() => InOriginalInstance(player) ? player
-            : storm ? frames.Players().FirstOrDefault(p => InOriginalInstance(p) && p.Connection.PlayerSent) : null;
+            : storm || box.Index < 0 ? frames.Players().FirstOrDefault(p => InOriginalInstance(p) && p.Connection.PlayerSent) : null;
+        Task Delay(Player current, double seconds) => box.Index < 0
+            ? AreaDelay(current, seconds) : Task.Delay(TimeSpan.FromSeconds(seconds));
         try
         {
             var catalog = SkillsFor(player);
@@ -214,7 +226,7 @@ public static partial class MapStrongboxes
             // client plays the daemon's wind-up for the action's length instead of cutting it at once, which made every
             // spell appear the moment the box opened (live 2026-11-23). The end comes with the effect, so the client's
             // release animation and the server's hit land together.
-            await Task.Delay(TimeSpan.FromSeconds(cast));
+            await Delay(player, cast);
             if (Runner() is not { } runner) return;
             await EndAction(runner, shown);
             switch (skill)
@@ -251,7 +263,7 @@ public static partial class MapStrongboxes
                         if (ground > 0 && Runner() is { } groundRunner)
                             AddZone(groundRunner, area, new(spot, impact, Now + ground, type, fire ? burning : 0, fire ? null : "shock", 0),
                                 fire ? "Metadata/Effects/Spells/ground_effects/fire/fire1.ao" : "Metadata/Effects/Spells/ground_effects/lightning/lightning_ground_01.ao");
-                        await Task.Delay(TimeSpan.FromSeconds(delay));
+                        await Delay(member, delay);
                     }
                     break;
                 }
@@ -279,7 +291,7 @@ public static partial class MapStrongboxes
                     if (CurseSkills.TryGetValue(skill, out var curse)) await Curse(runner, at, radius, curse, stats, Math.Max(1, seconds));
                     break;
             }
-            await Task.Delay(TimeSpan.FromSeconds(1));
+            await Delay(runner, 1);
             if (Runner() is { } cleanupRunner)
                 RemoveDaemon(cleanupRunner, shown);
         }

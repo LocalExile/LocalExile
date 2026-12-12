@@ -198,7 +198,9 @@ internal static partial class Safehouses
 
     // BetrayalTraitorRewards identifies trapped caches, but does not give the relative weights
     // of chest spells and guard waves. Use the ordinary chest daemons, or the division's guards.
-    static readonly string[] Traps = ["ChestIceNova", "ChestExplosion", "ChestFreeze", "ChestIgnite"];
+    // All eight have default SpawnWeight 1000 in Mods. One equal slot for the guard wave is tuning.
+    internal static readonly string[] Traps = ["ChestIceNova", "ChestExplosion", "ChestFreeze", "ChestIgnite",
+        "ChestRandomCurse", "ChestFireStorm", "ChestLightningStorm", "ChestPoisonCloud"];
 
     static async Task Ambush(Player player, BetrayalRun run, (int X, int Y) cell)
     {
@@ -233,7 +235,7 @@ internal static partial class Safehouses
         if (run.Plan.RewardCell is { } cell && Trapped(run.Plan.Member, LeagueFor(player).HardMode))
         {
             int roll = AreaRng(player).Next(Traps.Length + 1);
-            if (roll == Traps.Length || !MapStrongboxes.TriggerChestTrap(player, id, cell, Traps[roll]))
+            if (roll == Traps.Length || !await MapStrongboxes.TriggerChestTrap(player, id, cell, Traps[roll]))
                 await Ambush(player, run, cell);
         }
         await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank), fromChest: true);
