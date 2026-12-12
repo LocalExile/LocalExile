@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.Diagnostics;
+using ClientPathfinder = GameServer.Core.World.ClientPathfinder;
 using DamageConversion = GameServer.Core.World.DamageConversion;
 using DamageModel = GameServer.Core.World.DamageModel;
 using DamageType = GameServer.Core.World.DamageType;
@@ -1508,12 +1509,16 @@ public static partial class Game
     }
 
     static (int X, int Y)? FindBackoffCell(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) threat,
-        double currentDist, ReadOnlySpan<double> distances)
+        double currentDist, ReadOnlySpan<double> distances, IReadOnlyList<ClientPathfinder.Blocker>? bodies = null)
     {
         int size = Math.Max(0, LivingCollision.Size(m));
         double away = from == threat ? AreaRng(player).NextDouble() * Math.Tau
             : Math.Atan2(from.Y - threat.Y, from.X - threat.X);
-        ReadOnlySpan<double> angles = [0, 0.52, -0.52, 1.05, -1.05];
+        // End a Predictive chase with a Move even if boxed in. Prefer a free line, then a free
+        // destination. The action end alone leaves the client following its old walk.
+        (int X, int Y)? fallback = null, detour = null;
+        ReadOnlySpan<double> angles = [0, 0.52, -0.52, 1.05, -1.05, Math.PI / 2, -Math.PI / 2, 2.09, -2.09, 2.62, -2.62, Math.PI];
+        if (bodies is null) angles = angles[..5];
         for (int di = 0; di < distances.Length; di++)
         {
             double dist = distances[di];
@@ -1523,19 +1528,26 @@ public static partial class Game
                 int tx = from.X + (int)Math.Round(Math.Cos(a) * dist);
                 int ty = from.Y + (int)Math.Round(Math.Sin(a) * dist);
                 if (!LockstepTakesMove(from, (tx, ty))) continue;
-                if (Dist((tx, ty), threat) <= currentDist + 2) continue;
+                if (bodies is null && Dist((tx, ty), threat) <= currentDist + 2) continue;
                 if (!player.Layout.WalkableFor(tx, ty, size) || player.Barrier.Contains((tx, ty))) continue;
-                // Ensure the backoff line does not cut through walls or closed doors.
-                bool clear = true;
-                foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(from, (tx, ty)))
+                bool occupied = bodies is not null && ClientPathfinder.ObjectBlocks(bodies, tx, ty, size + 1, size + 4);
+                if (occupied && fallback.HasValue) continue;
+                bool clear = true, blocked = occupied;
+                foreach (var cell in ClientPathfinder.Line(from, (tx, ty)))
                 {
-                    if (cell != from && (!m.Walk.Floor(cell.X, cell.Y) || player.Barrier.Contains(cell)))
+                    if (cell == from || cell == (tx, ty)) continue;
+                    if (!m.Walk.Floor(cell.X, cell.Y) || player.Barrier.Contains(cell))
                     { clear = false; break; }
+                    if (!blocked && bodies is not null)
+                        blocked = ClientPathfinder.ObjectBlocks(bodies, cell.X, cell.Y, size + 1, size + 4);
                 }
-                if (clear) return (tx, ty);
+                if (!clear) continue;
+                if (!blocked) return (tx, ty);
+                if (!occupied) detour ??= (tx, ty);
+                fallback ??= (tx, ty);
             }
         }
-        return null;
+        return detour ?? fallback;
     }
 
     public static MonsterAiPlan PlanMonsterAi(Player player, MonsterAiCadence cadence, double now) =>

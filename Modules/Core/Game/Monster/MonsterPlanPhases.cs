@@ -197,7 +197,8 @@ public static partial class Game
         // The client refuses a Move within two cells and continues chasing. Use the short backoff
         // away from the player, allowing for a few steps of prediction error. If boxed in,
         // keep the same walk on both sides rather than stopping only the server estimate.
-        if (FindBackoffCell(player, m, at, step.PlayerAt, distance, [6, 4]) is { } retreat)
+        var bodies = m.Movement.ThroughBodies || LivingCollision.Size(m) < 0 ? null : player.MonsterBlockers(id);
+        if (FindBackoffCell(player, m, at, step.PlayerAt, distance, bodies is null ? [6, 4] : [4, 6], bodies) is { } retreat)
             plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, retreat, now), retreat, "gives up"));
         else NextPlannedAction(m);
         return true;
@@ -533,7 +534,8 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
                 {
                     approach = m.Walk.Approach(px, py, melee.Range - 1, now, LivingCollision.PlayerSize);
                     leg = m.Walk.Ahead(now, LegCells / m.Walk.Speed);
-                    placed = leg != start;
+                    // As in PlaceLockstepLeg, keep the attack walk-up when the client would refuse the Move.
+                    placed = LockstepTakesMove(start, leg);
                     if (placed) start = m.Walk.Order(leg.X, leg.Y, now);
                 }
                 if (placed)
