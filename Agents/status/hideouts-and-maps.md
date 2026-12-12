@@ -345,7 +345,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Dannig (discounted exchanges `0x0173`) persist stock across restarts and refresh via `0x0171`
   ([protocol](../docs/protocol/21-hideouts.md#expedition-logbooks-explosives-and-vendors-3293cd)).
   Map and Act 6 Coast encounters are client-verified; Logbook, subarea, boss and vendor flows need live checks.
-- [Alva and Chronicles](../docs/game/league-encounters.md) opened a level 83 temple live. Both corruption altars and the Omnitect’s shield phase are implemented.
+- [Alva and Chronicles](../docs/game/league-encounters.md) opened a level 83 temple live.
+  Both corruption altars and the Omnitect’s shield phase were verified in the 3.29.3d client.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
   A completed mission sets LQF 592 (Jun's Invite to Hideout); Jun stands in the Oasis vault, Highgate, Karui Shores.
 
