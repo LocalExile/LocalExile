@@ -321,6 +321,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Menagerie's Blood Altar crafts every 3.29 recipe of the game mode from the stored beasts (4 per recipe; extra
   results drop beside the altar), supports manual beast selection (`0x021f`) and Ctrl+click item take/place (`0x00ef`);
   the challenges panel's Bestiary book lists, names, releases and itemises them.
+  Client checks cover Farric Hellion fire spray, the Farric Ursa ambush and Saqawine Retch corpse consumption.
   In Craiceann's Cove the boss burrows between path markers, emerges, roars and summons up to six
   rewardless minions. The encounter shares one cycle across players. Both cave exits notify local gate
   listeners, including cosmetic pets, and share the arena destination pending water barrier calibration.
@@ -447,6 +448,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   follows 3.29: ghosts, revival waves in the control zone, the 100-crystal tracker, the generals' lines and recipe portals. The army
   fills the arena; Aukuna fights mounted and dismounts on the mount's death; Hyrri is her Fish with the rider and water clones;
   Lioneye uses delayed volleys, arrow retraction and a fire circle, and Aukuna chains flicker thrusts.
+  Vox shatters shields, Napuatzi sends waves and summons vipers, and Imperial banners buff nearby allies.
   Generals and Sergeants use the S6 combo hooks. Client checks cover scarabs, breakouts, drops and crystal redemption.
   Party visuals need live checks. Retail reward weights and difficulty need calibration.
   3.29: Timeless Splinters only from Legion, no Incubators, no Abyss reward icon (not checked in the client).

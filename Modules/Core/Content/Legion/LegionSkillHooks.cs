@@ -139,7 +139,8 @@ static class LegionSkillHooks
         Bind("EmptyActionLegionVaalReversePulse", ("contact", "LegionVaalViperRetractingPulse"));
         Bind("EmptyActionVaalViperWaveCombo",
             ("left", "LegionVaalViperDualImpact"),
-            ("right", "LegionVaalViperDualImpact"));
+            ("right", "LegionVaalViperDualImpact"),
+            ("move_daemons", "LegionViperWaveMoveDaemon1"));
         // Sweeping barrage (10x contact): alternate physical and chaos/poison projectiles across the clip.
         if (Ge("EmptyActionLegionVaalViperProjectileSpam") is int spamParent and >= 0
             && Ge("LegionVaalViperProjectilePhys") is int phys and >= 0

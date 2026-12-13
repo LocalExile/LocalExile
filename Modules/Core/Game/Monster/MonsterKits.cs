@@ -66,6 +66,7 @@ public static class MonsterKits
         if (effect == CollectorLivingBlood && variety.Id == Collector) return true;
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id))
             return true;
+        if (effect == MonsterSkills.LegionProximityShieldEffect) return false;
         if (MonsterCandidateCues.IsInternalPayload(variety, effect)) return true;
         if (variety.Row == 8552 && effect == 955) return true;
         if (effect == MonsterSkills.BramblebackEnrage) return variety.Row != MonsterSkills.Brambleback;
@@ -279,6 +280,40 @@ public static class MonsterKits
         {
             if (!seen.Add(effect)) continue;
             string? id = catalog.EffectId(effect);
+            if (KaruiDashSlam.Handles(variety, effect))
+            {
+                var dash = KaruiDashSlam.Build(player, variety, level, 0x4000);
+                primaries.Add((1, new MonsterKitSkill(effect, dash,
+                    NativeCooldown(player, effect, level))));
+                continue;
+            }
+            if (ScorpionBackstab.Handles(variety, effect))
+            {
+                primaries.Add((2, new MonsterKitSkill(effect, ScorpionBackstab.Build(player, variety, level, effect, 0x4000),
+                    NativeCooldown(player, effect, level))
+                {
+                    ContinuationOnly = effect == ScorpionBackstab.Strike,
+                }));
+                continue;
+            }
+            if (SinPurgerGroundBeams.Handles(variety, effect))
+            {
+                var cast = SinPurgerGroundBeams.Build(player, variety, level, 0x4000);
+                primaries.Add((1, new MonsterKitSkill(effect, cast,
+                    NativeCooldown(player, effect, level))));
+                continue;
+            }
+            if (DropBearAmbush.Handles(variety, effect))
+            {
+                var fall = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                primaries.Add((2, new MonsterKitSkill(effect, fall with { Effect = effect }, 0) { ContinuationOnly = true }));
+                continue;
+            }
+            if (effect == MonsterSkills.BirdmanConsumeCorpse)
+            {
+                primaries.Add((2, MonsterSkills.BirdmanCorpseSkill(player, variety, level, 0x4000)));
+                continue;
+            }
             bool comboParent = effect != MonsterSkills.BramblebackEnrage && MonsterCombos.HasCombo(catalog, variety, effect);
             if (HarvestChieftainStrike.Handles(variety, effect))
             {
