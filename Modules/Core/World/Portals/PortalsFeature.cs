@@ -107,6 +107,12 @@ static class PortalsFeature
         return IsCampaignVaalSideArea(player, origin) ? null : origin;
     }
 
+    // Use the same hideout owner in the portal label and transfer. The scroll's creator
+    // still owns the object, its cosmetic effect and the right to replace it.
+    static string? ReturnOwner(Player player, MapDevice.Origin? origin) =>
+        origin is not null && !player.Character.Ssf && HideoutCatalog.ByArea(origin.Area) is not null
+            ? global::Game.MapOwnerOf(player) : null;
+
     // A click on a portal back: at its cell by the device, in the instance the portal was opened from while that instance
     // is live, else in a new one of the area when it is gone (a hideout is always seed 1, so the cell is the same, and the
     // run's portals follow to its device: FollowDeviceToThisInstance; any other area is generated anew, so the recorded
@@ -135,13 +141,14 @@ static class PortalsFeature
         var (x, y) = player.Layout.Near((player.Layout.SpawnX, player.Layout.SpawnY));
         uint id = player.TakeObjectId();
         ushort? variation = global::Game.MapRunOf(player) is { PortalVariation: not 0 } run ? run.PortalVariation : null;
-        await global::Game.ListStandingPortal(player, id, destination, "the return portal", variation: variation);
+        string? owner = ReturnOwner(player, origin);
+        await global::Game.ListStandingPortal(player, id, destination, "the return portal", owner, variation);
         await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
             new MapPortalObject(x, y, -1, MapPortalType, Open: 1, Rotation: player.PortalRotationRadians).Blob()),
                 $"0x02bb create the return portal 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false);
         player.ReturnPortal = (id, x, y);
         player.ReturnPortalTo = 0;
-        global::Game.ListPortal(player, id, destination, "the return portal", MapPortalEntryMs, variation: variation);
+        global::Game.ListPortal(player, id, destination, "the return portal", MapPortalEntryMs, owner: owner, variation: variation);
     }
 
     // A click on a map portal (C→S 0x24): walk there, then the portal is used up and the player goes into the open map, a new
@@ -498,7 +505,7 @@ static class PortalsFeature
             }
             // A guest goes back to the run owner's hideout, not to one of its own: once that instance is gone Auth keys a
             // personal area on InstanceOwner (EnterPersonal), and without it the guest got a hideout of its own.
-            string? owner = HideoutCatalog.ByArea(origin.Area) is not null && !player.Character.Ssf ? global::Game.MapOwnerOf(player) : null;
+            string? owner = ReturnOwner(player, origin);
             await ChangeArea(player, ReturnTransfer(origin, gone, owner) with { TransitionType = InstanceTransfer.TransitionMapPortal },
                 gone ? "return to the map device: its instance is gone, a new one" : "return to the map device");
         }
@@ -817,6 +824,7 @@ static class PortalsFeature
         uint id = player.TakeObjectId();
         ushort variation = global::Game.PortalVariation(player, id);
         ushort leadsTo = toHideout ? mapOrigin?.Area ?? home!.AreaHash16 : town;
+        string? destinationOwner = ReturnOwner(player, mapOrigin);
         var previousView = Program.ViewOf.Value;
         Program.ViewOf.Value = player;
         try
@@ -830,7 +838,7 @@ static class PortalsFeature
                 player.ReturnPortalTo = 0;
             }
             // Standing again on entry (not replace): listed before its create, so it shows idle rather than opening.
-            if (!replace) await global::Game.ListStandingPortal(player, id, leadsTo, "the town portal", variation: variation);
+            if (!replace) await global::Game.ListStandingPortal(player, id, leadsTo, "the town portal", destinationOwner, variation);
             if (!await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
                 new MapPortalObject(x, y, -1, MapPortalType, Open: 1).Blob()), $"0x02bb create the Portal Scroll's portal 0x{id:x} at ({x}, {y})",
                 wake: true, awaitBirth: false)) return;
@@ -890,7 +898,7 @@ static class PortalsFeature
             $"the Portal Scroll's portal, to {(toHideout ? "the hideout" : "the last town")}",
             replace ? global::Game.PortalScrollListMs : global::Game.MapPortalEntryMs,
             replace ? global::Game.PortalScrollRelistMs : global::Game.MapPortalRelistMs,
-            variation: variation);
+            destinationOwner, variation);
         if (replace && player.Instance is { } instance)
         {
             foreach (var other in instance.Presence.PlayersExcept(player.Id))
@@ -1102,6 +1110,8 @@ static class PortalsFeature
             viewer.PeerPortals[id] = entry;
             if (back) viewer.PeerBackPortals[id] = (portal.Area, portal.Instance);
         }
+        string destinationOwner = !back && toHideout && MapReturnOrigin(viewer) is { } source && source.Area == leadsTo
+            ? ReturnOwner(viewer, source) ?? owner : owner;
         ushort variation = global::Game.PortalVariationForOwner(viewer, owner, id);
         bool created = false;
         var previousView = Program.ViewOf.Value;
@@ -1110,7 +1120,7 @@ static class PortalsFeature
         {
             if (oldId is uint stale) await ClosePortalObject(viewer, stale);
             if (!replace)
-                await global::Game.ListStandingPortal(viewer, id, leadsTo, back ? $"{owner}'s portal back" : $"{owner}'s town portal", owner, variation);
+                await global::Game.ListStandingPortal(viewer, id, leadsTo, back ? $"{owner}'s portal back" : $"{owner}'s town portal", destinationOwner, variation);
             if (!await global::Game.SendWorldCreate(viewer, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
                 new MapPortalObject(px, py, -1, MapPortalType, Open: 1).Blob()),
                 $"0x02bb create {owner}'s portal 0x{id:x} at ({px}, {py})", wake: true, awaitBirth: false)) return;
@@ -1131,7 +1141,7 @@ static class PortalsFeature
                 : $"{owner}'s portal, to {(toHideout ? "the hideout" : "the last town")}",
             replace ? global::Game.PortalScrollListMs : global::Game.MapPortalEntryMs,
             replace ? global::Game.PortalScrollRelistMs : global::Game.MapPortalRelistMs,
-            owner, variation: variation);
+            destinationOwner, variation);
     }
     // C→S 0x00e7: an Atlas map node picked in the hideout map device (u16 WorldAreas HASH16, u8). The layout becomes
     // what the next generic map key opens; non-layout nodes (e.g. Atlas Anomalies) are remembered in module data.
