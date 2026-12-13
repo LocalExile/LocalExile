@@ -82,8 +82,17 @@ sealed partial class HeistTravel(HeistMissionController missions)
             Routes.TryRemove(instance, out _);
         });
         instance.ContentState[Number] = player.InstanceNumber.ToString();
-        if (Read(instance) is { } route) Routes.TryAdd(instance, route);
+        if (Read(instance) is not { } route) return;
+        Routes.TryAdd(instance, route);
+        // A new contract replaces the owner's earlier one: its Harbour portal closes for good.
+        foreach (var (other, old) in Routes)
+            if (other != instance && string.Equals(old.Run.Owner, route.Run.Owner, StringComparison.OrdinalIgnoreCase)
+                && Routes.TryRemove(other, out _))
+                other.ContentState.TryRemove(Number, out _);
     }
+
+    // While the owner's Adiyah offers a newly signed contract, none of their earlier ones stand beside it.
+    static bool Replaced(Player p, Harbour view, Route route) => view.Adiyah is { Trip: null } && Same(p, route.Run.Owner);
 
     bool Locked(InstanceState instance, HeistContractPlan plan) =>
         HeistExtraction.Taken(instance, plan) || missions.For(instance, plan).LockdownFinished;
@@ -163,7 +172,7 @@ sealed partial class HeistTravel(HeistMissionController missions)
             await ClosePortal(p, view, null);
         foreach (var (id, portal) in view.Portals)
         {
-            if (!Available(p, portal.Trip)) await Remove(p, view, id);
+            if (!Available(p, portal.Trip) || Replaced(p, view, portal.Trip)) await Remove(p, view, id);
             else if (!portal.Listed)
             {
                 // The client's portal list can arrive before the queued world create is processed.
@@ -173,7 +182,8 @@ sealed partial class HeistTravel(HeistMissionController missions)
         }
         foreach (var (_, route) in Routes)
         {
-            if (!Available(p, route) || view.Adiyah?.Trip == route || view.Portals.Values.Any(e => e.Trip == route)) continue;
+            if (!Available(p, route) || Replaced(p, view, route) || view.Adiyah?.Trip == route
+                || view.Portals.Values.Any(e => e.Trip == route)) continue;
             if (view.Adiyah is null && await Offer(p, Visit(route), route)) continue;
             // Harbour instances are public. The object, label and click handler belong only to this viewer.
             int i = 0;
