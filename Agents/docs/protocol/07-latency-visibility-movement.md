@@ -532,10 +532,10 @@ their server walks on the transmitted cells because the client clears its partia
 the step search margin. A one-cell difference can send the next walk around opposite sides of a pack.
 Shared instances and Lockstep skip this adjustment.
 
-After a solo Predictive Frostblink, the Gateway allows time to cross the landing region and finish the current
+After a solo Frostblink in either mode, the Gateway allows time to cross the landing region and finish the current
 walk. A stopped walk short of its goal near a hostile blocker can get one player-only 0x1b7 outside
 attacks and channels. In dense packs, 0x128 left 8–14 cell gaps for several seconds because of its 20-cell
-threshold. This local recovery can visibly correct once. Its timing is not verified against retail.
+threshold. Lockstep ignores 0x128 altogether. This local recovery can visibly correct once. Its timing is not verified against retail.
 
 The reviewed retail behavior does not establish a periodic 0x128 policy. A distance above the threshold alone does not
 imply that a correction is sent; the threshold governs what the client does when a snapshot arrives.

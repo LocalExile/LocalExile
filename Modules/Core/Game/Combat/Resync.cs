@@ -357,7 +357,9 @@ public static partial class Game
     static void SyncLandingBlockers(Player player, string why, int epoch, bool blink)
     {
         const double delay = 0.05;
-        if (player.Connection.LockstepClient || (blink && player.Instance?.PlayersSnapshot.Length > 1)) return;
+        if (blink && player.Instance?.PlayersSnapshot.Length > 1) return;
+        if (blink && player.Walk.Speed > 0) CheckBlinkExit(player, epoch);
+        if (player.Connection.LockstepClient) return;
         if (!blink) player.LandingUntil = Math.Max(player.LandingUntil, AreaTime(player) + delay);
         SendAfter(player, delay, () => Send(player, [], $"Landing blockers ({why})", atGate: () =>
         {
@@ -367,10 +369,7 @@ public static partial class Game
             // Never restart shared walks for one observer. Preserve the ordinary charge resync.
             if (player.Instance?.PlayersSnapshot.Length > 1) return blink ? null : ResyncPacketLocked(player, now);
             StepWalkers(player, now);
-            var packet = ResyncPacketLocked(player, now, landing: true);
-            if (blink && player.Walk.Speed > 0)
-                CheckBlinkExit(player, epoch);
-            return packet;
+            return ResyncPacketLocked(player, now, landing: true);
         }));
     }
 
@@ -381,24 +380,23 @@ public static partial class Game
     {
         var walk = player.Walk;
         int teleports = walk.TeleportCount, interruption = player.ActionInterruptionGeneration;
+        bool lockstep = player.Connection.LockstepClient;
         double crossing = 2 * ResyncRadius / walk.Speed;
         SendAfter(player, crossing, () => Check(waitForWalk: true));
 
         Task Check(bool waitForWalk) =>
             Send(player, [], "0x01b7 blocked Frostblink exit", atGate: () =>
             {
-                if (!player.ProjectileActive(epoch) || player.Connection.LockstepClient || player.PlayerLife == 0
+                if (!player.ProjectileActive(epoch) || player.Connection.LockstepClient != lockstep || player.PlayerLife == 0
                     || player.Instance?.PlayersSnapshot.Length > 1 || player.ActionInterruptionGeneration != interruption
                     || player.Walk != walk || walk.TeleportCount != teleports || walk.Slides || walk.ChargesThrough) return null;
                 double now = AreaTime(player);
                 if (now < player.LandingUntil) return null;
-                // The blink may have landed short of the pack. Wait at most once for the
-                // current order, and never correct an active walk or a clear path.
+                // Held input can replace the current order before ArrivesAt. Allow one
+                // more crossing interval for the final order, then leave active walks alone.
                 if (walk.Moving(now))
                 {
-                    double remaining = walk.ArrivesAt - now;
-                    if (waitForWalk && remaining > 0 && remaining <= crossing)
-                        SendAfter(player, remaining + TickSeconds, () => Check(waitForWalk: false));
+                    if (waitForWalk) SendAfter(player, crossing, () => Check(waitForWalk: false));
                     return null;
                 }
                 if (walk.ReachedGoal || player.ChannelSkill != 0 || now < player.NextAttackAt) return null;
