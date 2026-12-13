@@ -26,6 +26,9 @@ sections below:
 - The fight starter takes both orbs (`a8q23-DeliveredItems`) and brings Solaris and Lunaris where it stands (the
   population leaves them out until then); `On.KilledAll` sets `a8q23-KilledBosses` once both are dead. The bridge's exit
   into The Blood Aqueduct (a transition its tile disables) is created and gated by that flag.
+- Twilight's End is optional. The Lunaris Temple holds the Solaris plate and the Solaris Temple holds the Lunaris
+  plate (level 1 in each). The Golden Door is shared, but the entrance and chest check both flags on the acting
+  character. The return pad is free. The chest records one claim per character in `HiddenSolarisLunarisComplete`.
 - The legion: `a8q7-KilledBoss` once none of the seven is alive (`On.KilledAll`).
 - a8q6: Clarissa at the Quay (`ClarissaQuay`, Transitionable with `a8q6-DeliveredItem`) takes the Ankh with NPCTalk 1153,
   which in 3.29 also sets `a8q6-KilledBoss`; Tolman stands at his spawner but need not die.

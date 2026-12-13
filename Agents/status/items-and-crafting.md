@@ -47,7 +47,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- Monster drops seek nearby floor if both the scatter and kill cells are blocked, as in Doedre's cauldron.
+- Monster drops check pickup sight and seek floor around blocked kills such as Doedre's cauldron.
 - Filled Coffins serialize the [NecropolisCorpse component](../docs/protocol/13-items.md#2-the-item-data).
 - Retail 3.29 loot parity, checked live (maps, strongboxes, chests, party, Valdo, T17): separate player, area, party
   and monster quantity/rarity buckets, over-level penalty, tiered unique pools, boss pools and future league reward
