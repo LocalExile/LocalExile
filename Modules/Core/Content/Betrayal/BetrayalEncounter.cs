@@ -188,7 +188,7 @@ public sealed partial class BetrayalEncounter
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
-    static List<Player> Clients(Player player) => [.. player.Instance.PlayersExcept(player.Id).Prepend(player)
+    internal static List<Player> Clients(Player player) => [.. player.Instance.PlayersExcept(player.Id).Prepend(player)
         .Where(c => Current(c) && ReferenceEquals(c.Instance, player.Instance)).Distinct()];
 
     /// <summary>Sends to everyone in the instance; the player whose entry populates it may not count as in the area yet.
@@ -253,7 +253,11 @@ public sealed partial class BetrayalEncounter
             var fight = PlaceMastermind(area);
             instance.ContentState["Betrayal.owner"] = MapRunOf(player)?.Owner ?? CharacterName(player);
             lives.AddOrUpdate(instance, fight);
-            if (fight.Count == 2) await PlaceDjinn(player, fight[0]);
+            if (fight.Count == 2)
+            {
+                await PlaceApproach(player, fight[0].Run);
+                await PlaceDjinn(player, fight[0]);
+            }
             foreach (var stage in fight) Persist(player, stage);
             return;
         }
@@ -358,6 +362,7 @@ public sealed partial class BetrayalEncounter
         if (player.Layout.Id == MastermindArea)
         {
             await Investigation.Progress(player, BetrayalBoard.Load(player));
+            Investigation.RegisterJun(player);
             if (all.Length == 2 && owner) await MastermindTracker(player, all);
             return;
         }
@@ -802,7 +807,7 @@ public sealed partial class BetrayalEncounter
         }
         if (AllOf(player).All(l => l.Run.Current >= BetrayalRun.Stage.Defeated))
         {
-            await Investigation.BringJun(player, run, Clients(player));
+            await Investigation.BringJun(player, run);
             foreach (var member in Clients(player))
                 if (!ClientHasQuestFlag(member, ChoicesReadyFlag))
                     await SetQuestFlags(member, [ChoicesReadyFlag]);
@@ -1192,7 +1197,12 @@ public sealed partial class BetrayalEncounter
                 run.MemberBody = null;
             }
         }
-        if (run.Jun != 0)
+        if (run.Jun != 0 && run.Plan.MastermindStage == 1)
+        {
+            await LeaveEntrance(player, run.Jun);
+            run.Jun = 0;
+        }
+        else if (run.Jun != 0)
         {
             await CloseTalk(player, run.Jun, "Jun");
             await SendWorldRecord(player, run.Jun, InstanceEntities.HideMinimapIcon(run.Jun, 5), $"0x02bc hide Jun 0x{run.Jun:x} minimap icon");
