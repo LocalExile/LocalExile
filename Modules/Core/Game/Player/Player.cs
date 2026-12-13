@@ -3148,15 +3148,21 @@ public static partial class Game
             // currency (class StackableCurrency), which only a currency tab or a grid tab can hold: every other loaded tab
             // made each stash open slower by its item count (a full divination tab alone is 470 items, fragments 255), and
             // those tabs still load when the panel shows them (0xc7).
-            var personal = PersonalStashOf(player);
-            for (int t = 0; t < personal.Count; t++)
+            // In combat the quick-use buttons also scan loaded tabs, offering inaccessible stash stacks on
+            // strongboxes and monoliths. Only shop hubs need these inventories before the stash opens.
+            if (IsNonCombatHub(player))
             {
-                var (slot, inside) = personal.Inventory(t);
-                if (!PreloadsForPrices(personal.TabType(t), inside, ItemsFor(player)) || !player.Connection.StashTabsSent.Add(t)) continue;
-                player.Connection.StashTabsPreloadedOnly.Add(t);
-                messages.Add(($"0x00c0 stash tab {t} inventory {personal.InventoryOf(t)}: {inside.Count} item(s) (currency for shop prices)",
-                    InstanceInventories.AddInventory(personal.InventoryOf(t), slot, 0, inside,
-                        flags: (byte)(slot.Flags | InstanceInventories.FlagAccount))));
+                var personal = PersonalStashOf(player);
+                for (int t = 0; t < personal.Count; t++)
+                {
+                    if (!personal.IsShownTab(t)) continue;
+                    var (slot, inside) = personal.Inventory(t);
+                    if (!PreloadsForPrices(personal.TabType(t), inside, ItemsFor(player)) || !player.Connection.StashTabsSent.Add(t)) continue;
+                    player.Connection.StashTabsPreloadedOnly.Add(t);
+                    messages.Add(($"0x00c0 stash tab {t} inventory {personal.InventoryOf(t)}: {inside.Count} item(s) (currency for shop prices)",
+                        InstanceInventories.AddInventory(personal.InventoryOf(t), slot, 0, inside,
+                            flags: (byte)(slot.Flags | InstanceInventories.FlagAccount))));
+                }
             }
             // The attributes once more as a stats update. UI built on entering caches them (0x141e869c0 reads the Stats
             // component's getter); live 2026-10-18 the cache held 0 while the getter returned 14/14/32.

@@ -35,88 +35,45 @@ public static partial class MapEssences
             && mods.Get(Stat.MapEssenceCorruptionCannotReleaseMonsters) <= 0, Essences = essences }, outcome);
     }
 
-    /// <summary>The verified, shared item-on-world-object packet; a box handler declines these targets.</summary>
     public static Task<bool> UseItemOn(Player player, byte[] message) =>
         message.Length != InstanceItems.UseItemOnObjectLength
             ? Task.FromResult(false)
-            : UseItemOnCore(player, InstanceItems.ReadUseItemOnObject(message));
+            : UseItemOnCore(player, new(InstanceItems.ReadUseItemOnObject(message)));
 
-    static readonly byte[] CurrencyRows = [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory];
+    public static Task<bool> UseItemTypeOn(Player player, byte[] message) =>
+        message.Length < InstanceItems.UseItemTypeOnObjectLength
+            ? Task.FromResult(false)
+            : UseItemOnCore(player, new(InstanceItems.ReadUseItemTypeOnObject(message)));
 
-    /// <summary>GameEvents.Packet(0x79): Shift-click / repeat Vaal Orb use by type hash on an essence monolith.</summary>
-    public static Task<bool> UseItemTypeOn(Player player, byte[] message)
-    {
-        if (message.Length < InstanceItems.UseItemTypeOnObjectLength) return Task.FromResult(false);
-        var req = InstanceItems.ReadUseItemTypeOnObject(message);
-        if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area)
-            || area.Monoliths?.FirstOrDefault(m => m.Id == req.TargetObjectId) is null)
-            return Task.FromResult(false);
-        var items = ItemsOf(player);
-        foreach (byte row in CurrencyRows)
-            if (items.Items(row).LastOrDefault(i => i.Item.TypeHash == req.TypeHash && items.RowOf(i.Id) == row) is { } stack)
-                return UseItemOnCore(player, new(PlayerInventories.InventoryId(row), stack.Id, req.TargetObjectId));
-        Console.WriteLine($"[map-content] essence 0x{req.TargetObjectId:x}: 0x0079 type 0x{req.TypeHash:x8} not found in inventory");
-        return Task.FromResult(true);
-    }
-
-    static async Task<bool> UseItemOnCore(Player player, InstanceItems.UseItemOnObject use)
+    static async Task<bool> UseItemOnCore(Player player, WorldObjectCurrency use)
     {
         if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area)
-            || area.Monoliths?.FirstOrDefault(m => m.Id == use.TargetObjectId) is not { } target) return false;
-        string Log(string text) => $"[map-content] essence 0x{use.TargetObjectId:x} <= 0x0074 item {use.ItemId} (inventory {use.InventoryId}): {text}";
-        var items = ItemsOf(player);
+            || area.Monoliths?.FirstOrDefault(m => m.Id == use.TargetId) is not { } target) return false;
+        string Log(string text) => $"[map-content] essence 0x{use.TargetId:x} <= {use}: {text}";
         await area.Gate.WaitAsync();
         try
         {
-            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
-                || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (target.X, target.Y), 20)) return true;
-            // The orb may sit in a character inventory, the cursor or the open stash / currency tab: the client sends 0x74
-            // with that inventory's id either way (live: a currency-tab orb clicked on a box). Resolve the source.
-            byte row = 0; bool fromChar = false; InventoryItem? used = null;
-            if (items.RowOf(use.ItemId) is byte r && PlayerInventories.InventoryId(r) == use.InventoryId
-                && items.Items(r).FirstOrDefault(i => i.Id == use.ItemId) is { } ci) { row = r; fromChar = true; used = ci; }
-            else if (PlayerInventories.InventoryId(PlayerInventories.Cursor) == use.InventoryId
-                && items.Items(PlayerInventories.Cursor).FirstOrDefault(i => i.Id == use.ItemId) is { } hi)
-            { row = PlayerInventories.Cursor; fromChar = true; used = hi; }
-            AccountStash? stash = null; int stashTab = -1;
-            if (used is null && StashOf(player) is { IsTrade: false } s && s.TabOf(use.InventoryId) is int t && s.IsShownTab(t)
-                && s.Inventory(t).Items.FirstOrDefault(i => i.Id == use.ItemId) is { } si) { stash = s; stashTab = t; used = si; }
-            if (used is null || ItemsFor(player).ByHash(used.Item.TypeHash)?.Id != CurrencyEffects.VaalOrb)
-            {
-                Console.WriteLine(Log("requires a Vaal Orb in the inventory, the cursor or the open stash; nothing consumed"));
-                return true;
-            }
+            if (!CurrentGameWork || player.Closed || player.LeavingArea) return true;
             var monolith = area.Monoliths![target.Index];
+            if (monolith.Id != use.TargetId || player.PlayerLife == 0)
+                return await use.Refuse(player, "You cannot use this monolith right now.");
+            if (!PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (monolith.X, monolith.Y), 20))
+                return await use.Refuse(player, "You are too far from the monolith.");
+            if (use.Find(player) is not { } stack)
+                return await use.Refuse(player, "The item is unavailable. Carry a Vaal Orb in your inventory.");
+            if (ItemsFor(player).ByHash(stack.Used.Item.TypeHash)?.Id != CurrencyEffects.VaalOrb)
+                return await use.Refuse(player, "Only a Vaal Orb can corrupt this monolith.");
             int level = Math.Clamp(MapRunOf(player)?.Area.Level ?? ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
             var result = Corrupt(monolith, level, MapModsOf(player) ?? MapMods.None, AreaRng(player));
             if (result is null)
-            {
-                Console.WriteLine(Log("already corrupted or released; nothing consumed"));
-                return true;
-            }
-            // Consume one orb from whichever source holds it; only then commit the monolith.
-            Func<Task> notify;
-            if (fromChar)
-            {
-                if (!CurrentGameWork || items.ConsumeOne(row, used.Id) is not { } taken) return true;
-                uint inventory = PlayerInventories.InventoryId(row);
-                notify = () => Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [used.Id], taken.Left is { } left ? [left] : []),
-                    $"0x00bf inventory {inventory}: Vaal Orb used on essence monolith 0x{monolith.Id:x}");
-            }
-            else
-            {
-                // The clicked stack, not the smallest stack of its type anywhere in the stash.
-                if (!CurrentGameWork || stash!.PayOne(stashTab, used, allowPublic: true) is not { } paid) return true;
-                notify = () => SendStashPayment(player, stash!, paid);
-            }
+                return await use.Refuse(player, "This monolith has already been corrupted or released.");
+            if (use.Pay(player, stack, $"Vaal Orb used on essence monolith 0x{monolith.Id:x}") is not { } notify)
+                return await use.Refuse(player, "The item is no longer available.");
             monolith = result.Monolith;
             area.Monoliths[monolith.Index] = monolith;
             area.Dirty.Add(monolith.Index);
             Keep(player, area); // commit shared state before any output or another player's request
             await notify();
-            uint srcInv = fromChar ? PlayerInventories.InventoryId(row) : stash!.InventoryOf(stashTab);
-            await Send(player, InstanceItems.ItemUsed(used.Item.TypeHash, srcInv, used.Id),
-                $"0x0263 Vaal Orb used on essence monolith 0x{monolith.Id:x}");
             await AwardAchievementItem(player, "CorruptMonolith");
             Console.WriteLine(Log($"corrupted outcome={result.Outcome} essences=[{string.Join(',', monolith.Essences)}]"));
             // Show the corrupted essences first, so a forced release breaks the new list rather than recreating after it.
