@@ -113,6 +113,22 @@ public sealed class HeistMissionController
         p.Frames.Players().Where(c => ReferenceEquals(c.Instance, p.Instance) && Current(c)
             && HeistTrip.WingAt(c)?.WingIndex == plan.WingIndex);
 
+    // These are private HUD updates. Losing one recipient must not cancel the
+    // other wing members' timers or the shared lockdown after the alert commits.
+    static async Task Notify(Player p, HeistContractPlan plan, Func<Player, Task> send)
+    {
+        foreach (var peer in Clients(p, plan))
+        {
+            try { await send(peer); }
+            catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException)
+            {
+                peer.Connection.CloseReason ??= $"Heist alert failed: {e.Message}";
+                peer.Closed = true;
+                peer.Connection.Disconnect();
+            }
+        }
+    }
+
     static Task Timer(Player player, int seconds)
     {
         var type = InstanceTimers.MissionTimerType.Heist;
@@ -156,14 +172,17 @@ public sealed class HeistMissionController
         }
         finally { state.Gate.Release(); }
         var packet = InstanceHeist.AlertLevel(alert);
-        foreach (var peer in Clients(player, plan))
+        await Notify(player, plan, async peer =>
         {
             await PlayerOf(peer).Send(packet, $"0x0164 Heist wing {plan.WingIndex} alert level {alert:0.00}");
             if (triggered || finished) await Timer(peer, seconds);
             if (finished || (int)(before * 4) != (int)(alert * 4)) await HeistAlertModifiers.Apply(peer, plan, state);
+        });
+        if ((triggered || finished) && LiveAreaPlayer(player, player.Instance) is { } runner)
+        {
+            if (finished) await Lockdown(runner, plan);
+            else await HeistWingEncounter.Alert(runner, plan, 1);
         }
-        if (finished) await Lockdown(player, plan);
-        else if (triggered) await HeistWingEncounter.Alert(player, plan, 1);
     }
 
     static async Task Lockdown(Player p, HeistContractPlan plan)
@@ -233,10 +252,10 @@ public sealed class HeistMissionController
         finally { state.Gate.Release(); }
         if (nextSec is not int sec) return;
         if (sec == 0) await Lockdown(player, plan);
-        foreach (var peer in Clients(player, plan))
+        await Notify(player, plan, async peer =>
         {
             if (sec == 0) await HeistAlertModifiers.Apply(peer, plan, state);
             await Timer(peer, sec);
-        }
+        });
     }
 }

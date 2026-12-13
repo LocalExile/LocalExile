@@ -409,7 +409,12 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
     {
         var instance = p.Instance;
 
-        bool avoided = false;
+        async Task ShowOpened()
+        {
+            await UpdateCase(p, plan, box, alarm, true);
+            await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
+        }
+
         if (box.Target is { } target)
         {
             // HeistChestRewardDisplay.ot requires two attempts. The first click cracks
@@ -421,30 +426,31 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                     new RewardDisplayData(target, OpenAttempts: 1)), $"Heist display {box.Id} cracked");
                 return;
             }
+            bool avoided = false;
             if (plan.Blueprint)
             {
                 int chance = HeistCrew.Bonus(p, plan, Stat.HeistBlueprintAvoidAlarmChancePct);
                 avoided = chance > 0 && AreaRng(p).Next(100) < chance;
             }
-            if (!await HeistExtraction.Take(p, plan, box.Index, avoided)) return;
-            if (plan.Quest is not null) await HeistQuest.Acquired(p, plan);
-        }
-        if (!instance.SetState(box.Key)) return;
-        async Task ShowOpened()
-        {
-            await UpdateCase(p, plan, box, alarm, true);
-            await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
-        }
-        if (box.Target is not null)
-        {
-            await ShowOpened();
-            string? name = ItemsFor(p).ByHash(box.Target.TypeHash)?.Name;
-            await PlayerOf(p).Tell(avoided ? $"You have taken {name} without triggering lockdown."
-                : $"You have taken {name}. Escape the wing.");
-            if (!avoided) await missions.RaiseAlert(p, plan, 1, target: true);
+            if (await HeistExtraction.Take(p, plan, box.Index, avoided) is not { } acquisition) return;
+            instance.SetState(box.Key);
+            try
+            {
+                await acquisition.Present(p, plan);
+                if (plan.Quest is not null) await HeistQuest.Acquired(p, plan);
+                await ShowOpened();
+                string? name = ItemsFor(p).ByHash(target.TypeHash)?.Name;
+                await PlayerOf(p).Tell(avoided ? $"You have taken {name} without triggering lockdown."
+                    : $"You have taken {name}. Escape the wing.");
+            }
+            finally
+            {
+                if (!avoided) await missions.RaiseAlert(p, plan, 1, target: true);
+            }
             return;
         }
 
+        if (!instance.SetState(box.Key)) return;
         // The claim, alert cost and ground roll belong to the chest, even if the
         // opening animation loses its sender. Keep successful packet order intact.
         float alert = alarm == 0 ? HeistCrew.ChestAlert(p, plan, box.Display.Kind == 2, box.Job) : 0;
