@@ -285,16 +285,15 @@ public static class MonsterKits
             {
                 var dash = KaruiDashSlam.Build(player, variety, level, 0x4000);
                 primaries.Add((1, new MonsterKitSkill(effect, dash,
-                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                    NativeCooldown(player, effect, level))));
                 continue;
             }
             if (variety.Row == 7699 && effect is 9249 or 9666) continue;
             if (variety.Row == 7738 && ScoutQuicksand.IsPayload(effect)) continue;
             if (ScorpionBackstab.Handles(variety, effect))
             {
-                int effectLevel = catalog.MaxLevelAt(effect, level);
-                double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
-                primaries.Add((2, new MonsterKitSkill(effect, ScorpionBackstab.Build(player, variety, level, effect, 0x4000), cooldown)
+                primaries.Add((2, new MonsterKitSkill(effect, ScorpionBackstab.Build(player, variety, level, effect, 0x4000),
+                    NativeCooldown(player, effect, level))
                 {
                     ContinuationOnly = effect == ScorpionBackstab.Strike,
                 }));
@@ -306,7 +305,7 @@ public static class MonsterKits
             {
                 var cast = SinPurgerGroundBeams.Build(player, variety, level, 0x4000);
                 primaries.Add((1, new MonsterKitSkill(effect, cast,
-                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                    NativeCooldown(player, effect, level))));
                 continue;
             }
             if (DropBearAmbush.Handles(variety, effect))

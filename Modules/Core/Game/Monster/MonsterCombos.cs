@@ -1015,7 +1015,7 @@ public static class MonsterCombos
                 KaruiAxeMortars.Release(player, id, m, action, seq, step.ChildEffect == 9128, eventOrigin, monsterPos, stepAim);
             if (AukunaLightningLine.IsDash(m.Variety, parent.Effect, step.ChildEffect)
                 && MonsterActionCurrent(player, id, m, action))
-                await AukunaLightningLine.Place(player, id, m, eventOrigin, stepAim, seq);
+                await AukunaLightningLine.Place(player, id, m, eventOrigin, stepAim, seq, action);
         }
     }
 

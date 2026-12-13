@@ -76,11 +76,7 @@ sealed class ValakoMoltenArrows(Player player, uint id, SpawnedMonster owner)
 
         double delay = (trigger?.Int("__col2") ?? 250) / 1000d;
         double selectionRadius = trigger?.Int("__col5") ?? 30;
-        int conversion = GolemData.Skill(SkillsFor(player), Impact, owner.Level).Stats
-            .GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire);
-        var hit = BossKits.AttackFor(player, variety, owner.Level, Impact, 0);
-        hit = hit with { Effect = Impact, Ranged = true, Damage = hit.Damage.Convert(
-            new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, conversion)) };
+        var hit = BossKits.TriggeredHit(player, owner, variety, Impact) with { Ranged = true };
         double radius = (ClientTables.TableOrNull("GeometryAttack")?.Row(219)?.Int("__col6") ?? 10)
             * owner.Effects.AreaScaleFactor;
         foreach (var rock in rocks.Where(r => ArenaHazards.Distance(r.At, aim) <= selectionRadius).ToArray())

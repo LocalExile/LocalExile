@@ -69,7 +69,7 @@ static class NapuatziSoulWaves
         double until = now + lifetime;
         double radius = (ClientTables.TableOrNull("GeometryAttack")?.Row(243)?.Int("__col6") ?? 12)
             * boss.Effects.AreaScaleFactor;
-        var hit = BossKits.AttackFor(player, kind, boss.Level, Pulse, 0) with { Effect = Pulse, Spell = true };
+        var hit = BossKits.TriggeredHit(player, boss, kind, Pulse) with { Spell = true };
         var contacts = new HashSet<uint>();
         double ends = explosion is { } quad ? now + Math.Max(lifetime, quad.Delay) : until;
         SendAfter(player, .05, Step);
@@ -109,7 +109,7 @@ static class NapuatziSoulWaves
             double scale = boss.Effects.AreaScaleFactor;
             double length = rect.Int("__col6") * scale, halfWidth = rect.Int("__col7") * scale / 2;
             double x = Math.Cos(facing), y = Math.Sin(facing);
-            var payload = BossKits.AttackFor(viewer, kind, boss.Level, effect, 0) with { Effect = effect, Spell = true };
+            var payload = BossKits.TriggeredHit(viewer, boss, kind, effect) with { Spell = true };
             bool InRectangle((int X, int Y) point)
             {
                 double dx = point.X - at.X, dy = point.Y - at.Y;

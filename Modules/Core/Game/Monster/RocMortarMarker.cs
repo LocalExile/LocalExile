@@ -56,7 +56,7 @@ internal static class RocMortarMarker
                 "Metadata/Effects/Spells/monsters_effects/League_Legion/Maraketh/proj_combo_mortar.ao",
                 AreaTime(viewer) + Impact);
 
-        var hit = BossKits.AttackFor(viewer, variety, sentinel.Level, Blast, 0) with { Effect = Blast };
+        var hit = BossKits.TriggeredHit(viewer, sentinel, variety, Blast);
         double radius = shape.Int("__col6") * sentinel.Effects.AreaScaleFactor;
         SendAfter(viewer, Impact, async () =>
         {

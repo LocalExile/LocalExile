@@ -16,6 +16,7 @@ static class KaruiAxeMortars
             || ClientTables.TableOrNull("Projectiles")?.Row(mortar?.Int("Projectile") ?? -1) is not { } asset
             || asset.TextOrNull("Id") is not { } metadata) return;
 
+        using var mutation = ProjectileMutation(player);
         var session = ProjectilesFor(player);
         if (!session.Active) return;
         var instance = player.Instance;
@@ -24,14 +25,7 @@ static class KaruiAxeMortars
         {
             AreaRadius = (mortar?.Int("__col10") ?? 10) * monster.Effects.AreaScaleFactor,
         };
-        var attack = BossKits.AttackFor(player, variety, monster.Level, Mortar, 0);
-        int fire = GolemData.Skill(SkillsFor(player), Mortar, monster.Level).Stats
-            .GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire);
-        attack = attack with
-        {
-            Effect = Mortar, Ranged = true, Projectile = profile,
-            Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, fire)).Round(),
-        };
+        var attack = BossKits.TriggeredHit(player, monster, variety, Mortar) with { Ranged = true, Projectile = profile };
 
         session.Advance();
         long now = session.Runtime.Now;

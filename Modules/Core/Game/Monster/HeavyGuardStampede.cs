@@ -22,8 +22,8 @@ internal static class HeavyGuardStampede
         double length = shape.Int("__col18") * body.Effects.AreaScaleFactor;
         int[] variants = [.. shape.Ints("Animation")];
         if (length <= 0 || variants.Length == 0) return Task.CompletedTask;
-        var hit = BossKits.AttackFor(player, variety, body.Level, Stampede, 0)
-            with { Effect = Stampede, Spell = true };
+        var hit = BossKits.TriggeredHit(player, body, variety, Stampede)
+            with { Spell = true };
         double until = AreaTime(player) + trigger.Int("__col4") / 1000d;
         SendAfter(player, .05, AwaitContact);
         return Task.CompletedTask;

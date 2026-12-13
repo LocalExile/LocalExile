@@ -45,9 +45,9 @@ static class SanctusShatterShield
             double length = Math.Max(14, ArenaHazards.Distance(position, boss.Walk.Position(AreaTime(viewer))));
             double halfWidth = (ClientTables.TableOrNull("GeometryAttack")?.Row(252)?.Int("__col7") ?? 14)
                 * boss.Effects.AreaScaleFactor / 2;
-            var payload = BossKits.AttackFor(viewer, variety, boss.Level, Shatter, 0) with
+            var payload = BossKits.TriggeredHit(viewer, boss, variety, Shatter) with
             {
-                Effect = Shatter, Spell = true,
+                Spell = true,
             };
             var effects = new List<TimedEffect>();
             await SpawnTimedEffect(viewer, effects, position, Beam, AreaTime(viewer) + .5,

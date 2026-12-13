@@ -1,14 +1,14 @@
-public static class BestiaryFireSpray
+internal static class BestiaryFireSpray
 {
     const int Effect = 2387;
     const double ClipSeconds = .5;
 
     // Hellion rig.amd: the contact opens channel_breathe_fire, half a second per clip.
-    public static readonly MonsterRelease Contact = new("channel_breathe_fire", 0, new(0, -98.723f, -76.796f), false);
+    internal static readonly MonsterRelease Contact = new("channel_breathe_fire", 0, new(0, -98.723f, -76.796f), false);
 
-    public static bool Handles(MonsterCatalog.Variety? variety, int? effect) => variety?.Row == 6540 && effect == Effect;
+    internal static bool Handles(MonsterCatalog.Variety? variety, int? effect) => variety?.Row == 6540 && effect == Effect;
 
-    public static void Launch(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+    internal static void Launch(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         SkillCatalog.MonsterProjectileInfo shot, int action, (int X, int Y) aim, double started, double duration, ushort sequence)
     {
         int castMs = Game.SkillsFor(player).CastTimeMs(Effect);

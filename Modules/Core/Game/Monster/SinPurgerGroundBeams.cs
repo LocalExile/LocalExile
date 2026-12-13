@@ -52,7 +52,7 @@ internal static class SinPurgerGroundBeams
             ? QuestObject.TransitionableIndex(type.Components) : -1;
         string? wave = tables?.Row(release.Ints("MiscAnimated").FirstOrDefault())?.TextOrNull("AOFile");
         string? geyser = tables?.Row(shape.Ints("Animation").FirstOrDefault())?.TextOrNull("AOFile");
-        var hit = BossKits.AttackFor(player, variety, purger.Level, Impact, 0) with { Effect = Impact, Spell = true };
+        var hit = BossKits.TriggeredHit(player, purger, variety, Impact) with { Spell = true };
         double radius = shape.Int("__col6") * purger.Effects.AreaScaleFactor;
 
         bool queued = false;

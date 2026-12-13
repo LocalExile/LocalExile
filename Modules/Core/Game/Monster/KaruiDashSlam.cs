@@ -44,7 +44,6 @@ static class KaruiDashSlam
         double scale = actor.Effects.AreaScaleFactor;
         var tables = ClientTables.TableOrNull("GeometryAttack");
         var animation = ClientTables.TableOrNull("MiscAnimated");
-        var catalog = SkillsFor(player);
         var effects = new List<TimedEffect>();
         try
         {
@@ -56,14 +55,7 @@ static class KaruiDashSlam
                 int shape = i < 3 ? 246 : i == 3 ? 257 : 234;
                 if (tables?.Row(shape) is not { } geometry) continue;
                 var at = i < 3 ? actor.Walk.Position(At(beat)) : end;
-                int conversion = GolemData.Skill(catalog, effect, actor.Level).Stats
-                    .GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire);
-                var payload = BossKits.AttackFor(player, kind, actor.Level, effect, 0);
-                payload = payload with
-                {
-                    Effect = effect,
-                    Damage = payload.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, conversion)),
-                };
+                var payload = BossKits.TriggeredHit(player, actor, kind, effect);
                 double length = geometry.Int("__col6") * scale;
                 double halfWidth = geometry.Int("__col7") * scale / 2;
                 double edge = Math.Cos(geometry.Int("__col23") * Math.PI / 360);

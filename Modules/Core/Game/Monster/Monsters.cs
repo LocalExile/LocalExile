@@ -718,7 +718,7 @@ public static partial class Game
                 player.MonsterPlacementBlockers(id), moverSize: bodySize) is { } clear) (x, y) = clear;
         }
         // A monster that rises from the ground starts waiting to rise, unless it was kept after rising (MonsterEmerge.cs).
-        var emerge = Emerges.Kind(variety, rarity);
+        var emerge = friendly && DropBearAmbush.IsUrsa(variety) ? EmergeKind.None : Emerges.Kind(variety, rarity);
         bool waits = emerge != EmergeKind.None && (unrisen ?? true);
         bool dropBear = DropBearAmbush.IsUrsa(variety) && !friendly;
         // Its mods (MonsterMods.cs): the kept ones, else rolled for its rarity. They set its life, hit, speed and defences.
@@ -2648,6 +2648,12 @@ public static partial class Game
                 ? SendWorldRecord(player, id, InstanceProtocol.ChannelFinished(id, seq), $"0x01ae monster 0x{id:x} channel 0x{seq:x4} ended")
                 : Task.CompletedTask);
         }
+        // A clip-only action (a dev command's NoContact) lands nothing: its hit or area belongs to the caller, which
+        // sends it on its own clock. A zero-damage contact here would only play the clip's hit effect.
+        if (a.NoContact) return true;
+        // A module that owns this contact lands the hit itself; returning here still runs the swing's normal completion
+        // (a clip-only action would leave the AI cadence waiting).
+        if (MonsterKitHooks.HasContactOwners && MonsterKitHooks.OwnsContact(player, id, m, a)) return false;
         if (NapuatziSpectralVipers.Handles(m.Variety, a.Effect) && a.Summon is { } vipers)
         {
             await NapuatziSpectralVipers.Play(player, id, m, vipers, action, beamAim, startedAt, seconds);
@@ -2673,12 +2679,6 @@ public static partial class Game
             await ScorpionBackstab.Play(player, id, m, action, startedAt, seconds);
             return false;
         }
-// A clip-only action (a dev command's NoContact) lands nothing: its hit or area belongs to the caller, which
-        // sends it on its own clock. A zero-damage contact here would only play the clip's hit effect.
-        if (a.NoContact) return true;
-        // A module that owns this contact lands the hit itself; returning here still runs the swing's normal completion
-        // (a clip-only action would leave the AI cadence waiting).
-        if (MonsterKitHooks.HasContactOwners && MonsterKitHooks.OwnsContact(player, id, m, a)) return false;
         if (a.Effect == TempleScholarIncinerate && a.Projectile is not null)
         {
             using (ProjectileMutation(player))

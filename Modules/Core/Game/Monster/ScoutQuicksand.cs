@@ -41,7 +41,7 @@ internal static class ScoutQuicksand
         IEnumerable<Player> Viewers() => instance.Presence.PlayersExcept(player.Id).Prepend(player).Where(Present);
         if (Viewers().FirstOrDefault() is not { } viewer || !MonsterPresent(viewer, id, scout)) return;
 
-        var hit = BossKits.AttackFor(viewer, variety, scout.Level, Explosion, 0) with { Effect = Explosion };
+        var hit = BossKits.TriggeredHit(viewer, scout, variety, Explosion);
         double radius = shape.Int("__col6") * scout.Effects.AreaScaleFactor;
         foreach (var peer in Viewers())
             await ArenaHazards.Hit(peer, id, scout, hit, point => ArenaHazards.Distance(point, at) <= radius,

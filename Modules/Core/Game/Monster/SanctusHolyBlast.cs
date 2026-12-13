@@ -20,9 +20,9 @@ static class SanctusHolyBlast
         bool Present(Player p) => !p.Closed && !p.LeavingArea
             && ReferenceEquals(p.Instance, instance) && ReferenceEquals(p.Area, area);
         bool Current() => MonsterActionCurrent(player, id, boss, action);
-        MonsterAttack Attack(int child) => BossKits.AttackFor(player, variety, boss.Level, child, 0) with
+        MonsterAttack Attack(int child) => BossKits.TriggeredHit(player, boss, variety, child) with
         {
-            Effect = child, Spell = true, AreaHitsAllPlayers = true
+            Spell = true, AreaHitsAllPlayers = true
         };
 
         if (effect == MainBeam)
@@ -86,7 +86,7 @@ static class SanctusHolyBlast
                 var strike = new MonsterDelayedStrike(span * (i + 1) / count,
                     child == MassBolt ? Art + "statue_summon_location.ao" : null,
                     Art + (child == MassBolt ? "vert_strike.ao" : "zap_impact.ao"), .4, false);
-                await PlaceMonsterMarker(player, id, boss, hit, strike, position);
+                await PlaceMonsterMarker(player, id, boss, hit, strike, position, action);
             }
         }
     }

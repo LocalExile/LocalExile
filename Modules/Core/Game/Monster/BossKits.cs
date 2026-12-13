@@ -678,13 +678,13 @@ public static class BossKits
             if (NapuatziSpectralVipers.Handles(variety, effect)
                 && NapuatziSpectralVipers.Build(player, variety, level, id) is { } summonVipers)
             {
-                kit.Add(new(effect, summonVipers, cooldown));
+                kit.Add(new(effect, ScaleNewNativeAction(summonVipers), cooldown));
                 continue;
             }
             if (variety.Row == 7696 && effect is 9130 or 9266 or 9267) continue;
             if (KaruiDashSlam.Handles(variety, effect))
             {
-                kit.Add(new(effect, KaruiDashSlam.Build(player, variety, level, id), cooldown));
+                kit.Add(new(effect, ScaleNewNativeAction(KaruiDashSlam.Build(player, variety, level, id)), cooldown));
                 continue;
             }
             if (variety.Row == 7699 && effect is 9249 or 9666) continue;
@@ -692,7 +692,7 @@ public static class BossKits
             if (ScorpionBackstab.Handles(variety, effect))
             {
                 var backstab = ScorpionBackstab.Build(player, variety, level, effect, id);
-                kit.Add(new(effect, modifiers is null ? backstab : ScaleAttack(backstab), cooldown)
+                kit.Add(new(effect, ScaleNewNativeAction(backstab), cooldown)
                 {
                     ContinuationOnly = effect == ScorpionBackstab.Strike,
                 });
@@ -702,13 +702,13 @@ public static class BossKits
             if (variety.Row == 7777 && SinPurgerGroundBeams.IsPayload(effect)) continue;
             if (SinPurgerGroundBeams.Handles(variety, effect))
             {
-                kit.Add(new(effect, SinPurgerGroundBeams.Build(player, variety, level, id), cooldown));
+                kit.Add(new(effect, ScaleNewNativeAction(SinPurgerGroundBeams.Build(player, variety, level, id)), cooldown));
                 continue;
             }
             if (DropBearAmbush.Handles(variety, effect))
             {
                 var fall = AttackFor(player, variety, level, effect, id) with { Effect = effect };
-                kit.Add(new(effect, modifiers is null ? fall : ScaleAttack(fall), 0) { ContinuationOnly = true });
+                kit.Add(new(effect, ScaleNewNativeAction(fall), 0) { ContinuationOnly = true });
                 continue;
             }
             if (effect == MonsterSkills.BirdmanConsumeCorpse)
@@ -1072,6 +1072,19 @@ public static class BossKits
             || SetOffWords.Any(w => id.Contains(w, StringComparison.Ordinal)))
             return false;
         return true;
+    }
+
+    // A scripted secondary hit bypasses kit construction. Apply permanent modifiers once here.
+    // MonsterTemporaryHit adds the current auras and encounter bonuses at contact.
+    internal static MonsterAttack TriggeredHit(Player player, SpawnedMonster source, MonsterCatalog.Variety variety, int effect)
+    {
+        var raw = AttackFor(player, variety, source.Level, effect, 0);
+        return raw with
+        {
+            Effect = effect,
+            Damage = source.Mods.Effects.Hit(raw.Damage, source.Level, raw.SkillPhysicalToFire,
+                raw.SkillPhysicalToCold, raw.SkillPhysicalToLightning),
+        };
     }
 
     // Raw AttackFor payloads used by scripted encounters bypass the normal kit conversion.
