@@ -68,6 +68,12 @@ static class HeistJobs
         public double Retry = double.PositiveInfinity;
     }
 
+    // Walk retry pacing for a rogue on its way to a job (Estimated, our own
+    // choice): a new path every half second, a placement beside the player's
+    // spot on the third walk, and the job dropped after the eighth.
+    const double RetrySeconds = 0.5;
+    const int PlaceOnTry = 3, MaxTries = 8;
+
     // The client's HeistLockPick action (ActionTypes, 0x141af41c0) drives every
     // timed job: it reads the target's heist_lock_type, takes the job from that
     // HeistLockType row and times the work and the progress bar from it
@@ -162,17 +168,17 @@ static class HeistJobs
     // no cell in its reach, it stands where the player used the object from.
     // A search cut short walks part of the way and the next tick paths again
     // from there. A rogue on a blocked cell is first put on the nearest floor
-    // cell; one beyond the follow's catch-up range (120 cells), or still short
+    // cell; one beyond the follow's catch-up range (CatchUpRange), or still short
     // after the third walk, is put once beside the spot the player used the object
     // from, as the follow puts a far rogue beside the player.
     static byte[] Approach(Player p, uint id, SpawnedMonster ally, Order order, double now)
     {
         var from = ally.Walk.Position(now);
         ally.BusyUntil = order.BusyUntil = double.PositiveInfinity;
-        order.Retry = now + 0.5;
+        order.Retry = now + RetrySeconds;
         int dx = from.X - order.Stand.X, dy = from.Y - order.Stand.Y;
         var place = HeistWingGuards.Unstick(p, ally, from)
-            ?? (dx * dx + dy * dy > 120 * 120 || order.Tries == 3 ? HeistWingGuards.RogueStand(p, ally, order.Stand) : null);
+            ?? (dx * dx + dy * dy > HeistWingGuards.CatchUpRange * HeistWingGuards.CatchUpRange || order.Tries == PlaceOnTry ? HeistWingGuards.RogueStand(p, ally, order.Stand) : null);
         if (place is { } cell && cell != from) return HeistWingGuards.PlaceRecord(id, ally, cell, now);
         var (_, to, arrives) = ally.Walk.WalkUpTo(order.X, order.Y, order.Size, now);
         bool there = ally.Walk.Floor(to.X, to.Y) && PlayerWalk.InReach(to, (order.X, order.Y), order.Size, ally.Walk.Floor);
@@ -182,7 +188,7 @@ static class HeistJobs
             there = ally.Walk.Floor(to.X, to.Y) && Math.Abs(to.X - order.Stand.X) <= 4 && Math.Abs(to.Y - order.Stand.Y) <= 4;
         }
         if (there) order.Progress.Start(Math.Max(now, arrives));
-        else order.Retry = Math.Max(arrives, now + 0.5);
+        else order.Retry = Math.Max(arrives, now + RetrySeconds);
         if (there) ally.BusyUntil = order.BusyUntil = order.Progress.Ends;
         return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, p.MonsterOrderFlags);
     }
@@ -200,10 +206,10 @@ static class HeistJobs
             if (!order.Progress.Started)
             {
                 if (now < order.Retry) continue;
-                stuck = ++order.Tries > 8 || p.Instance != runner.Instance || p.Closed || p.LeavingArea || p.PlayerLife == 0;
+                stuck = ++order.Tries > MaxTries || p.Instance != runner.Instance || p.Closed || p.LeavingArea || p.PlayerLife == 0;
                 if (!stuck && runner.Area.Monsters.TryGetValue(id, out var walker) && !walker.Dead)
                 {
-                    order.Retry = now + 0.5;
+                    order.Retry = now + RetrySeconds;
                     await SendWorldRecord(runner, id, () => Approach(p, id, walker, order, AreaTime(runner)),
                         $"Heist rogue 0x{id:x} walks on to job {order.Job}");
                     continue;

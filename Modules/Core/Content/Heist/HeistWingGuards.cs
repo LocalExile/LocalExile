@@ -453,7 +453,7 @@ static partial class HeistWingGuards
         int dx = at.X - from.X, dy = at.Y - from.Y;
         int dist2 = dx * dx + dy * dy;
         if (dist2 <= 50 * 50) return;
-        bool jump = dist2 > 120 * 120;
+        bool jump = dist2 > CatchUpRange * CatchUpRange;
         if (!jump && (ally.Walk.Moving(now) || MinionTargetLocked(player, id, ally, from, at, now) is not null)) return;
         if (Unstick(player, ally, from) is { } free)
         {
@@ -479,6 +479,10 @@ static partial class HeistWingGuards
     static (int W, int H) Grid(Player player) =>
         (player.Layout.GridW > 0 ? player.Layout.GridW : 4096, player.Layout.GridH > 0 ? player.Layout.GridH : 4096);
 
+    // Beyond this many cells from the player the follow puts the rogue beside
+    // the player instead of walking (Estimated: no client source).
+    internal const int CatchUpRange = 120;
+
     // The nearest cell to a spot where the rogue fits beside the objects, on the
     // spot's side of any wall or closed door: the straight line from the spot to
     // it stays on the rogue's floor. Null when nothing within 20 cells fits.
@@ -489,17 +493,22 @@ static partial class HeistWingGuards
         var blockers = player.StationaryBlockers;
         (int X, int Y)? best = null;
         long nearest = long.MaxValue;
+        void Try(int dx, int dy)
+        {
+            long d = (long)dx * dx + (long)dy * dy;
+            var c = (at.X + dx, at.Y + dy);
+            if (d >= nearest || !CollisionEscape.Clear(c, w, h, ally.Walk.Floor, blockers, size) || !FloorLine(ally, at, c)) return;
+            best = c;
+            nearest = d;
+        }
         for (int r = 2; r <= 20 && (long)r * r < nearest; r++)
             for (int o = -r; o <= r; o++)
-                foreach (var (dx, dy) in new[] { (-r, o), (r, o), (o, -r), (o, r) })
-                {
-                    long d = (long)dx * dx + (long)dy * dy;
-                    var c = (at.X + dx, at.Y + dy);
-                    if (d >= nearest || !CollisionEscape.Clear(c, w, h, ally.Walk.Floor, blockers, size)
-                        || !FloorLine(ally, at, c)) continue;
-                    best = c;
-                    nearest = d;
-                }
+            {
+                Try(-r, o);
+                Try(r, o);
+                Try(o, -r);
+                Try(o, r);
+            }
         return best;
     }
 
