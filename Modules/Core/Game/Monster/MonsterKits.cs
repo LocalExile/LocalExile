@@ -326,6 +326,14 @@ public static class MonsterKits
                 continue;
             }
             if (IsHayoxiGrenadeContinuation(variety, effect)) continue;
+            if (IsExpeditionBallChild(variety, effect)) continue;
+            if (IsExpeditionBalls(variety, effect))
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                primaries.Add((2, new MonsterKitSkill(effect, BuildExpeditionBalls(catalog, raw),
+                    Math.Max(6, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
+                continue;
+            }
             if (IsExpeditionReap(variety, effect))
             {
                 var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);

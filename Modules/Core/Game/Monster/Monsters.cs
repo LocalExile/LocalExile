@@ -2894,6 +2894,11 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (IsExpeditionBalls(m.Variety, a.Effect))
+        {
+            await RunExpeditionBalls(player, id, m, action, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
         if (IsExpeditionReap(m.Variety, a.Effect))
         {
             await RunExpeditionReap(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);

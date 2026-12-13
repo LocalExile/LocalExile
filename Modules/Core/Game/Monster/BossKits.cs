@@ -370,6 +370,7 @@ public static class BossKits
             if (variety.Row == 9276 && effect is ExpeditionSnipePod or ExpeditionSnipeBurst) continue;
             if (variety.Row == 9276 && effect is ExpeditionArrowFall or ExpeditionRainCircle) continue;
             if (variety.Row == 9299 && effect == ExpeditionScytheDashHit) continue;
+            if (IsExpeditionBallChild(variety, effect)) continue;
             if ((IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
                     || effect == MonsterDirectedAttacks.ArchitectSawblades
                     || effect == IncursionWaterVortex
@@ -382,6 +383,7 @@ public static class BossKits
                     || variety.Row == 9276 && effect == ExpeditionRain
                     || IsExpeditionReap(variety, effect)
                     || variety.Row == 9299 && effect == ExpeditionScytheDash
+                    || IsExpeditionBalls(variety, effect)
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
                 && !effects.Contains(effect))
                 effects.Add(effect);
@@ -1404,6 +1406,8 @@ public static class BossKits
             return BuildExpeditionSnipe(player, attack);
         if (variety.Row == 9276 && effect == ExpeditionRain)
             return BuildExpeditionRain(catalog, attack);
+        if (IsExpeditionBalls(variety, effect))
+            return BuildExpeditionBalls(catalog, attack);
         if (IsExpeditionReap(variety, effect))
             return BuildExpeditionReap(catalog, attack, effect);
         if (variety.Row == 9299 && effect == ExpeditionScytheDash)
