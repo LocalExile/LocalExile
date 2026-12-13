@@ -270,7 +270,12 @@ public static class MonsterKits
         {
             if (!seen.Add(effect)) continue;
             string? id = catalog.EffectId(effect);
-            bool comboParent = MonsterCombos.HasCombo(catalog, variety, effect);
+            if (HarvestChieftainStrike.Handles(variety, effect))
+            {
+                if (HarvestChieftainStrike.Build(player, variety, level, effect) is { } strike)
+                    primaries.Add((1, strike));
+                continue;
+            }
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))

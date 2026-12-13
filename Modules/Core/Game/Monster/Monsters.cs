@@ -2690,6 +2690,11 @@ public static partial class Game
             await JanaarAttacks.Screech(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
             return false;
         }
+        if (HarvestChieftainStrike.IsCast(m.Variety, a.Effect))
+        {
+            await HarvestChieftainStrike.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
+            return false;
+        }
         if (a.ComboSteps is { Count: > 0 })
         {
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
