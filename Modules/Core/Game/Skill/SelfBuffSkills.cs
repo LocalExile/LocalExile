@@ -49,13 +49,13 @@ public static partial class Game
     }
 
     // After the paid use: true when this was one of the self buffs (its effect has started).
-    public static async Task<bool> CastSelfBuff(Player player, ushort skillId, int effect)
+    public static async Task<bool> CastSelfBuff(Player player, ushort skillId, int effect, bool cooldownReset = false)
     {
         string? id = SkillsFor(player).EffectId(effect);
         if (GuardSpellEffect(id))
         {
             var session = ProjectilesFor(player);
-            StartTriggeredGuard(player, session, skillId, AreaTime(player));
+            StartTriggeredGuard(player, session, skillId, AreaTime(player), cooldownReset);
             return true;
         }
         if (id is "PhaseRun" or "PhaseRunRoyale") { await StartPhaseRun(player, skillId); return true; }

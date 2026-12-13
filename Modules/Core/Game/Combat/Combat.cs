@@ -2178,7 +2178,7 @@ public static partial class Game
             ? () =>
             {
                 var session = ProjectilesFor(player);
-                StartTriggeredGuard(player, session, skillId, AreaTime(player));
+                StartTriggeredGuard(player, session, skillId, AreaTime(player), cooldownUse?.CooldownReset == true);
             }
             : focus ? () => StartFocus(player, skillId, aim ?? at) : null;
         if (await CastGemSkillWithAdmission(player, null, skillId, at, aim ?? at, targetId ?? 0, cooldownUse: cooldownUse,
@@ -2189,7 +2189,8 @@ public static partial class Game
             // already exists, so the bar's ring does not sweep before the freeze (issue #1127). The instant action's
             // native use refresh then briefly restores the recovery rate, which StartTriggeredGuard's held entry behind
             // it freezes again; the remaining time stays full throughout, so neither flicker moves the ring.
-            if (guard && GuardCooldownPreEntry(player, skillId, gem.Effect) is { Length: > 0 } preEntry)
+            if (guard && cooldownUse?.CooldownReset != true
+                && GuardCooldownPreEntry(player, skillId, gem.Effect) is { Length: > 0 } preEntry)
                 await SendOwnWorldRecord(player, preEntry, "0x02bc guard cooldown held before its instant action");
             bool committed = false;
             await SendWorldRecord(player, player.Id, [],

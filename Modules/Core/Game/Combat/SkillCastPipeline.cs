@@ -989,7 +989,8 @@ public static partial class Game
             return CompleteSupportedUse(ScheduleEnergyBlade(player, skillId, gem.Effect, bladeCast,
                 state.RecoveryGeneration, context.SwingAt, state.Current));
         // The self buffs a player casts by hand: the guards, Phase Run, Blood Rage.
-        if (gem.Name is not null && await CastSelfBuff(player, skillId, gem.Effect)) return true;
+        if (gem.Name is not null && await CastSelfBuff(player, skillId, gem.Effect,
+            cooldownReset: state.CooldownUse?.CooldownReset == true)) return true;
         if (gem.Name is not null && IsRighteousFire(gem.Effect))
             await ActivateRighteousFire(player, skillId, gem.Effect, gem.Level, gem.Quality, gem.Gem);
         else
