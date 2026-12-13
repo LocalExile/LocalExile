@@ -334,7 +334,7 @@ public static partial class Game
             PlacedWeaponThrowSpeed(player, get, mine));
         int barrage = get(Stat.SupportBarrageTrapAndMineThrowingTimePlusPctFinalPerProjectileFired);
         if (barrage > 0)
-            duration *= 1 + (double)barrage * BarrageTimingProjectileCount(player, effect, get) / 100;
+            duration *= 1 + (double)barrage * BarrageTimingProjectileCount(effect, get) / 100;
         return Math.Max(TickSeconds, duration / PlayerActionFactor(player));
     }
 

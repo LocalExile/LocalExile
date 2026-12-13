@@ -482,6 +482,10 @@ public interface IOrderedProjectileWorld : IProjectileWorld
     /// <summary>Fill the empty list with the current actors in ascending id, then generation order.
     /// The runtime reuses the list after resolving this contact. Do not retain it.</summary>
     void CollectActors(long from, long until, List<ProjectileActor> actors);
+
+    /// <summary>Fill the empty list with nearby actors. The runtime snapshots it before the first hit.</summary>
+    void CollectActorsNear(ProjectileVector centre, double radius, long at, List<ProjectileActor> actors) =>
+        actors.AddRange(ActorsNear(centre, radius, at));
 }
 
 /// <summary>All methods run synchronously under the host's combat lock. Hit commits gameplay before returning.

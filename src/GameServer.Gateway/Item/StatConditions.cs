@@ -134,6 +134,8 @@ public static class StatConditions
         "phasing_if_blocked_recently", "gain_phasing_while_you_have_onslaught",
         "gain_phasing_while_at_maximum_frenzy_charges", "gain_phasing_while_affected_by_haste",
         "gain_phasing_if_suppressed_spell_recently",
+        // Progression counts physical slots after qualification, excluding additional stat sources.
+        "damage_+%_per_equipped_magic_item",
         // Companion per-unique scaling is evaluated against the companion's own equipped uniques, never the player's.
         "permanenet_mercenary_damage_+%_final_and_minion_damage_+%_final_per_equipped_unique",
         "damage_+%_final_per_equipped_unique",
