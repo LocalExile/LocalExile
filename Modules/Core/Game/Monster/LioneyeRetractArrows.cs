@@ -18,11 +18,9 @@ internal static class LioneyeRetractArrows
     internal static MonsterAttack Build(Player player, MonsterCatalog.Variety variety, byte level, ushort skillId)
     {
         var attack = BossKits.AttackFor(player, variety, level, Retract, skillId);
-        int fire = GolemData.Skill(SkillsFor(player), Retract, level).Stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire);
         return attack with
         {
             Effect = Retract, Seconds = Duration, Use = null, Projectile = null, Ranged = true,
-            Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, fire)).Round(),
         };
     }
 

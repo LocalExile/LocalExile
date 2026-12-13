@@ -5,7 +5,8 @@ using static Game;
 
 internal static class JanaarAttacks
 {
-    const int DashCast = 11291, FirstGeometry = 11234, SecondGeometry = 11236, DashBolt = 11231;
+    const int DashCast = 11291, FirstGeometry = 11234, SecondGeometry = 11236;
+    internal const int DashBolt = 11231;
     const int ScreechCast = 11289;
     internal const int ScreechWave = 11240;
     const ushort DashBeamArt = 275;
@@ -64,19 +65,15 @@ internal static class JanaarAttacks
     internal static async Task Dash(Player player, uint id, SpawnedMonster boss, int action, (int X, int Y) origin,
         (int X, int Y) end, double start, double seconds)
     {
-        if (boss.Variety is not { } variety || end == origin) return;
+        if (end == origin) return;
         var triggers = ClientTables.TableOrEmpty("GeometryTrigger").Where(row => row.Int("Id") is 177 or 178)
             .OrderBy(row => row.Int("Id")).ToArray();
         if (triggers.Length != 2 || triggers.Any(row => row.Int("GrantedEffect") != DashBolt)) return;
         var instance = player.Instance;
         bool Current() => ReferenceEquals(player.Instance, instance) && MonsterActionCurrent(player, id, boss, action);
-        var native = GolemData.Skill(SkillsFor(player), DashBolt, boss.Level);
-        var (min, max) = Monsters.BaseDamage(variety, boss.Level) ?? (1, 1);
-        var hit = BossKits.AttackFor(player, variety, boss.Level, DashBolt, 0) with
-        {
-            Damage = DamagePacket.Of(DamageType.Lightning, min, max).Scale(native.Multiplier),
-            Spell = true, Ranged = true, Use = null,
-        };
+        if (boss.Kit.FirstOrDefault(skill => skill.Effect == DashBolt)?.Attack is not { } hit) return;
+        double minionFactor = Math.Max(0, 1 + ArenaHazards.Stat(player, DashCast, boss.Level,
+            Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d);
         double At(double offset) => start + seconds * offset / 4;
         if (!await WaitMonsterActionTime(player, id, boss, action, At(DashMove))) return;
         using (ProjectileMutation(player))
@@ -129,7 +126,7 @@ internal static class JanaarAttacks
                 foreach (var peer in instance.PlayersExcept(player.Id).Prepend(player))
                     if (ReferenceEquals(peer.Instance, instance))
                         await ArenaHazards.Hit(peer, id, boss, hit,
-                            point => KitavaActTen.LineDistance(point, from, to) <= halfWidth, Current);
+                            point => KitavaActTen.LineDistance(point, from, to) <= halfWidth, Current, minionFactor);
             }
         }
     }

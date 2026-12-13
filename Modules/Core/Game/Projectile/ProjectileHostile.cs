@@ -266,19 +266,8 @@ public static partial class Game
         {
             int shock = SkillStat(Stat.ShockedGroundBaseMagnitudeOverride) is > 0 and var magnitude ? magnitude : 15;
             var groundStats = new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = shock };
-            var marker = new ProjectileProfile(projectile.Metadata)
-                { HideVisual = true, DirectDamage = false, Speed = 1, Range = .01 };
-            profile = profile with
-            {
-                TravelEmission = new(marker,
-                    Interval: Math.Max(1, ProjectileRuntime.Time(shockGround.ArtCells / speed)))
-                {
-                    ChildPayload = parent => parent is HostileProjectileOffense source
-                        ? source with { OnEnd = at => PlaceHostileGround(player, id, shockGround, groundStats, at,
-                            shockGround.ArtCells, groundMs / 1000d) }
-                        : parent,
-                },
-            };
+            profile = LeaveGroundDuringFlight(profile, shockGround.ArtCells, at =>
+                PlaceHostileGround(player, id, shockGround, groundStats, at, shockGround.ArtCells, groundMs / 1000d));
         }
         bool hellionSpark = m.Variety?.Row == 8552 && nativeEffect == 955;
         if (hellionSpark
@@ -288,10 +277,12 @@ public static partial class Game
         {
             int fireDamage = SkillStat(Stat.ProjectileSkillDotGroundFireAreaDamagePerMinute);
             if (fireDamage <= 0) fireDamage = SkillStat(Stat.BaseProjectileSkillDotGroundFireAreaDamagePerMinute);
-            if (fireDamage <= 0) fireDamage = (int)Math.Clamp(30 * a.Damage.MaxTotal, 1, int.MaxValue);
             var groundStats = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = fireDamage };
-            profile = LeaveGroundDuringFlight(profile, fire.ArtCells, at =>
-                PlaceHostileGround(player, id, fire, groundStats, at, fire.ArtCells, fireMs / 1000d));
+            if (fireDamage > 0)
+                profile = LeaveGroundDuringFlight(profile, fire.ArtCells, at =>
+                    CurrentGameWork && session.Active && !player.LeavingArea && player.PendingTransfer is null
+                        ? PlaceHostileGround(player, id, fire, groundStats, at, fire.ArtCells, fireMs / 1000d)
+                        : Task.CompletedTask);
         }
         if (hellionSpark && SkillStat(Stat.BaseSkillEffectDuration) is > 0 and var sparkMs)
         {
@@ -301,8 +292,7 @@ public static partial class Game
                 Legs = index => new SparkLegs(sequence, index, id, duration,
                     SkillStat(Stat.SparkRandomDurationPct), speed),
                 LegLeash = 150,
-                HideVisual = false,
-                HitRule = new(ProjectileHitScope.Emission, ProjectileRepeat.Window, ProjectileRuntime.Time(.66)),
+                HideVisual = false, DirectDamage = false,
             };
         }
         int secondFormCritical = SkillStat(Stat.IceSpearSecondFormCriticalStrikeChancePlusPct);

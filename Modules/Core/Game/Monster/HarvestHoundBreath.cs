@@ -19,13 +19,8 @@ internal static class HarvestHoundBreath
     {
         var attack = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect, Use = null };
         if (effect == Cast)
-            return new(effect, attack with { Seconds = ClipTime, Range = 32, Damage = DamagePacket.Empty, Ranged = true }, 6);
-        var (min, max) = Monsters.BaseDamage(variety, level) ?? (1, 1);
-        return new MonsterKitSkill(effect, attack with
-        {
-            Spell = true, Ranged = true,
-            Damage = DamagePacket.Of(DamageType.Fire, min, max).Scale(GolemData.Skill(SkillsFor(player), effect, level).Multiplier),
-        }, 0) { ContinuationOnly = true };
+            return new(effect, attack with { Seconds = ClipTime, Range = 32, Damage = DamagePacket.Empty, Ranged = true }, MonsterKits.NativeCooldown(player, effect, level));
+        return new MonsterKitSkill(effect, attack with { Ranged = true }, 0) { ContinuationOnly = true };
     }
 
     internal static async Task Play(Player player, uint id, SpawnedMonster monster, int action, (int X, int Y) origin,

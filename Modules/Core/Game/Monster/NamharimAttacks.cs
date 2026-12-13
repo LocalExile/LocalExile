@@ -28,7 +28,8 @@ internal static class NamharimAttacks
         int minimum = stats.GetValueOrDefault(Stat.Of("leap_slam_minimum_distance"), 20);
         int maximum = stats.GetValueOrDefault(Stat.Of("wall_maximum_length"), 70);
         double distance = Math.Clamp(ArenaHazards.Distance(from, aim), minimum, maximum);
-        var end = ArenaHazards.Toward(from, aim, distance);
+        var direction = GroundSlamWave.Direction(from, aim);
+        var end = (from.X + (int)Math.Round(direction.X * distance), from.Y + (int)Math.Round(direction.Y * distance));
         return ArenaHazards.Landing(player, boss, from, end);
     }
 

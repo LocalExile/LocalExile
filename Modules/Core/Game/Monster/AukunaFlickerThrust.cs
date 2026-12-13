@@ -15,7 +15,7 @@ static class AukunaFlickerThrust
         var stats = GolemData.Skill(SkillsFor(player), Effect, level).Stats;
         return attack with
         {
-            Effect = Effect, Range = 26, AreaRadius = 6, AreaHitsAllPlayers = true,
+            Effect = Effect, Stationary = true, Range = 26, AreaRadius = 6, AreaHitsAllPlayers = true,
             BlindChance = stats.GetValueOrDefault(Stat.GlobalChanceToBlindOnHitPct)
         };
     }

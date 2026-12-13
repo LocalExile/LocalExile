@@ -24,15 +24,9 @@ internal static class HarvestSquidBarrage
             {
                 Seconds = CastSeconds, Range = 75, Ranged = true,
                 Damage = DamagePacket.Empty, Projectile = null,
-            }, 7);
+            }, MonsterKits.NativeCooldown(player, effect, level));
 
-        var native = GolemData.Skill(SkillsFor(player), effect, level);
-        var (min, max) = Monsters.BaseDamage(variety, level) ?? (1, 1);
-        return new MonsterKitSkill(effect, attack with
-        {
-            Spell = true, Ranged = true, AreaHitsAllPlayers = true,
-            Damage = DamagePacket.Of(DamageType.Lightning, min, max).Scale(native.Multiplier),
-        }, 0) { ContinuationOnly = true };
+        return new MonsterKitSkill(effect, attack with { Ranged = true }, 0) { ContinuationOnly = true };
     }
 
     internal static async Task Play(Player player, uint id, SpawnedMonster monster, int action, (int X, int Y) origin,

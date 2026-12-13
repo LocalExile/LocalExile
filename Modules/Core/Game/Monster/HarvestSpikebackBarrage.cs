@@ -24,7 +24,7 @@ internal static class HarvestSpikebackBarrage
             return new(effect, attack with
             {
                 Damage = DamagePacket.Empty, Seconds = catalog.CastTimeMs(effect) / 1000d, Range = 70, Stationary = true,
-            }, 5);
+            }, MonsterKits.NativeCooldown(player, effect, level));
         if (catalog.MonsterProjectile(effect) is not { } projectile) return null;
         return new MonsterKitSkill(effect, attack with
         {

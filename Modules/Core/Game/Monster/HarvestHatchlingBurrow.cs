@@ -23,7 +23,7 @@ internal static class HarvestHatchlingBurrow
             Effect = effect, Range = 36, Stationary = true, Seconds = catalog.CastTimeMs(effect) / 1000d, Use = null,
         };
         return effect == Burrow
-            ? new(effect, attack with { Damage = DamagePacket.Empty, Ranged = true }, 6)
+            ? new(effect, attack with { Damage = DamagePacket.Empty, Ranged = true }, MonsterKits.NativeCooldown(player, effect, level))
             : new MonsterKitSkill(effect, attack with { AreaHitsAllPlayers = effect == Explosion }, 0) { ContinuationOnly = true };
     }
 

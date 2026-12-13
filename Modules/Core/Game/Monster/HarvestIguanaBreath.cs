@@ -18,7 +18,7 @@ internal static class HarvestIguanaBreath
             Effect = effect, Use = null, Spell = true, Ranged = true,
             Seconds = SkillsFor(player).CastTimeMs(effect) / 1000d, Range = Reach,
         };
-        return new(effect, attack, 5);
+        return new(effect, attack, MonsterKits.NativeCooldown(player, effect, level));
     }
 
     internal static async Task Play(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,

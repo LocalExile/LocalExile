@@ -244,6 +244,12 @@ public static class MonsterKits
         };
     }
 
+    internal static double NativeCooldown(Player player, int effect, byte level)
+    {
+        var catalog = SkillsFor(player);
+        return catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d;
+    }
+
     static CachedKit BuildTemplate(Player player, SkillCatalog catalog, MonsterCatalog.Variety variety, byte level)
     {
         var effects = variety.GrantedEffects;
@@ -712,7 +718,7 @@ public static class MonsterKits
                     Variation = 0, // Detached server-created projectiles must be drawn by the server (HideVisual = false).
                     SpellMortarRow = 0,
                 };
-                if (attack.Damage.IsZero)
+                if (!hellionSpark && attack.Damage.IsZero)
                 {
                     var (min, max) = Monsters.BaseDamage(variety, level) ?? (1, 1);
                     int more = Get(Stat.ActiveSkillDamagePlusPctFinal);

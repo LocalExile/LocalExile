@@ -20,7 +20,7 @@ internal static class HarvestLanternSporeBlast
             Seconds = SkillsFor(player).CastTimeMs(effect) / 1000d, Range = 45,
         };
         return effect == Cast
-            ? new(effect, attack with { Damage = DamagePacket.Empty }, 5)
+            ? new(effect, attack with { Damage = DamagePacket.Empty }, MonsterKits.NativeCooldown(player, effect, level))
             : new MonsterKitSkill(effect, attack with { AreaHitsAllPlayers = true }, 0) { ContinuationOnly = true };
     }
 

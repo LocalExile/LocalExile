@@ -21,7 +21,7 @@ internal static class HarvestChieftainStrike
             Effect = effect, Stationary = true, Use = null,
         };
         if (effect == Cast)
-            return new(effect, attack with { Range = 16, Seconds = catalog.CastTimeMs(effect) / 1000d, Damage = DamagePacket.Empty }, 4);
+            return new(effect, attack with { Range = 16, Seconds = catalog.CastTimeMs(effect) / 1000d, Damage = DamagePacket.Empty }, MonsterKits.NativeCooldown(player, effect, level));
         if (effect == Mortar)
         {
             if (catalog.MonsterProjectile(Mortar) is not { } shot) return null;
@@ -36,11 +36,8 @@ internal static class HarvestChieftainStrike
             }, 0);
             return mortar with { ContinuationOnly = true };
         }
-        int fire = GolemData.Skill(catalog, Contact, level).Stats
-            .GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire);
         return new MonsterKitSkill(effect, attack with
         {
-            Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, fire)),
             AreaHitsAllPlayers = true, AreaRadius = 10,
         }, 0) { ContinuationOnly = true };
     }

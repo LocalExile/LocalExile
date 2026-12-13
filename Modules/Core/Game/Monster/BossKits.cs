@@ -681,7 +681,7 @@ public static class BossKits
                     Effect = effect, Seconds = .5, Range = 43, Ranged = true, Use = null,
                     Projectile = null, Damage = DamagePacket.Empty,
                 };
-                kit.Add(new(effect, trap, Math.Max(cooldown, 6)));
+                kit.Add(new(effect, ScaleNewNativeAction(trap), cooldown));
                 continue;
             }
             if (NamharimAttacks.IsAmbush(variety, effect))
@@ -691,14 +691,14 @@ public static class BossKits
                     Effect = effect, Seconds = effect == NamharimAttacks.FirstAmbush ? 3 : 2, Range = 50,
                     Ranged = true, Use = null, Damage = DamagePacket.Empty,
                 };
-                kit.Add(new(effect, ambush, Math.Max(cooldown, 8)));
+                kit.Add(new(effect, ScaleNewNativeAction(ambush), Math.Max(cooldown, 8)));
                 if (kit.All(entry => entry.Effect != NamharimAttacks.AmbushImpact))
                 {
                     var hit = AttackFor(player, variety, level, NamharimAttacks.AmbushImpact, (ushort)(id + 1)) with
                     {
                         Effect = NamharimAttacks.AmbushImpact, AreaRadius = 18, AreaHitsAllPlayers = true,
                     };
-                    kit.Add(new(NamharimAttacks.AmbushImpact, modifiers is null ? hit : ScaleAttack(hit), 0)
+                    kit.Add(new(NamharimAttacks.AmbushImpact, ScaleNewNativeAction(hit), 0)
                         { ContinuationOnly = true });
                 }
                 continue;
@@ -714,18 +714,24 @@ public static class BossKits
                 {
                     Effect = NamharimAttacks.ProwlSpike, AreaRadius = 14, AreaHitsAllPlayers = true,
                 };
-                kit.Add(new(effect, prowl, Math.Max(cooldown, 6)));
-                kit.Add(new(NamharimAttacks.ProwlSpike, modifiers is null ? spike : ScaleAttack(spike), 0)
+                kit.Add(new(effect, ScaleNewNativeAction(prowl), cooldown));
+                kit.Add(new(NamharimAttacks.ProwlSpike, ScaleNewNativeAction(spike), 0)
                     { ContinuationOnly = true });
                 continue;
             }
             if (JanaarAttacks.IsDash(variety, effect))
             {
-                kit.Add(new(effect, AttackFor(player, variety, level, effect, id) with
+                var dash = AttackFor(player, variety, level, effect, id) with
                 {
                     Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Range = 60, Ranged = true,
                     Use = null, Damage = DamagePacket.Empty,
-                }, Math.Max(cooldown, 7)));
+                };
+                var bolt = AttackFor(player, variety, level, JanaarAttacks.DashBolt, (ushort)(id + 1)) with
+                {
+                    Effect = JanaarAttacks.DashBolt, Ranged = true,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(dash), cooldown));
+                kit.Add(new(JanaarAttacks.DashBolt, ScaleNewNativeAction(bolt), 0) { ContinuationOnly = true });
                 continue;
             }
             if (JanaarAttacks.IsScreech(variety, effect))
@@ -735,28 +741,29 @@ public static class BossKits
                     Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Range = 85, Ranged = true,
                     Use = null, Damage = DamagePacket.Empty,
                 };
-                kit.Add(new(effect, scream, Math.Max(cooldown, 7)));
+                kit.Add(new(effect, ScaleNewNativeAction(scream), cooldown));
                 kit.Add(new(JanaarAttacks.ScreechWave,
-                    AttackFor(player, variety, level, JanaarAttacks.ScreechWave, (ushort)(id + 1)), 0)
+                    AttackFor(player, variety, level, JanaarAttacks.ScreechWave, (ushort)(id + 1)) with
+                    { Effect = JanaarAttacks.ScreechWave, Damage = DamagePacket.Empty }, 0)
                     { ContinuationOnly = true });
                 continue;
             }
             if (LioneyeDelayedBarrage.Handles(variety, effect))
             {
                 var barrage = LioneyeDelayedBarrage.Build(player, variety, level, id);
-                kit.Add(new(effect, modifiers is null ? barrage : ScaleAttack(barrage), Math.Max(cooldown, 6)));
+                kit.Add(new(effect, ScaleNewNativeAction(barrage), cooldown));
                 continue;
             }
             if (LioneyeRetractArrows.Handles(variety, effect))
             {
                 var retract = LioneyeRetractArrows.Build(player, variety, level, id);
-                kit.Add(new(effect, modifiers is null ? retract : ScaleAttack(retract), Math.Max(cooldown, 5)));
+                kit.Add(new(effect, ScaleNewNativeAction(retract), cooldown));
                 continue;
             }
             if (AukunaFlickerThrust.Handles(variety, effect))
             {
                 var thrust = AukunaFlickerThrust.Build(player, variety, level, id);
-                kit.Add(new(effect, modifiers is null ? thrust : ScaleAttack(thrust), cooldown));
+                kit.Add(new(effect, ScaleNewNativeAction(thrust), cooldown));
                 continue;
             }
             if (ThornmaulWall(variety, effect))

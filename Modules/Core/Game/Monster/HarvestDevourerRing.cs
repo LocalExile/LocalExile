@@ -18,10 +18,15 @@ internal static class HarvestDevourerRing
         if (effect is not (Burrow or Emerge)) return null;
         var attack = BossKits.AttackFor(player, variety, level, effect, 0x4000) with
         {
-            Effect = effect, Use = null, Damage = DamagePacket.Empty, Ranged = true, Range = 45,
+            Effect = effect, Use = null, Ranged = true, Range = 45,
             Seconds = SkillsFor(player).CastTimeMs(effect) / 1000d,
         };
-        return new MonsterKitSkill(effect, attack, 6) { ContinuationOnly = effect == Emerge };
+        if (effect == Burrow)
+            return new(effect, attack with { Damage = DamagePacket.Empty }, MonsterKits.NativeCooldown(player, effect, level));
+        return new MonsterKitSkill(effect, attack with
+        {
+            AreaHitsAllPlayers = true, AreaRadius = BossKits.AreaRadius(SkillsFor(player), effect, level) ?? variety.AttackRange,
+        }, 0) { ContinuationOnly = true };
     }
 
     internal static async Task Play(Player player, uint id, SpawnedMonster monster, int action,
@@ -31,7 +36,7 @@ internal static class HarvestDevourerRing
         var geometry = ClientTables.TableOrNull("GeometryTrigger")?.Row(165);
         if (geometry is not { } ring || ring.Int("GrantedEffect") != Shroom
             || MonsterSummonOf(skills, Shroom, monster.Level) is not { } summon
-            || Monsters.Find(summon.Variety.ToString()) is not { Supported: true } daemon
+            || Monsters.Find(summon.Variety) is not { Supported: true } daemon
             || monster.Kit.FirstOrDefault(skill => skill.Effect == Emerge)?.Attack is not { } emerge) return;
 
         var instance = player.Instance;
@@ -72,6 +77,8 @@ internal static class HarvestDevourerRing
                     player.MonsterOrderFlags, targetObjectId: 0);
             })) return;
             if (!await WaitMonsterActionTime(player, id, monster, action, opens + emerge.Seconds * .04533)) return;
+            await MonsterAreaHit(player, id, monster, emerge, action, end,
+                emerge.AreaRadius * monster.Effects.AreaScaleFactor, sequence);
             await SpawnRing(end, ring.Int("__col7"), Math.PI / Math.Max(1, ring.Int("__col11")));
         }
         finally

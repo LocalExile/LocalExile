@@ -18,7 +18,7 @@ internal static class HarvestVultureSwarm
             Effect = Cast, Use = null, Damage = DamagePacket.Empty, Spell = true, Ranged = true,
             Seconds = SkillsFor(player).CastTimeMs(Cast) / 1000d, Range = 60,
         };
-        return new(Cast, attack, 5);
+        return new(Cast, attack, MonsterKits.NativeCooldown(player, Cast, level));
     }
 
     internal static async Task Play(Player player, uint id, SpawnedMonster monster, int action,

@@ -15,12 +15,9 @@ internal static class LioneyeDelayedBarrage
     internal static MonsterAttack Build(Player player, MonsterCatalog.Variety variety, byte level, ushort id)
     {
         var attack = BossKits.AttackFor(player, variety, level, Barrage, id);
-        int conversion = GolemData.Skill(SkillsFor(player), Barrage, level).Stats
-            .GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire);
         return attack with
         {
             Effect = Barrage, Seconds = NativeSeconds, Projectile = null, Use = null, Ranged = true,
-            Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, conversion)).Round(),
         };
     }
 
