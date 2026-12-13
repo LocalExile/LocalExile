@@ -190,6 +190,7 @@ public static class BossKits
     {
         if (SareshPhase.Continuation(variety, effect)) return true;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
+        if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap) return true;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
@@ -500,6 +501,8 @@ public static class BossKits
         {
             // The first entry stays a monster's own attack whatever it is; the other entries must be something.
             bool kept = kit.Count == 0 && keepFirst;
+            if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.Entangle) continue;
+
             bool saresh = SareshPhase.Continuation(variety, effect);
             if (!kept && !saresh && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
             int effectLevel = catalog.MaxLevelAt(effect, level);
@@ -660,6 +663,16 @@ public static class BossKits
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
             ushort id = (ushort)(0x4000 + kit.Count);
+            if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap)
+            {
+                var trap = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = .5, Range = 43, Ranged = true, Use = null,
+                    Projectile = null, Damage = DamagePacket.Empty,
+                };
+                kit.Add(new(effect, trap, Math.Max(cooldown, 6)));
+                continue;
+            }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;

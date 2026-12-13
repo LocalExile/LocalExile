@@ -2654,6 +2654,11 @@ public static partial class Game
             else await primary;
             return false;
         }
+        if (NamharimAttacks.IsNamharim(m.Variety) && a.Effect == NamharimAttacks.VineTrap)
+        {
+            await NamharimAttacks.PlantVineTrap(player, id, m, action, areaAim, startedAt, seconds);
+            return false;
+        }
         if (a.ComboSteps is { Count: > 0 })
         {
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
