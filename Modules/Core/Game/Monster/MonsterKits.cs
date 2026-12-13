@@ -276,6 +276,12 @@ public static class MonsterKits
                     primaries.Add((1, strike));
                 continue;
             }
+            if (HarvestSquidBarrage.Handles(variety, effect))
+            {
+                if (HarvestSquidBarrage.Build(player, variety, level, effect) is { } barrage)
+                    primaries.Add((1, barrage));
+                continue;
+            }
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))
