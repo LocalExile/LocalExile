@@ -1125,6 +1125,10 @@ public static partial class Game
             {
                 bool newlyShattered = !m.Ailments.Shattered;
                 m.Ailments.Shatter();
+                if (newlyShattered && owned && m.Hostile && sourceEffect >= 0
+                    && Player(Stat.GlacialHammerItemRarityOnShatteringEnemyPlusPct) is var rarity && rarity != 0
+                    && SkillsFor(player).EffectId(sourceEffect) is "GlacialHammer" or "GlacialHammerAltX" or "GlacialHammerAltY" or VaalGlacialHammerEffect)
+                    m.KilledWithItemRarityPct = ActorScale.Saturate((long)m.KilledWithItemRarityPct + rarity);
                 if (canGainShatterSoul) CollectVaalSoulOnShatterLocked(player, targetId, m, now, playerStats, random);
                 m.RuleAilments.Clear();
                 player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
@@ -1277,8 +1281,9 @@ public static partial class Game
             {
                 int accepted = m.Poisons.Stacks(now) - poisonStacksBefore;
                 if (Player(Stat.CannotHaveMoreThan1DamagingAilment) != 0) accepted = Math.Min(accepted, 1);
+                var victim = DamagingAilmentDefencesAt(player, now, Player);
                 for (int i = 0; i < accepted && player.IncomingAilments.PoisonStacks(now) < reflectionCap; i++)
-                    player.IncomingAilments.ApplyPoison(now, poisonDps, poisonSeconds, reflected: true, victim: Player);
+                    player.IncomingAilments.ApplyPoison(now, poisonDps, poisonSeconds, reflected: true, victim: victim);
             }
         }
         int fleeChance = MonsterFlee.Chance(spell, Player, Skill);
