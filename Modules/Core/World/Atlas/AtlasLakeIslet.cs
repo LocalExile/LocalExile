@@ -69,7 +69,9 @@ public static partial class AtlasAnomalies
 
     static async Task<bool> ChooseReflection(Player p, uint item, bool quick)
     {
-        if (!LakeOpen(p) || Reflections(p).FirstOrDefault(i => i.Id == item) is not { } pick) return true;
+        if (!LakeOpen(p)) return true;
+        var pair = Reflections(p);
+        if (pair.FirstOrDefault(i => i.Id == item) is not { } pick) return true;
         var items = ItemsOf(p);
         if (items.Items(PlayerInventories.Cursor).Count != 0) return true;
         byte row = quick ? PlayerInventories.MainInventory : PlayerInventories.Cursor;
@@ -87,6 +89,10 @@ public static partial class AtlasAnomalies
         if (!p.Instance.SetState(BenchKey)) return true;
         var received = items.Add(row, at.X, at.Y, pick.Item);
         p.Instance.ContentState.TryRemove(ReflectionKey, out _);
+        // The native window holds its inventory after 0xc1. Empty both cells first so it
+        // cannot display or request the other reflection after the choice is spent.
+        await Send(p, InstanceItems.InventoryChange(LakeInventory, 2, [.. pair.Select(i => i.Id)], []),
+            "0x00bf clear both reflections");
         await CloseAnomalyBench(p);
         await Send(p, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [], [received]),
             "0x00bf keep one reflection");
