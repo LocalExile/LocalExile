@@ -907,6 +907,7 @@ public static class MonsterCombos
         var aim = initialAim;
         double facingAngle = Math.Atan2(initialAim.Y - initialOrigin.Y, initialAim.X - initialOrigin.X);
 
+        (int X, int Y)? lioneyeRing = null;
         for (int t = 0; t < timeline.Count; t++)
         {
             var (at, isControl, idx) = timeline[t];
@@ -949,6 +950,22 @@ public static class MonsterCombos
 
             var step = steps[idx];
             var eventOrigin = ComputeEventOrigin(monsterPos, step.Point, facingAngle);
+            if (m.Variety?.Row == 7723 && parent.Effect == LioneyeFireCircle.Parent)
+            {
+                if (step.ChildEffect == LioneyeFireCircle.Fire)
+                {
+                    lioneyeRing = eventOrigin;
+                    await LioneyeFireCircle.Start(player, id, m, action, step.ChildAttack, eventOrigin);
+                    continue;
+                }
+                if (step.ChildEffect == LioneyeFireCircle.Bombard)
+                {
+                    if (lioneyeRing is { } center)
+                        await LioneyeFireCircle.PlaceBombardment(player, id, m, step.ChildAttack, center);
+                    continue;
+                }
+            }
+
             var stepAim = trackingFace ? playerPos : aim;
             if (step.Dispatch == MonsterComboDispatch.Projectile && step.ChildAttack.Projectile is { } shot)
             {
