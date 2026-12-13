@@ -6,6 +6,8 @@ using GameServer.Modding;
 // (ProjectileReactions.cs), minions/accepted hits (MinionOutcomes.cs), and party kill shares (SharedKills.cs).
 public static partial class Game
 {
+    static readonly string[] StunAdrenalineInputs = ["stun_seconds", "ms_per_100"];
+
     /// <summary>Whether a monster gives no experience, loot, or gold (either instance-flagged
     /// <see cref="SpawnedMonster.NoRewards"/> or species mod <see cref="BossMods.NoRewards"/>).</summary>
     public static bool MonsterGivesNoRewards(SpawnedMonster m) =>
@@ -49,6 +51,12 @@ public static partial class Game
     {
         if (msPer100 <= 0 || stunSeconds <= 0 || player.PlayerLife == 0 || player.RageRetired) return;
         double rawMs = (double)msPer100 * stunSeconds * 10.0;
+        if (Quantities.HasOverrides)
+        {
+            double seconds = Quantities.OfDouble("wave12_stun_adrenaline_seconds", rawMs / 1000, StunAdrenalineInputs,
+                [stunSeconds, msPer100], LeagueFor(player));
+            if (seconds != rawMs / 1000) rawMs = seconds * 1000;
+        }
         if (!(rawMs > 0)) return;
         int ms = rawMs >= int.MaxValue ? int.MaxValue : (int)Math.Round(rawMs, MidpointRounding.AwayFromZero);
         if (ms <= 0 || !player.WardBreak.GrantAdrenaline(now, ms, Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou)) return;

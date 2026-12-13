@@ -52,9 +52,11 @@ public sealed class ImpaleState
         int ignorePhysicalReductionChance, int overwhelmPhysicalReductionPct, int matureEffectPercent = 0)
     {
         if (now < _cannotBeImpaledUntil) return false;
-        double stored = physicalDamage * StoredShare * Math.Max(0, 1 + effectPercent / 100.0);
-        if (Quantities.HasOverrides)
-            stored = Quantities.OfDouble("impale_stored_damage", stored, StoredInputs, [physicalDamage, StoredShare, effectPercent]);
+        bool hasOverrides = Quantities.HasOverrides;
+        double storedShare = !hasOverrides ? StoredShare : Quantities.Constant("impale_stored_damage_%", StoredShare * 100.0) / 100.0;
+        double stored = physicalDamage * storedShare * Math.Max(0, 1 + effectPercent / 100.0);
+        if (hasOverrides)
+            stored = Quantities.OfDouble("impale_stored_damage", stored, StoredInputs, [physicalDamage, storedShare, effectPercent]);
         if (!double.IsFinite(stored) || stored <= 0 || hits <= 0 || !double.IsFinite(duration) || duration <= 0) return false;
         double mature = matureEffectPercent == 0 ? stored
             : stored * Math.Max(0, 100L + effectPercent + matureEffectPercent) / (100L + effectPercent);

@@ -90,7 +90,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     the off hand's own stun threshold reduction and weapon-family modifiers; a wand beside a melee weapon (the default
     attack keeps the main hand); both-hand skills' on-hit locals and ailments from the off hand; Varunastra's hand
     eligibility; a live check that the server's hand matches the client's swing.
-  - Continue auditing the remaining rows against the current implementation before adding formulas.
+  - Passive, Atlas and item pool formulas still need verified callers and parity with overrides on and off.
 - **Done when:** life, mana, attributes, resistances and their derived values come from the server's own calculation
   (Characters.dat base values, level, items, passives) and are sent in the Stats component.
   Open beyond that: own-item percentage retention, cascading equipment, passive refunds and swaps natively; Power of
