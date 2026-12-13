@@ -209,6 +209,7 @@ public static class BossKits
         if (effect is 4308 or 4316) return true;
         if (variety.Row == 6207 && effect == 5940) return true;
         if (IsTravelSpin(variety, effect)) return true;
+        if (variety.Row == 4557 && effect == 4256) return true;
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
         // TowerPair supplies the actual living ally as the beam target before starting the action.
         bool allyBeam = TowerPair.EmpowerSkill(variety, effect);
@@ -1602,6 +1603,12 @@ public static class BossKits
         bool nativeTrap = Get(Stat.IsTrap) != 0;
         string? effectId = catalog.EffectId(effect);
         var groundSpec = ActionGround(effectId, kind);
+        if (variety.Row == 4557 && effect == 4256)
+        {
+            int radius = SkillArea.Radius(SkillArea.BaseRadius(catalog.EffectId(effect), Get), Get, spell: true);
+            return attack with { Range = radius, AreaRadius = radius, Ranged = true, Projectile = null,
+                Hits = 1 + Math.Max(0, Get(Stat.BaseSkillNumberOfAdditionalHits)) };
+        }
         if (variety.Row == 8697 && effect == 10193)
             return attack with { Ranged = true, Range = Math.Max(attack.Range, 55), Projectile = null };
         if (variety.Row == 8720 && effect is (>= 8628 and <= 8637) or 9720)

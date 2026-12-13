@@ -3082,6 +3082,11 @@ public static partial class Game
             await DoubleSlash(player, id, m, a, action, startedAt, seconds, beamAim, seq);
             return false;
         }
+        if (m.Variety?.Row == 4557 && a.Effect == 4256)
+        {
+            await Tendrils(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim, seq);
+            return false;
+        }
         if (a.Effect is int directed && MonsterDirectedAttacks.Handles(directed))
         {
             await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
