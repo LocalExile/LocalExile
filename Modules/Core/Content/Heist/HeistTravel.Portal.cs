@@ -36,8 +36,9 @@ sealed partial class HeistTravel
                 await Dismiss(p, view);
 
             // MissionEntryPortal.ot drives the driver's local open_portal state
-            // and the three client-only socket animations on the 0 -> 1 edge.
-            var states = new StateMachineData([0], 0, ["open"]);
+            // and the three client-only socket animations on the 0 -> 1 edge. The create sets open = 0 as the server's
+            // (flags 0x02): unset, the client keeps its own value and the update makes no edge (no opening animation).
+            var states = new StateMachineData([0], 0, ["open"]).Set("open", 0);
             var obj = new QuestObject(tile.X, tile.Y,
                 ["Positioned", "BaseEvents", "Animated", "StateMachine", "MinimapIcon", "InteractionAction"],
                 tile.Rotation, tile.Z) { StateMachine = states, InteractionFlags = 1 };
