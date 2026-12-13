@@ -19,6 +19,13 @@ public static class BladefallVolleys
     /// <summary>The blade a volley leaves where it fell (MiscAnimated BladefallGroundBladeAudio), as Bladefall's.</summary>
     public const string GroundBlade = "Metadata/MiscellaneousObjects/GroundBlade";
     public const string GroundBladeArt = "BladefallGroundBladeAudio";
+    /// <summary>The blade the client draws for a worn skill effect (MiscAnimatedArtVariations; its variant 0 is the
+    /// object type's own blade_fell.ao): 3999 default, 3992 Gold, 3991 Red, 3993-3996 Sawblade, 4042 Illusionist,
+    /// 5721 Void Emperor. These rows draw the blade without its sound.</summary>
+    public const string GroundBladeArtTable = "bladefall_ground_blade";
+    /// <summary>The same blades' sound, sent beside the art as an object of its own (MiscAnimatedArtVariations):
+    /// 7781 default, 7776 Gold, 7775 Red, 7777-7780 Sawblade, 7782 Illusionist, 7783 Void Emperor.</summary>
+    public const string GroundBladeSoundTable = "bladefall_ground_blade_audio";
 
     static readonly string[] s_bladefallVolleyFrequencyMsInputs = ["base_ms", "inc_per_100", "max_mana"];
     static readonly string[] s_bladefallManaPerMinuteInputs = ["pct_per_min", "max_mana"];

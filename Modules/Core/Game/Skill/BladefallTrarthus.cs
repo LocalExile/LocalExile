@@ -37,7 +37,8 @@ public static partial class Game
         {
             int artVariation = SkillArtVariation(player, worn.Gem);
             Console.WriteLine($"[gateway] {player.Connection.Remote} Bladefall of Trarthus art variation {artVariation}: "
-                + $"ground blade {(Art.AnimatedRow(BladefallVolleys.GroundBladeArt, artVariation) ?? Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt))?.ToString() ?? "none"}, "
+                + $"ground blade {(Art.AnimatedRow(BladefallVolleys.GroundBladeArtTable, artVariation) ?? Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt))?.ToString() ?? "none"}, "
+                + $"sound {(Art.AnimatedRow(BladefallVolleys.GroundBladeSoundTable, artVariation))?.ToString() ?? "none"}, "
                 + $"burst {Art.Animated(ImpactArtTable, artVariation) ?? ImpactArt}");
         }
         state = new(player.NextBuff++, player.NextBuff++, skillId)
@@ -101,6 +102,9 @@ public static partial class Game
     {
         public readonly Dictionary<uint, double> Falling = [];
         public readonly Queue<uint> Lingering = new();
+        // The MiscAnimated row each blade was drawn with: a worn effect's art stays after it lands, the default's goes
+        // back to the object type's own (Landed).
+        public readonly Dictionary<uint, uint> Art = [];
         public int Most = int.MaxValue;
     }
 
@@ -129,6 +133,44 @@ public static partial class Game
             Volatile.Write(ref ended, true);
             state.Impacts.Remove(id);
             state.CreatedImpacts.Remove(id);
+            session.WorldRecords(id, () =>
+            {
+                player.UntrackProjectileObject(id);
+                return created ? [InstanceProtocol.RemoveObject(id)] : null;
+            }, remove: true);
+        });
+    }
+
+    /// <summary>How long a blade falls before it lies in the ground: the sound object sent beside a worn effect's
+    /// blade lives only for the fall, then goes.</summary>
+    const double BladeFallSeconds = 1.0;
+
+    /// <summary>An object of its own that plays a worn effect's blade sound where the blade falls
+    /// (<see cref="BladefallVolleys.GroundBladeSoundTable"/>); the blade's art stays its own object's, as before.
+    /// Kept in the state's own sound list, apart from the bursts, so the skill's end removes both. Capped like the
+    /// falling blades (<see cref="MaxFallingBlades"/>): a sound lives for its whole fall while a blade leaves the air
+    /// at its strike, so without the cap a fast volley would leave the client with several times the blades' objects.</summary>
+    static void PresentBladeSound(Player player, ProjectileSession session, BladefallTrarthusState state,
+        (int X, int Y) at, float rotation, uint row)
+    {
+        if (!session.Active || player.LeavingArea || state.Sounds.Count >= MaxFallingBlades) return;
+        uint id = player.TakeObjectId();
+        var sound = new GroundBladeObject(at.X, at.Y, rotation, row);
+        bool created = false, ended = false;
+        player.TrackProjectileObject(id);
+        state.Sounds.Add(id);
+        session.Create(id, () =>
+        {
+            if (Volatile.Read(ref ended)) return null;
+            created = true;
+            state.CreatedSounds.Add(id);
+            return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BladefallVolleys.GroundBlade), sound.Blob());
+        }, wake: true);
+        session.Runtime.Schedule(session.Runtime.Now + ProjectileRuntime.Time(BladeFallSeconds), () =>
+        {
+            Volatile.Write(ref ended, true);
+            state.Sounds.Remove(id);
+            state.CreatedSounds.Remove(id);
             session.WorldRecords(id, () =>
             {
                 player.UntrackProjectileObject(id);
@@ -204,9 +246,10 @@ public static partial class Game
         if (player.Closed || player.LeavingArea) return;
         foreach (string buff in (string[])[BladefallVolleys.CostBuff, BladefallVolleys.BladesBuff])
             if (BladefallVolleys.BuffRow(buff) is ushort row) player.Area.Buffs.Clear(player.Id, row, player.Id);
-        // Its bursts and its blades go with the skill: anything of it that outlives the skill reads as the skill still
-        // running. A burst the client was not given yet is left to the removal it already has scheduled: that one runs
-        // behind its own creation, while one sent here would reach the client before the object it names.
+        // Its bursts, its blades and the worn effect's blade sounds go with the skill: anything of it that outlives the
+        // skill reads as the skill still running. A burst the client was not given yet is left to the removal it already
+        // has scheduled: that one runs behind its own creation, while one sent here would reach the client before the
+        // object it names.
         var given = new List<uint>();
         foreach (uint impact in state.Impacts)
             if (state.CreatedImpacts.Remove(impact)) given.Add(impact);
@@ -214,6 +257,14 @@ public static partial class Game
         {
             state.Impacts.Remove(impact);
             if (player.UntrackProjectileObject(impact)) await Send(player, InstanceProtocol.RemoveObject(impact), null);
+        }
+        var givenSounds = new List<uint>();
+        foreach (uint sound in state.Sounds)
+            if (state.CreatedSounds.Remove(sound)) givenSounds.Add(sound);
+        foreach (uint sound in givenSounds)
+        {
+            state.Sounds.Remove(sound);
+            if (player.UntrackProjectileObject(sound)) await Send(player, InstanceProtocol.RemoveObject(sound), null);
         }
         foreach (var blade in state.Blades)
             if (player.UntrackProjectileObject(blade.Id)) await Send(player, InstanceProtocol.RemoveObject(blade.Id), null);
@@ -237,6 +288,7 @@ public static partial class Game
         BladefallTrarthusState state)
     {
         const double Lands = 1.0;
+        uint defaultBladeRow = Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt) is int audioRow ? (uint)audioRow : 0;
         var random = AreaRng(player);
         var ground = new GroundBlades();
         var landed = new List<uint>();
@@ -262,6 +314,7 @@ public static partial class Game
                         gone.Add(blade.Id);
                         state.Blades.RemoveAt(i);
                         ground.Falling.Remove(blade.Id);
+                        ground.Art.Remove(blade.Id);
                     }
                     else
                     {
@@ -291,6 +344,7 @@ public static partial class Game
                     if (!live.Remove(oldest)) continue;
                     int at = IndexOfBlade(state.Blades, oldest);
                     if (at >= 0) state.Blades.RemoveAt(at);
+                    ground.Art.Remove(oldest);
                     gone.Add(oldest);
                     liveLingering--;
                 }
@@ -307,7 +361,7 @@ public static partial class Game
                 }
                 foreach (uint id in landed)
                     await Send(player, [], null, atGate: () =>
-                        IndexOfBlade(state.Blades, id) >= 0
+                        IndexOfBlade(state.Blades, id) >= 0 && ground.Art.GetValueOrDefault(id) == defaultBladeRow
                             ? InstanceEntities.ComponentUpdate(id, GroundBladeObject.AnimatedIndex, GroundBladeObject.Landed()) : null);
                 foreach (uint id in gone) await Send(player, InstanceProtocol.RemoveObject(id), null);
                 if (state.Ended || !ReferenceEquals(player.BladefallTrarthus, state))
@@ -348,6 +402,9 @@ public static partial class Game
                 foreach (uint id in state.Impacts)
                     if (player.UntrackProjectileObject(id)) player.RetiredCombatObjects.Add(id);
                 state.Impacts.Clear();
+                foreach (uint id in state.Sounds)
+                    if (player.UntrackProjectileObject(id)) player.RetiredCombatObjects.Add(id);
+                state.Sounds.Clear();
             }
             // The bursts still playing when the volleys end (a skill that ended out of mana leaves the last ones): its
             // effect objects go with it, so nothing of the skill is drawn after it stopped.
@@ -360,6 +417,17 @@ public static partial class Game
                 }
                 state.Impacts.Clear();
                 state.CreatedImpacts.Clear();
+            }
+            // The same for the worn effect's blade sounds still playing.
+            if (!player.Closed && !player.LeavingArea && state.Sounds.Count > 0)
+            {
+                foreach (uint id in state.Sounds)
+                {
+                    if (!player.UntrackProjectileObject(id)) continue;
+                    await Send(player, InstanceProtocol.RemoveObject(id), null);
+                }
+                state.Sounds.Clear();
+                state.CreatedSounds.Clear();
             }
             player.LingeringBladeSources.Remove(state);
         }
@@ -378,8 +446,16 @@ public static partial class Game
         // change made while the skill runs shows on the blades still to fall.
         int variation = SkillArtVariation(player, gem.Gem);
         if (variation == 0) variation = Own(Stat.SkillArtVariation);
-        uint? bladeRow = (Art.AnimatedRow(BladefallVolleys.GroundBladeArt, variation)
-            ?? Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt)) is int groundRow ? (uint)groundRow : null;
+        // With an effect worn, the blade is drawn with the effect's own art (MiscAnimatedArtVariations
+        // bladefall_ground_blade: 3999 default, 3992 Gold, 3991 Red, 3993-3996 Sawblade, 4042 Illusionist, 5721
+        // VoidEmperor), which has no sound. The same blade's sound is the object its twin row in
+        // bladefall_ground_blade_audio names (7781, 7776, 7775, 7777-7780, 7782, 7783), sent beside it as its own
+        // object (PresentBladeSound). Without an effect it is the default sound object, as the original server sends it,
+        // over the object type's own blade.
+        int? wornBladeRow = variation != 0 ? Art.AnimatedRow(BladefallVolleys.GroundBladeArtTable, variation) : null;
+        uint? bladeRow = (wornBladeRow ?? Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt)) is int bladeArt ? (uint)bladeArt : null;
+        uint? soundRow = variation != 0 && Art.AnimatedRow(BladefallVolleys.GroundBladeSoundTable, variation) is int bladeSound
+            ? (uint)bladeSound : null;
         string impactArt = Art.Animated(ImpactArtTable, variation) ?? ImpactArt;
         var at = player.Walk.Position(now);
         int count = Math.Max(0, Own(Stat.BladefallCreateXLingeringBladesPerVolley));
@@ -452,11 +528,17 @@ public static partial class Game
             created.Add((id, new GroundBladeObject(cell.X, cell.Y, (float)(random.NextDouble() * Math.Tau), row)));
             state.Blades.Add((id, cell, now + lands, now + lasts));
             ground.Falling[id] = strikesAt;
+            ground.Art[id] = row;
         }
         foreach (var (id, blade) in created)
+        {
             await Send(player, [], null, atGate: () =>
                 IndexOfBlade(state.Blades, id) >= 0
                     ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BladefallVolleys.GroundBlade), blade.Blob())
                     : null);
+            // The worn effect's blade art carries no sound: the twin row that does falls beside it, at the same spot.
+            if (soundRow is uint sound && IndexOfBlade(state.Blades, id) >= 0)
+                PresentBladeSound(player, session, state, (blade.GridX, blade.GridY), blade.Rotation, sound);
+        }
     }
 }

@@ -1082,6 +1082,10 @@ public sealed record BladefallTrarthusState(ushort CostBuff, ushort BladesBuff, 
     public readonly List<uint> Impacts = [];
     // Those of them the client has actually been given: a burst whose object was never written has nothing to remove.
     public readonly HashSet<uint> CreatedImpacts = [];
+    // The worn effect's blade sound objects still playing (PresentBladeSound), removed with the skill.
+    public readonly List<uint> Sounds = [];
+    // Those of them the client has actually been given.
+    public readonly HashSet<uint> CreatedSounds = [];
 }
 
 // The last instance list shown (0xae); 0xaf picks a row of it.
