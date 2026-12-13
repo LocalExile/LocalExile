@@ -243,7 +243,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   both Gondoliers are its waypoint (World panel on click; waypoint arrivals land at the north one). Leaving a heist
   through its exit (retail's Heist portal) lands outside the mission portal.
 - Rogue Harbour supports rogue recruitment, equipment, blueprint reveals and crew planning. Adiyah charges
-  once on entry. Faustus buys secured targets. The Catch unlocks the trinket slot in a Grand Heist.
+  once on entry. A taken target falls beside its case as contraband to pick up (not checked live). Faustus buys
+  secured targets. The Catch unlocks the trinket slot in a Grand Heist.
   Adiyah sells six level-scaled regular contracts per character and refreshes them on level-up.
   Whakano sells ten regular contracts up to level 67 beside his blueprints, refreshed on level-up.
   Two 3.29.3d clients completed contracts and Grand Heists in Standard and Ruthless. Reward rooms matched

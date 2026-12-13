@@ -459,7 +459,11 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 int chance = HeistCrew.Bonus(p, plan, Stat.HeistBlueprintAvoidAlarmChancePct);
                 avoided = chance > 0 && AreaRng(p).Next(100) < chance;
             }
-            if (await HeistExtraction.Take(p, plan, box.Index, avoided) is not { } acquisition) return;
+            // The target falls beside its display, on the opener's side, as contraband to pick up.
+            var (px, py) = p.Walk.Position(AreaTime(p));
+            double dx = px - box.X, dy = py - box.Y, length = Math.Max(1, Math.Sqrt(dx * dx + dy * dy));
+            var drop = p.Layout.Near((box.X + (int)Math.Round(dx / length * 8), box.Y + (int)Math.Round(dy / length * 8)));
+            if (await HeistExtraction.Take(p, plan, box.Index, avoided, drop) is not { } acquisition) return;
             instance.SetState(box.Key);
             try
             {
