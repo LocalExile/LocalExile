@@ -2513,6 +2513,10 @@ public static partial class Game
         bool hillockSlam = a.Effect == MonsterNativeCombatCues.HillockSlam && MonsterNativeCombatCues.IsHillock(m.Variety);
         bool wheelAttack = MonsterNativeCombatCues.UsesBoulder(m.Variety, a.Effect);
         bool walkUp = use is null && !area && !a.InPlace;
+        // The send gate can change the duration for action speed or a temporary buff.
+        // The packet label is evaluated before the order is admitted.
+        bool trace = ServerTrace.Combat || ServerTrace.Ai;
+        double requestedSeconds = seconds;
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             double now = AreaTime(player);
@@ -2592,10 +2596,12 @@ public static partial class Game
             if (wheelAttack && MonsterStateMachine.TrySet(player, id, m, MonsterNativeCombatCues.BoulderState, 1, out var boulderState)
                 && boulderState is not null) actionBytes = [.. boulderState, .. actionBytes];
             return stopTeleport is null ? actionBytes : [.. stopTeleport, .. actionBytes];
-        }, ServerTrace.Combat || ServerTrace.Ai
-            ? (a.Summon is not null ? $"0x01d1 monster 0x{id:x} ({m.Label}) summons, cast time {seconds:0.00} s"
-                : $"0x01ab monster 0x{id:x} ({m.Label}) attacks the player with {(a.Effect is int used ? SkillsFor(player).EffectId(used) : null) ?? "its attack"} 0x{a.SkillId:x4}, attack time {seconds:0.00} s")
+        }, trace
+            ? (a.Summon is not null ? $"0x01d1 monster 0x{id:x} ({m.Label}) summons, requested cast time {seconds:0.00} s"
+                : $"0x01ab monster 0x{id:x} ({m.Label}) attacks the player with {(a.Effect is int used ? SkillsFor(player).EffectId(used) : null) ?? "its attack"} 0x{a.SkillId:x4}, requested attack time {seconds:0.00} s")
             : null)) return false;
+        if (trace && seconds != requestedSeconds)
+            Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) skill 0x{a.SkillId:x4} sequence {seq} accepted at {startedAt:0.000}, duration {seconds:0.000} s");
         if (MonsterKitHooks.HasActionLifecycleObservers && BossKits.EffectOf(m, a) is int observedEffect)
         {
             MonsterKitHooks.NotifyActionLifecycle(player, id, m, observedEffect, MonsterKitHooks.ActionLifecyclePhase.Started, startedAt);
