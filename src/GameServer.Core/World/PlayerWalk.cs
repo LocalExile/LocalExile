@@ -56,6 +56,7 @@ public sealed class PlayerWalk
     private (double Seconds, double From) _kept;
     private (double At, double Moving, int Teleports)? _travel;
     private (double At, double Cells) _distance;
+    private double _skillTravelCells;
 
     public bool TrackDistance { get; init; }
 
@@ -441,6 +442,7 @@ public sealed class PlayerWalk
         readonly double _restSince;
         readonly (double At, double Moving, int Teleports)? _travel;
         readonly (double At, double Cells) _distance;
+        readonly double _skillTravelCells;
         readonly (double, double) _kept;
         readonly int _maxRange, _tolerance, _precision;
         readonly bool _reached, _goalReached, _walksThrough, _chargesThrough, _slides, _onGround;
@@ -449,6 +451,7 @@ public sealed class PlayerWalk
         {
             _travel = w._travel;
             _distance = w._distance;
+            _skillTravelCells = w._skillTravelCells;
             _facing = w._facing;
             _onGround = w._onGround;
             (_segments, _rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision, _reached, _goalReached, _walksThrough, _chargesThrough, _slides) =
@@ -463,6 +466,7 @@ public sealed class PlayerWalk
             (w.Reached, w._goalReached, w.WalksThrough, w.ChargesThrough, w.Slides) = (_reached, _goalReached, _walksThrough, _chargesThrough, _slides);
             w._travel = _travel;
             w._distance = _distance;
+            w._skillTravelCells = _skillTravelCells;
             w._facing = _facing;
         }
     }
@@ -507,6 +511,9 @@ public sealed class PlayerWalk
     /// <summary>Puts the walker at a cell (a teleport, e.g. S→C 0x1b7): no walk in progress.</summary>
     public void Teleport(int x, int y, double now) => Put(x, y, now, displaced: true);
 
+    /// <summary>Commits a travel skill's displacement at its actual landing.</summary>
+    public void TeleportForSkill(int x, int y, double now) => Put(x, y, now, displaced: true, skillTravel: true);
+
     /// <summary>Puts the walker at a cell without counting it as a teleport (<see cref="ObserveTravel"/>): a
     /// correction of where the server thinks the walker is, not a displacement. No walk in progress.</summary>
     public void Place(int x, int y, double now) => Put(x, y, now, displaced: false);
@@ -514,13 +521,22 @@ public sealed class PlayerWalk
     /// <summary>Monotonic counter incremented whenever <see cref="Teleport"/> actually moves the walker to a different cell.</summary>
     public int TeleportCount { get; private set; }
 
-    void Put(int x, int y, double now, bool displaced)
+    void Put(int x, int y, double now, bool displaced, bool skillTravel = false)
     {
-        if (displaced && At(now, out _) != (x, y)) TeleportCount++;
+        var from = displaced ? At(now, out _) : (x, y);
+        if (from != (x, y))
+        {
+            TeleportCount++;
+            if (skillTravel && TrackDistance)
+            {
+                double dx = (double)x - from.Item1, dy = (double)y - from.Item2;
+                _skillTravelCells += Math.Sqrt(dx * dx + dy * dy);
+            }
+        }
         if (displaced && _travel is not null)
         {
             SettleTravel(now);
-            if (_travel is { } travel && At(now, out _) != (x, y))
+            if (_travel is { } travel && from != (x, y))
                 _travel = (travel.At, travel.Moving, travel.Teleports + 1);
         }
         else SettleDistance(now);
@@ -590,6 +606,8 @@ public sealed class PlayerWalk
     /// <summary>Distance along the walked cells, excluding teleports and corrections.</summary>
     public double TravelledCells(double now) => TrackDistance
         ? _distance.Cells + PathDistance(_distance.At, Frame(now)) : 0;
+
+    public double TravelledCellsWithSkills(double now) => TravelledCells(now) + _skillTravelCells;
 
     private void SettleDistance(double now)
     {

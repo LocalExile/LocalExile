@@ -103,7 +103,7 @@ public static partial class Game
         double blind = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration),
             stats.GetValueOrDefault, own.GetValueOrDefault, SkillDurationModifiers.Kinds.Secondary)
             * Math.Max(0, 1 + Get(Stat.BlindDurationPlusPct) / 100d);
-        player.Walk.Teleport(to.X, to.Y, now);
+        player.Walk.TeleportForSkill(to.X, to.Y, now);
         session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Ambush landing");
         InflictMonsterBlind(player, target.Id, target.Monster, now, (100, Get(Stat.BlindEffectPlusPct), blind), random: null, ownerStats: stats);
         if (duration <= 0) return;

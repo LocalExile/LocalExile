@@ -1630,16 +1630,16 @@ public static partial class Game
                     var (dashTo, moving) = (landing, castAction);
                     AfterSeconds(player, dashMoveDelay, () =>
                     {
-                        if (PlayerActionCurrent(player, moving)) player.Walk.Teleport(dashTo.X, dashTo.Y, AreaTime(player));
+                        if (PlayerActionCurrent(player, moving)) player.Walk.TeleportForSkill(dashTo.X, dashTo.Y, AreaTime(player));
                     });
                 }
-                else player.Walk.Teleport(landing.X, landing.Y, castAt);
+                else player.Walk.TeleportForSkill(landing.X, landing.Y, castAt);
                 player.Walk.Face(stand, aim);
             }
             else if (moves && chargeBonus == 0)
             {
                 landing = MovementLanding(player, gem.Effect, stand, aim, use.SkillId, use.Flags);
-                player.Walk.Teleport(landing.X, landing.Y, castAt);
+                player.Walk.TeleportForSkill(landing.X, landing.Y, castAt);
             }
         }
         CooldownUseTicket? spellUse;
@@ -1718,7 +1718,7 @@ public static partial class Game
                 {
                     double t = ProjectileWorldTime(player);
                     double walkAt = player.Connection.LockstepClient ? t : Math.Max(requestedAt, t);
-                    player.Walk.Teleport(landing.X, landing.Y, walkAt);
+                    player.Walk.TeleportForSkill(landing.X, landing.Y, walkAt);
                     player.Walk.Face(landing, aim);
                 }
                 return [started, InstanceProtocol.ActionEnded(player.Id),
@@ -1919,7 +1919,7 @@ public static partial class Game
             else
             {
                 if (beginAction) player.Walk.Order(from.X, from.Y, acceptedAt);
-                player.Walk.Teleport(to.X, to.Y, acceptedAt);
+                player.Walk.TeleportForSkill(to.X, to.Y, acceptedAt);
             }
             PhaseRunOnSkillUse(player, skillId);
             WitheringStepOnSkillUse(player, skillId);
@@ -2334,7 +2334,7 @@ public static partial class Game
                     if (cooldownUse?.CommitNativeUse(player, skillId) == false) return null;
                     if (!player.Connection.LockstepClient && player.Walk.ArrivesAt > acceptedAt)
                         BlinkWalks.AddOrUpdate(player, new(epoch, player.ActionCount, System.Diagnostics.Stopwatch.GetTimestamp(), rawAim));
-                    player.Walk.Teleport(to.X, to.Y, acceptedAt);
+                    player.Walk.TeleportForSkill(to.X, to.Y, acceptedAt);
                     if (cooldownUse is { } blink) FinishFrostblinkCooldown(player, skillId, blink, from, to);
                     ChargesOnSkillUse(player, gem.Effect, false, to, skillId);
                     PhaseRunOnSkillUse(player, skillId);
@@ -2501,7 +2501,7 @@ public static partial class Game
             origin = player.Walk.Position(now);
             landing = WintryBlastLanding(player, skillId, origin, aim, targetId, now);
             if (landing != origin)
-                player.Walk.Teleport(landing.X, landing.Y, now);
+                player.Walk.TeleportForSkill(landing.X, landing.Y, now);
         }
         foreach (var centre in landing != origin ? new[] { origin, landing } : new[] { origin })
             await ExecuteAreaSkillHitAsync(new SkillCastContext
@@ -3029,7 +3029,7 @@ public static partial class Game
                     var bytes = new WorldRecordBuilder(player, admission);
                     if (next.Landing != departFrom)
                     {
-                        player.Walk.Teleport(next.Landing.X, next.Landing.Y, walkAt);
+                        player.Walk.TeleportForSkill(next.Landing.X, next.Landing.Y, walkAt);
                         teleported = true;
                         bytes.World(player.Id, InstanceProtocol.Teleport(player.Id, next.Landing.X, next.Landing.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                             $"0x01b7 {gem.Name} repeat {repeat} to ({next.Landing.X}, {next.Landing.Y}) for monster 0x{next.Id:x} at ({next.At.X}, {next.At.Y})");
@@ -3077,7 +3077,7 @@ public static partial class Game
                     landing = FlameDashLanding(player, current, previous, skillId, minRange: 0);
                     if (landing == current) return null;
                     var segment = FlameDashGroundSegment(player, skillId, gem.Effect, sequence, current, landing);
-                    player.Walk.Teleport(landing.X, landing.Y, now);
+                    player.Walk.TeleportForSkill(landing.X, landing.Y, now);
                     PlaceFlameDashGround(player, current, landing, skillId, gem.Effect, now);
                     var bytes = new WorldRecordBuilder(player, admission);
                     bytes.World(player.Id, InstanceProtocol.Teleport(player.Id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ),

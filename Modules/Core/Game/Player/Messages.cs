@@ -476,10 +476,10 @@ public static partial class Game
                             int moving = action;
                             AfterSeconds(player, dashMoveDelay, () =>
                             {
-                                if (PlayerActionCurrent(player, moving)) player.Walk.Teleport(fd.X, fd.Y, AreaTime(player));
+                                if (PlayerActionCurrent(player, moving)) player.Walk.TeleportForSkill(fd.X, fd.Y, AreaTime(player));
                             });
                         }
-                        else player.Walk.Teleport(fd.X, fd.Y, at);
+                        else player.Walk.TeleportForSkill(fd.X, fd.Y, at);
                         if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                         moveLanding = fd;
                         movedByCast = fd != (px, py);
@@ -487,7 +487,7 @@ public static partial class Game
                     else if (chargeBonus == 0 && gem.Name is not null && !IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)) && LandsAtAim(player, gem.Effect))
                     {
                         var landing = MovementLanding(player, gem.Effect, (px, py), (use.X, use.Y), use.SkillId, use.Flags);
-                        player.Walk.Teleport(landing.X, landing.Y, at);
+                        player.Walk.TeleportForSkill(landing.X, landing.Y, at);
                         moveLanding = landing;
                         movedByCast = landing != (px, py);
                     }
@@ -628,7 +628,7 @@ public static partial class Game
                                 {
                                     double t = ProjectileWorldTime(player);
                                     double walkAt = player.Connection.LockstepClient ? t : Math.Max(at, t);
-                                    player.Walk.Teleport(to.Landing.X, to.Landing.Y, walkAt);
+                                    player.Walk.TeleportForSkill(to.Landing.X, to.Landing.Y, walkAt);
                                     player.Walk.Face(to.Landing, to.At);
                                 }
                                 return [started, InstanceProtocol.ActionEnded(player.Id),

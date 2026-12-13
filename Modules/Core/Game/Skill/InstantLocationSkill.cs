@@ -275,7 +275,7 @@ public static class InstantLocationSkill
         using (Game.ProjectileMutation(player))
         {
             if (!TryResolveObject(player, epoch, targetId, inTown, stat, out _, out to, out aim, out monsterTarget)) return false;
-            player.Walk.Teleport(to.X, to.Y, Game.ProjectileWorldTime(player));
+            player.Walk.TeleportForSkill(to.X, to.Y, Game.ProjectileWorldTime(player));
             return true;
         }
     }
@@ -288,7 +288,7 @@ public static class InstantLocationSkill
         using (Game.ProjectileMutation(player))
         {
             if (!TryResolve(player, epoch, aim, inTown, stat, out _, out to)) return false;
-            player.Walk.Teleport(to.X, to.Y, Game.ProjectileWorldTime(player));
+            player.Walk.TeleportForSkill(to.X, to.Y, Game.ProjectileWorldTime(player));
             return true;
         }
     }
