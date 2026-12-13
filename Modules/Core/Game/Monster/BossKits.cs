@@ -189,7 +189,7 @@ public static class BossKits
         bool auraAttacks = false)
     {
         if (effect == MapVaultMechanism.DelayedBlastEffect && MapVaultMechanism.HasHidePair(variety)) return false;
-        if (variety.Row == 9413 && effect is (BeidatProjectiles.AxeThrow or BeidatProjectiles.Snipe)) return true;
+        if (ThornmaulWall(variety, effect) || variety.Row == 9413 && effect is (BeidatProjectiles.AxeThrow or BeidatProjectiles.Snipe)) return true;
         if (SareshPhase.Continuation(variety, effect)) return true;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
@@ -663,6 +663,16 @@ public static class BossKits
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
             ushort id = (ushort)(0x4000 + kit.Count);
+            if (ThornmaulWall(variety, effect))
+            {
+                var wall = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Damage = DamagePacket.Empty,
+                    Range = 55, Spell = true, Projectile = null, Use = null,
+                };
+                kit.Add(new(effect, wall, Math.Max(cooldown, 12)));
+                continue;
+            }
             if (variety.Row == 9413 && effect == BeidatProjectiles.Snipe)
             {
                 if (BeidatProjectiles.SnipeAttacks(player, variety, level, id) is not { } snipe) continue;
