@@ -377,8 +377,8 @@ public static class GatewayProjectileSkillProfiles
         if (IsKineticBolt(effect)) p = WithKineticBoltLegs(p);
         if (IsTornadoShot(effect))
             p = p is { CountConsumer: ProjectileCountConsumer.Children, EndEmission: { } novaEmission }
-                ? p with { EndEmission = novaEmission with { Child = TornadoShotChildren(novaEmission.Child, get) } }
-                : TornadoShotChildren(p, get);
+                ? p with { EndEmission = novaEmission with { Child = TornadoShotChildren(novaEmission.Child, get, effect == "TornadoShot") } }
+                : TornadoShotChildren(p, get, effect == "TornadoShot");
         // The endpoint cluster uses the same already-resolved quantity as each contact cluster.
         if (p.ContactArea is { RequiresEnemyHit: false } contact && !IsIceShot(effect)) p = p with { EndArea = contact };
         return ScaleAreas(p, effect, get, spell: !attack, isVariantOf);
@@ -443,7 +443,7 @@ public static class GatewayProjectileSkillProfiles
     // TornadoShotArrow objects for one use), so the server sends no object for either and only simulates the damage.
     // The group is three TornadoShotSecondaryArrow flights around the client's terminal RNG base ray, so both sides
     // fan out the same way (TornadoShotBaseDirection).
-    static ProjectileProfile TornadoShotChildren(ProjectileProfile parent, Func<uint, int> get)
+    static ProjectileProfile TornadoShotChildren(ProjectileProfile parent, Func<uint, int> get, bool shareChainTargets)
     {
         int count = Math.Clamp(get(Stat.TornadoShotNumOfSecondaryProjectiles) is > 0 and var n ? n : 3, 1, 256);
         var child = parent with
@@ -476,7 +476,7 @@ public static class GatewayProjectileSkillProfiles
             Pierce = parent.CannotPierce ? 0 : -1,
             // The client draws its own primary arrow; a server object would be a second arrow from the bow contact.
             HideVisual = true,
-            EndEmission = new(child, Radial: true, BaseDirection: TornadoShotBaseDirection)
+            EndEmission = new(child, Radial: true, BaseDirection: TornadoShotBaseDirection) { ShareChainTargets = shareChainTargets }
         };
     }
 
