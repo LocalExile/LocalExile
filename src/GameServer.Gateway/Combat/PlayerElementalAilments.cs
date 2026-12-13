@@ -535,7 +535,7 @@ public sealed class PlayerElementalAilments
         lock (effects)
         {
             double magnitude = until <= now || Immune(Kind.Shock, get) || IsProtected(Kind.Shock, now) ? 0
-                : Math.Min(50, Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100d)));
+                : Math.Min(ShockCap(get), Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100d)));
             int index = effects.FindIndex(effect => effect.Kind == Kind.Shock && effect.Holder == holder);
             if (index >= 0)
             {
@@ -645,5 +645,5 @@ public sealed class PlayerElementalAilments
     }
 
     static int ShockCap(Func<uint, int> get) =>
-        (int)Math.Clamp(50L + get(Stat.ShockMaximumMagnitudePlusPctOnSelf), 0, int.MaxValue);
+        Program.GameLogicOrNull?.AilmentLimit(Kind.Shock, 50, get) ?? 50;
 }
