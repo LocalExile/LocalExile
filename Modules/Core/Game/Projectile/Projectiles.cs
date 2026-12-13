@@ -843,13 +843,32 @@ public static partial class Game
         readonly List<EntityId> nearActorIds = [];
         ProjectileActor? playerActor;
 
-        ProjectileActor CachedMonsterActor(uint id, SpawnedMonster monster)
+        // The living list is usually still in the same order after a hit. Check each entry
+        // again, but avoid another dictionary probe when all its inputs are unchanged.
+        (SpawnedMonster Monster, object Walk, ProjectileActor Actor, long Revision)[] actorSlots = [];
+        long actorRevision;
+
+        ProjectileActor CachedMonsterActor(uint id, SpawnedMonster monster, int slot = -1)
         {
             var walk = monster.Walk;
             int size = LivingCollision.Size(monster);
+            if ((uint)slot < (uint)actorSlots.Length)
+            {
+                ref readonly var last = ref actorSlots[slot];
+                if (last.Revision == actorRevision && ReferenceEquals(last.Monster, monster)
+                    && ReferenceEquals(last.Walk, walk) && last.Actor.Key.Id == id
+                    && last.Actor.Size == size && (last.Actor.Team == 2) == monster.Hostile)
+                    return last.Actor;
+            }
             if (!actorOf.TryGetValue(monster, out var kept) || kept.Id != id || !ReferenceEquals(kept.Walk, walk)
                 || kept.Hostile != monster.Hostile || kept.Size != size)
+            {
+                // An out-of-order lookup can also replace an actor, even in a nested advance.
+                actorRevision++;
                 actorOf[monster] = kept = (id, walk, monster.Hostile, size, MonsterActor(Key(id, monster), walk, monster.Hostile, size));
+            }
+            if ((uint)slot < (uint)actorSlots.Length)
+                actorSlots[slot] = (monster, walk, kept.Actor, actorRevision);
             return kept.Actor;
         }
 
@@ -898,12 +917,14 @@ public static partial class Game
         public void CollectActors(long from, long until, List<ProjectileActor> result)
         {
             var living = Player.Area.SyncLivingMonsters();
+            if (living.Count >= 48 && living.Count > actorSlots.Length)
+                actorSlots = new (SpawnedMonster, object, ProjectileActor, long)[Math.Max(living.Count, actorSlots.Length * 2)];
             result.EnsureCapacity(living.Count + Player.Totems.All.Count + 1);
             for (int i = 0; i < living.Count; i++)
             {
                 var (id, monster) = living[i];
                 if (monster.Dead || monster.Life == 0 || monster.WorldHidden || ArenaHazards.Untargetable(Player, monster)) continue;
-                result.Add(CachedMonsterActor(id, monster));
+                result.Add(CachedMonsterActor(id, monster, i));
             }
             // A monster that died or left keeps its record and generation until here; in a long fight (a horde, a
             // Simulacrum run) both tables would hold every monster the area ever had. Pruned now and then, not per step:
@@ -968,6 +989,7 @@ public static partial class Game
 
         void PruneActors()
         {
+            Array.Clear(actorSlots);
             var listed = new HashSet<SpawnedMonster>(Player.Area.Monsters.Values, ReferenceEqualityComparer.Instance);
             foreach (var monster in actorOf.Keys.Where(m => m.Dead || m.Life == 0 || !listed.Contains(m)).ToArray())
                 actorOf.Remove(monster);
