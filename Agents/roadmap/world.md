@@ -113,6 +113,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   gate.
   Other one-way links fall back to the area's spawn until their named entrance points are added.
   New one-way arrivals also need clearance from campaign chests, including where there is no return gate.
+- Twilight's End still needs a two-client check with different plate flags and a rules reload before the second claim.
 
 ### The Wildwood (Affliction) league
 

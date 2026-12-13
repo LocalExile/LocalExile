@@ -119,6 +119,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Both temple plates unlock one [Twilight's End](../docs/game/campaign/act8.md) reward per character.
+
 - A survivor can claim the remaining Voyage lanterns without taking map ownership. The handoff trigger is estimated.
 
 - Mao Kun: Fairgraves starts the crew and eight Booty Chests. The first seven summon temporary ghosts.
