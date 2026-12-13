@@ -15,10 +15,7 @@ public static class CampaignDoors
 {
     const string SmashableType = "Metadata/MiscellaneousObjects/Smashable";
     const string SmashableNoHighlightType = "Metadata/MiscellaneousObjects/SmashableNoHighlight";
-    const string GoldenDoorType = "Metadata/Terrain/Act8/Area3/Objects/GoldenDoor";
     const int SmashReach = 18;
-
-    static readonly string[] ProminadeGardenFlags = ["HiddenSolarisButton", "HiddenLunarisButton"];
 
     sealed record DoorDef(string Type, IReadOnlyList<string> Components, int States, int Size, int TransitionableIndex,
         int StateMachineIndex, StateMachineData? StateMachine, bool OwnModel, bool IsSmashable, bool HasTriggerableBlockage);
@@ -177,7 +174,8 @@ public static class CampaignDoors
         {
             if (!Supported.TryGetValue(type, out var def) || questDoorTypes.Contains(type)) return;
             if (InExcluded(x, y, def.Type)) return;
-            if (reserved.Any(p => TooClose(p, (x, y), 6))) return;
+            // The garden's golden door deliberately shares its approach with the outer telepad.
+            if (type != PromenadeGarden.Door && reserved.Any(p => TooClose(p, (x, y), 6))) return;
             if (result.Any(d => TooClose((d.X, d.Y), (x, y), 3))) return;
             string? resolvedModel = z is not null ? (string.IsNullOrEmpty(model) ? null : model)
                 : (def.OwnModel || string.IsNullOrEmpty(model) ? null : model);
@@ -294,14 +292,16 @@ public static class CampaignDoors
             area.Shown[door.Id] = opened;
         }
         ApplyBlocking(player, door, def, opened);
-        if (opened && door.Type.Equals(GoldenDoorType, StringComparison.OrdinalIgnoreCase)
-            && ProminadeGardenFlags.Any(f => !player.Character.HasQuestFlag(f)))
-            await SetQuestFlags(player, ProminadeGardenFlags);
         shown.Add(door.Id);
     }
 
     static async Task OpenDoorLocked(Player player, Area area, Door door, DoorDef def)
     {
+        if (door.Type == PromenadeGarden.Door && !PromenadeGarden.Unlocked(player))
+        {
+            await PromenadeGarden.Locked(player);
+            return;
+        }
         if (!player.Instance.Transition(door.Type, door.X, door.Y)) return;
         if (def.IsSmashable) Interlocked.Decrement(ref area.RemainingSmashables);
         if (def.StateMachine is { } sm)
@@ -320,11 +320,17 @@ public static class CampaignDoors
         }
         area.Shown[door.Id] = true;
         foreach (var member in Members(player))
-        {
             ApplyBlocking(member, door, def, opened: true);
-            if (door.Type.Equals(GoldenDoorType, StringComparison.OrdinalIgnoreCase))
-                await SetQuestFlags(member, ProminadeGardenFlags);
-        }
+    }
+
+    public static async Task OpenGardenDoor(Player player)
+    {
+        if (!Areas.TryGetValue(player.Instance, out var area)
+            || area.Doors?.FirstOrDefault(d => d.Type == PromenadeGarden.Door) is not { } door
+            || !Supported.TryGetValue(door.Type, out var def)) return;
+        await area.Gate.WaitAsync();
+        try { await OpenDoorLocked(player, area, door, def); }
+        finally { area.Gate.Release(); }
     }
 
     /// <summary>GameEvents.SkillCast: attacks/casts within reach break nearby Smashable and SmashableNoHighlight doors (transition_on_damage_taken).</summary>

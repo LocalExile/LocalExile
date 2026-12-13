@@ -79,6 +79,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `AreaLayout.Arrival`, Gateway; `/tp` is the `gm-commands` mod's (`Rules.TeleportTargets.cs`, LocalExile-Mods).
   Docs: [09](../docs/protocol/09-area-change.md) §4.
 - Campaign chests and breakables keep the same seeded positions across entry routes and leave entrances clear.
+- Both temple plates unlock the Grand Promenade garden in either order. Each character can claim one unique.
 - Instances: one per town (all 12 act towns from WorldAreas `IsTown`);
   other areas get private instances that live 6 minutes once empty.
   Code: `InstanceRegistry.cs`, `WorldAreaTowns.cs`.

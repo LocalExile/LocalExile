@@ -42,7 +42,7 @@ WorldAreas boss would need; the server only uses points named `mapboss`.
 | 2_8_town | The Sarn Encampment | 60 | town | `a7q4-KilledBoss` | – | Hargan, Maramoa, ClarissaTown, SinTown, Tolman (`city_town.arm`); `ToxicDoodad`/`NonToxicDoodad` (client-only) |
 | 2_8_2_1 | The Toxic Conduits | 56 | – | `a7q4-KilledBoss` | Lingering Aberration ×5 (1176, yes) | client-only toxic doodads |
 | 2_8_2_2 | Doedre's Cesspool | 56 | yes | `a7q4-KilledBoss` | Doedre the Vile `Doedre/DoedreSewers` (5536, yes, boss bar) at `mapboss` of `Unique/doedre_boss_room_1.arm` | `DoedreCauldronValve` (room line, Transitionable), `DoedreSewersCauldron`, `DoedreSewerFaceDoor` (tile) |
-| 2_8_3 | The Grand Promenade | 56 | – | `a8q1-KilledBoss` | Ondar (5997, yes) | `ProminadeGardenChest` (room line, no item) |
+| 2_8_3 | The Grand Promenade | 56 | – | `a8q1-KilledBoss` | Ondar (5997, yes) | Twilight's End grants a random unique after the plates on level 1 of both temples. |
 | 2_8_4 | The High Gardens | 58 | – | `a8q1-KilledBoss` | Yugul `Frog/FrogGod/SilverFrog` (6061, yes, boss bar) at `mapboss` of `boss_1_1.arm` | `SilverStatue`, `SilverPool`, `FrogImageSpawner` (room lines) |
 | 2_8_5 | The Bath House | 57 | yes | `a8q1-KilledBoss` | Hector Titucius `Exiles/Titucius` (6092, yes) at `mapboss` of `Unique/boss_1.arm` | `TituciusChest` (room line (149, 189), scale 1.4), `TituciusLootLocator` |
 | 2_8_6 | The Lunaris Concourse | 58 | yes | `a8q1-KilledBoss` | Nightbringer Lucius (1410, yes) | – |

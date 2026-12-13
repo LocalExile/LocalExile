@@ -16,14 +16,13 @@ public static class CampaignChests
     const string BaseChestType = "Metadata/Chests/Chest";
     const string ChemistGrainGateType = "Metadata/Chests/StrongBoxes/ChemistGrainGate";
     const string GrainGateChemistStrongboxType = "Metadata/Chests/GrainGate/GrainGateChemistStrongbox";
-    const string ProminadeGardenChestType = "Metadata/Chests/QuestChests/ProminadeGardenChest";
     enum ChestTier { Breakable, Standard, Rich }
 
     static readonly HashSet<string> SpecialStaticChests = new(StringComparer.OrdinalIgnoreCase)
     {
         ChemistGrainGateType,
         GrainGateChemistStrongboxType,
-        ProminadeGardenChestType,
+        PromenadeGarden.Chest,
     };
 
     sealed record ChestDef(string Id, string Name, string Model, IReadOnlyList<string> Components, int States,
@@ -615,19 +614,30 @@ public static class CampaignChests
         return visited == remaining;
     }
 
+    static Task Create(Player player, PlacedChest chest, ChestDef def, bool opened)
+    {
+        var blob = new QuestObject(chest.X, chest.Y, def.Components, chest.Rotation, chest.Z, def.Model,
+            TransitionState: (byte)(opened ? def.States : 1), Opened: opened).Blob();
+        return SendWorldCreate(player, chest.Id,
+            () => InstanceEntities.CreateObject(chest.Id, InstanceEntities.ObjectTypeHash(chest.Type), blob),
+            chest.Type == PromenadeGarden.Chest ? $"Twilight's End: chest at ({chest.X}, {chest.Y}), opened={opened}" : null,
+            wake: true, awaitBirth: false);
+    }
+
     static async Task Present(Player player, Area area, PlacedChest chest)
     {
         var shown = Presented.GetOrCreateValue(player);
         if (shown.Contains(chest.Id)) return;
         if (!Catalog.TryGetValue(chest.Type, out var def)) return;
         bool opened = player.Instance.ChestOpened(chest.X, chest.Y);
-        if (!area.Shown.ContainsKey(chest.Id))
+        if (chest.Type == PromenadeGarden.Chest)
         {
-            var blob = new QuestObject(chest.X, chest.Y, def.Components, chest.Rotation, chest.Z, def.Model,
-                TransitionState: (byte)(opened ? def.States : 1), Opened: opened).Blob();
-            await SendWorldCreate(player, chest.Id,
-                () => InstanceEntities.CreateObject(chest.Id, InstanceEntities.ObjectTypeHash(chest.Type), blob),
-                null, wake: true, awaitBirth: false);
+            opened = player.Character.HasQuestFlag(PromenadeGarden.Complete);
+            await Private(player, () => Create(player, chest, def, opened));
+        }
+        else if (!area.Shown.ContainsKey(chest.Id))
+        {
+            await Create(player, chest, def, opened);
             area.Shown[chest.Id] = opened;
         }
         if (opened && def.Tier == ChestTier.Breakable) player.RemoveBlocker(chest.Id);
@@ -649,7 +659,8 @@ public static class CampaignChests
             || area.Chests?.FirstOrDefault(c => c.Id == use.TargetId) is not { } chest)
             return false;
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
-        if (player.Instance.ChestOpened(chest.X, chest.Y))
+        if (chest.Type == PromenadeGarden.Chest ? player.Character.HasQuestFlag(PromenadeGarden.Complete)
+            : player.Instance.ChestOpened(chest.X, chest.Y))
         {
             int current = player.ActionCount;
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
@@ -785,18 +796,34 @@ public static class CampaignChests
     static async Task Open(Player player, Area area, PlacedChest chest)
     {
         if (!Catalog.TryGetValue(chest.Type, out var def)) return;
-        if (!player.Instance.OpenChest(chest.X, chest.Y)) return;
+        // The click and the area-opening skills must check the same character, even in a shared instance.
+        bool garden = chest.Type == PromenadeGarden.Chest;
+        if (garden)
+        {
+            if (player.Character.HasQuestFlag(PromenadeGarden.Complete)) return;
+            if (!PromenadeGarden.Unlocked(player))
+            {
+                await PromenadeGarden.Locked(player);
+                return;
+            }
+        }
+        else if (!player.Instance.OpenChest(chest.X, chest.Y)) return;
         if (def.Tier == ChestTier.Breakable) Interlocked.Decrement(ref area.RemainingBreakables);
         if (MapStrongboxes.BarrelBlasts(chest.Type)) _ = MapStrongboxes.BarrelBlast(player, (chest.X, chest.Y));
 
         // S→C 0x01bd (ChestUpdate) opens the chest in place: no entity removal/recreation flash, plays the client's
         // native directional open/break animation and SoundEvents from frame 0, and drops the nameplate.
-        area.Shown[chest.Id] = true;
+        if (!garden) area.Shown[chest.Id] = true;
         if (def.Tier == ChestTier.Breakable)
             foreach (var member in Members(player)) member.RemoveBlocker(chest.Id);
 
-        await ChestAnimations.Open(player, chest.Id);
+        if (!garden) await ChestAnimations.Open(player, chest.Id);
         var placed = PlaceLoot(player, chest, def);
+        if (garden && placed.Count > 0)
+        {
+            await SetQuestFlags(player, [PromenadeGarden.Complete]);
+            await Private(player, () => ChestAnimations.Open(player, chest.Id));
+        }
         double dropDelay = def.Tier == ChestTier.Breakable
             ? ChestAnimations.BreakableDropDelaySeconds
             : ChestAnimations.ChestDropDelaySeconds;
@@ -838,6 +865,10 @@ public static class CampaignChests
         var rolled = new List<ItemDrops.Drop>();
         switch (def.Tier)
         {
+            case ChestTier.Rich when def.Id == PromenadeGarden.Chest:
+                if (drops.UniqueDrop(level, rng, itemLevel: level, context: chestContext) is { } reward)
+                    rolled.Add(reward);
+                break;
             case ChestTier.Rich:
                 // 2–4 Rare-rarity rolls + gold (matching Large/Silver/Golden Chests), plus Tier 1 map chance at L58+.
                 rolled.AddRange(drops.Roll(level, MonsterRarity.Rare, rng, increasedRarity: chestIir, quantityMultiplier: chestQty,
