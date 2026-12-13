@@ -98,7 +98,8 @@ public static partial class Game
         // monster toward the aim (maintain_projectile_direction_when_using_contact_position). Native straight mortar
         // attacks also rotate the lateral contact offset below.
         var release = a.Release;
-        double ahead = releasedFrom is not null ? 0
+        bool causticSpark = nativeEffect == MonsterCandidateCues.ViperCausticSpark && m.Variety?.Row == 7817;
+        double ahead = releasedFrom is not null || causticSpark ? 0
             : release?.Point is { } point ? point.ForwardCells * (release.FacesAway ? -1 : 1) : OrdinaryRangedAttack.ReleaseAheadCells;
         ahead = Math.Min(ahead, distance / 2);
         var origin = from + toward * ahead;
@@ -138,6 +139,16 @@ public static partial class Game
             profile = profile with { SpreadRadians = Math.Tau, Range = 150 };
         else if (ArchitectProjectiles.Child(m.Variety, nativeEffect))
             profile = ArchitectProjectiles.Glaive(profile, id, sequence, a, SkillStat);
+        else if (causticSpark)
+        {
+            // Spark variant 9 is IncursionPipeSpark (no mesh). Its expiry leaves the visible ground.
+            double life = SkillStat(Stat.BaseSkillEffectDuration) / 1000d;
+            profile = profile with
+            {
+                DirectDamage = false, HideVisual = true,
+                Legs = i => new SparkLegs(sequence, i, id, life, 0, speed),
+            };
+        }
         if (MonsterCandidateCues.IsVividComboMortar(m.Variety, a, projectile))
             profile = profile with { HideVisual = false };
         if (MonsterCandidateCues.IsDisgustMortar(m.Variety, a.Effect))

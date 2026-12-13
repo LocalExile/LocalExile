@@ -914,6 +914,8 @@ public static partial class Game
         // come from the clip the client plays for it (MonsterReleaseFor). MavenProjectile and the Nucleus barrages are
         // monster_projectile_spell rows (not mortars): MavenNucleus.Shot names their Projectiles.dat art.
         var projectile = rangedAttack ? MavenNucleus.Shot(catalog, effect) : null;
+        if (effect == MonsterCandidateCues.ViperCausticSpark && variety.Row == 7817)
+            projectile = BossKits.ArtShot(catalog, effect, level);
         if (friendly && owned is not null && rangedAttack) projectile ??= catalog.MonsterProjectile(effect, includeWeaponAttacks: true);
         if (projectile is not null)
         {
@@ -1036,6 +1038,18 @@ public static partial class Game
                 attack = BossKits.Shaped(player, variety, level, effect, attack) ?? attack;
         }
         if (uberMapCore) attack = UberMapCoreAttack(player, variety, level, skillId, mods.Effects);
+        else if (effect == MonsterCandidateCues.ViperCausticSpark && variety.Row == 7817)
+        {
+            // Stat set 921 scales only the cloud. A normal monster's fallback physical hit would be spurious.
+            int Get(uint key) => NativeMonsterStat(nativeStats, key);
+            attack = attack with
+            {
+                Damage = DamagePacket.Empty,
+                Ground = new("CausticCloud", Get(Stat.GroundCausticArtVariation),
+                    new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = Get(Stat.BaseProjectileGroundCausticCloudDamagePerMinute) },
+                    Get(Stat.ProjectileGroundCausticCloudRadius), Get(Stat.BaseProjectileGroundEffectDuration) / 1000d)
+            };
+        }
         else if (ChasingSuicideEffectFor(variety.Id) is { } chasingSuicideId)
             attack = EssenceInsectAttack(player, level, skillId, mods.Effects, chasingSuicideId);
         else if (effect == TempleScholarIncinerate && BossKits.Shaped(player, variety, level, effect, attack) is { } incinerate)

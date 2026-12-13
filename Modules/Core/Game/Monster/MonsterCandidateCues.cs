@@ -2,6 +2,7 @@
 public static class MonsterCandidateCues
 {
     const int AvariusHolySpark = 910;
+    internal const int ViperCausticSpark = 913;
     const int SpellNovaKitava = 6900;
     const byte SpellProjectile = 20;
     const byte SpellProjectileChaos = 27;
@@ -48,6 +49,8 @@ public static class MonsterCandidateCues
     {
         (byte Animation, string Key, string Clip)? configured = effect switch
         {
+            // LegionVaalSparkSnake.act has no SpellProjectileLightning. Its only attack clip contacts at 533/1066.
+            ViperCausticSpark when variety.Row == 7817 => (1, "Melee", "low_attack"),
             ArchitectProjectiles.Nova when IsChaosArchitect(variety.Id) =>
                 (SpellProjectileChaos, "SpellProjectileChaos", "spellcast_aoe_02"),
             AvariusHolySpark when variety.Id is Innocence or Innocence + "Map" or Innocence + "Standalone" or Innocence + "MapStandalone" =>
