@@ -717,14 +717,19 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
   `u8` area level, `u8` `HeistObjectives` row, `u8` job count, `u8` NPC count, `jobCount × (u8 HeistJobs row, u8 level)`,
   `npcCount × u8 HeistNPCs row`. Smuggler's Caches, Expedition and Ultimatum save one eligible job and no crew.
   `heist_contracts` in world.db weights the bases. The Atlas modifies equal starting weights for eligible jobs
-  and targets [ESTIMATE]. Bare bases and Adiyah's `EndlessHeistContracts` shop remain unsupported.
+  and targets [ESTIMATE]. A bare base has no playable job or objective. Adiyah's
+  `EndlessHeistContracts` option (NPCTalk 2424) belongs to the separate event.
 
 Heist finales use the arena room’s own mapboss points. The crew and arena actors are shared.
 For timing, use the cast and cooldown from each granted effect and the contact events in its
 `monster_contact_clips` profile. For example, Darnaw’s 5 s wave starts at 1.318 s and moves
 at 2.671 s. Kurai’s execution takes 6 s. The last twin waits at 1% life only when Kurai can
-perform the action. The floor, Nashta’s half-life charge, Tarollo’s phase thresholds, opening
-sequence and hazard dimensions are estimates. The supplied data has no server AI script.
+perform the action. Changing stance and using its first skill in the same frame can make the
+client resolve the skill against the previous weapon. Send the first action on a later frame.
+Kurai's two earlier meetings use each dialogue cue's audio duration. Their clocks continue on
+reload, as does the final execution. The supplied data has no server AI script. The life floor,
+Nashta’s half-life charge, Tarollo’s thresholds, attack priorities, scatter and the interpretation
+of Darnaw’s MoveDaemon offsets are estimates.
 
 ### Horticrafting Station (recipe browser and execution)
 

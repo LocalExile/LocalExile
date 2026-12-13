@@ -41,7 +41,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Cache contracts, blueprints and Whakano’s stock use the client’s per-job minimum levels.
   Regular contracts, story contracts and Grand Heists run through hiring, infiltration, lockdown and extraction.
   Each revealed wing keeps its own crew, rewards and alert. A shared wing paid each player once.
-  Offline probes covered all six unique Heist arenas, including Kurai’s execution with either twin surviving.
+  Two 3.29.3d clients cleared all six story finales. Kurai executed either surviving twin, including after a reload.
   The Trialmaster base chance is estimated at 3% in level 81+ areas. All four Ruin tiers select guard families
   by seed. Six guards use special attacks, with dagger stacks inferred from the two Ruin clone strikes.
 - Generic 3.29 maps, first slice (2026-10-27): `MapKeyTierN` items serialize their MapKey component and `/item Map
