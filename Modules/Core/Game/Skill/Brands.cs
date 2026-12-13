@@ -1994,9 +1994,12 @@ public static partial class Game
         int blindedCrit = player.Pools.VsBlindedCriticalPct;
         int critChance = CriticalChanceOn(player, monsterId, Chance(0), blindedCrit != 0 ? Chance(blindedCrit) : null,
             SpellCriticalChanceVsGround(player, Chance, blindedCrit));
-        bool critical = RollCriticalStrike(player, critChance, out bool twiceCritical, gem.Stats, attack: false, playerStats: playerStats);
+        bool twiceCritical = false;
+        bool critical = CanCritTarget(m, playerStats, now)
+            && RollCriticalStrike(player, critChance, out twiceCritical, gem.Stats, attack: false, playerStats: playerStats);
         var hitRolls = (critical ? multipliers.Critical : multipliers.Ordinary).Against(m, now);
         rolled = hitRolls.ApplyDamageMultiplier(rolled, AreaRng(player));
+        rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
         int critMult = CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, gem, hitWeapon: null, playerStats),
             now, playerStats, gem.Stats);
 

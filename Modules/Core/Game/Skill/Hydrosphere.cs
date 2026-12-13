@@ -261,8 +261,8 @@ public static partial class Game
             var packet = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
             var hit = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, stats)
                 .Hit(packet).Scale(contact.Multiplier).Roll(rng);
-            bool critical = RollCriticalStrike(Player, shot.CriticalChance, shot.SkillStats,
-                attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: stats);
+            bool critical = RollCriticalStrikeCore(Player, shot.CriticalChance, out _, shot.SkillStats,
+                !shot.Spell, shot.Spell, shot.CriticalRoll, stats, forced: false, random: null, shot.FinalSpellRepeat);
             ApplyHydroHit(sphere, hit, critical, stats, shot.SkillStats, contact.At, rng);
             return ProjectileHitResult.Hit;
         }
@@ -289,6 +289,7 @@ public static partial class Game
             IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> skill, long at, Random random)
         {
             sphere.HitAgain = at + sphere.HitCooldown;
+            damage = HitRollModifiers.ApplyStrikeDamage(damage, critical, caster);
             double now = at / (double)ProjectileRuntime.QuantaPerSecond;
             int Get(uint name) => name == Stat.NeverChill ? 1
                 : ActorScale.Add(name, caster.GetValueOrDefault(name), PanelStats.Of(name, skill.GetValueOrDefault));

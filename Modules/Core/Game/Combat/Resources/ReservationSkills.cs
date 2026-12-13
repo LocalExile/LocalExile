@@ -340,10 +340,9 @@ public static partial class Game
                         (long)Player(Stat.CriticalStrikeChancePlusPct) + Own(Stat.CriticalStrikeChancePlusPct), Player, Own);
                 criticalChance += BrittleCriticalChance(m, now);
                 bool twiceCritical = false;
-                bool critical = spell && BifurcatesSpellCritical(playerStats, skill.Stats)
-                    ? RollCriticalStrike(player, criticalChance, out twiceCritical, skill.Stats, attack: false,
-                        playerStats: playerStats, random: AreaRng(player))
-                    : RandomRolls.Chance(criticalChance, 10000, AreaRng(player));
+                bool critical = CanCritTarget(m, playerStats, now)
+                    && RollCriticalStrikeCore(player, criticalChance, out twiceCritical, skill.Stats, attack: false,
+                        spell, skillRoll: null, playerStats, forced: false, random: AreaRng(player));
                 int multiplier = spell ? SupportedCriticalMultiplier(player, aura.SkillId)
                     : CriticalHitMultiplier(150L + Player(Stat.BaseCriticalStrikeMultiplierPlus)
                         + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
@@ -351,6 +350,7 @@ public static partial class Game
                 var rolled = hitRolls.RollBeforeDamageMultiplier(targetPacket, AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
                 rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, playerStats, skill.Stats)
                     .ApplyDamageMultiplier(rolled, AreaRng(player));
+                rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
                 bool invertElemental = thunder && hitRolls.InvertsResistance(AreaRng(player),
                     Own(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
                 var mitigated = MitigateMonsterHit(m, rolled, now, PenetrationAgainst(player, id, now, penetration),

@@ -27,6 +27,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   clock, with pauses and default attacks between throws; then read every class and stance's Melee views from the ACT
   and .ao in `scripts/re/anim_contacts.py` instead of `SpectralThrowRelease`'s table.
   Done when: each hit lands as the drawn weapon reaches the monster, out and back, for every class and weapon.
+- Verify Frost Bomb debuff duration independently of detonation time and Lightning Trap shock and sap in game.
 - Verify Ice Nova of Deep Freeze with repeat supports.
 - **Cyclone's area:** check the `/set_aoe` radius live.
 
@@ -40,6 +41,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 - **Accuracy and criticals:** review the remaining ordinary-bow snapshots and special repeats, complete the remaining
   accuracy conditions, correct off-hand sources and publish all chance/always-hit rows; dual-hand, multi-hit and
   integer-roll expectations are open ([20](../docs/protocol/20-damage.md) §2h).
+- Check Plume of Pursuit's final repeat and The Winds of Fate's damage per use on the client in both network modes.
 - **Impale:** conditional weapon/Pride chance, extra applications and consumption overrides, Impaler mechanics,
   native count/visual publication, corpse consumers and official duration rounding ([20](../docs/protocol/20-damage.md)
   §3a).
