@@ -19,7 +19,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Act 10 has three heart intervals and the allied finale; calibrate HP thresholds, AI weights and hazard geometry.
   Act 5 Kitava has the body/heart and rescue sequence; calibrate phase thresholds and AI weights against a reference.
   Arakaali has the Silk/stance transition and linked turret rails; corner travel and laser/HP calibration remain.
-  Yugul has mirror intervals, pool chill, Fearful orbs and turret volleys; calibrate Fearful magnitudes and orb AI.
+  Yugul still needs calibration of Fearful magnitudes, orb escalation and aura radii.
   Solaris/Lunaris have celestial fire/cold hazards; calibrate original handoff timing, target distribution and radii.
   Shaper still needs live co-op checks of bubble coverage, portal timing and the Uber ring cadence.
   Check late joins during the Caer Blaidd revival and after Renkarr changes stance in Silo.
