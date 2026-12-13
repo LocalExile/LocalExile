@@ -420,7 +420,7 @@ public static partial class Game
                 Legs = index => new SparkLegs(sequence, index, id, duration,
                     SkillStat(Stat.SparkRandomDurationPct), speed),
                 LegLeash = 150,
-                HideVisual = false, DirectDamage = false,
+                HideVisual = false, DirectDamage = skeletonSpark,
             };
         }
         int secondFormCritical = SkillStat(Stat.IceSpearSecondFormCriticalStrikeChancePlusPct);
