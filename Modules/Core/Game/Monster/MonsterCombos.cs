@@ -1019,18 +1019,25 @@ public static class MonsterCombos
         });
 
         bool trackingFace = false;
+        bool shared = steps.Any(s => s.ChildAttack.AreaHitsAllPlayers);
+        var target = player;
         var aim = initialAim;
         double facingAngle = Math.Atan2(initialAim.Y - initialOrigin.Y, initialAim.X - initialOrigin.X);
 
         for (int t = 0; t < timeline.Count; t++)
         {
             var (at, isControl, idx) = timeline[t];
-            if (!await WaitMonsterActionTime(player, id, m, action, at)) return;
+            if (shared)
+            {
+                var next = await WaitSharedMonsterAction(player, id, m, action, at);
+                if (!ContinueMonsterAction(ref player, next)) return;
+            }
+            else if (!await WaitMonsterActionTime(player, id, m, action, at)) return;
             if (!MonsterActionCurrent(player, id, m, action)) return;
 
             double now = AreaTime(player);
             var monsterPos = m.Walk.Position(now);
-            var playerPos = player.Walk.Position(now);
+            var playerPos = ReferenceEquals(target, player) ? player.Walk.Position(now) : aim;
 
             if (isControl)
             {

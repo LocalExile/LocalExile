@@ -2801,7 +2801,12 @@ public static partial class Game
                 return false;
             }
             contactDelay = MonsterLaunchDelay(a, contact, seconds);
-            if (!await WaitMonsterActionTime(player, id, m, action, startedAt + contactDelay)) return false;
+            if (a.AreaHitsAllPlayers)
+            {
+                var next = await WaitSharedMonsterAction(player, id, m, action, startedAt + contactDelay);
+                if (!ContinueMonsterAction(ref player, next)) return false;
+            }
+            else if (!await WaitMonsterActionTime(player, id, m, action, startedAt + contactDelay)) return false;
         }
         if (hillockSlam && !await MonsterNativeCombatCues.TriggerGeometry(player, id, m, action, a, beamAim, seq))
             return false;
