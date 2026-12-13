@@ -15,7 +15,7 @@ INSERT OR IGNORE INTO fx_quantities (id, unit, formula, takes, built, origin, no
     ('leech_instance_maximum_%', '%', 'code', 'code', 1, 'LeechLimits.cs', 'One leech instance recovers at most this % of the pool.', '10'),
     ('leech_instance_rate_%_per_second', '%', 'code', 'code', 1, 'LeechRecoveryState.cs', 'One leech instance recovers this % of the pool per second.', '2'),
     ('leech_rate_maximum_%_per_minute', '%', 'code', 'code', 1, 'LeechLimits.cs', 'Life and mana leech recover at most this % of the pool per minute (20% per second).', '1200'),
-    ('nearby_enemy_regen_factor', 'factor', 'code', 'code; regen_pct', 1, 'MonsterMods.cs', 'Life Mastery nearby enemy life regeneration rate multiplier', 'max(0, 1 + regen_pct / 100)'),
+    ('nearby_enemy_regen_factor', 'factor', 'code', 'code; regen_pct', 1, 'MonsterMods.cs', 'Enemy life regeneration multiplier for the combined nearby and recent-hit modifiers.', 'max(0, 1 + regen_pct / 100)'),
     ('party_monster_life_+%', '%', 'code', 'code; players, rarity, per_player', 1, 'PartyBonus.cs', 'Monster life increase for additional players using the rarity bonus from GameConstants.', 'max(0, players - 1) * per_player'),
     ('poison_effective_until', 'seconds', 'code', 'code; now, seconds, expiry_rate', 1, 'MonsterPoisons.cs', 'Poison stack expiry deadline adjusted by recipient expiry rate', 'now + seconds / expiry_rate'),
     ('poison_remaining_damage', 'damage', 'code', 'code; dps, until, at, expiry_rate', 1, 'MonsterPoisons.cs', 'Total remaining poison damage on an active stack at time at', 'dps * (until - at) * expiry_rate'),

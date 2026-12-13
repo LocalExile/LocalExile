@@ -107,10 +107,8 @@ public static partial class Game
                 : a.Element == DamageType.Lightning ? target(Stat.LightningAilmentEffectOnSelfPlusPct) : 0)) / 100.0);
 
     // The attacker's duration modifiers (the panel's virtual_X_duration_+%: elemental, all and the element's ailments').
-    static double AlternateSeconds(AlternateAilment a, Func<uint, int> attacker)
-    {
-        return AlternateBaseSeconds * Math.Max(0, 1 + attacker(a.VirtualDuration) / 100.0);
-    }
+    static double AlternateSeconds(AlternateAilment a, Func<uint, int> attacker) =>
+        AlternateBaseSeconds * Math.Max(0, 1 + attacker(a.VirtualDuration) / 100.0);
 
     // Elemental Focus's cannot_inflict_status_ailments and the never_X stats.
     static bool CannotInflictAlternate(AlternateAilment a, Func<uint, int> attacker) =>

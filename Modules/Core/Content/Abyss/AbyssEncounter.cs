@@ -24,7 +24,8 @@ public sealed partial class AbyssEncounter
 
     static int ComputeAbyssSpawnChance(long baseChance, long increased, long addLeague, long addAbyss)
     {
-        int code = (int)Math.Clamp((long)baseChance * Math.Max(0, 100L + increased) / 100L + addLeague + addAbyss, 0, 100);
+        decimal scaled = decimal.Truncate((decimal)baseChance * Math.Max(0, 100L + increased) / 100);
+        int code = (int)Math.Clamp(scaled + addLeague + addAbyss, 0, 100);
         if (!Quantities.HasOverrides) return code;
         var value = Quantities.Of("wave18_abyss_spawn_chance_live", code, AbyssSpawnChanceInputs,
             [baseChance, increased, addLeague, addAbyss]);

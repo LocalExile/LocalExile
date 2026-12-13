@@ -291,12 +291,9 @@ public static partial class Game
     /// stacks.</summary>
     public static double BleedTaken(SpawnedMonster m, double now) => BleedTaken(m, now, preventsMovingBonus: false);
 
-    static double BleedTaken(SpawnedMonster m, double now, bool preventsMovingBonus)
-    {
-        double movingMult = MovingBleedMultiplier;
-        return MonsterDotTaken(m, DamageType.Physical, now) * m.Ruptures.More(now)
-            * (!preventsMovingBonus && m.Bleeds.Stacks == 1 && BleedCountsAsMoving(m, now) ? movingMult : 1);
-    }
+    static double BleedTaken(SpawnedMonster m, double now, bool preventsMovingBonus) =>
+        MonsterDotTaken(m, DamageType.Physical, now) * m.Ruptures.More(now)
+        * (!preventsMovingBonus && m.Bleeds.Stacks == 1 && BleedCountsAsMoving(m, now) ? MovingBleedMultiplier : 1);
 
     /// <summary>Extra damage factor for an aggravated bleed on a standing, non-ensnared monster (total 3x base,
     /// competing as a single strongest bleed); moving or ensnared already deals 3x and does not stack (wiki Bleeding, Aggravate).</summary>

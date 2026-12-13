@@ -20,7 +20,7 @@ public sealed class HeistMissionController
         if (!Quantities.HasOverrides) return code;
         var value = Quantities.OfDouble("wave18_heist_lockdown_tick_live", code, HeistLockdownRemainingInputs,
             [remaining, dt]);
-        return Math.Clamp(value, 0, remaining);
+        return Math.Clamp(value, 0, Math.Max(0, remaining));
     }
 
     static readonly string[] HeistAlertClampInputs = ["current", "delta"];
