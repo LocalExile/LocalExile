@@ -242,7 +242,9 @@ static class Omnitect
     {
         var from = add.Walk.Position(now);
         var to = boss.Walk.Position(now);
-        add.BusyUntil = double.PositiveInfinity;
+        // Retargeting clears infinite attack windups. Keep the add available to
+        // player skills and minions, but leave its kit under this wave's control.
+        add.BusyUntil = double.MaxValue;
         add.ActionGeneration++;
         add.Walk.Order(to.X, to.Y, now);
         return SendWorldRecord(player, id, InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y,
