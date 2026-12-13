@@ -5,11 +5,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
-- Incursion architects release moving saws, water vortices, blood beams, grenades and storms. Healing totems
-  restore their wounded architect.
-- Expedition attackers deliver delayed impacts, scythe sweeps and ground beams. Legion soldiers use separate spear
-  contacts, spreading arrow rain and projectiles that burst or scatter fragments as they slow down.
-
+- Incursion totems heal architects, Expedition attacks land in stages and Legion archers fire spreading volleys.
 - Bestiary and Breach attacks, Pit crystals, Frostwing volleys and Tacati's pipes hit players.
 - Renkarr in Silo switches stance at half life and uses his enraged melee attack.
 - Winterfang and Storm Eye revive together when the party engages Solus in Caer Blaidd.
