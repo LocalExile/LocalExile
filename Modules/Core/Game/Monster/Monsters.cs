@@ -2886,11 +2886,6 @@ public static partial class Game
             await AukunaFlickerThrust.Play(player, id, m, a, action, startedAt, seconds, seq);
             return false;
         }
-        if (a.ComboSteps is { Count: > 0 })
-        {
-            await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
-            return false;
-        }
         if (m.Variety?.Row == 6688 && a.Effect == SiloGasMortar && a.Projectile is { } gas)
         {
             await RunSiloGasMortar(player, id, m, a, gas, action, seq, startedAt, seconds, beamOrigin, beamAim);
@@ -2945,6 +2940,11 @@ public static partial class Game
             double pulseContact = a.Release?.Fraction ?? StanceContact(player, m, a, seq) ?? .5;
             if (await WaitMonsterActionTime(player, id, m, action, startedAt + MonsterLaunchDelay(a, pulseContact, seconds)))
                 ScheduleNapuatziRetractingPulse(player, id, m, a, beamOrigin);
+            return false;
+        }
+        if (a.ComboSteps is { Count: > 0 })
+        {
+            await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
         if (ThornmaulWall(m.Variety, a.Effect))

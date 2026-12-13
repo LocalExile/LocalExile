@@ -37,7 +37,7 @@ public static partial class Game
                 session.Enqueue(() => ArenaHazards.Hit(peer, shot.MonsterId, shot.Monster, attack,
                     point => (ProjectileSession.Vector(point) - centre).Length <= radius,
                     () => session.Active && ReferenceEquals(peer.Area, area) && MonsterPresent(peer, shot.MonsterId, shot.Monster),
-                    firstContact: targetId => targetId == peer.Id));
+                    minionFactor: 1, actorSource: true, affectsMinions: false));
             }
         }
     }

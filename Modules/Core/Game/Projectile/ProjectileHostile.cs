@@ -8,11 +8,6 @@ public static partial class Game
     internal const int IgnaVaalFireball = 3368;
     internal const int AntalieVaalBurningArrow = 3379;
     internal const int AntalieIceShot = 2275;
-    internal const int PoporoLightningOrbs = 6248;
-
-    internal static bool IsOrdinaryRollingMagma(MonsterCatalog.Variety? variety, int? effect) =>
-        (variety?.Row, effect) is (5325, 5120) or (5324, 5124);
-
     // Development fallback for lobbed skills without a radius stat, in cells. The Sand Spitter's native straight
     // projectile uses direct contact and never this fallback.
     public const double MonsterMortarRadiusCells = 10;
@@ -23,6 +18,11 @@ public static partial class Game
 
     /// <summary>The switch for a monster turning to a shot it aims afresh (MonsterProjectileUse).</summary>
     public static bool TurnToShot = true;
+
+    internal const int PoporoLightningOrbs = 6248;
+
+    internal static bool IsOrdinaryRollingMagma(MonsterCatalog.Variety? variety, int? effect) =>
+        (variety?.Row, effect) is (5325, 5120) or (5324, 5124);
 
     internal static bool IsToruulSpectralThrow(int effect) => effect is 2915 or 2916;
 
@@ -715,8 +715,8 @@ public static partial class Game
     // ailments, recovery and the hit packet; the presentation follows through the session's ordered outbox.
     public static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot)
     {
-        var player = session.Player;
         if (contact.Target.Id == shot.ExcludedReceiver) return ProjectileHitResult.Miss;
+        var player = session.Player;
         if ((shot.Monster.Variety?.Row == 7723 || StagedMortar(shot.Monster, shot.Attack) || StagedShot(shot.Monster, shot.Attack))
             && (!MonsterPresent(player, shot.MonsterId, shot.Monster) || StagedAttack.HeldGeneral(shot.Monster)
                 || shot.Monster.ScriptHeld || shot.Monster.EntranceGrace || player.Paused || player.Immune)) return ProjectileHitResult.Miss;

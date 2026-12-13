@@ -26,7 +26,8 @@ public static partial class Game
             Effect = HarvestChimeralSpikesHit, AreaRadius = radius * scale, Spell = true, Ranged = true,
             Damage = caster.Effects.Hit(raw.Damage, caster.Level, raw.SkillPhysicalToCold),
         };
-        var strike = new MonsterDelayedStrike(geometry.Int("__col26") / 1000d, ExpeditionGeometryArt(481),
+        var strike = new MonsterDelayedStrike(geometry.Int("__col26") / 1000d,
+            ClientTables.TableOrNull("MiscAnimated")?.Row(geometry.Ints("Animation").FirstOrDefault())?.TextOrNull("AOFile"),
             null, 0, StrikesTogether: false);
         for (int i = 0; i < HarvestChimeralReleases.Length; i++)
         {
