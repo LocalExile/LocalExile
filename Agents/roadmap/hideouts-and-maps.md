@@ -53,7 +53,6 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
 - **Atlas anomalies**. Compare discovery rates, Cadiro's stock and prices, Ventor's Lockpick odds, gift
   pools, Court of Chaos tier and quality weights, Lake reflections and safehouse invitations with recorded runs.
-- **Open:** Ruthless Unending Nightmare still needs a live check of the Mirror HUD after re-entry and module reload.
 - **Open:** Restore God's Chosen and The Hallowed Husk in the Shaper's Nexus once the Sceptre phase change works.
 - **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;
   the map stash tab's layout (18 A5); unique maps' own mechanics (Grandmaster build fidelity,

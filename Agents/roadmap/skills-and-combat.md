@@ -201,10 +201,12 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 - **Known:** the [framework](../docs/game/projectile-framework.md) owns production routing and the only simulator;
   [registered skills](../docs/game/projectile-skills.md) add special behaviour.
 - **Open:**
-  - Held Tornado Shot stayed under 33.33 ms for 595 server frames in double-Legion Dunes. Scripted volleys
-    can still overrun a frame, especially on catch-up or simultaneous releases. Shared walls allow deferred
-    sweeps outside their combined bounds. Profile full hit resolution with the reporter's character and
-    mod set if they become available (#2134).
+  - Profile catch-up and simultaneous releases with the original character and mods if available (#2134).
+    Sweeps can skip repeat checks outside the shared Flame Wall bounds.
+    In double-Legion Dunes with Flame Wall and AI off, holding down Tornado Shot with Returning Projectiles
+    gave a p95 server frame time of 17.26 ms and a peak of 25.13 ms across 2,249 frames.
+    Scripted releases at 10/s and 20/s took 17.71 and 28.15 ms at p95, with one frame over 33.33 ms at 20/s.
+    Seventy simultaneous releases reached 1,578 active projectiles and peaked at 112.34 ms.
   - Remaining intrinsic attack repeats; per-skill duration before the 150-cell cap and a
     native check of the continuation boundary; the action-speed/Tailwind contract (#246).
   - Combat body geometry: actor positions use integer walk estimates and Gateway actor radii are zero, so area

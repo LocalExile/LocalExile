@@ -86,7 +86,12 @@ For ordinary contracts, `0x141f430c0` skips reward rows whose mode at +0x50 (`__
 rolling new rooms and retains the supplied rows on reveal and reload. Reward models can require a different
 job from the room door. Prefer an exact model on an eligible signed
 job, testing the door job first and then the remaining jobs in wing order. Use a generic model only as fallback.
-The native writer `0x1424c2140` reproduces this layout; each in-memory wing is 0x50 bytes.
+The native writer `0x1424c2140` reproduces this layout. Each in-memory wing is 0x50 bytes.
+
+The first click on a Grand Heist target sets `HeistRewardDisplay.OpenAttempts` to 1. A rebuilt case
+needs that count and the original item. The second click reserves the target for the leader and starts
+lockdown unless a crew bonus prevents the alarm. Each player's chest items become secure separately
+at the ladder. Claiming the target and collecting it on escape are separate steps.
 
 Minimal item the server sends: flags 0, Base with only the visual identity, Mods identified and normal with no mods.
 

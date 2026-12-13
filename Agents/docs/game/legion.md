@@ -207,6 +207,19 @@ The ruleset `LegionRules` (Rulesets 94) is added via `0x1f` (and via `GameEvents
   (the order is not in the data); the Faridun Commander's fling binds only variety 10492 (the parent is shared with Ridan 10489 and 10490).
 - The Karui Sergeant’s rain marks the target. The snipe event also triggers the rock explosion and ground effect.
   Fire arrows leave at five different contact points but change speed together at the clip’s second_form event.
+- The Templar Peacekeeper dashes on the `move` cue of its shield combo.
+  The Maraketh Sergeant fires arrow 8893 on each of five `trigger_proj` cues and uses arrow 1790 for dashes.
+  Each volley arrow resolves 10741 once in a 20-cell radius on impact, including the direct target.
+  The exact deceleration curve remains unknown.
+- Viper Napuatzi’s retracting pulse fixes its centre at contact and checks each ring on the `ExpandingPulse` clock.
+  Each target can be struck once per pulse.
+  Her caustic impact schedules three snakes at the offsets in `caustic_impact.ao` after 142, 144 and 150 ms.
+  Each snake fires on `low_attack` and its spark leaves a caustic cloud of radius 5 for two seconds on expiry.
+  The spark deals no direct hit damage.
+  Snake lifetime and the link to Viper’s separate mortar remain unconfirmed.
+- An in-place swing keeps its aim when another player draws aggro during windup.
+  If the target dies or leaves, shared area attacks and combos keep their original timing with a surviving player.
+  A stun, caster death or replacement action still cancels pending contacts.
 - An Enshrouding Crystal (CurrencyItems action `legion_cocoon_unique`) used on an uncorrupted, non-Foulborn, non-Vestigial
   unique of its class makes the Enshrouded item of that class (`Metadata/Items/Legion/Cocooned*`); its CocoonedItem
   component names the original unique (`LegionEnshroud`). The Variants Tested needed (100) is ESTIMATED.

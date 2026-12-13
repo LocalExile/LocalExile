@@ -110,6 +110,10 @@ The last remaining challenger has no deadline.
 On timeout or disconnect, the paused tick releases the clock and the next shared area frame resolves the vote.
 Spawning during the paused tick can leave clients receiving attacks before the attacker exists.
 Players who die or reach seven Ruin stacks lose their rewards while the remaining challengers continue.
+Reload restores each challenger's Ruin count. Check for seven stacks again after removing the fighters
+and before banking the round. A final hit can land during cleanup.
+The Ruin archer's Blast Rain (5292) times five impacts from arrow release. Each checks nearby
+challengers independently, even if the original target has left the area.
 Native votes use `0x0170`. A choice holds the instance clock and sends the client pause and Ultimatum stop-time flags;
 Escape-menu unpause cannot release the module hold. Reload restores participants and their individual entitlements.
 Several players can capture separate circles; standing together never multiplies one circle's progress.
@@ -325,13 +329,19 @@ guarantees a mirror. Mania scales reward-counter points and monster depth (cappe
 types. Neuroses places Omniphobia and Kosis through the ordinary monster path and adds a distinct reward type per
 boss killed. Their ids, spawn and reward flags survive module reload and reentry; repeated boss callbacks pay once.
 
+Ruthless Unending Nightmare (Atlas passive 44043) keeps the Mirror fog active and clears the reward
+tiles on entry, including when the whole party returns. A map opened with Delirium layers keeps its own
+reward types. The client reads `RandomHeightOffset` and `RandomNumber` as soon as a Faridun pod appears.
+The eight variants use the actor's animation seed. The offset stays at ground level because the client
+gives no distribution. Reload preserves the original pod triggers, spawn limits and volatile fuses.
+
 Delusions prepares newly generated map drops before ground publication, including containers and encounter rewards.
 The ground hook has no game rules. Player drops and restored ground objects bypass it; duplicate references to the same
 generated item share its result. Unique maps and maps already carrying Delirium layers keep their original modifiers.
 The enchant uses `AfflictionMapDeliriumStacks` and `AfflictionRewardMapMods`, with the reward formatter's one-based values.
 It applies independently of whether the map contains a mirror.
 
-Fidelity limits: the existing Mirror's fog, population, depth scaling and reward rates remain calibrated estimates.
+The Mirror's fog speed, population, depth scaling and reward rates remain estimates.
 Neuroses uses the existing boss kits and places both bosses in the first spawned group. Found maps draw 1–5 layers and
 reward types uniformly; the client tables supply their identities and 20% layer size, not the retail distribution.
 Permanent Delirium-map gameplay is a separate engine from this scarab's found-item enchant.
@@ -403,6 +413,16 @@ Treasure Hunt enables cursed treasures. Each costs eight seconds to open.
 The additional rare rewards for killing architects guarantee one Temple modifier per item.
 The Omnitect rolls the four room bonuses for those rares independently.
 Base types and weights for these modifiers are estimates.
+
+The Architects' `combo_01` plays right and left slashes before the stomp.
+Topotante uses the shared `fire` cue for lightning (9586). Tacati's chaos hit (6914) uses the
+positioned `chaos` cue before movement. These skill bindings are inferred.
+Tacati's Ruckus (7943) triggers cascade 8439. Its nine arms use five distinct directions.
+Overlapping upheavals (6750) share one hit per player. The mix of single and six-shot volleys is inferred.
+Topotante's 7930 triggers 8438. At level 68 and above, four arms strike at 40 then 20 cells from
+the original aim. Each valid strike (7812) leaves a marker (7816) that releases six Sparks (7844)
+two seconds later. A party member leaving after placement does not cancel the volley.
+
 If the low-level architect pool runs out, a former challenger can return to finish the plan.
 At completion the Shrine of Empowerment and Sanctum of Unity upgrade one or two connected
 neighbours. The Temple Nexus upgrades every eligible neighbour, even across closed passages.
@@ -444,6 +464,8 @@ The Omnitect's primary roll awards one unique or level-eligible Vial. A room can
 Vial, even below level 50. The nine tier III weights total 9,932. The estimated scale of 100,000
 reflects 45 bonuses from 1,623 runs with unknown room compositions. Ambition rolls independently
 at area level 80 or above. Three of 149 belts in the 3.29 sample had two corrupted implicits.
+Temple caches commit their items before the opening animation. If everyone leaves during the delay,
+the next visitor sees the remaining shared items with any unexpired allocations.
 The Breach room places one Unstable Breach per tier, with 10% and 20% faster time at tiers II and III.
 Ahuana drops an additional unique at every sacrifice tier outside Ruthless.
 In Ruthless the alternate room descriptions in `IncursionRooms.__col19` match the modifiers in
@@ -556,6 +578,9 @@ the initial delay, interval, live cap and total count is an estimate. So is the 
 tiers to cart and fort markers. A module reload retains occupied slots and the next spawn time.
 
 Members kneel instead of dying. Reward them once at that transition, sharing experience with nearby players.
+Another player can resume an interrupted arrival. When a member kneels, the instance records
+which drops still need to appear. Play resumes there before Jun arrives, without repeating earlier grants.
+The map owner still makes the board decision.
 Some granted skills are child effects without standalone animations. In 3.29.3d Hillock has LeapSlam
 and no GroundSlam. Aisling's BlastRain spin has 21 mortar contacts and no SpellProjectile clip.
 Tora's flip, snipe and butterfly animations carry 8, 1 and 33 contacts. Rin and Tora use

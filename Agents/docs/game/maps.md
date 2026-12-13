@@ -122,6 +122,9 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
     and, in Sanctuary, Pact of Lycia. The opener can leave or unsocket the stone after opening.
     Each gem uses Sanctuary's estimated 5% rate. Map-specific uniques roll independently of the stone.
     Unholy Accomplice uses a 0.5% estimate for the reported rate below 1%.
+    A Chronicle or Mastermind device activation records the opener's stone before the area is generated.
+    For Alva's direct portals the check runs at instance creation against the owner's stash even if a guest
+    enters first. An in-map Trialmaster uses the containing map's stone bonus. The Tower has none.
 
 ## In this server today
 
