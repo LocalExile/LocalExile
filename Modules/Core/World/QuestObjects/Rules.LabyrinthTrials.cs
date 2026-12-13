@@ -163,6 +163,8 @@ static partial class QuestobjectsRules
             // A disabled lever shows pulled (it cannot be used), a spent crank down for good.
             byte state = o.Type == LabyrinthTrials.RailSwitchSwapped ? LabyrinthTrials.SwapClientState(o.Mirrored, open)
                 : LabyrinthTrials.IsStatueSpawner(o.Type) ? LabyrinthTrials.Open
+                : o.Type == LabyrinthWiring.SequenceNextPlate ? open ? LabyrinthTrials.Spent
+                    : wiring.Graph.IsArmed(index) ? LabyrinthTrials.Open : LabyrinthTrials.Closed
                 : wiring.Graph.IsSpent(index) ? LabyrinthTrials.Spent
                 : open || wiring.Graph.IsDisabled(index) ? LabyrinthTrials.Open : LabyrinthTrials.Closed;
             await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(o.Type),
@@ -282,6 +284,8 @@ static partial class QuestobjectsRules
         public readonly List<AreaPopulation.RoomObject> All = all;
         public readonly List<PlacedLink> Links = links;
         public readonly Dictionary<int, uint> Ids = [];
+        public readonly int[] SequencePlates = [.. Enumerable.Range(0, all.Count)
+            .Where(i => LabyrinthWiring.IsSequencePlate(all[i].Type))];
 
         public int? IndexOf(uint id)
         {
@@ -379,6 +383,23 @@ static partial class QuestobjectsRules
         });
     }
 
+    internal static async Task TickLabyrinthSequencePlates(Player player, double _)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || !TryWiring(player, out var wiring)
+            || wiring.SequencePlates.Length == 0) return;
+        var here = player.Walk.Position(AreaTime(player));
+        const int stepRadius = 5;
+        foreach (int index in wiring.SequencePlates)
+        {
+            if (!wiring.Graph.CanPress(index) || !wiring.Ids.ContainsKey(index)) continue;
+            var plate = wiring.All[index];
+            int dx = here.X - plate.X, dy = here.Y - plate.Y;
+            if (dx * dx + dy * dy > stepRadius * stepRadius) continue;
+            await ApplyWiring(player, wiring, wiring.Graph.Turn(index, true));
+            return;
+        }
+    }
+
     // The wiring's changes in this instance and on the client: a door opens (OpenTrialObject), anything else takes its
     // Transitionable state (on 2, off 1, a disabled lever 2, a spent crank 3).
     static async Task ApplyWiring(Player player, RoomWiring wiring,
@@ -402,6 +423,7 @@ static partial class QuestobjectsRules
             {
                 LabyrinthWiring.Change.Off => LabyrinthTrials.Closed,
                 LabyrinthWiring.Change.Spent => LabyrinthTrials.Spent,
+                LabyrinthWiring.Change.On when o.Type == LabyrinthWiring.SequenceNextPlate => LabyrinthTrials.Spent,
                 _ => LabyrinthTrials.Open,
             };
             if (LabyrinthWiring.IsToggleDoor(o.Type))

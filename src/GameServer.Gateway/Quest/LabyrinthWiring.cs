@@ -19,7 +19,7 @@ using GameServer.Data.Terrain.Generation;
 /// </summary>
 public sealed class LabyrinthWiring
 {
-    public enum Change { On, Off, Disabled, Spent }
+    public enum Change { On, Off, Disabled, Spent, Armed }
 
     const string Parts = "Metadata/Terrain/Labyrinth/Objects/Puzzle_Parts/";
     public const string CounterHandler = Parts + "Counter_Handler", AnyCounterHandler = Parts + "Counter_Handler_Any",
@@ -27,6 +27,9 @@ public sealed class LabyrinthWiring
 
     public const string ToggleSwitch = Parts + "Puzzle_Toggle", ToggleSwitchStartOn = Parts + "Puzzle_Toggle_StartOn",
         ToggleDoorClosed = Parts + "Door_Toggle_Closed", ToggleDoorOpen = Parts + "Door_Toggle_Open";
+
+    public const string SequenceStartPlate = Parts + "PressurePlate", SequenceNextPlate = Parts + "PressurePlateEnable";
+    public static bool IsSequencePlate(string type) => type is SequenceStartPlate or SequenceNextPlate;
 
     public static bool IsToggleDoor(string type) => type is ToggleDoorClosed or ToggleDoorOpen;
     public static bool IsToggleSwitch(string type) => type is ToggleSwitch or ToggleSwitchStartOn;
@@ -48,13 +51,14 @@ public sealed class LabyrinthWiring
     readonly List<PlacedLink>[] outgoing;
     readonly int[] counters;
     readonly HashSet<int>[] counted;
-    readonly bool[] on, disabled, spent;
+    readonly bool[] on, disabled, spent, armed;
 
     public LabyrinthWiring(IReadOnlyList<string> types, IEnumerable<PlacedLink> links, Func<int, bool>? transitioned = null)
     {
         this.types = types;
         outgoing = [.. types.Select(_ => new List<PlacedLink>())];
         counters = new int[types.Count];
+        armed = new bool[types.Count];
         counted = [.. types.Select(_ => new HashSet<int>())];
         (on, disabled, spent) = (new bool[types.Count], new bool[types.Count], new bool[types.Count]);
         foreach (var link in links)
@@ -107,6 +111,11 @@ public sealed class LabyrinthWiring
         return changes;
     }
 
+    public bool IsArmed(int index) => armed[index];
+
+    public bool CanPress(int index) => !on[index]
+        && (types[index] == SequenceStartPlate || types[index] == SequenceNextPlate && armed[index]);
+
     public bool IsOn(int index) => on[index];
     public bool IsDisabled(int index) => disabled[index];
     public bool IsSpent(int index) => spent[index];
@@ -129,7 +138,15 @@ public sealed class LabyrinthWiring
             switch (link.Name)
             {
                 case "next":
-                    TurnOn(link.To, changes);
+                    if (types[link.To] == SequenceNextPlate)
+                    {
+                        if (!armed[link.To] && !on[link.To])
+                        {
+                            armed[link.To] = true;
+                            changes.Add((link.To, Change.Armed));
+                        }
+                    }
+                    else TurnOn(link.To, changes);
                     break;
                 case "counter":
                     if (counted[link.To].Add(index) && (types[link.To] == AnyCounterHandler || counted[link.To].Count >= counters[link.To]))

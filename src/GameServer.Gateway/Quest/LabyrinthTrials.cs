@@ -1424,6 +1424,8 @@ public static class LabyrinthTrials
         [Lava3x3] = ["Positioned", "Animated", "BaseEvents", "Transitionable", "Buffs"],
         [Lava1x3] = ["Positioned", "Animated", "BaseEvents", "Transitionable", "Buffs"],
         [InertLava] = ["Positioned", "Animated", "BaseEvents", "Transitionable"],
+        [LabyrinthWiring.SequenceStartPlate] = ["Positioned", "Transitionable", "BaseEvents", "Animated"],
+        [LabyrinthWiring.SequenceNextPlate] = ["Positioned", "Transitionable", "BaseEvents", "Animated"],
         [PressurePlatePrefix] = ["Positioned", "Transitionable", "BaseEvents", "Animated"],
         [PressurePlatePrefix + "_4"] = ["Positioned", "Transitionable", "BaseEvents", "Animated"],
         [PressurePlatePrefix + "Multi_4"] = ["Positioned", "Transitionable", "BaseEvents", "Animated"],
