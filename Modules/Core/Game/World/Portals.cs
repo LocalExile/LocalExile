@@ -190,20 +190,13 @@ public static partial class Game
     public static async Task RemoveMapPortals(Player player, MapDevice.OpenMap? run = null)
     {
         List<uint> ids;
-        if (run is { } ended)
+        lock (player.MapPortals)
         {
-            lock (player.MapPortals)
-            {
-                if (player.MapPortalRun?.Run != ended.Run) return;   // a newer run's portals are not this run's to remove
-                Interlocked.Increment(ref player.MapPortalGeneration);   // stops a sequence still placing them
-                ids = [.. player.MapPortals.Keys];
-                player.MapPortals.Clear();
-            }
-        }
-        else
-        {
+            if (run is not null && player.MapPortalRun?.Run != run.Run) return;
             Interlocked.Increment(ref player.MapPortalGeneration);   // stops a sequence still placing them
-            lock (player.MapPortals) { ids = [.. player.MapPortals.Keys]; player.MapPortals.Clear(); }
+            player.MapPortalRun = null;
+            ids = [.. player.MapPortals.Keys];
+            player.MapPortals.Clear();
         }
         uint deviceId = MapDeviceHere(player)?.Id ?? 0;
         var previousView = Program.ViewOf.Value;

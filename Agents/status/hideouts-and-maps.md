@@ -171,6 +171,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- On entry, the map device drops expired runs before showing portals to owners or guests (live check pending).
+
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
 - [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party votes, payouts and the Tower of Ordeals. Offline probes covered all 18
   reward categories, owner-only Catalysing and Inscription, and Trialmaster stance changes and spear retrieval.
@@ -231,6 +233,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Simulacrum and mirror rewards include Labyrinth and leave out Legion and Abyss (not checked in the client).
 - One rule keeps retired Delirium Orbs out of the mirror, Simulacrum and Harvest; none drop in delirious maps.
 - Map rewards apply Skittering Darkness, Votive Hoard, Corrupted Gaze, Legion chest spreads and Unending Nightmare.
+- Ruthless Unending Nightmare keeps Mirror fog active without reward tiles or Simulacrum Splinters (checked offline).
 - The fog pauses for strongboxes, Essence fights and hurt red beasts near any living party member.
 - Fog monsters' less damage taken = deliriousness x0.8 unique, x0.9 rare, x0.96 normal, x1 magic up to 96% (poewiki).
 - The mirror's living fog monsters leave the area when the encounter ends (robot-checked).
@@ -284,6 +287,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Venarius took no damage before or during his descent and died after it.
   Repeat runs sent 0x1a4 ("completed again") for Machinarium and Cortex; Oba's Cursed Trove was checked live earlier.
 - Shaper Guardians run their arena hazards and adds ([game/maps.md](../docs/game/maps.md#shaper-guardians)).
+- The Shaper's Realm Nexus opens each return portal on a boss kill and the way to the Shaper after all four.
 - Valdo's Puzzle Box (Atlas module, `ValdoMaps`): right-click opens a foil, rare Valdo Map (tier 17, level 84) from
   world.db `valdo_box_outcomes` (poewiki's trade-observed outcomes, weighted by the reward's `unique_weights`), with
   4–7 MapSupporter modifiers and a 25% Void modifier (G). The device opens its layout without the Atlas tree; 90% of

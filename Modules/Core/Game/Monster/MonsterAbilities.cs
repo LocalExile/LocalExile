@@ -208,7 +208,8 @@ sealed class UtilityAbilitySelector : IAbilitySelector
         score = 0;
         policy = null;
         var monster = context.Monster;
-        if (monster.Kit.Count == 0) return monster.Attack;
+        if (monster.Kit.Count == 0)
+            return MonsterCandidateCues.IsPayloadOnly(monster.Variety, monster.Attack?.Effect) ? null : monster.Attack;
 
         // The stateful preludes are shared with the legacy selector: a form's teleport opener, a ranged default burst,
         // and a melee walk-up all spend or keep kit state, so both selectors must use the same code.

@@ -582,6 +582,12 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
                 else plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, (mx, my), now), (mx, my), "is frozen"));
                 CancelMonsterAction(player.Area, m, cadence);
             }
+            else if (m.SwingGeneration == m.ActionGeneration && m.Attack is { InPlace: true })
+            {
+                // No walk to stop. Invalidate the pending contacts even if the monster thaws before the next cue.
+                NextPlannedAction(m);
+                CancelMonsterAction(player.Area, m, cadence);
+            }
             m.ClientSwingAt = null;
             m.LastTarget = null;
             return true;
