@@ -2715,6 +2715,12 @@ public static partial class Game
             await HarvestSpikebackBarrage.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
             return false;
         }
+        if (m.Variety is { } vulture && a.Effect == HarvestVultureSwarm.Cast
+            && HarvestVultureSwarm.Handles(vulture, HarvestVultureSwarm.Cast))
+        {
+            await HarvestVultureSwarm.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
         if (a.ComboSteps is { Count: > 0 })
         {
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
@@ -3104,8 +3110,13 @@ public static partial class Game
     // A summoning skill's contact: its monsters (normal, at the summoner's level) where the skill puts them, its offset
     // ahead of the summoner towards the player (summon_specific_monsters_in_front_offset); hostile, as their summoner's,
     // and giving no experience or items when the skill says so.
-    public static async Task MonsterSummon(Player player, uint id,
-        SpawnedMonster m, SkillCatalog.MonsterSummonInfo summon, (int X, int Y)? aim = null)
+    public static Task MonsterSummon(Player player, uint id,
+        SpawnedMonster m, SkillCatalog.MonsterSummonInfo summon, (int X, int Y)? aim = null) =>
+        MonsterSummon(player, id, m, summon, aim, null);
+
+    internal static async Task MonsterSummon(Player player, uint id,
+        SpawnedMonster m, SkillCatalog.MonsterSummonInfo summon, (int X, int Y)? aim,
+        Func<(int X, int Y), Task>? onSpawn)
     {
         summon = ResolveMonsterSummon(player, m, summon);
         if (Monsters.Find(summon.Variety) is not { Supported: true } variety)
@@ -3168,6 +3179,7 @@ public static partial class Game
                 if (player.Layout.WalkableFor(candidate.Item1, candidate.Item2, 0) && !player.Barrier.Contains(candidate))
                     spot = candidate;
             }
+            var spawnedAt = spot;
             if (await SpawnMonster(player, member, m.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: true,
                 placement: summon.Count > 1 && summon.PlacementRadiusPercent.HasValue
                     && player.Layout.WalkableFor(spot.X, spot.Y, 0) && !player.Barrier.Contains(spot)
@@ -3182,7 +3194,10 @@ public static partial class Game
                     summoned.ExpiresAt = expires;
                     RegisterProtectorTotemLocked(player, m, id, summoned, childId, summon);
                     if (acts is not null) summoned.Attack = acts;
-                }) != 0) created++;
+                    spawnedAt = summoned.Walk.Position(now);
+                }) == 0) continue;
+            created++;
+            if (onSpawn is not null) await onSpawn(spawnedAt);
         }
         string label = summon.Groups is null ? variety.Name : "army members";
         Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) summons {created}/{summon.Count} {label} at ({at.X}, {at.Y})");
