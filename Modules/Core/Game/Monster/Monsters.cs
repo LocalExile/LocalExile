@@ -2891,6 +2891,11 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (IsHarvestChimeralSpikes(m.Variety, a.Effect))
+        {
+            await RunHarvestChimeralSpikes(player, id, m, action, startedAt, seconds, beamAim, seq);
+            return false;
+        }
         if (IsHarvestCrabFissures(m.Variety, a.Effect))
         {
             await RunHarvestCrabFissures(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);

@@ -201,6 +201,7 @@ public static class BossKits
         if (JanaarAttacks.IsDash(variety, effect) || JanaarAttacks.IsScreech(variety, effect)) return true;
         if (IsLioneyeFlare(variety, effect)) return true;
         if (IsHarvestCrabFissures(variety, effect)) return true;
+        if (IsHarvestChimeralSpikes(variety, effect)) return true;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
@@ -513,6 +514,7 @@ public static class BossKits
         {
             // The first entry stays a monster's own attack whatever it is; the other entries must be something.
             if (variety.Row == 7723 && effect == LioneyeFlareObject) continue;
+            if (variety.Row == 8620 && effect == HarvestChimeralSpikesHit) continue;
             if (variety.Row == 8637 && ErsiVolatileRing.IsChild(effect)) continue;
             if (variety.Row == 9413 && (BeidatProjectiles.IsAxeChild(effect) || effect == BeidatProjectiles.SnipeImpact)) continue;
             bool kept = kit.Count == 0 && keepFirst;
@@ -1246,6 +1248,8 @@ public static class BossKits
             return BuildLioneyeFlare(catalog, attack);
         if (IsHarvestCrabFissures(variety, effect))
             return BuildHarvestCrabFissures(catalog, attack);
+        if (IsHarvestChimeralSpikes(variety, effect))
+            return BuildHarvestChimeralSpikes(catalog, attack);
         if (IsToruulSpectralThrow(effect) && catalog.Projectile("Metadata/Projectiles/HandfingerHammer") is { } hammer)
         {
             var projectile = new SkillCatalog.MonsterProjectileInfo(hammer.Id, hammer.Speed, false, 2)

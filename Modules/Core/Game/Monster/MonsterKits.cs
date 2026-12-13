@@ -306,6 +306,14 @@ public static class MonsterKits
                     catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
                 continue;
             }
+            if (variety.Row == 8620 && effect == HarvestChimeralSpikesHit) continue;
+            if (IsHarvestChimeralSpikes(variety, effect))
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                primaries.Add((2, new MonsterKitSkill(effect, BuildHarvestChimeralSpikes(catalog, raw), Math.Max(6,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
+                continue;
+            }
             if (KaruiDashSlam.Handles(variety, effect))
             {
                 var dash = KaruiDashSlam.Build(player, variety, level, 0x4000);
