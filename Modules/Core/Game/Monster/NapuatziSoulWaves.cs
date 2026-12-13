@@ -1,5 +1,6 @@
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using static CampaignBossHelpers;
 using static Game;
 
 static class NapuatziSoulWaves
@@ -18,7 +19,28 @@ static class NapuatziSoulWaves
                 await Launch(player, id, boss, origin, heading, row);
     }
 
-    static async Task Launch(Player player, uint id, SpawnedMonster boss, (int X, int Y) origin, double heading, ClientRow row)
+    internal static async Task ReleaseQuad(Player player, uint id, SpawnedMonster boss,
+        (int X, int Y) origin, (int X, int Y) aim)
+    {
+        var geal = ClientTables.TableOrNull("ExecuteGEAL")?.Row(33);
+        if (geal?.TextOrNull("Id") != "34") return;
+        var rows = ClientTables.TableOrNull("MoveDaemon");
+        var allowed = geal?.Texts("MetadataIDs").ToHashSet(StringComparer.Ordinal);
+        double heading = Math.Atan2(aim.Y - origin.Y, aim.X - origin.X);
+        double start = (geal?.Int("__col2") ?? 750) / 1000d;
+        for (int side = 0; side < 4; side++)
+        {
+            if (rows?.Row(41 + side) is not { } row || row.Int("__col0") != 43 + side
+                || Monsters.Find(row.Int("MonsterVarietiesKeys").ToString()) is not { } kind
+                || allowed?.Contains(kind.Id) != true) continue;
+            int geometry = side == 0 ? 245 : 257 + side;
+            double direction = heading + side * Math.PI / 2;
+            await Launch(player, id, boss, origin, direction, row, (6957 + side, geometry, start));
+        }
+    }
+
+    static async Task Launch(Player player, uint id, SpawnedMonster boss, (int X, int Y) origin, double heading, ClientRow row,
+        (int Effect, int Geometry, double Delay)? explosion = null)
     {
         int rowId = row.Int("MonsterVarietiesKeys");
         if (Monsters.Find(rowId.ToString()) is not { Supported: true } kind) return;
@@ -28,7 +50,7 @@ static class NapuatziSoulWaves
             && ReferenceEquals(peer.Instance, instance) && ReferenceEquals(peer.Area, area);
         Player? Viewer() => Present(player) ? player : instance.PlayersExcept(player.Id).FirstOrDefault(Present);
 
-        double facing = heading + row.Int("__col4") * Math.PI / 180;
+        double facing = explosion is null ? heading + row.Int("__col4") * Math.PI / 180 : heading;
         double distance = row.Int("__col3");
         double lifetime = distance / Math.Max(1, row.Int("__col2"));
         var finish = (X: origin.X + (int)Math.Round(distance * Math.Cos(facing)),
@@ -49,6 +71,7 @@ static class NapuatziSoulWaves
             * boss.Effects.AreaScaleFactor;
         var hit = BossKits.AttackFor(player, kind, boss.Level, Pulse, 0) with { Effect = Pulse, Spell = true };
         var contacts = new HashSet<uint>();
+        double ends = explosion is { } quad ? now + Math.Max(lifetime, quad.Delay) : until;
         SendAfter(player, .05, Step);
 
         async Task Step()
@@ -62,7 +85,9 @@ static class NapuatziSoulWaves
                 foreach (var target in instance.Presence.PlayersExcept(viewer.Id).Prepend(viewer).Where(Present))
                     await ArenaHazards.Hit(target, id, boss, hit, point => ArenaHazards.Distance(point, at) <= radius,
                         Current, 1, true, true, contacts.Add);
-                if (frame < until)
+                if (frame >= ends && explosion is { } blast)
+                    await Detonate(viewer, at, blast.Effect, blast.Geometry, Current);
+                if (frame < ends)
                 {
                     SendAfter(viewer, .05, Step);
                     return;
@@ -75,6 +100,31 @@ static class NapuatziSoulWaves
                 instance.World.MonsterOrigins.TryRemove(daemon, out _);
             }
             await SendWorldRemoval(viewer, daemon);
+        }
+
+        async Task Detonate(Player viewer, (int X, int Y) at, int effect, int geometry, Func<bool> current)
+        {
+            var shape = ClientTables.TableOrNull("GeometryAttack")?.Row(geometry);
+            if (shape is not { } rect) return;
+            double scale = boss.Effects.AreaScaleFactor;
+            double length = rect.Int("__col6") * scale, halfWidth = rect.Int("__col7") * scale / 2;
+            double x = Math.Cos(facing), y = Math.Sin(facing);
+            var payload = BossKits.AttackFor(viewer, kind, boss.Level, effect, 0) with { Effect = effect, Spell = true };
+            bool InRectangle((int X, int Y) point)
+            {
+                double dx = point.X - at.X, dy = point.Y - at.Y;
+                double ahead = x * dx + y * dy;
+                return ahead >= 0 && ahead <= length && Math.Abs(x * dy - y * dx) <= halfWidth;
+            }
+            int artRow = rect.Ints("Animation").FirstOrDefault();
+            if (ClientTables.TableOrNull("MiscAnimated")?.Row(artRow)?.TextOrNull("AOFile") is { } art)
+            {
+                var effects = new List<TimedEffect>();
+                await SpawnTimedEffect(viewer, effects, at, art, AreaTime(viewer) + .5, (float)scale, (float)facing);
+                SendAfter(viewer, .5, () => Viewer() is { } observer ? ClearAllEffects(observer, effects) : Task.CompletedTask);
+            }
+            foreach (var target in instance.Presence.PlayersExcept(viewer.Id).Prepend(viewer).Where(Present))
+                await ArenaHazards.Hit(target, id, boss, payload, InRectangle, current);
         }
     }
 }

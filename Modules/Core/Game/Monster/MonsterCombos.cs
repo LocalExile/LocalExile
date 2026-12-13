@@ -980,6 +980,9 @@ public static class MonsterCombos
             }
 
             await FireComboStepAsync(player, id, m, parent.Effect ?? -1, action, seq, step, monsterPos, eventOrigin, stepAim);
+            if (m.Variety?.Row == 7816 && parent.Effect == 8051 && step.ChildEffect == 9265
+                && MonsterActionCurrent(player, id, m, action))
+                await NapuatziSoulWaves.ReleaseQuad(player, id, m, eventOrigin, stepAim);
             if (AukunaLightningLine.IsDash(m.Variety, parent.Effect, step.ChildEffect)
                 && MonsterActionCurrent(player, id, m, action))
                 await AukunaLightningLine.Place(player, id, m, eventOrigin, stepAim, seq);

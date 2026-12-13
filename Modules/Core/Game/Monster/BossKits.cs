@@ -660,7 +660,7 @@ public static class BossKits
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
             ushort id = (ushort)(0x4000 + kit.Count);
-            if (variety.Row == 7816 && effect is NapuatziSpectralVipers.Summon or 8606 or 8607) continue;
+            if (variety.Row == 7816 && effect is NapuatziSpectralVipers.Summon or (>= 8606 and <= 8611) or 9667) continue;
             if (NapuatziSpectralVipers.Handles(variety, effect)
                 && NapuatziSpectralVipers.Build(player, variety, level, id) is { } summonVipers)
             {
