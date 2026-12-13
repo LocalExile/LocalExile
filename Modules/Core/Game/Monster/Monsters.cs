@@ -2891,6 +2891,13 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (IsNapuatziRetractingPulse(m.Variety, a.Effect))
+        {
+            double pulseContact = a.Release?.Fraction ?? StanceContact(player, m, a, seq) ?? .5;
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + MonsterLaunchDelay(a, pulseContact, seconds)))
+                ScheduleNapuatziRetractingPulse(player, id, m, a, beamOrigin);
+            return false;
+        }
         if (ThornmaulWall(m.Variety, a.Effect))
         {
             await RunThornmaulWalls(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);

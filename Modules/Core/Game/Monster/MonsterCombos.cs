@@ -1237,6 +1237,11 @@ public static class MonsterCombos
         var child = step.ChildAttack;
         (int X, int Y)? customOrigin = eventOrigin != monsterPos ? eventOrigin : null;
 
+        if (IsNapuatziRetractingPulse(m.Variety, step.ChildEffect))
+        {
+            ScheduleNapuatziRetractingPulse(player, id, m, child, eventOrigin);
+            return;
+        }
         if (ArchitectProjectiles.Child(m.Variety, step.ChildEffect))
         {
             ArchitectProjectiles.Fire(player, id, m, action, seq, step, eventOrigin, stepAim);
