@@ -1000,6 +1000,8 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
         }
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
+        if (BestiaryFireSpray.Handles(variety, effect) && ArtShot(catalog, effect, level) is { } fireSpray)
+            return attack with { Projectile = fireSpray, Ranged = true, ReleaseEffect = null, Release = BestiaryFireSpray.Contact };
         var kind = ActionClasses.OfEffect(effect);
         // The Sentry's Blast Rain uses the action radius and delayed ground impacts, not a direct weapon contact.
         if (effect == Game.KraitynSentryBlastRain && kind?.BaseRadius is int blastRainRadius && blastRainRadius > 0)

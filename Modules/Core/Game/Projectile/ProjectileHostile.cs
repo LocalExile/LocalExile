@@ -100,8 +100,10 @@ public static partial class Game
         var release = a.Release;
         double ahead = releasedFrom is not null ? 0
             : release?.Point is { } point ? point.ForwardCells * (release.FacesAway ? -1 : 1) : OrdinaryRangedAttack.ReleaseAheadCells;
-        ahead = Math.Min(ahead, distance / 2);
+        bool fireSpray = BestiaryFireSpray.Handles(m.Variety, grantedEffect);
+        if (!fireSpray) ahead = Math.Min(ahead, distance / 2);
         var origin = from + toward * ahead;
+        if (fireSpray) aim += origin - from;
         ProjectileVector[]? nativeTargets = null;
         if (projectile is { Variation: > 0, Lobbed: false })
         {
