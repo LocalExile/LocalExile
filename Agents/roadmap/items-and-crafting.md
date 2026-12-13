@@ -26,6 +26,7 @@ Corruption are gone since 3.27: Vaal Orbs corrupt imprisoned monsters instead.)
   See 13-items.md, "Jeweller's Orb" for the requested local rules and remaining exact-game behaviour.
 - **Orb of Fusing:** normal/Shift handling and link-only rerolls are implemented and verified live.
   Exact link probabilities, quality scaling and special item overrides remain open (13-items.md, "Orb of Fusing").
+- Ground labels use the area's 21×21-tile relevance square per viewer. The exact retail cutoff for items is unverified.
 - **Known:** items serialize, move, socket and drop ([13](../docs/protocol/13-items.md));
   rarity, implicits and every mod list are sent and saved (13 §2a);
   magic and rare items roll, drop unidentified and a Scroll of Wisdom identifies them (13 §2b);
