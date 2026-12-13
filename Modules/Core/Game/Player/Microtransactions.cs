@@ -539,6 +539,14 @@ public sealed class SkillArt
     /// variation draws nothing there, e.g. Righteous Fire's NoRing).</summary>
     public string? Animated(string id, int variation) => _data.Animated.GetValueOrDefault((id, variation));
 
+    /// <summary>The MiscAnimated row this MiscAnimatedArtVariations Id draws for the variation (Bladefall's ground
+    /// blade: <c>bladefall_ground_blade_audio</c> 7781 → 7776 Gold …), or null when it has no row there.</summary>
+    public int? AnimatedRow(string id, int variation) =>
+        Animated(id, variation) is { Length: > 0 } ao && RowOf(ao) is int row ? row : null;
+
+    /// <summary>The MiscAnimated row drawing this .ao, or null.</summary>
+    public int? RowOf(string ao) => _aoRows.TryGetValue(ao, out int row) ? row : null;
+
     /// <summary>The BuffVisuals row this BuffVisualsArtVariations Id shows for the variation, or null for the buff's own.</summary>
     public ushort? BuffVisual(string id, int variation) =>
         _data.BuffVisuals.TryGetValue((id, variation), out ushort row) ? row : null;
@@ -568,6 +576,13 @@ public sealed class SkillArt
 
     /// <summary>The MonsterVarieties Id a variation uses (e.g. flame_golem, agony_crawler, purity_champion), or null when none.</summary>
     public string? MonsterVariety(string id, int variation) => _data.MonsterVarieties.GetValueOrDefault((id, variation));
+
+    // The MiscAnimated row of each .ao (the first, as a variation row names the same art as its default).
+    readonly Dictionary<string, int> _aoRows = Rows("MiscAnimated")
+        .Select(row => (Ao: row.TextOrNull("AOFile"), Row: row.Index))
+        .Where(r => r.Ao is { Length: > 0 })
+        .GroupBy(r => r.Ao!, StringComparer.OrdinalIgnoreCase)
+        .ToDictionary(g => g.Key, g => g.First().Row);
 
     readonly Dictionary<(string, int), string> _objectModels = ObjectModels();
 

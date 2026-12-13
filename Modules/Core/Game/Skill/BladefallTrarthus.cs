@@ -33,6 +33,13 @@ public static partial class Game
         int percent = Own(Stat.BaseManaCostPctPerMinute);
         int rate = TrarthusCostPerMinute(stats, gem.Stats, percent, paysLife ? player.Pools.Life : player.Pools.Mana);
 
+        if (ServerTrace.Skills && GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId) is { Name: not null } worn)
+        {
+            int artVariation = SkillArtVariation(player, worn.Gem);
+            Console.WriteLine($"[gateway] {player.Connection.Remote} Bladefall of Trarthus art variation {artVariation}: "
+                + $"ground blade {(Art.AnimatedRow(BladefallVolleys.GroundBladeArt, artVariation) ?? Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt))?.ToString() ?? "none"}, "
+                + $"burst {Art.Animated(ImpactArtTable, artVariation) ?? ImpactArt}");
+        }
         state = new(player.NextBuff++, player.NextBuff++, skillId)
         {
             PaysLife = paysLife, CostPerMinute = rate, ManaCostPctPerMinute = paysLife ? null : percent,
@@ -81,6 +88,9 @@ public static partial class Game
     // The burst where a blade strikes (MiscAnimated TrarthanBladefallImpact: a particle effect, its fxRIG "impact" one
     // second long). A live recording (2026-12-07, 177k maximum mana, a volley every 19 ms) shows it on every blade.
     const string ImpactArt = "Metadata/Effects/Spells/bladeburst/trarthan_impact.ao";
+    // The worn skill effect's burst: MiscAnimatedArtVariations bladefall_aoe (0 trarthan_impact.ao → 1 Golden, 2
+    // Demonic, 3 Sawblade, 4 and 6 Illusionist, 5 and 7 VoidEmperor). A variation with no row keeps the default.
+    const string ImpactArtTable = "bladefall_aoe";
     const double ImpactArtSeconds = 1.0;
     // The lingering cap counts only blades that have struck the ground: in that recording ~290 blades a second strike
     // (about 57 in the air at once) and every one lands, so falling blades do not count. Past this many in the air a
@@ -96,11 +106,12 @@ public static partial class Game
 
     /// <summary>A blade's burst where it struck (<see cref="ImpactArt"/>), removed once it has played. Called inside
     /// <see cref="ProjectileSession.ScheduleContact"/> while <see cref="ProjectileMutation"/> holds the runtime.</summary>
-    static void PresentTrarthusImpact(Player player, ProjectileSession session, BladefallTrarthusState state, (int X, int Y) at)
+    static void PresentTrarthusImpact(Player player, ProjectileSession session, BladefallTrarthusState state, (int X, int Y) at,
+        string art)
     {
         if (!session.Active || player.LeavingArea) return;
         uint id = player.TakeObjectId();
-        var effect = new EffectObject(at.X, at.Y, ImpactArt) { AnimatedFlags = 9, Flags0 = EffectObject.FixedRotation };
+        var effect = new EffectObject(at.X, at.Y, art) { AnimatedFlags = 9, Flags0 = EffectObject.FixedRotation };
         bool created = false, ended = false;
         player.TrackProjectileObject(id);
         state.Impacts.Add(id);
@@ -226,7 +237,6 @@ public static partial class Game
         BladefallTrarthusState state)
     {
         const double Lands = 1.0;
-        uint? bladeRow = Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt) is int r ? (uint)r : null;
         var random = AreaRng(player);
         var ground = new GroundBlades();
         var landed = new List<uint>();
@@ -315,7 +325,7 @@ public static partial class Game
                     {
                         // Each volley at its own time, not the step's: the volleys of one step land (and hit) spread
                         // over it instead of all at once, so a fast Bladefall hits in a stream rather than in bursts.
-                        await BladefallVolley(player, state, ground, bladeRow, random, Math.Max(now - LoopSeconds, state.NextVolley), Lands);
+                        await BladefallVolley(player, state, ground, random, Math.Max(now - LoopSeconds, state.NextVolley), Lands);
                         state.NextVolley += interval;
                         fired++;
                     }
@@ -356,13 +366,21 @@ public static partial class Game
     }
 
     static async Task BladefallVolley(Player player,
-        BladefallTrarthusState state, GroundBlades ground, uint? bladeRow, Random random, double now, double lands)
+        BladefallTrarthusState state, GroundBlades ground, Random random, double now, double lands)
     {
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == state.Skill);
         if (gem.Name is null) { await EndBladefallTrarthus(player, "the gem is gone"); return; }
         var supported = SupportedSkill(player, state.Skill);
         int Own(uint k) => supported.Stats.GetValueOrDefault(k);
         if (!ReferenceEquals(player.BladefallTrarthus, state)) return;
+        // The skill effect worn in the gem's Cosmetics tab (skill_art_variation) or the gem's own: the ground blades and
+        // the bursts show its art (SkillArtVariations bladefall), the default when none is worn. Read every volley, so a
+        // change made while the skill runs shows on the blades still to fall.
+        int variation = SkillArtVariation(player, gem.Gem);
+        if (variation == 0) variation = Own(Stat.SkillArtVariation);
+        uint? bladeRow = (Art.AnimatedRow(BladefallVolleys.GroundBladeArt, variation)
+            ?? Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt)) is int groundRow ? (uint)groundRow : null;
+        string impactArt = Art.Animated(ImpactArtTable, variation) ?? ImpactArt;
         var at = player.Walk.Position(now);
         int count = Math.Max(0, Own(Stat.BladefallCreateXLingeringBladesPerVolley));
         if (count == 0) return;
@@ -407,7 +425,7 @@ public static partial class Game
         {
             // A blade that lands after the skill ended still hits (it was in the air at the end), but it no longer plays
             // its burst: the skill is off, and a burst without it reads as the skill still running.
-            if (!state.Ended) foreach (var cell in points) PresentTrarthusImpact(player, session, state, cell);
+            if (!state.Ended) foreach (var cell in points) PresentTrarthusImpact(player, session, state, cell, impactArt);
             double impactAt = ProjectileWorldTime(player);
             var targets = new HashSet<uint>();
             foreach (var cell in points)
