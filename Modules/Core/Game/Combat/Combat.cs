@@ -4536,7 +4536,7 @@ public static partial class Game
         if (!dot && m is { Hostile: true, Invulnerable: false, EntranceGrace: false } && (ownHit ?? (allyAt is null)))
         {
             player.RecentEvents.Record(OwnedEnemyHitRecently, hitNow);
-            if (!player.Reservations.Secondary) TriggerIntuitivePlayerLinkLocked(player, m, hitNow);
+            if (hitContact && !player.Reservations.Secondary) TriggerIntuitivePlayerLinkLocked(player, m, hitNow);
         }
         if (!dot && allyAt is null)
         {
