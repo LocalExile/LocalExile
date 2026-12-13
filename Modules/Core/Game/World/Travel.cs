@@ -235,7 +235,7 @@ public static partial class Game
                     still: () => PlayerActionCurrent(player, action));
                 return;
             }
-            await CampaignDoors.OpenGardenDoor(player);
+            await CampaignDoors.OpenGardenDoor(player, action);
             if (!PlayerActionCurrent(player, action)) return;
         }
         if (await UseLinkedAreaGate(player, transition, action)) return;

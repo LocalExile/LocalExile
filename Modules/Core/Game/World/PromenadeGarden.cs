@@ -62,8 +62,33 @@ internal static class PromenadeGarden
     static Task Hint(Player player, string key) => Hints.TryGetValue(key, out var message)
         ? Send(player, InstanceChat.ChatLine(message), $"Twilight's End: {key}") : Task.CompletedTask;
 
+    // Reload clears the module's lookup tables, but the live instance and its object ids survive.
+    // A concurrent entry already holding the gate will bind the plan itself.
+    internal static void RestorePlan<T>(Player player, string key, SemaphoreSlim gate, ref List<T>? current,
+        Dictionary<uint, bool> shown, Func<T, uint> idOf, Action<List<T>> bind)
+    {
+        if (current is not null || !player.Instance.ContentState.TryGetValue(key, out var saved) || !gate.Wait(0)) return;
+        try
+        {
+            if (current is not null || System.Text.Json.JsonSerializer.Deserialize<List<T>>(saved) is not { } plan) return;
+            foreach (var obj in plan)
+            {
+                uint id = idOf(obj);
+                if (player.Area.Objects.Has(id)) shown[id] = true;
+            }
+            bind(plan);
+        }
+        finally { gate.Release(); }
+    }
+
     public static Func<Player, double, Task>? ForArea(Player player)
     {
+        if (player.Layout.Id == Area)
+        {
+            CampaignDoors.RestorePromenade(player);
+            CampaignChests.RestorePromenade(player);
+            return null;
+        }
         if (!Temples.TryGetValue(player.Layout.Id, out var plate)
             || player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == plate.Type) is not { } at)
             return null;
@@ -76,8 +101,11 @@ internal static class PromenadeGarden
             if (active || p.Closed || p.LeavingArea || !p.Connection.PlayerSent) return Task.CompletedTask;
             if (id == 0)
             {
-                id = p.Instance.World.TakeObjectId();
+                id = uint.Parse(p.Instance.ContentState.GetOrAdd("Promenade/plate",
+                    static (_, world) => world.TakeObjectId().ToString(), p.Instance.World));
                 active = p.Character.HasQuestFlag(plate.Flag);
+                if (p.Connection.WorldOutput.Has(id) || p.Area.Delta.ViewerOf(id, p) is not null)
+                    return Task.CompletedTask;
                 var obj = new QuestObject(at.X, at.Y, plate.Components, at.Rotation, float.IsNaN(at.Z) ? null : at.Z)
                     { StateMachine = plate.State.Set("active", active ? 1 : 0) };
                 return Private(p, () => SendWorldCreate(p, id,
@@ -92,8 +120,14 @@ internal static class PromenadeGarden
 
         async Task Press(Player p)
         {
-            await SetQuestFlags(p, [plate.Flag]);
-            if (!p.Character.HasQuestFlag(plate.Flag)) return;
+            await p.Character.QuestGate.WaitAsync();
+            try
+            {
+                if (p.Closed || p.LeavingArea || p.PlayerLife == 0 || HardcoreProgressBlocked(p)) return;
+                await SetQuestFlagsHeld(p, [plate.Flag]);
+            }
+            finally { p.Character.QuestGate.Release(); }
+            if (!p.Character.HasQuestFlag(plate.Flag) || p.Closed || p.LeavingArea) return;
             active = true;
             await Private(p, () => SendWorldRecord(p, id,
                 InstanceEntities.StateMachineUpdate(id, plate.StateIndex, plate.State.Set("active", 1)),

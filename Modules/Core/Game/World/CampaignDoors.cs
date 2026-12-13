@@ -87,6 +87,26 @@ public static class CampaignDoors
 
     public static void Leave(Player player) => Presented.Remove(player);
 
+    const string PlanKey = "Promenade/Doors";
+
+    internal static void RestorePromenade(Player player)
+    {
+        var area = Areas.GetOrCreateValue(player.Instance);
+        PromenadeGarden.RestorePlan(player, PlanKey, area.Gate, ref area.Doors, area.Shown,
+            static obj => obj.Id, plan => Bind(player.Instance, area, plan));
+    }
+
+    static void Bind(InstanceState instance, Area area, List<Door> plan)
+    {
+        int smashables = 0;
+        foreach (var d in plan)
+            if (Supported.TryGetValue(d.Type, out var ddef) && ddef.IsSmashable
+                && !instance.Transitioned(d.Type, d.X, d.Y))
+                smashables++;
+        Volatile.Write(ref area.RemainingSmashables, smashables);
+        area.Doors = plan;
+    }
+
     static async Task EnsureAndPresent(Player player)
     {
         if (!Enabled() || player.Instance is null || IsNonCombatHub(player)
@@ -95,21 +115,19 @@ public static class CampaignDoors
             || player.Layout.Level is not { } level
             || LabyrinthTrials.InLabyrinth(player.Layout.Id))
             return;
+        if (player.Layout.Id == PromenadeGarden.Area) RestorePromenade(player);
         var area = Areas.GetOrCreateValue(player.Instance);
         await area.Gate.WaitAsync();
         try
         {
             if (area.Doors is null)
             {
-                area.Doors = Plan(player, level);
-                int smashables = 0;
-                foreach (var d in area.Doors)
-                    if (Supported.TryGetValue(d.Type, out var ddef) && ddef.IsSmashable
-                        && !player.Instance.Transitioned(d.Type, d.X, d.Y))
-                        smashables++;
-                Volatile.Write(ref area.RemainingSmashables, smashables);
+                var plan = Plan(player, level);
+                if (player.Layout.Id == PromenadeGarden.Area)
+                    player.Instance.ContentState[PlanKey] = System.Text.Json.JsonSerializer.Serialize(plan);
+                Bind(player.Instance, area, plan);
             }
-            foreach (var door in area.Doors)
+            foreach (var door in area.Doors!)
                 await Present(player, area, door);
         }
         finally { area.Gate.Release(); }
@@ -323,13 +341,13 @@ public static class CampaignDoors
             ApplyBlocking(member, door, def, opened: true);
     }
 
-    public static async Task OpenGardenDoor(Player player)
+    internal static async Task OpenGardenDoor(Player player, int action)
     {
         if (!Areas.TryGetValue(player.Instance, out var area)
             || area.Doors?.FirstOrDefault(d => d.Type == PromenadeGarden.Door) is not { } door
             || !Supported.TryGetValue(door.Type, out var def)) return;
         await area.Gate.WaitAsync();
-        try { await OpenDoorLocked(player, area, door, def); }
+        try { if (PlayerActionCurrent(player, action)) await OpenDoorLocked(player, area, door, def); }
         finally { area.Gate.Release(); }
     }
 
