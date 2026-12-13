@@ -437,6 +437,8 @@ public static class StatConditions
             "spell_damage_taken_+%" => "base_spell_damage_taken_+%",
             "life_regeneration_per_minute" => "base_life_regeneration_rate_per_minute",
             "life_regeneration_rate_per_minute" => "base_life_regeneration_rate_per_minute",
+            "energy_shield_regeneration_rate_per_minute" when statId.EndsWith("_if_rare_or_unique_enemy_nearby", StringComparison.Ordinal)
+                => "base_energy_shield_regeneration_rate_per_minute",
             "elemental_ailment_duration_on_self_+%" => "self_elemental_status_duration_-%",
             "life_regeneration_per_minute_%" or "life_regeneration_%_per_minute" => "life_regeneration_rate_per_minute_%",
             "energy_shield_regeneration_%_per_minute" or "energy_shield_regeneration_rate_per_minute_%"
