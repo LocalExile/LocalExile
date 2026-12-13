@@ -76,6 +76,13 @@ public sealed record MonsterComboControl(
     public double? EndFraction { get; init; }
 }
 
+/// <summary>Original inputs for a live monster's skill kit. The monster can outlive the rules that built it.</summary>
+public sealed record MonsterKitSource(int Effect, MonsterAttack? Primary, DamagePacket Damage, double Swing,
+    IReadOnlyDictionary<uint, int>? Native)
+{
+    public IReadOnlyList<MonsterKitSkill>? Extra { get; init; }
+}
+
 /// <summary>One skill of a boss's kit (BossKits): the granted effect it is built from, its action, and how long the
 /// tables make it wait between two uses (0: the plain attack every monster has).</summary>
 public sealed record MonsterKitSkill(int Effect, MonsterAttack Attack, double CooldownSeconds)
@@ -204,6 +211,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>Native source ailment chances and modifiers, consumed once by the ordinary incoming-hit path.</summary>
     public PlayerElementalAilments.HitSettings Ailments { get; init; }
     public int SkillPhysicalToFire { get; init; }
+    public int BlindChance { get; init; }
     public int SkillPhysicalToCold { get; init; }
     public int SkillPhysicalToLightning { get; init; }
     public int DamageMoreVsBurning { get; init; }
@@ -442,10 +450,11 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>The rest of a boss's skills (BossKits): the effect each one comes from, its action and its cooldown.
     /// Empty for every monster that swings one attack.</summary>
     public IReadOnlyList<MonsterKitSkill> Kit { get; init; } = [];
+    public MonsterKitSource? KitSource { get; init; }
     public IReadOnlyList<int>? OwnedSkillEffects { get; init; }
     /// <summary>The effect behind each id on the actor's skill list, so a mod's command can play any of the monster's own
     /// skills by the GrantedEffects Id the client shows. Empty when the spawn named none.</summary>
-    public IReadOnlyList<(int Effect, ushort Id)> SkillIds { get; init; } = [];
+    public IReadOnlyList<(int Effect, ushort Id)> SkillIds { get; set; } = [];
     /// <summary>When each kit skill is ready again, by granted effect (Clock seconds), in the area's frame.</summary>
     public readonly Dictionary<int, double> KitReadyAt = [];
     /// <summary>Slot-indexed mirror of <see cref="KitReadyAt"/> aligned with <see cref="Kit"/> for O(1) zero-hash AI selection.</summary>
@@ -484,6 +493,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool NoRewards;
     /// <summary>Hostile but not part of the area's remaining-monsters count (a hidden daemon an encounter spawns).</summary>
     public bool ExcludedFromRemaining;
+    /// <summary>Restore this actor before area entry hooks, even outside the population reveal radius.</summary>
+    public bool RestoreAtEntry;
     /// <summary>A shrine's ally (the Skeletal shrine's skeletons): it fights the player's enemies as a minion does while
     /// not being one. GGG's shrine summons are the shrine's, not the player's ("You are not considered to be summoning
     /// them": your modifiers do not apply), so it carries no <c>is_player_minion</c> stat, takes no minion modifier, is
@@ -498,6 +509,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public double SummonReadyAt;
     /// <summary>When a non-kit monster's cooldown-gated attack (e.g. BatScreech, MotherOfFlamesMagmaOrb) is ready again.</summary>
     public double CooldownReadyAt;
+    public double RampageBlindFrom = double.NegativeInfinity;
     public double RampageBlindUntil;
     public int StunSerial;
     /// <summary>Server-side stun immunity independent of the rolled mods (pinnacle bosses such as The King in the Mists).</summary>
@@ -541,6 +553,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // A curse put on or taken off changes its stats.
     public MonsterCurses Curses => curses ??= new(() => MarkStats(CursesLayer));
     public bool HasCurses => curses is not null && (curses.All.Count > 0 || curses.Presented.Count > 0 || curses.PresentedVersion != curses.Version);
+    public MonsterCurses? ExistingCurses => curses;
     MonsterCurses? curses;
     /// <summary>Stats an encounter's script gives it for a while (Izaro's statues' buffs), on top of its mods: they add to
     /// its hits (<see cref="MonsterModEffects.AddedTo"/>) and to what it takes.</summary>
@@ -682,7 +695,11 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // Every AI order owns a generation. A flinch invalidates queued echoes and contact work from that order.
     // SwingGeneration identifies ordinary attack recovery so canceling it does not clear an emerge or boss stage.
     public int ActionGeneration;
+    // A committed release can outlive a recipient. Keep these cancellations distinct from actor interruptions.
+    public int RecipientDeathInvalidations { get; internal set; }
     public int? SwingGeneration;
+    // The area owns this generation even if the connection that saw the order first goes away.
+    public int? SharedActionGeneration;
     public double SwingOrderedAt;
     public int? StunImmuneSwing;
     public DamageType? LastWildStrikeElement;
@@ -882,8 +899,13 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>Instance-local pack identifier from AreaPopulation.Spawn (0 when spawned standalone).</summary>
     public int PackId { get; init; }
     public bool DropsAreaCard { get; init; }
-    /// <summary>Original spawn cell for leash return when pulled past 2 × AggroRange.</summary>
-    public (int X, int Y) SpawnAnchor { get; init; }
+    /// <summary>Original spawn cell for leash return when pulled past 2 × AggroRange.
+    /// default = no leash return.</summary>
+    public (int X, int Y) SpawnAnchor { get => spawnAnchor; init => spawnAnchor = value; }
+    (int X, int Y) spawnAnchor;
+    /// <summary>Drops the leash: the monster no longer walks back to <see cref="SpawnAnchor"/> (a Blight lane monster
+    /// has no home). SpawnAnchor stays init-only for compiled mods.</summary>
+    public void ForgetSpawnAnchor() => spawnAnchor = default;
     /// <summary>True while walking back to <see cref="SpawnAnchor"/> after breaking pursuit.</summary>
     public bool ReturningHome;
     /// <summary>Earliest area time a ranged monster may perform another MinimumAttackDistance backoff move.</summary>
@@ -904,6 +926,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool CursedAtDeath;
     public bool? ShockedAtDeath, FrozenAtDeath;
     public IReadOnlyList<uint>? BleedSourcesAtDeath;
+    public IReadOnlyDictionary<uint, int>? CurseStatsAtDeath;
     public IReadOnlySet<uint>? MarkCastersAtDeath;
     public bool TauntedAtDeath;
     public int WitherStacksAtDeath;
@@ -1202,11 +1225,17 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 ChaosDotBypassCarry = ChaosDotManaCarry = LightningGroundDotCarry = 0;
         }
         IncomingHitEpoch++;
-        // The action state machine replaces the old swing epoch argument. Retired work cannot
-        // resume after a failed transfer, even when admission reopens on this same connection.
+        // Retire this connection's work even if a transfer later fails. Other recipients
+        // in the instance keep their own orders and any action owned by the area.
+        bool hasPeers = (LeavingArea || Closed || PlayerLife == 0 || Resurrecting != 0)
+            && Frames.Players().Any(p => !ReferenceEquals(p, this) && p.PlayerLife > 0 && p.PendingTransfer is null);
         foreach (var monster in Area.Monsters.Values)
         {
+            if (hasPeers && (monster.SharedActionGeneration == monster.ActionGeneration
+                || monster.Target is { PlayerLife: > 0, Closed: false, LeavingArea: false } other
+                    && !ReferenceEquals(other, this) && ReferenceEquals(other.Frames, Frames))) continue;
             monster.ActionGeneration++;
+            if (PlayerLife == 0 && !LeavingArea && !Closed) monster.RecipientDeathInvalidations++;
             monster.SwingGeneration = null;
         }
         if (clear)
@@ -1328,55 +1357,53 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     readonly Lock _playerBlockersGate = new();
     IReadOnlyList<ClientPathfinder.Blocker>? keptPlayerBlockers;
     List<ClientPathfinder.Blocker>? sparePlayerBlockers;
-    public IReadOnlyList<ClientPathfinder.Blocker> Blockers
+    public IReadOnlyList<ClientPathfinder.Blocker> Blockers => BlockersAt(Clock.Elapsed.TotalSeconds);
+
+    public IReadOnlyList<ClientPathfinder.Blocker> BlockersAt(double now)
     {
-        get
+        if (Instance?.World.AreaBodies is { } area) return area(Id);
+        var fixedOnes = _playerStationaryBlockers;
+        if (IsPhasing) return fixedOnes;   // phasing (Quartz Flask, Rampage threshold): monsters do not block
+        lock (_playerBlockersGate)
         {
-            if (Instance?.World.AreaBodies is { } area) return area(Id);
-            var fixedOnes = _playerStationaryBlockers;
-            if (IsPhasing) return fixedOnes;   // phasing (Quartz Flask, Rampage threshold): monsters do not block
-            double now = Clock.Elapsed.TotalSeconds;
-            lock (_playerBlockersGate)
+            var list = sparePlayerBlockers ?? new List<ClientPathfinder.Blocker>();
+            sparePlayerBlockers = null;
+            list.Clear();
+            for (int i = 0; i < fixedOnes.Count; i++) list.Add(fixedOnes[i]);
+            if (Area.DormantMonsters.Count == 0)
             {
-                var list = sparePlayerBlockers ?? new List<ClientPathfinder.Blocker>();
-                sparePlayerBlockers = null;
-                list.Clear();
-                for (int i = 0; i < fixedOnes.Count; i++) list.Add(fixedOnes[i]);
-                if (Area.DormantMonsters.Count == 0)
-                {
-                    foreach (var (id, m) in Area.Monsters)
-                        if (!m.AlliedMinion && MonsterBody(id, m, now) is { } body) list.Add(body);
-                }
-                else
-                {
-                    foreach (var (id, m) in CollisionMonsters)
-                        if (!m.AlliedMinion && MonsterBody(id, m, now) is { } body) list.Add(body);
-                }
-                // Another player stands where its own walk has it.
-                var peers = Instance?.PlayersExcept(Id);
-                if (peers is { Length: > 0 })
-                    foreach (var peer in peers)
-                        if (peer.PlayerLife > 0)
-                        {
-                            var at = peer.Walk.Position(now);
-                            list.Add(new(at.X, at.Y, LivingCollision.PlayerSize));
-                        }
-                if (list.Count == fixedOnes.Count)
-                {
-                    keptPlayerBlockers = null;
-                    sparePlayerBlockers = list;
-                    return fixedOnes;
-                }
-                if (keptPlayerBlockers is { } kept && SameBlockers(kept, list))
-                {
-                    sparePlayerBlockers = list;
-                    return kept;
-                }
-                var built = new GameServer.Core.World.BlockerSet(list);
-                keptPlayerBlockers = built;
-                sparePlayerBlockers = list;
-                return built;
+                foreach (var (id, m) in Area.Monsters)
+                    if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
             }
+            else
+            {
+                foreach (var (id, m) in CollisionMonsters)
+                    if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
+            }
+            // Another player stands where its own walk has it.
+            var peers = Instance?.PlayersExcept(Id);
+            if (peers is { Length: > 0 })
+                foreach (var peer in peers)
+                    if (peer.PlayerLife > 0)
+                    {
+                        var at = peer.Walk.Position(now);
+                        list.Add(new(at.X, at.Y, LivingCollision.PlayerSize));
+                    }
+            if (list.Count == fixedOnes.Count)
+            {
+                keptPlayerBlockers = null;
+                sparePlayerBlockers = list;
+                return fixedOnes;
+            }
+            if (keptPlayerBlockers is { } kept && SameBlockers(kept, list))
+            {
+                sparePlayerBlockers = list;
+                return kept;
+            }
+            var built = new GameServer.Core.World.BlockerSet(list);
+            keptPlayerBlockers = built;
+            sparePlayerBlockers = list;
+            return built;
         }
     }
 
@@ -1774,6 +1801,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public bool LifeAheadOfWire;
     uint playerLife;
     public double? LastLifeEndedAt { get; private set; }
+    public uint PreviousLife { get; private set; }
     public uint PlayerLife
     {
         get => playerLife;
@@ -1790,6 +1818,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 MoltenStrikeAttackCounts.Clear(); MoltenStrikeFifthBuffs.Clear();
                 Rage.Clear(); Rampage.Clear(); RetireOwnedCombat(); RetireResourceEffects();
             }
+            PreviousLife = playerLife;
             bool changed = playerLife != value;
             playerLife = value;
             if (changed) { MarkStatsDirty(StatInput.Life); Frames.Area?.Life.ChangedLife(this); }

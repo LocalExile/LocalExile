@@ -37,8 +37,10 @@ public sealed class SystemSettings
     public static SystemSettings Default { get; } = new();
 
     IReadOnlyDictionary<string, double> _values = Empty;
+    long _uniqueWeightRevision;
 
     public IReadOnlyDictionary<string, double> Values => Volatile.Read(ref _values);
+    internal long UniqueWeightRevision => Volatile.Read(ref _uniqueWeightRevision);
 
     public double Get(string key) =>
         Values.GetValueOrDefault(key, 0);
@@ -130,8 +132,19 @@ public sealed class SystemSettings
     public double MapPackMagicChancePct => Math.Clamp(GetOrDefault("map_pack_magic_chance_pct", 20.0), 0, 100);
     public double MapPackRareChancePct => Math.Clamp(GetOrDefault("map_pack_rare_chance_pct", 30.0), 0, 100);
 
-    public void Replace(IReadOnlyDictionary<string, double> values) =>
-        Volatile.Write(ref _values, new Dictionary<string, double>(values, StringComparer.OrdinalIgnoreCase));
+    // Orb of Chance & T0 unique rarity tuning (estimated 3.29 defaults; editable in world.db system_settings + /reload).
+    public double ChanceOrbBaseUniqueChancePct => Math.Clamp(GetOrDefault("chance_orb_base_unique_chance_pct", 0.4), 0, 100);
+    public double UniqueT0WeightMultiplier => Math.Clamp(GetOrDefault("unique_t0_weight_multiplier", 1.0), 0, 1000);
+
+    public void Replace(IReadOnlyDictionary<string, double> values)
+    {
+        var next = new Dictionary<string, double>(values, StringComparer.OrdinalIgnoreCase);
+        var previous = Interlocked.Exchange(ref _values, next);
+        // Only the T0 multiplier changes the cached candidate weights. The Chance rate is read at roll time.
+        const string key = "unique_t0_weight_multiplier";
+        if (previous.GetValueOrDefault(key, 1.0) != next.GetValueOrDefault(key, 1.0))
+            Interlocked.Increment(ref _uniqueWeightRevision);
+    }
 
     public static void Reset()
     {
@@ -214,10 +227,11 @@ public sealed class SystemSettings
             if (!double.IsFinite(value) || value < 0 || value > 50)
                 error = "monster_pack_size_multiplier is a number 0..50";
         }
-        else if (key.Equals("experience_multiplier", StringComparison.OrdinalIgnoreCase))
+        else if (key.Equals("experience_multiplier", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("unique_t0_weight_multiplier", StringComparison.OrdinalIgnoreCase))
         {
             if (!double.IsFinite(value) || value < 0 || value > 1000)
-                error = "experience_multiplier is a number 0..1000";
+                error = $"{key} is a number 0..1000";
         }
         else if (key.Equals("max_level", StringComparison.OrdinalIgnoreCase))
         {
@@ -243,7 +257,8 @@ public sealed class SystemSettings
             || key.Equals("campaign_pack_magic_chance_pct", StringComparison.OrdinalIgnoreCase)
             || key.Equals("campaign_pack_rare_chance_pct", StringComparison.OrdinalIgnoreCase)
             || key.Equals("map_pack_magic_chance_pct", StringComparison.OrdinalIgnoreCase)
-            || key.Equals("map_pack_rare_chance_pct", StringComparison.OrdinalIgnoreCase))
+            || key.Equals("map_pack_rare_chance_pct", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("chance_orb_base_unique_chance_pct", StringComparison.OrdinalIgnoreCase))
         {
             if (!double.IsFinite(value) || value < 0 || value > 100)
                 error = $"{key} is a number 0..100";

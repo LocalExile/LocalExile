@@ -141,7 +141,7 @@ public static partial class Game
 
             public void PlanOne(uint id, SpawnedMonster m)
             {
-                if (!MonsterPlanEligible(new(player, id, m, plan, cadence, now, (0, 0)), protectedEntry)) return;
+                if (!MonsterPlanEligible(new(player, id, m, plan, cadence, now, (0, 0), playerAt), protectedEntry)) return;
                 var (mx, my) = m.Walk.Position(now);
                 if ((m.Target is null ? runner : ReferenceEquals(m.Target, player))
                     && MonsterSkills.SampleArcticTrail(m, (mx, my), now) is > 0 and var trailSeconds)
@@ -152,14 +152,15 @@ public static partial class Game
                 // pass (PerfBench planner: 262 KB/step against upstream's 80 KB when it did).
                 double playerNoticeFactor = m.Hostile && !m.Aggro && d <= MonsterNoticeRange(m) ? NoticeFactor() : 1;
                 // Leash, target ownership, aggro, and the brain mirror.
-                var targetPhase = PlanMonsterTarget(new(player, id, m, plan, cadence, now, (mx, my)), runner, d, playerNoticeFactor);
+                var step = new MonsterPlanStep(player, id, m, plan, cadence, now, (mx, my), playerAt);
+                var targetPhase = PlanMonsterTarget(step, runner, d, playerNoticeFactor);
                 if (targetPhase.Skip) return;
                 // Engaged: a slow idle LOD deadline must not delay the next decision. The scheduler reschedules it.
                 if (m.Aggro) MonsterBrains.Wake(m, now);
                 var decoy = targetPhase.Decoy;
-                PlanMonsterKitChoice(new(player, id, m, plan, cadence, now, (mx, my)), d);
-                if (PlanMonsterBossBarAndLeash(new(player, id, m, plan, cadence, now, (mx, my)), d, decoy)) return;
-                if (PlanMonsterStateOnly(new(player, id, m, plan, cadence, now, (mx, my)), out double action)) return;
+                PlanMonsterKitChoice(step, d);
+                if (PlanMonsterBossBarAndLeash(step, d, decoy)) return;
+                if (PlanMonsterStateOnly(step, out double action)) return;
                 // A swing that has only just been ordered: the client's monster has not begun it while the player is out of
                 // reach, it walks after the player until it can (07 §5), so the chase goes on and the swing is off.
                 // A lockstep client needs no 0x1ac to begin, so it can't be called off: it would stand through the swing.
@@ -179,13 +180,14 @@ public static partial class Game
                     player.Minions.Attacks.Remove(id);
                 }
                 if (!m.Aggro || !MonsterAiCadence.Due(now, m.BusyUntil) || cadence.SwingPending(m)) return;
+                if (m.Variety?.Row == 4760 && d <= m.AggroRange && MapVaultMechanism.HideDue(player, id, now)) return;
                 // Totems, statues, vines and the like (MovementSpeed 0) never walk: the estimate's minimum speed must not
                 // move them, so they get no chase. Neither does a type the client never walks (Pathfinding immobile),
                 // whatever its speed column says: the client would only hop it to each order's from cell.
                 bool still = MonsterImmobile(m) || m.Walk.MovementBlocked(now);
-                if (PlanMonsterMinionTarget(new(player, id, m, plan, cadence, now, (mx, my)), still)) return;
+                if (PlanMonsterMinionTarget(step, still)) return;
                 var decoyChasers = DecoyChasers;
-                if (PlanMonsterSpecialActions(new(player, id, m, plan, cadence, now, (mx, my)), d, action, decoy,
+                if (PlanMonsterSpecialActions(step, d, action, decoy,
                     hasRampageWeapons, still, ref decoyChasers))
                 {
                     DecoyChasers = decoyChasers;
@@ -193,13 +195,13 @@ public static partial class Game
                 }
                 DecoyChasers = decoyChasers;
                 // Ranged backoff, LOS, stand-then-act, and the swing order.
-                var abilityPhase = PlanMonsterRangedAndSwing(new(player, id, m, plan, cadence, now, (mx, my)), d, action, still);
+                var abilityPhase = PlanMonsterRangedAndSwing(step, d, action, still);
                 if (abilityPhase.Handled) return;
                 bool inReach = abilityPhase.InReach;
                 bool blockedShot = abilityPhase.BlockedShot;
                 if (still) return;
-                if (PlanMonsterMeleeChase(new(player, id, m, plan, cadence, now, (mx, my)), d, inReach, crowdedPack, playerMoving)) return;
-                if (PlanMonsterSurroundCandidate(new(player, id, m, plan, cadence, now, (mx, my)), d, blockedShot) is { } asker)
+                if (PlanMonsterMeleeChase(step, d, inReach, crowdedPack, playerMoving)) return;
+                if (PlanMonsterSurroundCandidate(step, d, blockedShot) is { } asker)
                     (Askers ??= []).Add((asker, m, d));
             }
         }

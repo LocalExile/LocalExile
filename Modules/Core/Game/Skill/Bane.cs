@@ -70,7 +70,7 @@ public static partial class Game
         double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0 : baseDps * Math.Max(0, 1 + increased / 100d)
             * more * Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100d)
             * GhorrDotMore(player, skill)
-            * DamageStats.SkillDotMore(DamageType.Chaos, Get);
+            * Game.SupportedDotMore(DamageType.Chaos, Get);
         dps = new SkillDamageContext(SkillHitKind.Spell, playerStats).OverTime(new(DamageType.Chaos, dps, 1)).DamagePerSecond;
         int radius = (int)Math.Round(SkillRadius(player, gem.Stats, spell: true, gem.Effect) * radiusMore);
         var hexes = BaneHexes(player, gem);
@@ -90,7 +90,7 @@ public static partial class Game
             foreach (var (id, hex, _) in hexes)
                 ApplyCurseLocked(player, monster, id, now, false, hex, playerStats, addedEffect, curseMultiplier);
             foreach (var (id, _, effect) in hexes)
-                if (monster.Curses.All.TryGetValue((player.Id, effect), out var applied)
+                if (monster.Curses.FindApplication(player.Id, effect, false) is { } applied
                     && applied.Skill == id && applied.Applied == now && !applied.Aura) count++;
 
             double damage = dps * Math.Max(0, 1 + count * Own(Stat.DarkRitualDamagePlusPctFinalPerCurseApplied) / 100d);

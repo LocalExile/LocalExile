@@ -259,10 +259,12 @@ public static partial class Game
     {
         bool marked = monster.MarkCastersAtDeath?.Contains(player.Id) == true;
         bool elementalAilment = MonsterHasElementalAilmentAtDeath(monster, ProjectileWorldTime(player));
-        if (!marked && !elementalAilment) return 0;
+        bool phantasm = monster.Variety?.Id == PenancePhantasmVariety;
+        if (!marked && !elementalAilment && !phantasm) return 0;
         var stats = PlayerStatValues(player);
         long total = (marked ? stats.GetValueOrDefault(Stat.FlaskChargesGainedFromMarkedEnemyPlusPct) : 0L)
-            + (elementalAilment ? stats.GetValueOrDefault(Stat.FlaskChargesPlusPctFromEnemiesWithStatusAilments) : 0L);
+            + (elementalAilment ? stats.GetValueOrDefault(Stat.FlaskChargesPlusPctFromEnemiesWithStatusAilments) : 0L)
+            + (phantasm ? stats.GetValueOrDefault(Stat.PenanceMarkPhantasmsGrantPctIncreasedFlaskCharges) : 0L);
         return ActorScale.Saturate(total);
     }
 
@@ -313,6 +315,34 @@ public static partial class Game
         return sources;
     }
 
+    // Field Medicine gives the owner's life flasks a charge when the owner hits an enemy.
+    sealed class LifeFlaskHitCooldown
+    {
+        public GameArea? Area;
+        public double ReadyAt;
+    }
+
+    static readonly RuleTable<Player, LifeFlaskHitCooldown> LifeFlaskHitCooldowns = new();
+
+    static void TryGainLifeFlaskChargesOnEnemyHitLocked(Player player, double now,
+        IReadOnlyDictionary<uint, int> playerStats)
+    {
+        if (playerStats.GetValueOrDefault(Stat.LifeFlasksGainAChargeOnHitOncePerSecond) <= 0
+            || player.PlayerLife == 0 || ItemsOf(player).Items(PlayerInventories.Flask).Count == 0) return;
+        var cooldown = LifeFlaskHitCooldowns.GetOrCreateValue(player);
+        if (ReferenceEquals(cooldown.Area, player.Area) && now < cooldown.ReadyAt) return;
+        cooldown.Area = player.Area;
+        cooldown.ReadyAt = now + 1;
+        _ = AreaFrames.Start(() => GainLifeFlaskCharges(player, 1, "enemy hit"));
+    }
+
+    static Task GainLifeFlaskCharges(Player player, int charges, string reason)
+    {
+        var catalog = ItemsFor(player);
+        return GainFlaskCharges(player, (flask, _) =>
+            catalog.ByHash(flask.Item.TypeHash) is { } type && catalog.FlaskOf(type)?.LifePerUse > 0 ? charges : 0, reason);
+    }
+
     // An accepted enemy hit, including a blocked hit: "Gain # Charges when you are Hit by an Enemy" (local_flask_gain_X_charges_when_hit)
     // and "Gain # Flask Charges when you take a Critical Strike" (local_recharge_on_take_crit).
     public static Task GainFlaskChargesWhenHit(Player player) => GainFlaskChargesWhenHit(player, critical: false);
@@ -357,7 +387,8 @@ public static partial class Game
         int ryslatha = !player.RecentEvents.Happened(StatConditions.UsedLifeFlask, AreaTime(player))
             ? character.GetValueOrDefault(Stat.LifeFlasksGainXChargesEvery3SecondsIfYouHaveNotUsedALifeFlaskRecently) : 0;
         int Get(uint key) => character.GetValueOrDefault(key) + (key == Stat.LifeFlaskChargesRecoveredPer3Seconds ? alchemist + ryslatha : 0);
-        bool lowLife = FlaskRecovery.LowLife(player.PlayerLife, player.PlayerMaxLife);
+        // The periodic life-flask modifier also applies when a character counts as Low Life.
+        bool lowLife = Get(Stat.LifeFlaskChargesRecoveredPer3SecondsOnLowLife) != 0 && PlayerIsLowLife(player);
         int inactiveGain = Math.Max(0, Get(Stat.FlasksGainXChargesWhileInactiveEvery3Seconds));
         var catalog = ItemsFor(player);
         IReadOnlyList<InventoryItem> permanent = inactiveGain > 0

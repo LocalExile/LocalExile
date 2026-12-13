@@ -147,7 +147,8 @@ public static partial class Game
                 ? (owned ??= new(GameEvents.CosmeticsOwnedBy(player, Mtx.Owned))).Resolve(pick)
                 : Mtx.Resolve(pick);
             if (record is not null)
-                list.Add(new InstanceMicrotransactions.ExtraSlot(saved.Key, record.Id, record.MtxTypeHash, record.Qword, saved.Option));
+                list.Add(new InstanceMicrotransactions.ExtraSlot(saved.Key, record.Id, record.MtxTypeHash, record.Qword,
+                    AllowedCosmeticOption(player, record.MtxTypeHash, saved.Option)));
         }
         return list;
     }
@@ -194,6 +195,12 @@ public static partial class Game
         }
         else
             equipped = Mtx.Equipped(worn);
+        for (int i = 0; i < equipped.Count; i++)
+        {
+            var pick = equipped[i];
+            byte option = AllowedCosmeticOption(player, pick.MtxTypeHash, pick.Option);
+            if (option != pick.Option) equipped[i] = pick with { Option = option };
+        }
         return player.Character.WornCosmetics = equipped;
     }
 

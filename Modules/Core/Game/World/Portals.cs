@@ -5,6 +5,23 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    // Social calls this after resolving the party member and checking area access.
+    public static Func<Player, Player, PendingTransfer, Task<PendingTransfer>>? PartyDeviceVisit;
+
+    // A mission can replace an exhausted device, or a run that Auth confirms is gone.
+    // The old portals may be in a different town, so the owner cannot click them here.
+    public static async ValueTask<bool> MissionDeviceAvailable(Player player)
+    {
+        string owner = CharacterName(player);
+        var previous = MapDevice.OpenOf(owner);
+        if (previous is { EntryPending: true }) return false;
+        if (previous is { PortalsLeft: > 0 } && (previous.Instance == 0
+            || !await AreaInstances.Gone(player, previous.Area.Hash16, previous.Instance)
+            || !ReferenceEquals(previous, MapDevice.OpenOf(owner)))) return false;
+        var here = MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber);
+        return here is null or { EntryPending: false, PortalsLeft: 0 } || ReferenceEquals(previous, here);
+    }
+
     sealed class MapRunProgress(Guid run, int[] bosses)
     {
         public readonly Guid Run = run;
@@ -116,6 +133,8 @@ public static partial class Game
             else alive = true;
         }
         // Keep a defeated boss after its corpse leaves the roster. Check live twins and later forms too.
+        if (player.Layout.Id == TwilightTemple.Area && TwilightTemple.UsesEncounter(player))
+            return !alive && progress.Killed.Contains(TwilightTemple.SelectedBoss(player));
         return !alive && progress.Bosses.IsSubsetOf(progress.Killed);
     }
 
@@ -168,6 +187,46 @@ public static partial class Game
     /// <summary>The Karui Shores War Room interactive Map Device spawned for this player, or null outside Karui Shores.</summary>
     public static TownMapDevice? EndgameTownDevice(Player player) =>
         player.Layout.Id == MapDevice.EndgameTownArea && TownMapDevices.TryGetValue(player, out var dev) ? dev : null;
+
+    /// <summary>Seal the entrances of this instance's own map. Its return route survives,
+    /// as it does after spending the last portal. Replacing the device cannot close its newer run.</summary>
+    public static async Task CloseMapEntrances(Player player)
+    {
+        if (MapDevice.ForInstance(player) is not { } run) return;
+        MapDevice.Close(run.Owner, run.Run);
+        foreach (var visitor in InGame.Keys.Where(c => !c.Closed && !c.LeavingArea && c.MapPortalRun?.Run == run.Run))
+        {
+            try { await RemoveMapPortals(visitor, run); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+        }
+    }
+
+    // A run that ends late names itself: a refused transfer's Done is fire-and-forget, and by the time it runs the
+    // device may have been activated again. Only a connection still showing that run's portals loses them, so the
+    // newer run's six portals and its placement sequence stay (review 2026-11-18: a late failure of run A after B).
+    public static async Task RemoveMapPortals(Player player, MapDevice.OpenMap? run = null)
+    {
+        List<uint> ids;
+        lock (player.MapPortals)
+        {
+            if (run is not null && player.MapPortalRun?.Run != run.Run) return;
+            Interlocked.Increment(ref player.MapPortalGeneration);   // stops a sequence still placing them
+            player.MapPortalRun = null;
+            ids = [.. player.MapPortals.Keys];
+            player.MapPortals.Clear();
+        }
+        uint deviceId = MapDeviceHere(player)?.Id ?? 0;
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            if (ids.Count > 0 && deviceId != 0)
+                await Send(player, InstanceMapDevice.Portals(deviceId, [.. ids.Select(id => new InstanceMapDevice.Portal(id, 0))]),
+                    $"0x008f map device 0x{deviceId:x}: {ids.Count} portal(s) closed");
+            foreach (uint id in ids) RemoveAfterDelay(player, id, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove map portal 0x{id:x}");
+        }
+        finally { Program.ViewOf.Value = previousView; }
+    }
 
     /// <summary>Creates the interactive War Room Map Device in Karui Shores (<c>2_11_endgame_town</c>) overlaying
     /// camp.arm's FlashBack_MapDevice_01 visual doodad so characters can complete a11q1 without visiting a hideout.</summary>
@@ -317,7 +376,8 @@ public static partial class Game
         public bool InFlight;
     }
 
-    sealed record CustomReturnOrigin(ushort Area, ulong Instance, int X, int Y, string? Owner, ushort? Variation, DateTimeOffset RecordedAt, bool PlaceEntrancePortal);
+    sealed record CustomReturnOrigin(ushort Area, ulong Instance, int X, int Y, string? Owner, ushort? Variation, DateTimeOffset RecordedAt,
+        bool PlaceEntrancePortal, int TrialUpgradeChance);
     sealed record CustomReturnKey(ushort Area, ulong Instance);
 
     static readonly Store<Player, System.Collections.Concurrent.ConcurrentDictionary<uint, CustomPortal>> CustomPortals = new();
@@ -328,7 +388,8 @@ public static partial class Game
         CustomPortals.TryGetValue(player, out var portals) && portals.ContainsKey(id);
 
     internal static void RecordCustomReturnOrigin(ushort targetArea, ulong targetInstance,
-        ushort originArea, ulong originInstance, int originX, int originY, string? owner = null, ushort? variation = null, bool placeEntrancePortal = true)
+        ushort originArea, ulong originInstance, int originX, int originY, string? owner = null, ushort? variation = null,
+        bool placeEntrancePortal = true, int trialUpgradeChance = 0)
     {
         var now = DateTimeOffset.UtcNow;
         if (CustomReturnOrigins.Count >= 64)
@@ -339,7 +400,7 @@ public static partial class Game
                     CustomReturnOrigins.TryRemove(entry.Key, out _);
         }
         CustomReturnOrigins[(targetArea, targetInstance)] =
-            new CustomReturnOrigin(originArea, originInstance, originX, originY, owner, variation, now, placeEntrancePortal);
+            new CustomReturnOrigin(originArea, originInstance, originX, originY, owner, variation, now, placeEntrancePortal, trialUpgradeChance);
     }
 
     internal static bool HasCustomReturnOrigin(ushort targetArea, ulong targetInstance) =>

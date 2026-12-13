@@ -32,12 +32,47 @@ public static partial class Game
         }
     }
 
+    // Controller interaction can arrive without the mouse press bit. Suppress repeats only while this
+    // target's walk or dialogue is still current. A cancelled walk must allow another attempt.
+    static readonly RuleTable<Player, ObjectInteraction> ObjectInteractions = new();
+
+    internal sealed class ObjectInteraction : IDisposable
+    {
+        internal readonly uint Target;
+        internal readonly int Action;
+        internal volatile bool Ended;
+
+        internal ObjectInteraction(Player player, uint target, int action)
+        {
+            (Target, Action) = (target, action);
+            ObjectInteractions.AddOrUpdate(player, this);
+        }
+
+        public void Dispose() => Ended = true;
+    }
+
+    internal static bool RepeatedInteraction(Player player, uint target) =>
+        target != 0 && (player.TalkingTo == target || ObjectInteractions.TryGetValue(player, out var pending)
+            && !pending.Ended && pending.Target == target && pending.Action == player.ActionCount);
+
+    static ushort InteractionSkill(Player player, uint target, ushort skill)
+    {
+        if (skill == 0)
+            lock (player.Npcs)
+                if (player.Npcs.ContainsKey(target)) return 0x266;
+        // An unbound attack on a breakable needs the chest walk and open, even in lockstep.
+        return skill is 0 or SkillCatalog.FirstSkillId && !player.Area.Monsters.ContainsKey(target)
+            && CampaignChests.Contains(player, target, breakableOnly: true) ? (ushort)0x266 : skill;
+    }
+
     // An area transition click. Plain: change area (0x2b4 now, the move itself once the client acknowledges with 0x2cd).
     // With Ctrl: list the destination's instances (0xae) for the client's instance chooser.
     public static async Task OnUseObject(Player player,
         InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (PlayerActionBlocked(player, requestedAt, AreaTime(player))) return;
+        ushort skill = InteractionSkill(player, use.TargetId, use.SkillId);
+        if (skill != use.SkillId) use = use with { SkillId = skill };
         if (SkillsFor(player).IsGemSkill(use.SkillId))
         {
             var requested = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
@@ -281,6 +316,11 @@ public static partial class Game
 
         if (gate.SourceType != LabyrinthTrials.MapTrialGate || player.InstanceNumber == 0) return false;
         ushort destination = gate.DestinationHash16;
+        // The trial has no map run of its own. Keep the opener's chance with the shared return
+        // origin, so another player can trigger the plaque after the opener has left.
+        var mods = MapModsOf(player);
+        int upgrade = mods?.Get(Stat.MapLabyrinthTrialGivesUpgradedOffering) > 0 ? 100
+            : mods?.Get(Stat.MapUpgradeLabyrinthTrialChancePct) ?? 0;
         var visit = LinkedAreaVisits.GetValue(player.Instance, _ => new()).GetOrAdd(destination, _ => new());
         ushort parentArea = player.Layout.Hash;
         ulong parentInstance = player.InstanceNumber;
@@ -350,7 +390,7 @@ public static partial class Game
                         ulong inst = response.Ok ? response.Instance : 0;
                         if (inst != 0)
                             RecordCustomReturnOrigin(destination, inst, parentArea, parentInstance,
-                                returnAt.X, returnAt.Y, placeEntrancePortal: false);
+                                returnAt.X, returnAt.Y, placeEntrancePortal: false, trialUpgradeChance: upgrade);
                         CompleteInFlight(inst);
                     },
                 };
@@ -1007,9 +1047,21 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} waypoint out of reach from ({stop.X}, {stop.Y})");
             return;
         }
+        bool Current()
+        {
+            if (!PlayerActionCurrent(player, action)) return false;
+            if (use.TargetId == WaypointCatalog.ObjectId)
+                return HideoutCatalog.ByArea(player.Layout.Hash) is null
+                    || player.HideoutEditor.TryGet(use.TargetId, out _);
+            lock (player.HideoutDoodads)
+                return player.HideoutDoodads.TryGetValue(use.TargetId, out var skin)
+                    && HideoutStationSkin(skin.Type) == "waypoint"
+                    && (skin.X, skin.Y) == (waypoint.GridX, waypoint.GridY);
+        }
+        if (!Current()) return;
         await ActivateWaypoint(player, "clicked");
-        await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.WorldPanelUi, WaypointCatalog.ObjectId),
-            "0x007b open the World panel for waypoint travel", still: () => PlayerActionCurrent(player, action));
+        await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.WorldPanelUi, use.TargetId),
+            "0x007b open the World panel for waypoint travel", still: Current);
     }
 
     // Activates this area's waypoint for the character (saved, added to the saved ones) and tells the client: a new 0x4c with
@@ -1319,13 +1371,17 @@ public static partial class Game
 
     public static HideoutScene? HideoutFurniture(Player player) => player.Furniture ??=
         HideoutCatalog.ByArea(player.Layout.Hash) is { } hideout && HideoutCatalog.Default is { } fallback
-            ? WithMapDevice(player, HideoutEditing.Apply(HideoutScene.Build(hideout, fallback, player.Layout.Walkable), SavedHideoutPlacements(player))) : null;
+            ? BuildHideoutFurniture(player, hideout, fallback) : null;
 
-    // The map device variant the owner placed from the Decorations panel, at the device's saved place (one saved before
-    // the server refused its type keeps the template's device).
-    static HideoutScene WithMapDevice(Player player, HideoutScene scene)
+    static HideoutScene BuildHideoutFurniture(Player player, HideoutCatalog.Hideout hideout, HideoutCatalog.Hideout fallback)
     {
-        if (AccountMapDevice(player) is not { } d || HideoutCatalog.DoodadByHash(d.Hash) is not ({ } type, var models)
+        var saved = SavedHideoutPlacements(player);
+        var variant = AccountMapDevice(player);
+        var template = HideoutScene.Build(hideout, fallback, player.Layout.Walkable,
+            variant is null && saved?.ContainsKey(MapDeviceKey) != true ? DeviceOffsets : null);
+        var scene = HideoutEditing.Apply(template, saved);
+        // An older save with an unsupported variant keeps the template's device at the saved position.
+        if (variant is not { } d || HideoutCatalog.DoodadByHash(d.Hash) is not ({ } type, var models)
             || !ServableMapDevice(type)) return scene;
         string? model = models is { Length: > 0 } ? models[Math.Clamp((int)d.Variation, 0, models.Length - 1)] : null;
         return scene with { Device = scene.Device with { Name = "Map Device", Hash = d.Hash, Type = type, Model = model,
@@ -1611,9 +1667,12 @@ public static partial class Game
         Program.PreparedArea prepared;
         try
         {
-            prepared = await Task.Run(() => PrepareTransferArea(
-                r.Instance, r.Created, soloOwner, r.Ticket, r.Area, r.Seed,
-                characterName, league, leagueForm)).ConfigureAwait(false);
+            prepared = await Task.Run(async () =>
+            {
+                await ServerModules.WaitForReloadAsync().ConfigureAwait(false);
+                return PrepareTransferArea(r.Instance, r.Created, soloOwner, r.Ticket, r.Area, r.Seed,
+                    characterName, league, leagueForm);
+            }).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

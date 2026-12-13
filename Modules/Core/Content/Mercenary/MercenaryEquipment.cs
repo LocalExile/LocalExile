@@ -136,7 +136,8 @@ public static class MercenaryEquipment
             }
             item ??= Program.Rolls.Roll(ItemCatalog.Create(pool[rng.Next(pool.Length)]) with { ItemLevel = (byte)level },
                 !build.Infamous && rng.Next(100) < magicChancePct ? ItemRarity.Magic : ItemRarity.Rare, rng);
-            var wornLook = look with { VisualIdentity = item.VisualIdentity };
+            // The build's own armour art stays on its armour slots whatever piece it wears (MercenaryGear.ArmourOf).
+            var wornLook = MercenaryGear.IsArmourSlot(look.Slot) ? look : look with { VisualIdentity = item.VisualIdentity };
             result.Add(new(look.Slot, item with { ItemLevel = (byte)level }, wornLook));
         }
         return result;
@@ -241,12 +242,14 @@ public static class MercenaryEquipment
     }
 
     /// <summary>Builds <see cref="VisibleItem"/> entries for a mercenary entity's <c>Inventories</c> component from its
-    /// equipped <c>Mercenary1..3</c>/<c>MercenaryTemporary</c> inventory items (with build armour defaults for empty slots).</summary>
+    /// equipped <c>Mercenary1..3</c>/<c>MercenaryTemporary</c> inventory items. The build's own armour art
+    /// (<see cref="MercenaryGear.ArmourOf"/>) keeps its slots whatever is equipped there; the weapons, quiver and jewellery
+    /// show the items.</summary>
     public static IReadOnlyList<VisibleItem> VisualsFromItems(MercenaryTables.Class kind, MercenaryTables.Build build,
         IReadOnlyList<InventoryItem> items)
     {
         var looks = new Dictionary<byte, VisibleItem>();
-        // Fill default build armour art first; equipped items override each slot.
+        // The build's armour art first: it is the class's look, so an equipped armour piece does not replace it.
         foreach (var def in MercenaryGear.ArmourOf(build))
             looks[def.Slot] = def;
 
@@ -280,16 +283,16 @@ public static class MercenaryEquipment
                         looks[MercenaryGear.OffHand] = new(MercenaryGear.OffHand, vis, baseType.Stance, type);
                     break;
                 case PlayerInventories.BodyArmour:
-                    looks[MercenaryGear.Body] = new(MercenaryGear.Body, vis, BowSetup.NoStance, type);
+                    looks.TryAdd(MercenaryGear.Body, new(MercenaryGear.Body, vis, BowSetup.NoStance, type));
                     break;
                 case PlayerInventories.Helmet:
-                    looks[MercenaryGear.Helmet] = new(MercenaryGear.Helmet, vis, BowSetup.NoStance, type);
+                    looks.TryAdd(MercenaryGear.Helmet, new(MercenaryGear.Helmet, vis, BowSetup.NoStance, type));
                     break;
                 case PlayerInventories.Gloves:
-                    looks[MercenaryGear.Gloves] = new(MercenaryGear.Gloves, vis, BowSetup.NoStance, type);
+                    looks.TryAdd(MercenaryGear.Gloves, new(MercenaryGear.Gloves, vis, BowSetup.NoStance, type));
                     break;
                 case PlayerInventories.Boots:
-                    looks[MercenaryGear.Boots] = new(MercenaryGear.Boots, vis, BowSetup.NoStance, type);
+                    looks.TryAdd(MercenaryGear.Boots, new(MercenaryGear.Boots, vis, BowSetup.NoStance, type));
                     break;
                 case PlayerInventories.Ring1:
                     looks[MercenaryGear.Ring1] = new(MercenaryGear.Ring1, vis, BowSetup.NoStance, type);
@@ -437,6 +440,17 @@ public static class MercenaryEquipment
     /// Map Device, falling back to <see cref="AreaLeagueStats"/> for dev <c>/goto</c> maps and tests.</summary>
     public static IReadOnlyDictionary<uint, int> MapStatsOf(Player player) =>
         player.Instance is { Map: not null, KeptAreaStats: { } kept } ? kept : AreaLeagueStats(player);
+
+    // Faith in Arms uses a stable roll per encounter actor. The camp, duel and temporary
+    // hire share slot 0. Wilds keep their own slot in the saved run even when an escort changes bodies.
+    internal static MonsterModSet EncounterShrine(Player player, IReadOnlyDictionary<uint, int> area, int slot, MonsterModSet mods)
+    {
+        if (mods.ShrineBuffRows is not null || area.GetValueOrDefault(Stat.MapMercenaryHasRandomShrineEffect) <= 0
+            || !MapDevices.IsMapArea(player.Layout.Hash))
+            return mods;
+        int seed = unchecked(AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed) ^ 0x53485249 ^ slot * 7919);
+        return RollMonsterShrineBuffs(mods, 1, new Random(seed));
+    }
 
     public static MonsterModSet Effects(IReadOnlyList<Worn> equipment, int difficulty = 0, IReadOnlyDictionary<uint, int>? area = null)
     {
@@ -722,7 +736,12 @@ public static class MercenaryEquipment
             clientStats.Add((Stat.IsPermanentMercenary, 0));
         }
 
-        AddMapMercenaryStats(stats, MapStatsOf(player), foundInMap: !isPermanent, allied: true);
+        var area = MapStatsOf(player);
+        AddMapMercenaryStats(stats, area, foundInMap: !isPermanent, allied: true);
+        var shrine = isPermanent ? MonsterModSet.None : EncounterShrine(player, area, 0, MonsterModSet.None);
+        foreach (var (key, value) in shrine.Effects.Ids)
+            stats[key] = key == Stat.HasShrineEffect ? Math.Max(stats.GetValueOrDefault(key), value)
+                : ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);
 
         // Compute effective Life, Mana, ES, Armour, Evasion, and Resistances for client Defence tab (0x1405a8620)
         var variety = Monsters.Find(kind.AlliedPath) ?? Monsters.Find(kind.Path);
@@ -808,7 +827,7 @@ public static class MercenaryEquipment
         clientStats.Add((Stat.UncappedLightningDamageResistancePct, uncappedLight));
         clientStats.Add((Stat.UncappedChaosDamageResistancePct, uncappedChaos));
 
-        return new ComputedStats(new([], [], modEffects), stats, maxLife, maxEs, uniqueCount, clientStats)
+        return new ComputedStats(new([], [], modEffects) { ShrineBuffRows = shrine.ShrineBuffRows }, stats, maxLife, maxEs, uniqueCount, clientStats)
         {
             Weapons = weapons,
             HasActionSpeedFloorAura = hasActionSpeedFloorAura,

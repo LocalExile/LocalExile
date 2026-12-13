@@ -7,8 +7,9 @@ public static partial class Game
     const ushort WarBannerAuraRow = 1221, DreadBannerAuraRow = 1222, DefianceBannerAuraRow = 1864;
     const string BannerArtRoot = "Metadata/Effects/Spells/Banner/";
     const string BannerMaim = "banner_affected_enemies_maimed", BannerTaken = "banner_affected_enemies_damage_taken_+%";
+    static readonly string[] PlacedBannerAuraEffectInputs = ["aura_effect_pct", "valour", "per_valour_pct"];
 
-    sealed record PlacedBanner(ushort Skill, SupportedGem Gem, GemSourceLifetimes.SourceLifetime Source, uint Object,
+    sealed record PlacedBanner(Player Owner, ushort Skill, SupportedGem Gem, GemSourceLifetimes.SourceLifetime Source, uint Object,
         ushort Row, (int X, int Y) At, int Radius, double Until, IReadOnlyDictionary<uint, int> Stats, double AuraEffect,
         bool AffectsOwner, double ValourSpent, (double Interval, double Dps, double Duration, KillLootSupport Loot) CorruptedBlood)
     {
@@ -80,12 +81,17 @@ public static partial class Game
         !recipient.Closed && !recipient.LeavingArea && recipient.PlayerLife > 0 && now < banner.Until
         && Dist(recipient.Walk.Position(now), banner.At) <= banner.Radius;
 
+    static bool BannerReachesRecipient(Player recipient, PlacedBanner banner, double now) =>
+        BannerReaches(recipient, banner, now)
+        && (ReferenceEquals(banner.Owner, recipient) ? banner.AffectsOwner
+            : !banner.Owner.Pools.BuffAurasDoNotReachAllies && !recipient.Pools.ImmuneToAllyBuffAuras);
+
     static void AddBannerAuraStats(Player player, Dictionary<uint, int> stats)
     {
         if (player.Instance is not { } instance) return;
         double now = AreaTime(player);
         var auras = AreaBanners.TryGetValue(instance, out var placed)
-            ? placed.Values.Where(b => b.Recipients.Contains(player) && BannerReaches(player, b, now))
+            ? placed.Values.Where(b => b.Recipients.Contains(player) && BannerReachesRecipient(player, b, now))
                 .Select(b => (Banner: b, Until: b.Until))
             : Enumerable.Empty<(PlacedBanner Banner, double Until)>();
         if (player.PlayerLife > 0 && Banners.TryGetValue(player, out var state))
@@ -130,14 +136,14 @@ public static partial class Game
     {
         void For(Player recipient)
         {
-            if (!BannerReaches(recipient, banner, now) || ReferenceEquals(owner, recipient) && !banner.AffectsOwner) return;
+            if (!BannerReachesRecipient(recipient, banner, now)) return;
             if (!banner.Recipients.Add(recipient)) return;
             owner.Area.Buffs.Set(recipient.Id, BuffRows.Spec(banner.Row, banner.Object, banner.Stats));
             BannerRecipientChanged(recipient, banner);
         }
 
         foreach (var recipient in banner.Recipients.ToArray())
-            if (!ReferenceEquals(recipient.Instance, owner.Instance) || !BannerReaches(recipient, banner, now))
+            if (!ReferenceEquals(recipient.Instance, owner.Instance) || !BannerReachesRecipient(recipient, banner, now))
             {
                 owner.Area.Buffs.Clear(recipient.Id, banner.Row, banner.Object);
                 banner.Recipients.Remove(recipient);
@@ -350,10 +356,14 @@ public static partial class Game
                 int radius = Math.Max(1, (int)Math.Round(SkillRadius(player, areaStats, spell: true, gem.Effect) * Math.Sqrt(areaFactor)));
                 uint bannerEffect = row == WarBannerAuraRow ? Stat.WarBannerAuraEffectPlusPct : row == DreadBannerAuraRow
                     ? Stat.DreadBannerAuraEffectPlusPct : 0;
-                double effect = Math.Max(0, 1 + ((double)Combined(Stat.NonCurseAuraEffectPlusPct)
+                double auraEffectPct = (double)Combined(Stat.NonCurseAuraEffectPlusPct)
                     + Combined(Stat.AuraEffectPlusPct) + Combined(Stat.BannerAuraEffectPlusPct)
-                    + (bannerEffect == 0 ? 0 : Combined(bannerEffect))) / 100)
-                    * Math.Max(0, 1 + valour * Own(Stat.BannerBuffEffectPlusPctFinalPerResource) / 100);
+                    + (bannerEffect == 0 ? 0 : Combined(bannerEffect));
+                double perValourPct = Own(Stat.BannerBuffEffectPlusPctFinalPerResource);
+                double effect = Math.Max(0, 1 + auraEffectPct / 100) * Math.Max(0, 1 + valour * perValourPct / 100);
+                if (Quantities.HasOverrides)
+                    effect = Quantities.OfDouble("placed_banner_aura_effect", effect, PlacedBannerAuraEffectInputs,
+                        [auraEffectPct, valour, perValourPct], LeagueFor(player));
                 uint[] fields = row switch
                 {
                     WarBannerAuraRow => [Stat.WarBannerPhysicalDamagePlusPctFinalWithMeleeSkills, Stat.AccuracyRatingPlusPct],
@@ -383,7 +393,7 @@ public static partial class Game
                         DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Buff);
                     blood = (interval, dps, debuffDuration, KillLootSupport.Read(gem.Stats));
                 }
-                var banner = new PlacedBanner(skill, gem, source, id, row, at, radius, now + duration, values, effect,
+                var banner = new PlacedBanner(player, skill, gem, source, id, row, at, radius, now + duration, values, effect,
                     Own(Stat.AuraCannotAffectSelf) == 0, valour, blood) { NextCorruptedBloodAt = now + interval };
                 state.Active = banner;
                 if (valour >= MaximumValour(stats))

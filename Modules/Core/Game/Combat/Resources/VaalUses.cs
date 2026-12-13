@@ -31,6 +31,7 @@ public static partial class Game
             or VaalAncestralWarchiefEffect or "VaalDetonateDead" or VaalArcEffect or VaalBladeVortexEffect or VaalVenomGyreEffect or VaalReapEffect
             or VaalBurningArrowEffect or VaalCausticArrowEffect or VaalLightningArrowEffect or VaalPowerSiphonEffect
             or VaalSpectralThrowEffect or VaalSplitArrowEffect or VaalRainOfArrowsEffect
+            or "VaalCleave" or VaalDoubleStrikeEffect or VaalGlacialHammerEffect or VaalVolcanicFissureEffect
             or VaalFlameblastEffect or VaalBlightEffect or VaalIceShotEffect
             or VaalFirestormEffect or VaalIceNovaEffect or VaalStormCallEffect
             || IsVaalMinion(id) || TimedVaalAuraBuffRows.ContainsKey(id);
@@ -223,8 +224,10 @@ public static partial class Game
             || paid.Effect != effect || paid.Action != player.ActionCount || paid.Epoch != player.ProjectileEpoch
             || !VaalAdmissionCurrent(player, paid) || !PlayerActionCurrent(player, paid.Action)) return null;
         paid.Executed = true;
-        player.RecentEvents.Record(StatConditions.UsedVaalSkill, VaalResourceTime(player));
-        GrantVaalUseChargesLocked(player, VaalResourceTime(player));
+        double useTime = VaalResourceTime(player);
+        player.RecentEvents.Record(StatConditions.UsedVaalSkill, useTime);
+        RecordShepherdVaalUse(player, useTime);
+        GrantVaalUseChargesLocked(player, useTime);
         var stats = SupportedSkill(player, id).Stats;
         if (stats.GetValueOrDefault(Stat.SkillGrantElusiveWhenUsed) != 0)
             GrantVaalElusiveLocked(player);

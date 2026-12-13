@@ -80,6 +80,10 @@ public sealed class PackCatalog
         /// pack whose Id prefix is a sibling area never spawns that sibling's boss as a roaming mini-boss).</summary>
         public IReadOnlySet<int> AllWorldBosses { get; init; } = new HashSet<int>();
 
+        /// <summary>Which magic/rare chances the packs roll with: true the map's, false the campaign's, null by the area
+        /// (<see cref="ServerLevels.IsMapArea"/>). A league can set it with campaign packs (<see cref="GameEvents.InstancePacks"/>).</summary>
+        public bool? MapRarity { get; init; }
+
         /// <summary>The instance's scattered packs with a positive range, by their full Id: a room point may name one
         /// directly, without "%area%-" (Kaom's Stronghold: "kaomwarriorpack"; Wraeclast Pantheon: "pantheon-piety1").
         /// Only this list counts, so a pack name in another area's room (a hideout's PvP markers) places nothing.</summary>
@@ -536,6 +540,7 @@ public static class AreaPopulation
     /// TolmanBossSpawner, Tolman in the stocks beside Clarissa, who breaks out (its "spawning" states 1 … 7).</summary>
     public static readonly IReadOnlyDictionary<string, string> BossSpawners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
+        ["Metadata/Monsters/IncaShadowBoss/IncaBossSpawnerAtziri"] = "Metadata/Monsters/IncaShadowBoss/BossIncaShadowAtziri",
         ["Metadata/Monsters/Zombies/Tolman/TolmanBossSpawner"] = "Metadata/Monsters/Zombies/ZombieBossTolman_",
         ["Metadata/Monsters/Statue/MaleLarge/Spawner_StoneStatueLargeMaleMapBoss"] = "Metadata/Monsters/Statue/StoneStatueLargeBossMale",
         ["Metadata/Monsters/Statue/MaleLarge/Spawner_StoneStatueLargeMaleBoss"] = "Metadata/Monsters/Statue/StoneStatueLargeBossMale",
@@ -555,10 +560,20 @@ public static class AreaPopulation
     /// Marceus statue spawner).</summary>
     public static IEnumerable<RoomPoint> SpawnerPoints(PackCatalog.AreaPacks area, IEnumerable<GameServer.Data.Terrain.Generation.PlacedTileObject> objects, Func<int, string?> varietyId)
     {
+        // A variety can occupy several WorldAreas slots. Each distinct tile placement
+        // takes one, even if several records describe the same spawner.
+        var assigned = new Dictionary<int, (string Boss, int X, int Y)>();
         foreach (var o in objects)
-            if (BossSpawners.TryGetValue(o.Type, out var boss)
-                && Enumerable.Range(0, area.Bosses.Count).FirstOrDefault(i => varietyId(area.Bosses[i]) == boss, -1) is int row and >= 0)
+        {
+            if (!BossSpawners.TryGetValue(o.Type, out var boss) || assigned.ContainsValue((boss, o.X, o.Y))) continue;
+            for (int row = 0; row < area.Bosses.Count; row++)
+            {
+                if (assigned.ContainsKey(row) || varietyId(area.Bosses[row]) != boss) continue;
+                assigned.Add(row, (boss, o.X, o.Y));
                 yield return new RoomPoint($"mapboss{row + 1}", o.X, o.Y, o.Rotation);
+                break;
+            }
+        }
     }
 
     /// <summary>Monster points (mapboss*, %area%-*) and pre-placed Metadata/Monsters/* points directly from a generated
@@ -767,6 +782,7 @@ public static class AreaPopulation
             if (pack is null) { notes.Add($"room point {p.Name} at ({p.X}, {p.Y}): no pack {area.AreaId}-{name}"); continue; }
             bool bossNamed = name == "bosspack" || pack.UniqueBossPack || pack.BossVarieties.Any(area.Bosses.Contains);
             if (!ordinaryPacks && !bossNamed) continue;
+            if (!GroundAllows(pack, (p.X, p.Y))) continue;
             if (!bossNamed && InSafeZone((p.X, p.Y), spawnClearance, transitionClearance)) continue;
             // A named pack's own boss (BossMonster_MonsterVarietiesKeys) comes with it; one of the area's unique bosses
             // or a MonsterPacks.__col8 mini-boss pack is unique, and an area boss stands only once.
@@ -885,7 +901,8 @@ public static class AreaPopulation
             {
                 if (InSafeZone((p.X, p.Y), spawnClearance, transitionClearance)) continue;
                 var groundMatching = grounds is null ? packs : packs.Where(s => GroundAllows(s.Pack, (p.X, p.Y))).ToList();
-                var pack = PickPack(groundMatching.Count > 0 ? groundMatching : packs, rng);
+                if (groundMatching.Count == 0) continue;
+                var pack = PickPack(groundMatching, rng);
                 int before = spawns.Count;
                 AddPack(spawns, taken, (x, y) => walkable(x, y) && !InSafeZone((x, y), memberSpawnClearance, memberTransitionClearance),
                     (p.X, p.Y), pack, rarity, true, rng, spawnable, packSize: scale.SizeOf(pack, scale.Size > 0 ? scale.Size : 1, rarity), packId: nextPackId++);
@@ -947,14 +964,6 @@ public static class AreaPopulation
                     spot = c;
                     break;
                 }
-                if (spot is null && grounds is not null)
-                    foreach (var c in candidates)
-                    {
-                        if (InSafeZone(c, spawnClearance, transitionClearance) || centres.AnyNear(c)
-                            || scatterable is not null && !scatterable(c.X, c.Y)) continue;
-                        spot = c;
-                        break;
-                    }
                 if (spot is not { } at) continue;
                 foreach (int b in AddPack(spawns, taken, ReachableMember, at, miniPack, MonsterRarity.Normal, true, rng, spawnable,
                     _ => true, packId: nextPackId++))
@@ -965,19 +974,22 @@ public static class AreaPopulation
                 notes.Add($"named mini-boss pack {miniPack.Id} at {at}");
             }
         }
-        bool mapArea = ServerLevels.IsMapArea(area.AreaId);
+        bool mapArea = area.MapRarity ?? ServerLevels.IsMapArea(area.AreaId);
         foreach (var request in additionalPacks ?? [])
         {
             int placed = 0, first = spawns.Count;
-            var choices = request.Packs.Where(p => p.Entries.Count > 0 && p.Entries.All(e => spawnable(e.Variety))).ToList();
+            var choices = request.Packs.Where(p => p.Entries.Count > 0 && p.Entries.All(e => spawnable(e.Variety))
+                && (request.Weights is null || request.Weights.GetValueOrDefault(p.Row) > 0)).ToList();
             if (choices.Count > 0)
                 foreach (var c in candidates)
                 {
                     if (placed >= request.Count) break;
                     if (InSafeZone(c, spawnClearance, transitionClearance)
                         || centres.AnyNear(c) || scatterable is not null && !scatterable(c.X, c.Y)) continue;
-                    var pack = request.Weights is null ? choices[rng.Next(choices.Count)]
-                        : PickPack(choices.Select(p => (p, request.Weights.GetValueOrDefault(p.Row))).Where(p => p.Item2 > 0).ToList(), rng);
+                    var eligible = grounds is null ? choices : choices.Where(p => GroundAllows(p, c)).ToList();
+                    if (eligible.Count == 0) continue;
+                    var pack = request.Weights is null ? eligible[rng.Next(eligible.Count)]
+                        : PickPack(eligible.Select(p => (p, request.Weights.GetValueOrDefault(p.Row))).ToList(), rng);
                     int before = spawns.Count;
                     int packId = nextPackId++;
                     AddPack(spawns, taken, ReachableMember, c, pack,
@@ -1024,16 +1036,6 @@ public static class AreaPopulation
             centres.Add(c);
             plans.Add((c, PickPack(eligible, rng)));
         }
-        // Safe unconstrained fallback if strict ground-type filtering left the area underpopulated on a seed.
-        if (hasGroundFilter && plans.Count < wanted)
-            foreach (var c in candidates)
-            {
-                if (plans.Count >= wanted) break;
-                if (InSafeZone(c, spawnClearance, transitionClearance) || centres.AnyNear(c)
-                    || scatterable is not null && !scatterable(c.X, c.Y)) continue;
-                centres.Add(c);
-                plans.Add((c, PickPack(packs, rng)));
-            }
         int cardPacks = strand ? 0 : Math.Clamp(scale.AreaCardPacks, 0, plans.Count);
         int ordinaryPacksCount = plans.Count - cardPacks;
         List<MonsterRarity> rarities;
@@ -1119,8 +1121,9 @@ public static class AreaPopulation
                     members.Add((variety, false));
                     fixedAdded++;
                 }
-        bool rollRandom = pack.FixedEntries.Count == 0 || (pack.RandomEntries.Count > 0 && pack.MaxCount > 0);
-        if (rollRandom)
+        // With no flagged pool, PickVariety draws the extra slots from all entries using their original weights.
+        // Preserve the one-member minimum for purely variable scripted spawners (DoedreUniqueMapSpawner).
+        if (pack.Entries.Count > 0 && (pack.FixedEntries.Count == 0 || pack.MaxCount > 0))
         {
             // MinCount..MaxCount is the variable part only: the client's pack size adds the fixed members (__col1) on
             // top, e.g. Act8-ThugTorch's 2-4 Arsonists + 1 Smuggler + the Firestarter boss shows as 4-6 (#1175).
@@ -1372,7 +1375,10 @@ public static class AreaPopulation
     // be reused for each placement. Each roll still uses its own taken cells and random sequence.
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AreaPopulated, EncounterSites> PopulationSites = new();
 
-    public static (int X, int Y)? EncounterSpot(AreaPopulated area, IReadOnlyList<(int X, int Y)> taken, Random rng)
+    public static (int X, int Y)? EncounterSpot(AreaPopulated area, IReadOnlyList<(int X, int Y)> taken, Random rng) =>
+        EncounterSpot(area, taken, rng, 20);
+
+    public static (int X, int Y)? EncounterSpot(AreaPopulated area, IReadOnlyList<(int X, int Y)> taken, Random rng, int spacing)
     {
         var sites = PopulationSites.GetValue(area, static population =>
         {
@@ -1381,7 +1387,7 @@ public static class AreaPopulation
                 [.. layout.AreaTransitions.Select(t => (t.Transition.GridX, t.Transition.GridY))],
                 layout.Level?.FeatureAreas);
         });
-        return PickEncounterSpot(sites, taken, rng, 20);
+        return PickEncounterSpot(sites, taken, rng, spacing);
     }
 
     sealed record EncounterSites(List<(int X, int Y)> Candidates, List<(int X, int Y)> NearArrival);

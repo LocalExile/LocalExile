@@ -41,6 +41,14 @@ public static class MapVaultMechanism
     public const string VaultTreasurePile = "Metadata/Chests/VaultTreasurePile";
     const string DefaultTreasurePileModel = "Metadata/Terrain/Doodads/Cave/treasure_pile_01.ao";
     const string TreasureGolemBoss = "Metadata/Monsters/RockGolem/TreasureGolemMapBoss";
+    const int HideEffect = 2715;
+    internal const int DelayedBlastEffect = 6134;
+    const string TreasureGolemArt = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/TreasureGolem/";
+    const string GoldSpikeArt = "Metadata/Effects/Spells/monsters_effects/labyrinth/skeleton_king/golden_spine_upheaval/";
+    // shortcut: blast warning length and spatial spread approximate the encounter until timed native evidence is available.
+    const double WarningSeconds = 1, BlastRadius = 8, ScatterRadius = 35;
+    static readonly MonsterDelayedStrike BlastWarning = new(WarningSeconds, GoldSpikeArt + "goldenupheaval.ao",
+        GoldSpikeArt + "goldenupheaval_meshs.ao", 1, false);
     static readonly string BossDeadFlag = Quests.InstanceFlag("vault-boss-dead");
     const double DoorRemoveDelaySeconds = 1.5;
 
@@ -64,6 +72,31 @@ public static class MapVaultMechanism
         public bool Opened;
     }
 
+    sealed class VaultHide(double firstCast, double castSeconds, double cooldown, double duration, int blasts)
+    {
+        public double CastAt = firstCast, HideAt, ReturnAt;
+        public int WarnedSlot = -1, CastGeneration;
+        public MonsterAttack? Blast;
+        public double CastSeconds { get; } = castSeconds;
+        public double Cooldown { get; } = cooldown;
+        public double Duration { get; } = duration;
+        readonly double interval = (duration - WarningSeconds) / blasts;
+
+        public bool TakeWarning(double now)
+        {
+            double elapsed = now - (ReturnAt - Duration);
+            if (elapsed < 0 || now + WarningSeconds >= ReturnAt) return false;
+            int slot = (int)(elapsed / interval);
+            if (slot <= WarnedSlot) return false;
+            WarnedSlot = slot;
+            return true;
+        }
+    }
+
+    internal static bool HasHidePair(MonsterCatalog.Variety variety) =>
+        variety.Id.Equals(TreasureGolemBoss, StringComparison.OrdinalIgnoreCase)
+        && variety.GrantedEffects is { } effects && effects.Contains(HideEffect) && effects.Contains(DelayedBlastEffect);
+
     sealed class VaultArea
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
@@ -74,6 +107,7 @@ public static class MapVaultMechanism
         public bool Planned;
         public HashSet<int>? BossRows;
         public readonly HashSet<int> KilledBossRows = [];
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<uint, VaultHide> Hides = [];
     }
 
     static readonly string[] HandledTypes =
@@ -188,8 +222,103 @@ public static class MapVaultMechanism
         try
         {
             await CheckBossDefeatedLocked(player, area);
+            if (!player.Instance.HasState(BossDeadFlag)) await TickBossHide(player, area);
         }
         finally { area.Gate.Release(); }
+    }
+
+    // The ordinary planner can pick the next swing before the area tick sees an idle boss.
+    // Leave that slot for the hide, without interrupting a swing or blocking a chase back into range.
+    internal static bool HideDue(Player player, uint id, double now) =>
+        player.Instance is { } instance && Areas.TryGetValue(instance, out var area)
+        && area.Hides.TryGetValue(id, out var hide) && now >= hide.CastAt && !instance.HasState(BossDeadFlag);
+
+    static async Task TickBossHide(Player player, VaultArea state)
+    {
+        var now = AreaTime(player);
+        var world = player.Area;
+        foreach (var (id, boss) in world.SyncLivingMonsters().Where(entry =>
+            entry.Monster.Hostile && entry.Monster.Variety is { } v && HasHidePair(v)).ToArray())
+        {
+            if (!MonsterPresent(player, id, boss)) continue;
+            var at = boss.Walk.Position(now);
+            if (!state.Hides.TryGetValue(id, out var hide))
+            {
+                if (!boss.Aggro) continue;
+                var skills = SkillsFor(player);
+                int hideLevel = skills.MaxLevelAt(HideEffect, boss.Level);
+                int blastLevel = skills.MaxLevelAt(DelayedBlastEffect, boss.Level);
+                var stats = skills.EffectStats(DelayedBlastEffect, blastLevel).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+                double duration = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+                if (stats.GetValueOrDefault(Stat.CastOnHidePct) != 100 || duration <= WarningSeconds) continue;
+                int blasts = Math.Max(1, stats.GetValueOrDefault(Stat.BaseNumberOfProjectiles))
+                    + Math.Max(0, stats.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles));
+                double cooldown = skills.CooldownMs(HideEffect, hideLevel) / 1000d;
+                // shortcut: use one native cooldown before the first hide until the original first-use rule is known.
+                state.Hides[id] = hide = new(now + cooldown, skills.CastMs(HideEffect) / 1000d, cooldown, duration, blasts);
+            }
+
+            if (hide.ReturnAt > 0)
+            {
+                if (now >= hide.ReturnAt)
+                {
+                    hide.ReturnAt = 0;
+                    hide.CastAt = now + hide.Cooldown;
+                    CampaignBossHelpers.SetInvulnerable(player, id, boss, false);
+                    await SetWorldHidden(player, id, boss, false);
+                    await SpawnMonsterAreaEffect(player, world, id, boss, at, TreasureGolemArt + "treasuregolememerge.ao", 23, 1);
+                    continue;
+                }
+                if (!hide.TakeWarning(now)) continue;
+                var rng = AreaRng(player);
+                double angle = rng.NextDouble() * Math.Tau, distance = Math.Sqrt(rng.NextDouble()) * ScatterRadius;
+                var cell = player.Layout.Near(((int)Math.Round(at.X + Math.Cos(angle) * distance),
+                    (int)Math.Round(at.Y + Math.Sin(angle) * distance)));
+                await PlaceMonsterMarker(player, id, boss, hide.Blast!, BlastWarning, cell);
+            }
+            else if (hide.HideAt > 0)
+            {
+                if (now < hide.HideAt) continue;
+                hide.HideAt = 0;
+                if (hide.CastGeneration != boss.ActionGeneration || boss.StageRunning || now < boss.FlinchUntil
+                    || MonsterActionFactor(boss, now) == 0)
+                {
+                    hide.CastAt = now + hide.Cooldown;
+                    continue;
+                }
+                var blast = BossKits.AttackFor(player, boss.Variety!, boss.Level, DelayedBlastEffect, 0x4000);
+                hide.Blast = blast with
+                {
+                    Effect = DelayedBlastEffect,
+                    AreaRadius = BlastRadius * boss.Effects.AreaScaleFactor,
+                    Damage = boss.Effects.Hit(blast.Damage, boss.Level, blast.SkillPhysicalToFire,
+                        blast.SkillPhysicalToCold, blast.SkillPhysicalToLightning),
+                };
+                hide.ReturnAt = now + hide.Duration;
+                hide.WarnedSlot = -1;
+                CampaignBossHelpers.SetInvulnerable(player, id, boss, true);
+                await SetWorldHidden(player, id, boss, true);
+                continue;
+            }
+            else if (now >= hide.CastAt && player.AiEnabled && boss.Aggro && !boss.Asleep && !boss.WorldHidden
+                && MonsterActionFactor(boss, now) > 0
+                && now >= boss.BusyUntil && now >= boss.FlinchUntil && !boss.StageRunning
+                && !RuntimeFor(world).Cadence.SwingPending(boss)
+                && Members(player).Any(member => InstancePresence.IsInGame(member) && member.PendingTransfer is null
+                    && !member.Paused && !member.Immune && member.PlayerLife > 0 && !InGracePeriod(member)
+                    && CampaignBossHelpers.Distance(member.Walk.Position(now), at) <= boss.AggroRange))
+            {
+                // A completed swing can still own SwingGeneration after its contact has settled.
+                CancelMonsterAction(world, boss);
+                hide.CastGeneration = ++boss.ActionGeneration;
+                hide.HideAt = boss.BusyUntil = now + hide.CastSeconds;
+                boss.Walk.StopAt(now);
+                boss.Leg = boss.LastTarget = null;
+                boss.ClientChase = null;
+                await SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id), null);
+                await SpawnMonsterAreaEffect(player, world, id, boss, at, TreasureGolemArt + "submerge.ao", 23, hide.CastSeconds);
+            }
+        }
     }
 
     public static async Task OnMonsterKilled(MonsterKill kill)
@@ -203,6 +332,7 @@ public static class MapVaultMechanism
         {
             if (!IsActualVaultBoss(player.Layout.Id, area, kill.Monster.VarietyId))
                 return;
+            area.Hides.TryRemove(kill.Monster.ObjectId, out _);
             if (Monsters.Find(kill.Monster.VarietyId) is { } killedVariety)
                 area.KilledBossRows.Add(killedVariety.Row);
             await CheckBossDefeatedLocked(player, area);
@@ -224,6 +354,22 @@ public static class MapVaultMechanism
         public void Dispose()
         {
             ReleaseAllBarriersOnUnload();
+            foreach (var (instance, state) in Areas)
+            {
+                var world = instance.World.Area;
+                world.Defer(area =>
+                {
+                    foreach (var (id, hide) in state.Hides)
+                    {
+                        if (hide.ReturnAt <= 0 || !area.Monsters.TryGetValue(id, out var boss)) continue;
+                        CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss);
+                        if (instance.World.Frames.View is { } viewer)
+                            _ = SetWorldHidden(viewer, id, boss, false);
+                        else
+                            boss.WorldHidden = false;
+                    }
+                });
+            }
             Barriers.Clear();
             Presented.Clear();
             Areas.Clear();

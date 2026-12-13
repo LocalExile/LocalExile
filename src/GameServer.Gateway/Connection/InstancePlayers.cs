@@ -255,10 +255,18 @@ public partial class Program
         if (player.Connection.Outbox is { } outbox)
         {
             await outbox(GameServer.Core.Protocol.Instance.InstanceChat.ChatLine(text), $"0x0017 chat line \"{text}\"");
-            // The value the client scales by its constants: 100 per extra player (Game.PartyBonus).
-            await outbox(GameServer.Core.Protocol.Instance.InstanceSocial.PartyModifiers((ushort)(100 + 100 * more), (byte)size, 0),
-                $"0x0231 party modifiers: {size} players");
+            await SendPartyModifiers(player, player.PartyLevelDownscaling ? player.PartyDownscaledLevelSent : (byte)0);
         }
+    }
+
+    public static async Task SendPartyModifiers(Player player, byte level)
+    {
+        if (player.Connection.Outbox is not { } outbox) return;
+        int size = player.PartySize;
+        // 100 per extra player is the value the client applies its life constants to.
+        await outbox(InstanceSocial.PartyModifiers((ushort)(100 * size), (byte)size, level),
+            $"0x0231 party modifiers: {size} players, downscaled level {level}");
+        player.PartyDownscaledLevelSent = level;
     }
 }
 
@@ -313,6 +321,8 @@ public sealed partial class Player
     /// <summary>The party's item allocation mode (0 free for all, 1 short, 2 permanent), as the roster last published it
     /// to this member (C→S 0x99 sets it); read by the loot rules that allocate drops.</summary>
     public volatile byte PartyAllocationMode;
+    public volatile bool PartyLevelDownscaling;
+    public byte PartyDownscaledLevelSent;
     public readonly Dictionary<(uint Peer, ushort Skill), AuraCatalog.Aura> ReceivedAuras = [];
     /// <summary>The open player trade (Program.Social), and the player this one asked to trade with (its PeerId).</summary>
     public PlayerTrade? Trade;

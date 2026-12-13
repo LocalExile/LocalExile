@@ -60,9 +60,10 @@ vtable (and `0x14323e408` again). Second tables: maze `+0x318` `0x14337c858`, `+
 has no base ctor: its class ctor calls `0x1419e9b10` with `0x3489` itself and swaps `0x1435885c8` for `0x1433801b8`.
 
 Every class ctor (and the first pass's `0x141985ce0`) begins the same way: when its flag is 0 it asks the actor for
-properties `0x36c`, `0x14c` and `0x35a` in turn and, on the first non-zero answer, builds a shared class instead
-(`0x1419e5860`, `0x1419e5900`, `0x1419e59b0`; vtables `0x1434c2db8`, `0x1434b9af0`, `0x1434c2350`). Only when all three
-are 0, or the flag is set, does it allocate its own size and build the `Orion*` class. The `0x1ab` path passes flag 0.
+stats `0x36c` (`is_remote_mine`, row 875), `0x14c` (`is_trap`, row 331) and `0x35a` (`is_totem`, row 857) in turn and,
+on the first non-zero answer, builds a shared class instead (`0x1419e5860`, `0x1419e5900`, `0x1419e59b0`; vtables
+`0x1434c2db8`, `0x1434b9af0`, `0x1434c2350`). Monster/Sirus actors return 0 for all three, so they allocate their own
+size and build the `Orion*` class. The `0x1ab` path passes flag 0.
 
 ### The collectors' art rows
 
@@ -80,8 +81,10 @@ The collectors fill a resource list: `MiscAnimated` by `HASH32` (`0x141e52b30`, 
 
 `GroundEffectTypes` 17 `OrionMeteor` names `BuffDefinitions` 1449 `atlas_orion_meteor_ground` and 232; `GroundEffects`
 159 (type 17) is `destruction_assets/meteors/meteor_ground.ao`, `loop`, ending `fadeout`. The BeamSweep and BeamBomb
-collectors also push two row indices each (`0xe3`/`0xe4` and `0xef`/`0xf0`) into a table of 0x30-byte rows
-(`0x14230aa10`, pushed with `0x141e52fb0`).
+collectors also push two row indices each (`0xe3`/`0xe4` = `MiscBeams` 227/228 `AtlasExileOrionFusionBeam` /
+`AtlasExileOrionNukeBeam`, and `0xef`/`0xf0` = `MiscBeams` 239/240 `AtlasExileOrionBeamBombChargeBeam` /
+`AtlasExileOrionBeamBombBeam`) into the `MiscBeams` table of `0x30`-byte rows (`0x14230aa10`, pushed with
+`0x141e52fb0`).
 
 ## The geometry art chain
 
@@ -138,32 +141,102 @@ live client draws only `spam_beam.ao`'s ring at the hand (`beam_flash`), no beam
 ## The barrage (8098 / 8099)
 
 **Class `EmptyActionSpell`** (`ActionTypes` 732, `HASH16` 18594 `0x48a2`; `ActiveSkills` 1130). Factory
-`0x1419bf0b0`, size 0x348, base ctor `0x1419cf930`, vtable `0x1434bbfc8`. `EmptyActionSpell2/3/5` (`0x1419c6500`,
-`0x1419c66a0`, `0x1419c6840`) build the name `"EmptyActionSpell"` + a number at run time, hash it, and use the same
+`0x1419bf0b0`, size 0x348, base ctor `0x1419cf930`, vtable `0x1434bbfc8`. `EmptyActionSpell2/3/4/5` (`0x1419c69e0`,
+`0x1419c6840`, `0x1419c66a0`, `0x1419c6500`) build the name `"EmptyActionSpell"` + a number at run time, hash it, and use the same
 base ctor and vtable: one class, several type numbers.
 
 - Start (`0x1419cfab0`) appends `"_start"` to the name at `+0x330` and plays it by name (`0x1419cfcf0` on `+0x318`).
 - Serialise / deserialise (`0x1419cf9b0` / `0x1419cfa20`): one byte at `+0x1d8`.
 - No slot of its own creates an Effect or an object.
 
+That last point is an exhaustive negative, not a sample: all 157 slots of `0x1434bbfc8` were intersected with the nine
+effect/object-creation primitives (`0x141ec47e0` Effect ctor, `0x141f6e890` world insert, `0x141f6a910` MiscAnimated,
+`0x141e52b30`/`0x141e53330`/`0x141e53420`/`0x141e544a0` collectors, `0x141e52fb0` MiscBeams, `0x141558e50` and
+`0x1416063c0` hit FX) and the result is empty; the same scan does hit slots 157/161 of the BeamBomb derived table, so
+the empty result is trustworthy. The class only builds clip names: slot 31 appends `"_start"`, slot 140 `"_end"`,
+slot 153 `"_"` plus one character.
+
+The damage carriers of the volley are `GrantedEffects` 7019-7030, and **their `_row` numbers are not their `StatSet`
+numbers** — the three elements at thickness 3 are `_row` 7024 (`Cold3`, `triple_beam_03_ice.ao`), 7027 (`Fire3`,
+`triple_beam_03_fire.ao`) and 7030 (`Lightning3`, `triple_beam_03_lightning.ao`); `_row` 7019-7021 are the physical
+variants. Reading `StatSet` 7027 as "the cold row" is a trap: `StatSet` 7027 belongs to `_row` 7022 (`Cold1`).
+
+Two server-side conditions decide whether those beams appear at all (live 2026-12-04):
+
+1. **The action has to stay open for its cast time.** `0x1ab` makes the client resolve `GrantedEffects.Animation`,
+   pick the `.act` entry and start the clip, so an `ActionEnded` in the same packet cancels the clip before it plays
+   and nothing is drawn. `8098` is `CastTime` 2000 ms and `beam_03`'s trails run to 1.967 s; `8099` is 2500 ms and
+   `beam_uber_03` to 1.506 s. End the action with `SendAfter` at the cast time, as `Monsters.MonsterSwingCore` does.
+2. **The wire skill id has to index the client's own list.** The id is `0x4000 + index` into
+   `MonsterVarieties` 8376's 36 `GrantedEffectsKeys`, and the client resolves the action's skill through it. A
+   shorter server-side list shifts every later skill: with a 13-entry list `8098` went out as `0x4007`, which the
+   client has mapped to `7020` (physical 2), so it played that skill's pose and drew no beam. The list the cast id
+   and the sent skill table both use is `AtlasBosses.SirusEffects`; `Sirus.Native.BodyEffects` aliases it so the two
+   cannot drift apart again.
+
+Two more decide whether the blast geometry lines up with the pose (live 2026-12-05, the volley's blast times were
+early and the beam left the hand before the cast pose reached it):
+
+3. **Measure the clip's event times from the client's start, not the controller's `now`.** `0x1ab` starts the clip
+   when the packet arrives, later than the tick that decided to cast. `monster_contact_clips` profile 1690 gives
+   `beam_03` `length` 2000, equal to the 2000 ms cast time, so the client plays it unscaled and its blasts are the
+   clip's own 0.841 / 1.098 / 1.370 s measured from that arrival. Add the send offset, or every blast lands early.
+4. **A new action queued behind a running one starts late.** `TeleportOrion` (`6809`) is a 1000 ms action; sending
+   the volley 0.5 s into it queues `8098` behind the teleport, and the client starts `beam_03` only once the
+   teleport finishes. Schedule the volley from the end of that action, not from the moment it was ordered.
+
 The picture comes from the `.act`'s effect clause, `on_act/beam_03/on_act_beam_03.ao`: an empty `SkinMesh`, bone groups
 `curve_01..04`, `orbEmit`, `grd_Emit`, `blast`; `orbEmit.pet` at 0.617 s, `blast.pet` at 0.831 / 1.094 / 1.363 s
 (next to `beam_03`'s three `*_beam_blast` events); `on_act.trl` on `curve_01..04` from 0.093 to 1.967 s, two segments
 (`ground_bits.mat`, max 800 units; `chargeup_trail.mat`, max 1000 units, scale 8.32). The three blast positions are
-all about 1.8 cells in front of the body.
+all about 1.8 cells in front of the body. They are actor-local `beam_03` clip events, and the trails are attached to
+`curve_01..04`; they follow the actor's cast-time facing, not a continuously tracked player position. The server's
+8098/8099 damage simulation must therefore snapshot the facing vector at cast start and share the same fixed endpoint
+between the beam effect and hit test.
+
+## The detached apparition (8379, 18 granted effects)
+
+The detached apparition owns the six short, medium and long sweeps. The full apparition (8378) owns the
+full sweep, carpet, geyser cascade and meteor rectangle. Each has its own skill index.
+
+| effect | id | `ActiveSkill` | cast | what it is |
+|---|---|---|---|---|
+| 10967 / 10968 / 10969 | `AtlasOrionBeamSweepNoFinalExplosionShort/Medium/Long` | 1569 `orion_beam_sweep` | 4200 ms | the sweep, three arm lengths (23/46/69 cells) |
+| 10970 / 10971 / 10972 | the same three, `...Uber` | 1569 | 4200 ms | the level-85 twins, animation `51` instead of `15` |
+| 10954 | `AtlasExilesOrionCreateGeysersSmall` | 1449 | 3500 ms | the fire geysers (`Geyser_small_01`) |
+| 10956 | `AtlasExilesOrionCreateMeteorsSmall` | 1449 | 2170 ms | the lightning meteor shower (`meteor_shower_small_01`) |
+| 9849 | `AtlasExileOrionSpawnGeysers` | 1377 `spawn_object` | 1000 ms | spawns the geyser objects the geysers erupt from |
+| 7032 / 7033 | `AtlasExileOrionGeyserImpact` / `...Initial` | 1242 `geometry_spell` | 1000 ms | the geyser's own damage rows (30% phys→fire, 30%→lightning, `is_area_damage`) |
+| 9685 / 9687 | `AtlasExilesOrionGeyserWaveSmall` / `...DoodadsSmall` | 1357 `execute_geal` | 1000 ms | the geyser's ground wave and its doodad variant, no stats of their own |
+| 10945 | `AtlasOrionMeteorGroundEffect` | 1570 `orion_meteor` | 1000 ms | **permanent** ground fire (`atlas_orion_meteor_ground`) |
+| 10946 | `AtlasOrionMeteorGroundEffectTemp` | 1570 | 1000 ms | the same ground fire with `base_skill_effect_duration` 6000, i.e. **6 s** and then it is gone |
+| 5905 | `AtlasOrionFaceLastTarget` | 852 `face_last_target` | 10 ms | turns him to face the target; no art |
+| 6832 | `AtlasOrionApparitionShield` | 1115 `add_buff_to_target` | 2000 ms | **`BuffDefinitions` 1464 `atlas_orion_immunity` — "You cannot be Damaged", 10 s** |
+| 3629 | `SSMOrionApparitionSummonDeathZone` | 499 `summon_specific_monsters_on_self` | 1000 ms | summons the death zone (the `AtlasExile5Wild` storm rows) on himself |
+
+The temporary ground row 10946 lasts six seconds. The maze and beam core use 10945 for persistent desolation.
+The detached actor also grants shield and summon skills. Their presence alone does not establish when they fire.
 
 ## The apparition's sweep (10941, 10967-10972)
 
-**Class `OrionBeamSweep`** (card above; `ActiveSkills` 1569). The class adds three handles at `+0x340`/`+0x348`/`+0x350`
-(released by slot 4 `0x141419830`, kept by the copy ctor `0x141416e20`, which copies `+0x358`/`+0x35c`/`+0x360`).
-Its per-frame slot 36 (`0x141417120`), while the state at `+0x318` is 1, adds `dt` to `+0x360` and builds an effect
-(`0x141e643b0`) from the id at `+0x358` on the actor's owner, attached as two child effects (`0x141e671e0`).
+**Class `OrionBeamSweep`** (card above; `ActiveSkills` 1569). The class adds three `Metadata/Effects/BeamEffect` handles
+at `+0x340`/`+0x348`/`+0x350` (released by slot 4 `0x141419830`, kept by the copy ctor `0x141416e20`, which copies
+`+0x358`/`+0x35c`/`+0x360`). `+0x358` and `+0x35c` are bone/attachment indices (`L_Weapon` and `R_Weapon`), not effect
+ids: class deserialiser slot 87 (`0x141417ec0`) resolves `L_Weapon` into `+0x358` and `R_Weapon` into `+0x35c` (state 1
+creates two `BeamEffect`s with `MiscBeams` 228 `0xe4` (`AtlasExileOrionNukeBeam`, `fusioned_nuke_beam.ao`); state 2
+creates one with `0xe5`, which is **not** an Orion row — it is 229 `EnsnaringArrowTetheringBeam` (`snare.ao`). The
+collector preloads only `0xe3`/`0xe4`, so the state-2 beam borrows the ensnaring-arrow art.
+Its per-frame slot 36 (`0x141417120`), while the state at `+0x318` is 1, adds `dt` to `+0x360`,
+calls `0x141d1b6e0`, looks up the `"Beam"` component on `+0x340`/`+0x348`, attaches one end (`comp+4`) to the caster
+bone (`0x141e643b0` with `+0x358`/`+0x35c`) and the other (`comp+6`) to the ground target (`+0x31c`/`+0x324`), and
+commits via `vtable+0xc0`. Class vtable `0x14337c8e0` overrides slot 153 to `0x1414174f0` and slot 161 to
+`0x141419510` (plays `"nuke_beam_detonate"` on `+0x350`).
 
 The base class's slots:
 
 | slot | address | does |
 |---|---|---|
-| 31 | `0x141d1ad80` | start: reads stat 349 (`skill_art_variation`) to pick the length L: 0 → 70, 1 → 23, 2 → 46, 3 → 69 cells (`0x1436ae80c`, `0x1436ae608`, `0x1436ae730`, `0x1436ae808`); re-anchors at caster + direction × L |
+| 31 | `0x141d1ad80` | start: reads stat 348 (`skill_art_variation`; 349 is `always_crit`) to pick the length L: 0 → 70, 1 → 23, 2 → 46, 3 → 69 cells (`0x1436ae80c`, `0x1436ae608`, `0x1436ae730`, `0x1436ae808`); **re-anchors the far end at caster + direction × L** |
 | 35 | `0x141d1aff0` | per frame, fixed 0.1 s step |
 | 40 | `0x141d1af20` | animation events: `stop_beam` (`0xa32e`) → state 2/4, `blast` (`0x8a6a`) → state 3 |
 | 86 | `0x141d1b100` | writes 24 bytes: state, t1, t2, posX, posY, rate |
@@ -183,6 +256,44 @@ and `blast` (`(0, −753.9, 0)`, 7.5 cells ahead) carry no data. `GrantedEffects
 (X negated when the entity's mirror flag is set). The daemons' `.ot` files have no client block and their
 `Animated` model is `Metadata/Monsters/Daemon/Daemon.ao`. The apparition's sweeps have `SkillID` 1, whose
 `GeometryAttack` row names no art.
+
+**What each apparition skill actually draws** (live 2026-12-05). The sweep's arms are drawn by the class itself, and
+when the last arm lands the class detonates at the meeting point: `nuke_beam_blast.ao`
+(`default_animation` `blast`, bone groups `explosion`/`crack`/`cyl`, particle `nuke_blast.pet`) is the explosion art.
+
+**The meeting point is the caster's, not the player's.** Slot 31 re-anchors the far end at caster + direction × L
+(the L of `skill_art_variation`, table above), and the direction is the cast's own, read once. The player's position
+after the cast never enters the geometry, so a server-side hit or blast placed on the player's cell is a tracking
+explosion the client never draws: it follows the player, and whenever the player stands further away than L it also
+sits behind the real meeting point. Place both on the anchored cell. The three sweep rows are the three lengths —
+`10967`/`10970` short 23, `10968`/`10971` medium 46, `10969`/`10972` long 69 — so the row that is cast already says
+how far out the arms converge.
+
+The six sweeps on 8379 are `NoFinalExplosion` variants. Only 8378 grants 10941, whose final blast
+lands at the anchored point on the 3.431 s clip event.
+
+The two ground-effect casters are separate skills with their own art, and neither is the maze's slam meteor:
+
+| skill | `Animation` | `.act` clip | contact | length | art |
+|---|---|---|---|---|---|
+| 10954 `AtlasExilesOrionCreateGeysersSmall` | 32 `SpellAreaOfEffectFire` | `Geyser_small_01` | 1146 ms | 3500 ms | `doom_geyser.ao` (`OrionGeyserObject.ot`: 5-state Transitionable, `geyser_unstable` → `geyser_explode` → `geyser_idle` → `geyser_end`) |
+| 10956 `AtlasExilesOrionCreateMeteorsSmall` | 34 `SpellAreaOfEffectLightning` | `meteor_shower_small_01` | 240 ms | 2166 ms | `destruction_assets/meteors/meteor_rain.ao` (`default_animation` `meteor_01`, `contact` at 1.92 s) |
+
+`maze_meteor_incoming.ao` belongs to the maze's blocking slam (`blocking_slams/meteor/rig.amd`) and is not the
+falling body of either skill: reusing it drops one oversized slam sphere on every one of the five or nine spots.
+The meteors land almost immediately (240 ms) while the geysers erupt just over a second in, so a single shared
+delay puts one of the two visibly out of step.
+
+**The geyser is a state machine, not one clip.** `death_geysers/rig.amd` lists six animations in this order:
+`geyser_area_wave`(0), `geyser_end`(1), `geyser_explode`(2), `geyser_idle`(3, loop), `geyser_start`(4),
+`geyser_unstable`(5, loop). The AO's `default_animation` is `geyser_start`, whose only particles are
+`geyser_start.pet` / `geyser_start_cyl.pet` on the `crack` / `cyl_grd` groups — the red ground marks. The erupting
+column is a later state: `geyser_explode` fires `geyser_detonate.pet` and `geyser_beam_detonate.pet` on `line`, and
+`geyser_idle` (a loop) holds the column with `geyser_beam_idle.pet` plus `geyser_detonate_idle.pet` on `crack` and
+`geyser_beam_cyl_idle.pet` on `cyl_grd`. `OrionGeyserObject.ot` drives exactly that progression through its
+Transitionable states (`on_transition_to_2` → `geyser_unstable`, `3` → `geyser_explode`, `4` → `geyser_idle`,
+`5` → `geyser_end`). A server-side geyser therefore has to send a clip switch per state; starting the AO and leaving
+it on its default clip shows only the ground marks and never the column.
 
 ## The clones (10147, 8100 / 8101, 7031)
 
@@ -217,11 +328,77 @@ particle `clone_trap_beam_length.pet` on it, sound `TripleBeam3`, screen shake 1
 | 161 | `0x141d1ea00` | a segment query (`0x141d235b0`); a hit calls slot 159 with 33 (left) / 34 (right) and derives a child action at the corridor origin |
 | 159 | `0x141d1e8f0` | sends the damage record (`0x141ea0c60`) once, guarded by `+0x32e` |
 | 160 | `0x141d1e9f0` | sets `+0x32e` only |
+| 86 | `0x141d1ec20` | serialise: the parent string (`0x141dc09a0`), then `u32` length (`+0x320`), `vec2` direction (`+0x324`/`+0x328`), `u8` ×3 (`+0x32c`/`+0x32d`/`+0x32e`), `u32` timer (`+0x330`), `vec2` landing cell (`+0x318`/`+0x31c`) |
+| 87 | `0x141d1edb0` | deserialise: the same fields in the same order (the parent's own read is guarded by `+0x11e` == 0) |
 
-No slot creates an Effect or an object, and `beam_barrage_01` has no `.act` effect clause. The corridor's projectile is
+**The landing cell cannot be sent by the server.** `0x1ab`'s reader (`0x141fe4290`) stops after the skill id and
+the sequence and never consumes a payload, so a server that appends the corridor's own bytes tore the packet stream
+and the client died on the next action (live 2026-12-05). Slots 86/87 are the action's own serialisation, read only
+for an action the **client** builds itself (`+0x11e` == 0), so the server cannot use them either. The server
+therefore casts first and then overrides the client's own choice with a later teleport: slot 31 picks a cell, slot 158
+teleports the actor there on the clip's `create_corridor` contact (461 ms), and the server's own teleport right after
+that is the last position the client sees.
+
+Two of those slots fix the geometry, and the server has to mirror them (`Sirus.Combat.cs`, `Corridor`): slot 31
+centres its 10° scan on the action's own position `+0x130` (not on the targeted entity) and stores the cell it picks
+in `+0x318`; slot 158 then teleports the actor to that cell (`0x141e34540`), faces it back down the corridor
+(`0x141e35920`) and measures `length` from where it now stands. The corridor is therefore `|origin − him| + 75` long
+and always ends 75 cells past the origin: **he stands at the mouth and the player is put at the far end**, not the
+other way round, and the eight throws run from the mouth at whatever slot 161's segment queries find.
+
+The damage is guarded, not per-beam: slot 159 tests `+0x32e`, sends one record through `0x141ea0c60` and then calls
+slot 160. Whichever query fires first — the 0.3 s corridor sweep of slot 157, or any one of the eight `beam_*`
+queries — takes the corridor's single hit, and `finish` closes the class. The travelling thing of each throw is
+likewise not a server object: slot 161 ends by deriving a child action (slot 163 `+0x518` returns it, its `+0x130` is
+written to the corridor origin and it is run), so each `beam_left`/`beam_right` spawns its own child at the origin.
+
+No slot creates an Effect or an object, and `beam_barrage_01` has no `.act` effect clause. That is what puts the
+corridor's two halves on the server: the wall objects its collector only *preloads* (`MiscObjects` 352/353
+`OrionBlockingWall1/2`, `blocking_01/02.ao`) and the orb each `beam_*` throws (`Projectiles` 857
+`Metadata/Projectiles/AtlasOrionCorridorBlast`, `death_projectile/death_projectile.ao` — `proj` is the orb and its
+trails, `impact` the `xplod.pet` burst, 800 units/s). Nothing else draws either, so a server that only sends the
+action shows the swing and an empty corridor. The corridor's projectile is
 `Projectiles` 857 `Metadata/Projectiles/AtlasOrionCorridorBlast` (`death_projectile/death_projectile.ao`, loop
 `proj`, impact `impact`, speed 800). `MiscAnimated` 3692 `AtlasExileOrionCorridorNuke` is `corridor_slash_01.ao`.
 `corridor_nuke.ao` has no `MiscAnimated` row.
+
+### The wall objects are real object types, not effects
+
+`OrionBlockingWall1/2` (`Metadata/Monsters/AtlasExiles/OrionArenaObjects/`) are **MonsterVarieties-free** object
+types: their `.ot` chain is `Metadata/Utility/InanimateObject` > the type, with the components `Positioned`,
+`Pathfinding`, `Stats`, `Buffs`, `Life`, `Animated`, `Transitionable`, `StateMachine`, `TriggerableBlockage`,
+`Render`. That last component is what blocks, and it is the only way to block: an effect object with
+`blocking_0x.ao` draws the rock and stops nothing.
+
+Two things about the create follow from the `.ot`:
+
+- **The type hash must be one the client's own register holds.** The register is built from its dat tables
+  (`0x141ec8170`), so a labyrinth door's path is *not* in it and the create throws "Unknown object type"; the wall
+  types are, because the collector's `MiscObjects` 352/353 name them.
+- **The `StateMachine` component carries one shared state** (`define_shared_state = "detonate"`), and the client
+  compares its count with the server's: a create that does not carry the type's own list throws "Number of shared
+  states is different on client and server!". The `TriggerableBlockage` is read by `0x141e47880` as a `u8` blocked
+  flag (and, only while blocked, a section count).
+
+The `.ot` also fixes the animation. `Transitionable` has `num_states = 3`: **`on_transition_to_2` plays `start` and
+queues `loop`**, `on_transition_to_3` plays `end`, and `Animated.on_end_end`/`on_end_detonate` delete the object.
+So an object *created at* state 2 never runs the handler and draws nothing, and a transition to 2 draws the `start`
+clip — the wall coming up through a burst of debris. The original shows no such burst (its walls stand and later
+vanish), so the server creates the object at state 1 and sets the animation to `loop` directly (the rig
+`blocking_slams/rig.amd` lists `detonate`(0), `end`(1), `loop`(2), `start`(3), `wait`(4); `wait` is the default).
+Removal is the server's own: the `end` clip is the collapse, so the object is deleted rather than transitioned.
+
+### The corridor's ground fire and its orbs
+
+The ground fire is `death_carpeting_wave.ao`'s `wave` — the dark red lava sheet with the glow through its cracks
+(frame-checked). The neighbouring files are different things and each was tried in
+its place: `death_carpeting.ao` is the carpet **bomb's** impact (one-shot, three lava balls), `doom_geyser.ao` is the
+apparition's erupting column, and `deathzone.ao` is the arena-wide collapse storm.
+
+The orbs run **fixed routes parallel to the walls**, alternating between two lanes — that is what the clip's
+`beam_right`/`beam_left` events are, and aiming them at the player is not what the original does. The route's
+collision radius is the row's own (4 cells).
+
 
 ## The maze (10949-10953)
 
@@ -250,6 +427,41 @@ No slot creates an Effect or an object, and `beam_barrage_01` has no `.act` effe
   u32 x, y of the centre when the flag is set (the reader then builds a ring at once), then the shared entity block
   (`0x141dc09a0` / `0x141dc0bc0`), and a second one in states 2 and 3.
 - Clone `0x141d1be20`; cleanup `0x141d1c640` releases `+0x380`/`+0x388`.
+
+### What the maze's art actually is
+
+The `MiscAnimated` rows carry a radius in their last column (`__col4`): 3779/3780/3781 `meteor_100/150/200.ao`
+have 0 (the art carries its own), 3690 `maze_meteor.ao` has 200 (20 cells), 3691 `maze_meteor_impact.ao` has 400
+(40 cells) and 3734 `maze_meteor_incoming.ao` has 500 (50 cells).
+
+The ring art's own size comes from its particles: `meteor_wind_100/150/200.pet` scale to 163/258/470 units, so the
+rings stand 16, 26 and 47 cells out, and `meteor_head_*.pet` is a 112 unit sphere (an 11 cell ball) drawn with
+`nuke_Base.mat` — the blue shell that falls is that head, not a wall.
+
+`ExitHere.ao` (3733, `AtlasExileOrionCircleMazeGateway`) has **no `SkinMesh` at all**: its only content is
+`axisboxes.pet` on the `axisBoxes` bone group, so it is a marker and never the flare a player sees. The visible gate
+is `maze_warp.ao` (3778, `AtlasExileOrionCircleMazeTeleportTo`, the `teleport.amd` rig); `warp_down.ao` (3777) is the
+teleport's other half.
+
+**The client plays the maze; the server only hands it the action.** Sending the skill as an action (`0x1ab`) starts
+`OrionCircleMazeBlast`, which plays `meteor_maze_01` (3500 ms, `create_maze` at 461 ms) and builds the ring, the
+warning and the meteor itself. A server that sends the pose only and draws the ring, the warning and the impact
+itself plays the descent twice and leaves fire everywhere (live 2026-12-05). What the server keeps is the **wall
+rank** (`OrionBlockingWall1`, a real object with `TriggerableBlockage`, which is the only thing that blocks), the
+gate and the hit.
+
+**The wall rank has to leave a lane by distance, not by angle, and the client blocks by its own hull.** Two facts the
+live runs settled (2026-12-06), both of which had the maze sealed:
+
+- A wall's hull closes a couple of cells around its centre, so skipping an angular arc never cleared the way out: the
+  walls standing *outside* the arc still filled it. A flood fill over the barrier cells measured **261 cells inside a
+  lane that was meant to be open**, and the reach from the centre stopped at 14.4 cells against a ring at 16. The rank
+  is therefore built by distance to the exit lane's centre line — no wall whose centre lies within half the lane's
+  width of that line — on every ring, so the openings line up into one radial corridor.
+- `TriggerableBlockage`'s `blocked` byte is what the client blocks with, and it comes from the object's own hull.
+  Removing cells from the server's `DoorBarriers` changes only the server's walk estimate; the client never sees it,
+  so the same maze read "WAY OUT OK" server-side while the player could not move. Both have to agree: the wall must not
+  exist where the way out is, rather than exist and be unblocked after the fact.
 
 ## The meteor (10942-10946)
 
@@ -306,10 +518,21 @@ second countdown, `+0x384` the rotation angle.
 | 159 / 162 | `0x141d19710` / `0x141d1a130` | the two cycle actions |
 | 160 / 161 | `0x141d19bc0` / `0x141d19f10` | wrap-up / intermediate phase |
 
-- State 2 (charge) counts `+0x368` down, then calls slot 159 every frame; with no tagged entity nearby it ends at once.
-- State 4 (rotate) adds 0.17453292 rad (10°) a second to `+0x384`; when `+0x380` runs out it runs slot 162 and
-  reloads `+0x380` from `+0x368`; at or below 0 it sets bit `0x10` of `+0x122` and ends.
-- No slot creates an Effect or an object; `+0x370` is only released.
+- State 2 (charge) counts `+0x368` down, then calls slot 159 (`0x141d19710`, ray-collects targets along `+0x330` vector) every 0.1 s; with no tagged entity nearby it ends at once. Slot 41 (`0x141d18da0`) transitions 2 → 3 on event: calls `0x141d19910`, which spawns `OrionArenaObjects/OrionBeamBomb`, computes ray length via `0x141d880a0`, writes `len + 10` into the Animated sub-object `+0x290` (and `-(len + 10) * 7.8125` into `+0x2b4`), and sends event `0x1d` (29).
+- State 3 → 4: slot 160 (`0x141d19bc0`) clones the action, sets the clone's state `+0x328 = 4`, transfers `+0x370`, calls slot 161 (`0x141d19f10`, reads stat `0x168` into `+0x380` and computes target angles), and advances self to state 5 (`event 0x1e`).
+- State 4 (rotate) counts `+0x380` down, adds `0.17453292` rad (`10°`) per second to `+0x384`, and every 0.1 s calls slot 162 (`0x141d1a130`, ray-casts `130.43478` units along target directions); when `+0x380 <= 0` it sets bit `0x10` of `+0x122` and ends.
+  **The rate is the trap**: a server-side copy of the arms that turns faster than this drifts ahead of the beams the
+  client draws, and because the error grows from zero it looks correct for the first moment of a cast and wrong later
+  — which reads as "sometimes misaligned" rather than as a constant offset. The arms also pivot on the actor's own
+  position, since the beams hang off his hand bones and travel with him; a pivot fixed at the cast cell leaves the
+  damage geometry behind as soon as he moves. Both were live 2026-12-06 (the server was turning at 0.32 rad/s).
+- **Derived class overrides (`0x1433801b8`)**:
+  - Slot 157 (`0x141415aa0`): spawns `OrionBeamBombClone` objects into `+0x390`.
+  - Slot 160 (`0x141415d90`): calls `0x141d19bc0`, spawns explosion `0xd12f4149` (`MiscAnimated` 3774 `maze_meteor_impact.ao`), sets `fade_out = 1` on all clones in `+0x390`, and clears charge beams in `+0x3a8`.
+  - Slot 161 (`0x141416320`): calls `0x141d19f10`, then creates one `Metadata/Effects/SleepableBeamEffect` per target direction (stored in `+0x3c0`) with `MiscBeams` index `0xf1` (241), attaches `comp+4` to `+0x130`, and plays `"start"` → `"loop"`.
+  - Slot 36 (`0x141415460`): per frame in state 4, rotates `+0x3d8` by `0.17453292` rad/s, updates `comp+6` on each beam in `+0x3c0`, and rotates `+0x370`.
+  - Slot 163 (`0x141416b80`): plays hit effect `0x1fbc41d` (`Hit_FX.ao`) via `0x141558e50`.
+- Serialisation (`0x141d1a520` / `0x141d1a780`): `u8 state (+0x328)`, `u8 target_count (+0x32c)`, shared block if `state != 4`, then if `state != 0`: `i32 posX/Y`, `target_count` × `(i32, i32)` target pairs, `u8 (+0x32d)` in states 1..3, `f32 (+0x368)` in states 2..4, `(f32 +0x368, f32 +0x384, +0x370 Animated)` in states 3..4, and `f32 (+0x380)` in state 4.
 
 `OrionBeamBomb.ot` animates `Orion/beam_core.ao` (bone groups `root`/`aux_line`, `beam_core/idle.pet` +
 `start_once.pet`, `Core.loop.ogg`, all at 0, no contact), plays `idle` after `start` and deletes itself after `end`;
@@ -327,20 +550,19 @@ itself is the monster's `OrionDeathZone.ao` ([sirus.md](sirus.md#the-storms)).
 
 ## Still open
 
-- Which branch a Sirus actor takes in the class ctors: whether it answers 0 to properties `0x36c`, `0x14c` and `0x35a`
-  (if not, one of the three shared classes runs and the `Orion*` class only preloads). Logging the vtable of the
-  action `0x141ef0050` creates settles it (`0x14337c8e0` for the sweep).
-- What the actor's animation is during an `Orion*` action, given that no `.act` names those types.
-- Event `0x9b8d`, which the meteor's listener and the beam bomb's count wait for: it matches no event name in the
-  monster or character `.ao` files and no stat.
-- The beams' endpoints: what drives a geometry Effect's `beam_length` (the animated object maps `beam_length` to
-  `+0x22c` and `radius` to `+0x228` in `0x141dcc410`, and copies `+0x290` into `+0x22c` each frame in `0x141e37db0`;
-  the writer of `+0x290` is not found).
-- What draws the apparition's two beams and the beam bomb's four (the daemons' `Daemon.ao` is not extracted; no
-  `Orion*` slot creates an object).
-- The maze: who writes the byte at `+0x350` that state 2's exit also reads, and whether its rings block movement.
-- The beam bomb's 3 → 4 transition and its serialised layout; the meaning of the 0x30-byte table rows the collectors
-  push.
+All static client questions on the five `Orion*` classes and their art chains are resolved below; only runtime-only measurements (storm damage radius/lifetime and maze wall server duration, tracked in [sirus.md](sirus.md#still-open)) remain open.
+
+### Resolved in 3.29.3c static RE
+
+- **Class ctor branch (`0x36c`, `0x14c`, `0x35a`)**: `Stats` rows 875 (`is_remote_mine`), 331 (`is_trap`), 857 (`is_totem`); monster/Sirus actors return 0 and take the `Orion*` branch.
+- **Actor animation during `Orion*` actions**: `OrionBeamSweep` (`0x141d1ad80`) and `OrionCorridorBlast` (`0x141d1df90`) call the base start `0x1419e9840`, which reads `GrantedEffects.Animation` via `0x14193e130` and sends the `Animation.Id` keyword (e.g. `DoubleStrike`, `SpellAreaOfEffect`) to `.act`; `OrionBeamBomb` (`0x141d18ea0`) bypasses `0x1419e9840` and animates `OrionBeamBomb.ot` (`beam_core.ao`) directly.
+- **Beam bomb beams**: Derived class `0x1433801b8` creates `OrionBeamBombClone` objects in `+0x390` (slot 157 `0x141415aa0`), `Metadata/Effects/SleepableBeamEffect` rotating beams (`MiscBeams` `0xf1`) in `+0x3c0` (slot 161 `0x141416320`), updates their endpoints per frame (slot 36 `0x141415460`), and clears charge beams in `+0x3a8` + triggers `fade_out` on clones in slot 160 (`0x141415d90`).
+- **Maze ring blocking**: `OrionBlockingWall1/2` (and `OrionBlockingWallExpode1/2`) carry `TriggerableBlockage` (`save_as_diff = true`, `object_size = 1`, `Transitionable` 3 states); the `MiscAnimated` rings (`meteor_100/150/200.ao`) are visual particle emitters only.
+- **Event `0x9b8d`**: `0x9b8d & 0x7FFF = 0x1b8d`, the 16-bit hash of `"contact"` with the high event flag bit set.
+- **Beam length (`+0x290`)**: `0x141d19910` (in `OrionBeamBomb` 2 → 3) calls `0x141d880a0` and writes `len + 10` into the `Animated` sub-object `+0x290` (and `-(len + 10) * 7.8125` into `+0x2b4`), which `0x141e37db0` copies into `beam_length` (`+0x22c`) each frame.
+- **`0x30`-byte collector rows (`0xe3`/`0xe4`, `0xef`/`0xf0`)**: `0x14230aa10` indexes `Data/MiscBeams.dat` (loaded by `0x1412e0450`) → rows 227/228 (`AtlasExileOrionFusionBeam`/`AtlasExileOrionNukeBeam`) and 239/240 (`AtlasExileOrionBeamBombChargeBeam`/`AtlasExileOrionBeamBombBeam`).
+- **Maze `+0x350` writer**: Class vtable `0x14337b8d8` slot 159 (`0x141419990`) sets `+0x350 = 1` during the 0 → 1 transition.
+- **`OrionBeamBomb` 3 → 4 and serialised layout**: See [The beam bomb](#the-beam-bomb-10973--10974) above (`0x141d19bc0`, `0x141d19f10`, `0x141d1a130`, `0x141d1a520`/`0x141d1a780`).
 
 ## Sources
 

@@ -53,7 +53,7 @@ public static partial class Game
                 && IsAtMaximumCharges(player, ChargeType.Endurance, playerStats)
                 && RandomRolls.Chance(intimidateChance, 100, random))
                 ApplyIntimidateLocked(target, now, now + HitDebuffSeconds,
-                    Sum(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+                    Sum(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), Sum);
         }
 
         /// <summary>Adds Main-Hand Claw Life Gain on Hit and Off-Hand Claw Mana Gain on Hit.</summary>
@@ -201,19 +201,6 @@ public static partial class Game
             }
             armourMovementPenalties = result;
             return result;
-        }
-
-        /// <summary>Bow Mastery: increased critical strike chance for arrows scaling linearly over travel distance (10..70 units).</summary>
-        public static int ArrowDistanceCriticalIncrease(double distance, IReadOnlyDictionary<uint, int> playerStats,
-            IReadOnlyDictionary<uint, int>? skillStats, bool spell, bool isBow)
-        {
-            if (spell || !isBow) return 0;
-            int max = ActorScale.Saturate(
-                (long)playerStats.GetValueOrDefault(Stat.ArrowCriticalStrikeChancePlusPctMaxAsDistanceTravelledIncreases)
-                + (skillStats?.GetValueOrDefault(Stat.ArrowCriticalStrikeChancePlusPctMaxAsDistanceTravelledIncreases) ?? 0));
-            if (max <= 0) return 0;
-            double factor = Math.Clamp((distance - 10.0) / 60.0, 0.0, 1.0);
-            return (int)Math.Floor(max * factor);
         }
 
         /// <summary>Trap Mastery: recover X Life when an enemy triggers your trap.</summary>

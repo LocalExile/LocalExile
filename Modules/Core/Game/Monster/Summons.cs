@@ -4,6 +4,7 @@ using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using GameServer.Core.World;
 
 public static partial class Game
 {
@@ -23,6 +24,7 @@ public static partial class Game
         LoadAnimatedGuardianPanelSlots();
         LoadSpectreChildrenData();
         LoadSpectreConstructs();
+        LoadAbyssalVarieties();
         LoadSpectrePassiveAuras();
         LoadVaalAnimatedWeaponPool();
     }
@@ -562,7 +564,7 @@ public static partial class Game
         if (definition.LimitStat == 0) return definition.LimitWithoutStat;
         uint final = definition.FinalLimitStat;
         long value = (long)GolemStat(skillStats, definition.LimitStat) + GolemStat(playerStats, definition.LimitStat)
-            + GolemStat(playerStats, final);
+            + GolemStat(playerStats, final) + ExtraDominatedLimit(definition, playerStats);
         if (definition.Family == "Zombie")
         {
             int PerAttribute(uint attribute, uint threshold) => GolemStat(playerStats, threshold) is int step and > 0
@@ -670,6 +672,36 @@ public static partial class Game
         if (definition.Family is "AnimatedWeapon" or "VaalAnimatedWeapon")
             seconds *= Math.Max(0, 100d + GolemStat(playerStats, Stat.JorrhastsBlacksteelAnimateWeaponDurationPlusPctFinal)) / 100d;
         return seconds;
+    }
+
+    static void RefreshSummonDurationOnHit(Player player, GolemState.Golem minion, SpawnedMonster target,
+        IReadOnlyDictionary<uint, int> ownerStats, double now, Random random)
+    {
+        if (target.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)
+            || !player.Summons.Definitions.TryGetValue(minion.Id, out var definition)
+            || !player.Summons.Until.TryGetValue(minion.Id, out double previousExpiry)
+            || !double.IsFinite(previousExpiry) || previousExpiry <= now)
+            return;
+
+        int chance = definition.Family switch
+        {
+            "RagingSpirit" => GolemStat(ownerStats, Stat.RagingSpiritsRefreshDurationOnHitVsRareOrUniquePctChance),
+            "Phantasm" => GolemStat(ownerStats, Stat.PhantasmRefreshDurationOnHitVsRareOrUniquePctChance),
+            _ => 0,
+        };
+        if (!RandomRolls.Chance(chance, 100, random)) return;
+
+        var gem = SupportedSkill(player, minion.Source) with { Stats = minion.Own };
+        double expiry = now + SummonDuration(player, definition, gem);
+        if (!double.IsFinite(expiry) || expiry <= previousExpiry) return;
+        foreach (var living in player.Minions.All)
+        {
+            if (living.Id != minion.Id || !ReferenceEquals(living.Monster, minion.Monster)) continue;
+            if (living.Until <= now || living.Until >= expiry || living.Monster.Dead || living.Monster.Life == 0) return;
+            player.Summons.Until[minion.Id] = expiry;
+            living.Until = expiry;
+            break;
+        }
     }
 
     static bool SummonNeedsCorpse(SummonCatalog.Definition definition, IReadOnlyDictionary<uint, int> playerStats) =>
@@ -835,13 +867,20 @@ public static partial class Game
         SpectreChildSummon? spectreChild = null, bool arrival = false, SpawnedMonster? plannedCorpse = null,
         Func<bool>? payForAnimatedSource = null)
     {
-        int mageVariant = definition.Id == "SummonSkeletonsAltY" ? AreaRng(player).Next(1, 4) : 1;
+        // Legacy Dead Reckoning changes the variety, keeping the warrior gem's source, duration and shared limit.
+        bool mage = definition.Id == "SummonSkeletonsAltY"
+            || definition.Id == "SummonSkeletons" && restoredVariety is null
+                && PlayerStat(player, Stat.NumberOfMeleeSkeletonsToSummonAsMageSkeletons) is int mages and > 0
+                && player.Summons.Fighters.Values.Count(g => g != replacingOld && g.Definition.Id == definition.Id
+                    && !g.Monster.Dead && g.Monster.Variety?.Id.Contains("Spellcaster", StringComparison.Ordinal) == true) < mages;
+        int mageVariant = mage ? AreaRng(player).Next(1, 4) : 1;
+        var visual = mage ? definition with { Id = "SummonSkeletonsAltY" } : definition;
         if (replacingOld is null)
         {
             string? prePath = restoredVariety ?? (definition.Variety.Length > 0 && definition.Id != "SummonHolyRelicAltX"
                 && definition.Family != "Clone"
-                    ? ResolveSummonCosmeticVariety(player, source, definition, mageVariant)
-                        ?? (definition.Id != "SummonSkeletonsAltY" ? definition.Variety : null)
+                    ? ResolveSummonCosmeticVariety(player, source, visual, mageVariant)
+                        ?? (!mage ? definition.Variety : null)
                     : null);
             if (prePath is not null && Monsters.Find(prePath) is { Supported: true } preVariety)
             {
@@ -902,7 +941,7 @@ public static partial class Game
         SpawnedMonster? corpse = consumedCorpse;
         MonsterCatalog.Variety? corpseVariety = null;
         AnimatedSource? animated = null;
-        string path = restoredVariety ?? ResolveSummonCosmeticVariety(player, source, definition, mageVariant) ?? definition.Variety;
+        string path = restoredVariety ?? ResolveSummonCosmeticVariety(player, source, visual, mageVariant) ?? definition.Variety;
         if (restoredVariety is null && SummonNeedsCorpse(definition, playerStats))
         {
             corpse = SummonCorpse(player, aim, target, cannotUseSpectreCorpses: GolemStat(gem.Stats, Stat.CannotUseSpectreCorpses) != 0,
@@ -918,8 +957,8 @@ public static partial class Game
             if (animated.Ground is { } item) aim = (item.GridX, item.GridY);
             else if (animated.BladeAt is { } bladeAt) aim = bladeAt;
         }
-        if (definition.Id == "SummonSkeletonsAltY" && restoredVariety is null)
-            path = ResolveSummonCosmeticVariety(player, source, definition, mageVariant)
+        if (mage && restoredVariety is null)
+            path = ResolveSummonCosmeticVariety(player, source, visual, mageVariant)
                 ?? $"Metadata/Monsters/RaisedSkeletons/RaisedSkeletonSpellcaster{mageVariant}Jewel";
         if (definition.Id == "SummonHolyRelicAltX") path = "Metadata/Monsters/Relic/HolyRelicSkull";
         if ((definition.Family == "Clone" || definition.Id == MistyReflectionEffect) && restoredVariety is null)
@@ -963,13 +1002,22 @@ public static partial class Game
         if (animated is not null)
         {
             fighter.Equipment = animated.Equipment;
-            var items = definition.Family == "Clone" ? fighter.Equipment.Where(p => p.Key is 2 or 3).Select(p => p.Value) : fighter.Equipment.Values;
-            fighter.Gear = ItemModStats.Sum(items, ItemsFor(player).Mods);
-            if (definition.Family == "AnimatedGuardian")
+            var catalog = ItemsFor(player);
+            bool inheritGloves = definition.Family == "Clone"
+                && fighter.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } quiver
+                && catalog.ByHash(quiver.TypeHash)?.Class == "Quiver"
+                && PlainItemSum(quiver, catalog.Mods).GetValueOrDefault(Stat.BlinkAndMirrorArrowClonesInheritGloves) != 0;
+            var items = definition.Family == "Clone"
+                ? fighter.Equipment.Where(p => p.Key is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
+                    || inheritGloves && p.Key == PlayerInventories.Gloves).Select(p => p.Value)
+                : fighter.Equipment.Values;
+            fighter.Gear = new(WornItemSum(player, items));
+            if (definition.Family == "AnimatedGuardian" || inheritGloves)
             {
-                var catalog = ItemsFor(player);
+
                 foreach (var (slot, defenceItem) in fighter.Equipment)
                 {
+                    if (inheritGloves && slot != PlayerInventories.Gloves) continue;
                     if (slot is not (PlayerInventories.BodyArmour or PlayerInventories.Helmet or PlayerInventories.Gloves
                         or PlayerInventories.Boots or PlayerInventories.Offhand1)
                         || catalog.ByHash(defenceItem.TypeHash) is not { } type
@@ -1229,7 +1277,7 @@ public static partial class Game
             foreach (var child in player.Summons.Fighters.Values.Where(child => child.Monster.SummonerId == fighter.Id).ToArray())
                 RemoveSummonLocked(player, child, now, reconcileBlessing: false, dies);
         }
-        ClearEffigyHexesLocked(fighter);
+        ClearEffigyHexesLocked(fighter, now);
         if (fighter.Definition.Kind == ItemHarbingerFamily) ClearItemHarbingerLocked(player, fighter);
         SpectreChildParents.Remove(fighter);
         player.Summons.Fighters.Remove(fighter.Id); player.Summons.Until.Remove(fighter.Id);

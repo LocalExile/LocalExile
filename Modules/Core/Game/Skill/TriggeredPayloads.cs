@@ -30,7 +30,7 @@ public static partial class Game
         if (gem.WornGrant is { EffectId: JunBloodRageEffect })
             return !gem.Supports.Any(s => s.Effect.Added.Any(t => t is 25 or 32 or 35 or 36));
         if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate)) return true;
-        if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect or AmbushEffect
+        if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect or AmbushEffect or "FrostblinkAltX"
             or MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect or BloodSandTriggeredEffect or BoneCorpsesTriggeredEffect
             || IsRegularLightningWarp(payload) || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;
         if (SpatialSpellEffect(payload)) return SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
@@ -55,6 +55,8 @@ public static partial class Game
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
         if (skill.Name is null || !TriggerPayloadAvailable(player, gem)) return null;
         string? selfBuff = SkillsFor(player).EffectId(gem.Effect);
+        // Travel cannot land for a dead caster. Reject before wrapping a triggerbot or paying for the release.
+        if (allowDead && selfBuff == "FrostblinkAltX") return null;
         bool focus = FocusTriggerSupport(gem) is not null;
         if (focus || damageTaken && DamageTakenSelfBuff(selfBuff))
         {
@@ -104,6 +106,8 @@ public static partial class Game
         if (IsRegularLightningWarp(SkillsFor(player).EffectId(gem.Effect)))
             return () => ScheduleLightningWarp(player, skill, aim, current,
                 CaptureSkillCriticalRoll(player, id), triggered: true);
+        if (SkillsFor(player).EffectId(gem.Effect) == "FrostblinkAltX")
+            return PrepareTriggeredWintryBlast(player, session, id, skill, preferredTarget, aim, current, brandedTarget);
         if (SkillsFor(player).EffectId(gem.Effect) == AmbushEffect)
             return PrepareTriggeredAmbush(player, session, gem, id, preferredTarget, aim, current);
         if (SkillsFor(player).EffectId(gem.Effect) is MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect)
@@ -141,12 +145,12 @@ public static partial class Game
             };
         }
         if (PlacedArcPayload(SkillsFor(player).EffectId(gem.Effect)))
-            return () => ScheduleTriggeredArc(player, session, skill, aim, brandOrigin, current, preferredTarget);
+            return () => ScheduleTriggeredArc(player, session, skill, aim, brandOrigin, current, preferredTarget, brandedTarget);
         if (IsStormCall(SkillsFor(player).EffectId(gem.Effect)))
         {
             var sacrifice = new SacrificeUse(player, id, skill.Effect, skill.Gem, triggered: true);
             var critical = CaptureSkillCriticalRoll(player, id);
-            return () => session.Enqueue(() => TriggerStormCall(player, id, skill, aim, brandOrigin, critical, sacrifice, current, allowDead));
+            return () => session.Enqueue(() => TriggerStormCall(player, id, skill, aim, brandOrigin, critical, sacrifice, current, allowDead, brandedTarget));
         }
         if (IsFallingStorm(player, gem.Effect))
         {

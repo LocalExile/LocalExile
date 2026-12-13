@@ -63,7 +63,21 @@ public static class ItemWeaponStats
         // contribute to the same local key, including opposing values that cancel before scaling.
         var local = new Dictionary<uint, long>();
         foreach (var (name, value) in ItemModStats.Values(item, mods, local: true, subject: subject, statExists: statExists))
-            local[name] = local.GetValueOrDefault(name) + value;
+        {
+            // Stats 1678-1683 are weapon-local. The subject has already selected the active hand.
+            uint key = name switch
+            {
+                Stat.UniqueLocalMinimumAddedFireDamageWhenInMainHand => Stat.LocalMinimumAddedFireDamage,
+                Stat.UniqueLocalMaximumAddedFireDamageWhenInMainHand => Stat.LocalMaximumAddedFireDamage,
+                Stat.UniqueLocalMinimumAddedColdDamageWhenInOffHand => Stat.LocalMinimumAddedColdDamage,
+                Stat.UniqueLocalMaximumAddedColdDamageWhenInOffHand => Stat.LocalMaximumAddedColdDamage,
+                Stat.UniqueLocalMinimumAddedChaosDamageWhenInOffHand => Stat.LocalMinimumAddedChaosDamage,
+                Stat.UniqueLocalMaximumAddedChaosDamageWhenInOffHand => Stat.LocalMaximumAddedChaosDamage,
+                _ => name,
+            };
+            if (key != name && subject.Value is null) continue;
+            local[key] = local.GetValueOrDefault(key) + value;
+        }
         return Calculate(basis, name => local.GetValueOrDefault(name), item.Quality, level);
     }
 

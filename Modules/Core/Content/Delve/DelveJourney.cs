@@ -3,6 +3,17 @@ namespace GameServer.Modules.Delve;
 /// <summary>A bounded trip along fixed rails. Sulphite is apportioned by cumulative distance, including rounding residue.</summary>
 sealed class DelveJourney
 {
+    static readonly string[] DelveFinaleWavesDueInputs = ["elapsed", "duration", "wave_count"];
+
+    static int ComputeDelveFinaleWavesDue(double elapsed, double duration, int waveCount)
+    {
+        int code = duration <= 0d ? waveCount : Math.Min(waveCount, 1 + (int)Math.Floor(elapsed * (waveCount - 1) / duration));
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_delve_rail_finale_waves", code, DelveFinaleWavesDueInputs,
+            [elapsed, duration, waveCount]);
+        return (int)Math.Clamp(value, 0, waveCount);
+    }
+
     readonly (int X, int Y)[] points;
     readonly double[] distances;
     public int Cost { get; }
@@ -29,7 +40,9 @@ sealed class DelveJourney
     {
         if (!Finished || !double.IsFinite(seconds) || seconds < 0) return 0;
         FinaleElapsed = Math.Min(FinaleDuration, FinaleElapsed + seconds);
-        int due = Math.Min(FinaleWaveCount, 1 + (int)Math.Floor(FinaleElapsed * (FinaleWaveCount - 1) / FinaleDuration));
+        int due = ComputeDelveFinaleWavesDue(FinaleElapsed, FinaleDuration, FinaleWaveCount);
+        // A reload cannot unschedule waves or leave the last wave unreachable.
+        due = FinaleElapsed >= FinaleDuration ? FinaleWaveCount : Math.Max(WavesScheduled, due);
         int added = due - WavesScheduled;
         WavesScheduled = due;
         return added;

@@ -51,7 +51,7 @@ public static class HitMitigation
         if (armourEnabled && rawPhysicalDamage > 0)
         {
             int baseArmour = m.Variety is not null ? monsters.BaseArmour(m.Variety, m.Level) ?? 0 : 0;
-            armour = m.Effects.Armour(baseArmour);
+            armour = Game.AfterCorrosion(m, m.Effects.Armour(baseArmour), 5000);
         }
         return PhysicalReduction(armour, rawPhysicalDamage, flatReductionPct, armourEnabled);
     }

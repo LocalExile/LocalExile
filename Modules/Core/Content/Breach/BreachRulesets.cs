@@ -17,17 +17,13 @@ public static class BreachRulesets
     /// <summary>The ExpandingBrequelEncounterRules body length: 44 bytes (reader 0x141686ef0).</summary>
     public const int Length = 44;
 
-    /// <summary>How many lines the ramp has: 172.</summary>
-    public const int Steps = 172;
+    /// <summary>The arena's full radius (cells): 150.</summary>
+    public const float FullRadius = 150;
 
-    /// <summary>The arena's radius (cells) at the touch and at full: 39 -&gt; 150.</summary>
-    public const float StartRadius = 39, FullRadius = 150;
-
-    /// <summary>Baseline count per ramp step when no kill feed is supplied.</summary>
-    public const double CountPerStep = 6.17;
-
-    /// <summary>f32[2] at the full radius and in the enraged line: 4.0.</summary>
-    public const float FullValue = 4.0f;
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const int Steps = 172;
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const float StartRadius = 39;
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double CountPerStep = 6.17;
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const float FullValue = 4.0f;
 
     /// <summary>The elapsed (f32[3]) the lines carry; the client takes it off the ease.</summary>
     public const float Rate = 0.033f;
@@ -42,25 +38,44 @@ public static class BreachRulesets
 
     // ---- ExpandingBrequelEncounterRules (#164 = 0xa4) ----------------------------------------------------------------
 
-    /// <summary>The progress (f32[0]) for the Breach's kill/count score: 20 n / (n + 190) + 0.086 n.</summary>
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")]
     public static double Progress(double count) => count <= 0 ? 0 : 20 * count / (count + 190) + 0.086 * count;
 
-    /// <summary>Original step-based 44-byte ExpandingBrequelEncounterRules body.</summary>
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")]
     public static byte[] Body(byte index, int x, int y, int state, int step)
     {
-        var (progress, radius, value) = state switch
-        {
-            BreachTables.Inactive => (0f, 0f, 0f),
-            BreachTables.ClosingEnraged or BreachTables.Closing => (100f, 0f, 5f),
-            _ => Ramp(step),
-        };
+        if (state is BreachTables.Inactive or BreachTables.ClosingEnraged or BreachTables.Closing) return Body(index, x, y, state);
+        var (progress, radius, value) = Ramp(step);
         return Body(index, x, y, state, progress, radius, value, FullRadius);
     }
 
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")]
+    public static float KillBar(float progress) => Math.Clamp(progress, 0f, 100f) / 100f;
+
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")]
+    static (float Progress, float Radius, float Value) Ramp(int step)
+    {
+        int k = Math.Clamp(step, 0, Steps - 1);
+        double growth = (double)k / (Steps - 1), count = CountPerStep * k;
+        float radius = (float)(StartRadius + (FullRadius - StartRadius) * growth);
+        float value = k == Steps - 1 ? FullValue : (float)(8 + 43 * growth - Rate * count);
+        return ((float)Progress(count), radius, value);
+    }
+
+    static float NonNegative(float f) => float.IsFinite(f) ? Math.Max(0f, f) : 0f;
+
+    /// <summary>An inactive line, or a close of 100 over 5 s (a won Breach's, 3.30 capture).</summary>
+    public static byte[] Body(byte index, int x, int y, int state) => state is BreachTables.Inactive
+        ? Body(index, x, y, state, 0f, 0f, 0f)
+        : Body(index, x, y, state, BreachTables.CloseRadius, 0f, BreachTables.CloseFrom(BreachTables.CloseRadius).Seconds);
+
     /// <summary>Kill-driven 44-byte ExpandingBrequelEncounterRules body (reader 0x141686ef0):
-    /// u8 0, u8 breachIndex, i32 LE x, i32 LE y, u8 state, ExpandingRadius (29B), f32 LE maxRadius.</summary>
+    /// u8 0, u8 breachIndex, i32 LE x, i32 LE y, u8 state, ExpandingRadius (29B), f32 LE maxRadius.
+    /// A close (state 3 or 4) is main's fixed one, 100 over 5 s, whatever is passed.</summary>
     public static byte[] Body(byte index, int x, int y, int state, float progress, float radius, float timerValue, float maxRadius = FullRadius)
-        => Body(index, x, y, state, progress, radius, timerValue, maxRadius, -Rate, 0);
+        => state is BreachTables.ClosingEnraged or BreachTables.Closing
+            ? Body(index, x, y, state, 100f, 0f, 5f, maxRadius, -Rate, 0)
+            : Body(index, x, y, state, progress, radius, timerValue, maxRadius, -Rate, 0);
 
     internal static byte[] Body(byte index, int x, int y, int state, float progress, float radius, float timerValue,
         float maxRadius, float holdRemaining, float holdDuration)
@@ -75,28 +90,14 @@ public static class BreachRulesets
         body[10] = (byte)state;
         if (state != BreachTables.Inactive)
         {
-            float p = state is BreachTables.ClosingEnraged or BreachTables.Closing ? 100f : Math.Max(0f, progress);
+            float p = NonNegative(progress);
             float r = state is BreachTables.ClosingEnraged or BreachTables.Closing ? 0f : Math.Clamp(radius, 0f, maxRadius);
-            float v = state is BreachTables.ClosingEnraged or BreachTables.Closing ? 5f : Math.Max(0f, timerValue);
+            float v = NonNegative(timerValue);
             float second = state is BreachTables.Enraged or BreachTables.Closing ? v : Rate;
             WriteExpandingRadius(body.AsSpan(11, 29), p, r, v, second, holdTimer: holdRemaining, param14: holdDuration);
         }
         BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(40), maxRadius);
         return body;
-    }
-
-    /// <summary>The kill bar's fill (of 1) for a progress 0 .. 100. The HUD (getter 0x141686d90, drawn by 0x1403bc790)
-    /// draws the target radius over the max radius as the blue bar (the time) and the eased radius as the pink one (the
-    /// kills), as a 3.27 recording shows them.</summary>
-    public static float KillBar(float progress) => Math.Clamp(progress, 0f, 100f) / 100f;
-
-    static (float Progress, float Radius, float Value) Ramp(int step)
-    {
-        int k = Math.Clamp(step, 0, Steps - 1);
-        double growth = (double)k / (Steps - 1), count = CountPerStep * k;
-        float radius = (float)(StartRadius + (FullRadius - StartRadius) * growth);
-        float value = k == Steps - 1 ? FullValue : (float)(8 + 43 * growth - Rate * count);
-        return ((float)Progress(count), radius, value);
     }
 
     // ---- Shared 29-byte ExpandingRadius struct (0x141fbe050) ---------------------------------------------------------

@@ -159,8 +159,9 @@ after its Vaal side area pick, so a VaalSideArea row added there is shared too) 
 (§3c2 "Mission rooms"); `0x141d8e950` removes a row (and counts the share down). In a `.tgr` subgraph
 (`0x1420460e0`) the share is spread after the preparation and only the area unique rooms take rows (`0x14211bc90`,
 parent record 0 only, the share as given; the special nodes take none; the shrines `0x14211c5c0` go by +0x148 for any
-record); after the layout a VaalSideArea row that graph added leaves uncounted, and +0xa is cleared when that row is
-among the placed rooms (+0x60).
+record). Both graph types remove the temporary VaalSideArea row without counting it after layout
+(`0x1420441c9`, `0x142046d66`) and clear +0xa if that row is among the placed rooms (+0x60).
+Direct replacements record the row at `0x142109c7e` and mission tiles at `0x1420f69b9`, when the room is tilised.
 
 ## 3c. Fixed layouts: one room (`LevelGenerator.cs`, `DungeonTiler`)
 
@@ -758,6 +759,34 @@ A sent one-room chart and a 3 × 3 Voyage were traced and captured live (3.29.3d
 Open: the record WorldArea switch to the biome's (+0x30; environments and doodads may read it), the hub record's +0x90 bits 0x10 / 0x20,
 and `killzone=3`, which the client never parses (guess: a server rule, a monster-free radius at the start).
 
+### Delve (`DelveGeneration.cs`)
+
+`DelvePlugin` (`0x141d924f0`, vtable `0x1435c43c0`) builds `Delve_Main` from `0x1d`'s extra-data flag bit `0x20`
+(`0x141ecdad0` / `0x141ecc7d0` / `0x141ecc430`: optional `0x08` return hash and `0x10` block, 8-byte window header
+`(originX, originY, unk16, width | height << 4, pad)`, `width × height` 5-byte cells, optional trailing biome mod
+lists). Its vtable hooks:
+
+- **+0x20** `0x141f35c90`: sizes `delve_main.dgr` to `width × height`, queues `Delve_Hub`, and queues each active
+  unblocked cell whose `DelveFeatures[feature].WorldAreasKey` (`+0x20`) is non-null (chambers/bosses rows 62–79);
+  loads `entrance_up.arm` (`0x141f35a60`) when a cell has `feature == 1`.
+- **+0x30** `0x141f3bd10` → `0x141f36130` (`delve_main.dgr` `graph` nodes for active/empty cells) & `0x141f36820`
+  (`Delve_Hub` `"link"` when `feature == 1` is present; per-cell biome master via `DelveBiomes.WorldAreasKeys` +
+  `DelveLevelScaling` monster level; `0x141ea9f50` neighbor `Blocked` bit; `0x141f38da0` side/outside nodes;
+  `DelveRooms` injection only when the biome's `RoomSet` has no matches for that tag, `0x14210c370`; features 1–5
+  `MineEntrance`/obstructions; `flags & 0x10`/`0x20` drill shafts using unconditional node delete `0x141f54890` and
+  4×4 `RoomSet` exit matching `0x142019150`; `degree < 3 && !isDrill` centre placement, `DarkChest` feature 6 +
+  `rooms.et` fractured wall; `degree > 1` bend insertion `0x141f392d0`).
+- **+0x28** `0x141f3ca60` → `0x141f3bd30`: same-biome horizontal (`0x141f39d00`) and vertical (`0x141f3aaa0` with
+  end-trim `0x141f3a3c0` + undo fallback) joins, cross-biome / obstruction / failed-vertical `0x141f3b940`
+  (`delve_connection.et` corners + middle), and outer-perimeter exit sealing with `SpecialRooms[0]` (`end_cap.arm`).
+- **Outer heights:** `0x14204b780` passes one shared `_fixHeights` flag to `0x1420243d0`, which skips height fixing
+  and lays empty outer entries at `master +0x153` whenever `OuterFillHeightOverride` (`master +0x161`) is set
+  (`Delve/master.tsi` sets `OuterFillHeightOverride 0`, while biome cell masters run height fixing).
+
+Sampled on 3.29.3d (`live.ps1 -Walkmaps` / `proton-recorder.so`) across `FirstMineTerrain`, all 10 biomes,
+cross-biome seams, branched junctions, DarkChest corridors, all 4 obstructions, outer end-caps, city bosses/chambers,
+Niko drill shafts, and a real 5×5 multi-biome retail window (replay needs the captured terrain block for each seed).
+
 ## 3d. Tile graphs (`.tgr`): first stages (`TileGraph.cs`, `FortuneVoronoi.cs`, `VoronoiCells.cs`)
 
 `0x14204bb30` sends `.tgr` subgraphs to `0x1420460e0`, then `0x14211cf00` lays them out. Ported so far (The Twilight
@@ -1304,8 +1333,14 @@ compression" otherwise. `0x141d932d0` reads a cell from it: 0x45 bytes are a pal
 0x89 a palette of 4 then 2 bits, 0x119 a palette of 16 then 4 bits, 0x211 one signed byte per cell. The recorder
 reads every cell through `0x141d880a0` once generation ends (`<area>_seed<seed>.heights.bin`, i16). In all 30 loads
 captured (2026-10-26), map +0x104 is 1 and there are no height rectangles. The port's entry heights already carry
-StoreyHeight, so it uses neither. All of those loads match cell for cell (`levelgen heights`, the gate's "cell
-heights").
+StoreyHeight. All of those loads match cell for cell (`levelgen heights`, the gate's "cell heights").
+
+The server reconstructs rectangles from fixed `height_tri` and `height_circle` shapes in a model's Hull.
+Triangle heights are interpolated in steps. Their rounding and the circle boundaries still need client traces.
+Movable decorations belong to the player's view. An optional `<area>_seed<seed>.surface.bin` in
+`data/walkability/` holds resolved heights as row-major little-endian i16 steps, with a matching
+`.surface.json` containing `w` and `h`. A value of −32768 falls through to the generated surface or, when
+there is no generated grid, the legacy terrain capture.
 
 ## 6c. Doodads (`DoodadStage.cs`, `DoodadHull.cs`)
 
@@ -1400,7 +1435,7 @@ y, +0x18 height, +0x1b orientation code). Order:
    plus the slot's (u, v) × 250, then cells = floor(× 0.092f) (`0x1402c2920`); the angle is turned by the code
    (2π − a for 4–7, + (code & 3)·π/2, wrapped), codes 4–7 xor the mirror and map the orientation mask through
    `0x143650f00`; height −= step × tile +0x177 × 7.8125. The entry then takes the callback like the others.
-   Ported (`DoodadStage.SubTileDoodads`; heights and the mask are not carried) and checked on the Dreadnought hideout
+   Ported (`DoodadStage.SubTileDoodads`; the mask is not carried) and checked on the Dreadnought hideout
    (2026-10-27; its 1364 doodads match). `0x142047e30` also has a **facing filter** (`0x1420368d0` / `0x1420366c0`,
    the type's MiscObjects row by ObjectHASH32): an AntiTallWallDoodad (0x5a1cf63) goes in only when its angle −
    0.7604, wrapped to [0, 2π), is under 3.1916; a TileUpperDoodad (0x684156a1), TileUpperDoodadNoOverlap (0xdfa74a63) or

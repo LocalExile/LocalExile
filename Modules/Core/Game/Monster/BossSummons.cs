@@ -15,6 +15,15 @@ public static partial class BossSummons
 {
     internal const int SummonEyeEffect = 5139;
     internal const int DwellerSummonEffect = 12107;
+    internal const int ViperSnakes = 3690;
+
+    // MiscAnimated 3219, caustic_impact.ao: EffectDrivenEvent gives delays in seconds and local positions.
+    internal static readonly (double Delay, ContactPoint Offset)[] SnakeSpawns =
+    [
+        (.142, new(70.231f, -58.656f, 0)),
+        (.144, new(-90.976f, 0, 0)),
+        (.150, new(74.123f, 80.961f, 0)),
+    ];
 
     static readonly ConcurrentDictionary<(int Boss, int Effect), SkillCatalog.MonsterSummonInfo?> Cache = new();
 
@@ -41,6 +50,7 @@ public static partial class BossSummons
     /// here is one the blob can serialize: a summon the catalog cannot create is a skill that silently does nothing.</summary>
     static readonly Dictionary<int, (string Variety, int Count)> Overrides = new()
     {
+        [ViperSnakes] = ("Metadata/Monsters/LegionLeague/LegionVaalSparkSnake", SnakeSpawns.Length),
         [3386] = ("Metadata/Monsters/Skeletons/SkeletonMeleeKnightElementalSwordAtziri", 3), // AtziriSummonDemons
         [3401] = ("Metadata/Monsters/Atziri/AtziriMirror", 2),                               // AtziriMirrorImage
         [3402] = ("Metadata/Monsters/Atziri/AtziriMirror2", 2),                              // AtziriMirrorImageUber

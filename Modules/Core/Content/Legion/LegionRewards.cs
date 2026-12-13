@@ -423,8 +423,9 @@ static class LegionRewards
         }
         else if (fighter.Tier == 3)
         {
-            int splinters = ScaleCount(rng.Next(GeneralSplinterMin, GeneralSplinterMax + 1), rules.ItemDropMultiplier * rewardFactor, rng, minimum: 1);
-            AddSplinters(drop.Stacks, fighter.FactionId, splinters, stats, isChest: false, isGeneral: true, rng);
+            int splinters = rng.Next(GeneralSplinterMin, GeneralSplinterMax + 1);
+            AddSplinters(drop.Stacks, fighter.FactionId, splinters, stats, isChest: false, isGeneral: true, rng,
+                generalDropMultiplier: rules.ItemDropMultiplier * rewardFactor);
             if (Factions.TryGetValue(fighter.FactionId == "Faridun" ? "Maraketh" : fighter.FactionId, out var f))
             {
                 if (level >= CrystalMinLevel && MapDevices.IsMapArea(player.Layout.Hash) && rng.Next(100) < GeneralCrystalChance) drop.Stacks.Add((f.Crystal, 1));
@@ -438,13 +439,15 @@ static class LegionRewards
     /// <summary>Adds faction splinters with all Phase 4 Atlas/Scarab/Idol modifiers: General splinter scaling,
     /// additional splinter chance, monster/chest duplication, and Emblematic splinter-to-emblem conversion.</summary>
     internal static void AddSplinters(List<(string Item, int Count)> stacks, string factionId, int count,
-        IReadOnlyDictionary<uint, int> stats, bool isChest, bool isGeneral, Random rng)
+        IReadOnlyDictionary<uint, int> stats, bool isChest, bool isGeneral, Random rng, double generalDropMultiplier = 1)
     {
         if (count <= 0 || !Factions.TryGetValue(factionId == "Faridun" ? "Maraketh" : factionId, out var f)) return;
         if (isGeneral)
         {
             int genPct = stats.GetValueOrDefault(Stat.MapLegionGeneralsSplinterDropAmountPlusPct);
-            if (genPct != 0) count = Math.Max(1, (int)Math.Round(count * Math.Max(0, 100 + genPct) / 100.0));
+            if (genPct != 0)
+                count = (int)Math.Clamp(Math.Round(count * Math.Max(0L, 100L + genPct) / 100.0), 1, int.MaxValue);
+            count = ScaleCount(count, generalDropMultiplier, rng, minimum: 1);
         }
         int extraChance = stats.GetValueOrDefault(Stat.MapLegionMonstersChestsAdditionalSplinterChancePct);
         if (extraChance > 0)
@@ -586,9 +589,10 @@ static class LegionRewards
                 int voidstones = mapTier > 0 ? System.Numerics.BitOperations.PopCount((uint)global::Game.SocketedVoidstoneMask(player)) : 0;
                 if (mapTier > 0)
                 {
+                    var mapMods = global::Game.MapModsOf(player);
                     for (int i = 0; i < count; i++)
-                        if (drops.Map(level, MonsterRarity.Rare, mapTier, rng, voidstones: voidstones, chanceFactor: MapChanceFactor, tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: false, nightmareChancePermyriad: 0,
-                            elevatedRegion: global::Game.MapModsOf(player)?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true, equity: player.Instance is { } eqInst ? global::Game.LootStateOf(eqInst).Equity : null) is { } map)
+                        if (drops.Map(mapMods, global::Game.RollMapInfluence, level, MonsterRarity.Rare, mapTier, rng, voidstones: voidstones, chanceFactor: MapChanceFactor, tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: false, nightmareChancePermyriad: 0,
+                            elevatedRegion: mapMods?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true, equity: player.Instance is { } eqInst ? global::Game.LootStateOf(eqInst).Equity : null) is { } map)
                             made.Add(map.Item);
                 }
                 if (made.Count == before) made.AddRange(Items(drops.Container(level, count, 0, rng, null, null, LeagueFor(player).Rules.EquipmentRarityMultiplier)));

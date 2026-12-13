@@ -301,6 +301,18 @@ def use_item_packet(request):
     return list(struct.pack(">HII", 0x58, inventory, item))
 
 
+def currency_use_packet(request):
+    """C->S 0x71 (18 bytes, 13-items.md): use an item on an item (right-click a currency, then click the target): u32
+    inventory id and u32 item id of the used item (`inventoryId`, default 1, and `id`), then of the target
+    (`targetInventoryId`, default 1, and `target`), all big-endian."""
+    values = (request.get("inventoryId", 1), request.get("id"),
+              request.get("targetInventoryId", 1), request.get("target"))
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 < value <= 0xffffffff:
+            raise ValueError("currency:use needs positive uint32 ids: id, target (and inventoryId, targetInventoryId)")
+    return list(struct.pack(">HIIII", 0x71, *values))
+
+
 def pantheon_packet(request):
     """C->S 0x1ee (3 bytes, the Pantheon panel; the later acts' Pantheon steps): choose a Pantheon god, u8 =
     PantheonPanelLayout row + 1 (the request names the 0-based `row`); the row's IsMajorGod says whether it is the major
@@ -886,6 +898,9 @@ class ClientControl:
             return {**self.rpc("interaction", bytes=stash_deposit_packet(request)), "id": request["id"]}
         if command == "item:use":
             return {**self.rpc("interaction", bytes=use_item_packet(request)), "id": request["id"]}
+        if command == "currency:use":
+            return {**self.rpc("interaction", bytes=currency_use_packet(request)), "id": request["id"],
+                    "target": request["target"]}
         if command == "pantheon:select":
             return {**self.rpc("interaction", bytes=pantheon_packet(request)), "row": request["row"]}
         if command == "game:frames":

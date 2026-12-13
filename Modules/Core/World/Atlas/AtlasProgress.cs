@@ -475,8 +475,11 @@ public static class AtlasProgress
         return w;
     }
 
+    /// <summary>0x1a4 flags bit 0: retail 3.30 sets it on the nodes that came with an Atlas point (capture 204225).</summary>
+    public const byte NodePointFlag = 0x01;
+
     /// <summary>S→C 0x1a4: u16 BE AtlasNode HASH16, u8 tangleCount (+0xc408), u8 cleansingCount (+0xc409),
-    /// u8 flags (bit 1: bonus completed, bit 2: Maven witnessed).</summary>
+    /// u8 flags (bit 0: <see cref="NodePointFlag"/>, bit 1: bonus completed, bit 2: Maven witnessed).</summary>
     public static byte[] NodeMessage(Node node, bool bonus = true, bool witnessed = false, byte tangleCount = 0, byte cleansingCount = 0) =>
         [0x01, 0xa4, (byte)(node.Hash16 >> 8), (byte)node.Hash16, tangleCount, cleansingCount,
             (byte)((bonus ? 0x02 : 0) | (witnessed ? 0x04 : 0))];

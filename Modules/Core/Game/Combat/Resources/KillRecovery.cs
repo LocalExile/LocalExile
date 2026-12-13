@@ -31,7 +31,8 @@ public readonly record struct KillRecovery(int Life, int LifePct, int Mana, int 
 
     internal static KillRecovery From(Func<uint, int> get, int level, ItemEffectRules? rules)
     {
-        bool life = !LifeRecovery.NonLeechBlocked(get), shield = get(Stat.CannotRecoverEnergyShield) == 0;
+        bool life = !LifeRecovery.NonLeechBlocked(get),
+            shield = get(Stat.CannotRecoverEnergyShield) == 0 && get(Stat.NoEnergyShieldRecovery) == 0;
         int flatLife, lifePct, mana, manaPct, es, esPct;
         int lifeBase = 0, lifePerLvl = 0, rawLifePct = 0;
         int manaBase = 0, manaPerLvl = 0, recManaPct = 0, maxManaPct = 0;
@@ -264,7 +265,8 @@ public static partial class Game
             case "energy_shield":
                 double carry = 0;
                 if (lose) player.EnergyShield.Lose(Amount(player.EnergyShield.Maximum), ref carry);
-                else if (stats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) == 0)
+                else if (stats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) == 0
+                    && stats.GetValueOrDefault(Stat.NoEnergyShieldRecovery) == 0)
                     player.EnergyShield.Gain(Amount(player.EnergyShield.Maximum), EnergyShieldGainCeiling(player));
                 break;
         }

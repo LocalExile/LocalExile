@@ -9,6 +9,8 @@ public static class GatewayProjectileModifiers
         int skillExtraProjectiles = 0, int skillPierce = 0)
     {
         var p = profile;
+        long eyeChance = (long)get(Stat.ProjecitleChanceToBeAbleToChainFromTerrainPctPerRangedAbyssJewelUpTo20Pct)
+            * get(Stat.NumberOfRangedAbyssJewels);
         int splitTargets = Math.Max(get(Stat.ProjectileNumberToSplit), get(Stat.Of("projectile_number_of_targets_to_split_to")));
         int extra = 0;
         if (get(Stat.ModifiersToProjectileCountDoNotApply) == 0)
@@ -22,13 +24,23 @@ public static class GatewayProjectileModifiers
                 + (get(Stat.IsTotem) != 0 ? get(Stat.TotemNumberOfAdditionalProjectiles) : 0)
                 + (arrows ? AdditionalArrows(get) : 0);
         }
-        int pierce = skillPierce + Math.Max(get(Stat.ProjectileNumberOfTargetsToPierce), get(Stat.ProjectileBaseNumberOfTargetsToPierce));
-        if (attack) pierce += Math.Max(get(Stat.ArrowNumberOfTargetsToPierce), get(Stat.ArrowBaseNumberOfTargetsToPierce));
+        // The arrow result already includes generic pierce. A snapshot can contain both that result
+        // and the raw inputs, including the two legacy quiver stats.
+        bool arrowSkill = arrows && attack && get(Stat.MainHandWeaponType) == WeaponTypeStats.Bow
+            && get(Stat.SkillCanFireArrows) != 0;
+        long rawPierce = Math.Max(get(Stat.ProjectileNumberOfTargetsToPierce), get(Stat.ProjectileBaseNumberOfTargetsToPierce));
+        if (get(Stat.QuiverProjectilesPierce1AdditionalTarget) != 0) rawPierce += 1;
+        if (get(Stat.QuiverProjectilesPierce2AdditionalTargets) != 0) rawPierce += 2;
+        if (arrowSkill)
+            rawPierce = Math.Max(get(Stat.ArrowNumberOfTargetsToPierce), rawPierce
+                + get(Stat.ArrowBaseNumberOfTargetsToPierce) + get(Stat.ArrowsPierceAdditionalTarget)
+                + get(Stat.ArrowsPierce1AdditionalTargetPer10StatValue) / 10);
+        int pierce = Math.Max(0, ActorScale.Saturate(rawPierce + skillPierce));
         if (get(Stat.AlwaysPierce) != 0 || get(Stat.VirtualAlwaysPierce) != 0
-            || attack && (get(Stat.ArrowsAlwaysPierce) != 0 || get(Stat.BaseArrowsAlwaysPierce) != 0)) pierce = -1;
+            || arrowSkill && (get(Stat.ArrowsAlwaysPierce) != 0 || get(Stat.BaseArrowsAlwaysPierce) != 0)) pierce = -1;
         int chains = Math.Max(get(Stat.NumberOfChains), get(Stat.VirtualNumberOfChainsForProjectiles))
             + get(Stat.NumberOfAdditionalChainsForProjectiles)
-            + (attack ? get(Stat.AttacksNumOfAdditionalChains) : 0);
+            + (attack ? get(Stat.AttacksNumOfAdditionalChains) : get(Stat.NumberOfAdditionalChainsForSpellProjectiles));
         if (arrows) chains += get(Stat.ArrowChainsPlus);
         if (get(Stat.VirtualMaximumFrenzyCharges) is > 0 and var maximumFrenzy
             && get(Stat.CurrentFrenzyCharges) >= maximumFrenzy)
@@ -39,8 +51,8 @@ public static class GatewayProjectileModifiers
         if (chains > 0 && chainMore > 0) chains = (int)(chains * (1 + chainMore / 100.0));
         if (chainInputConsumed) chains = 0;
         bool forks = get(Stat.ProjectilesFork) != 0 || get(Stat.VirtualProjectilesFork) != 0
-            || (attack ? get(Stat.AttackProjectilesFork) != 0 || get(Stat.ArrowsFork) != 0
-                : get(Stat.ProjectilesFromSpellsFork) != 0);
+            || (attack ? get(Stat.AttackProjectilesFork) != 0 : get(Stat.ProjectilesFromSpellsFork) != 0)
+            || arrowSkill && (get(Stat.ArrowsFork) != 0 || get(Stat.VirtualArrowsFork) != 0);
         int forkCount = Math.Max(get(Stat.VirtualNumberOfForksForProjectilesFinal),
             (forks ? 1 : 0) + get(Stat.NumberOfAdditionalForksBase)
                 + (attack ? get(Stat.AttackProjectilesForkAdditionalTimes) : 0));
@@ -59,7 +71,8 @@ public static class GatewayProjectileModifiers
             ExtraProjectiles = extra, Pierce = pierce,
             Fork = forkCount, Chain = chains,
             ForkExtraProjectileChance = Math.Clamp(get(Stat.ChanceToForkExtraProjectilePct), 0, 100),
-            TerrainChainChance = Math.Clamp(get(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
+            TerrainChainChance = (int)Math.Clamp((long)get(Stat.ProjectileChainFromTerrainChancePct)
+                + Math.Clamp(eyeChance, 0, 20), 0, 100),
             Split = Math.Max(splitTargets, get(Stat.IntermediaryProjectileNumberOfTargetsToSplitTo)),
             Returns = get(Stat.ProjectilesReturn) != 0 || attack && get(Stat.AttackProjectilesReturn) != 0
                 || get(Stat.ProjectileReturnPctChance) >= 100,
@@ -109,7 +122,11 @@ public static class GatewayProjectileModifiers
             ChainRange = target.ChainRange * chainRangeFactor,
             ForkAngleRadians = Math.Min(Math.PI, target.ForkAngleRadians * forkAngleFactor),
             StopOnEnemy = target.StopOnEnemy || stopOnEnemy,
-            PierceAllAfterFork = target.PierceAllAfterFork || arrows && get(Stat.ArrowsAlwaysPierceAfterForking) != 0,
+            Pierce = target.CannotPierce ? 0 : target.Pierce,
+            PierceAllAfterFork = !target.CannotPierce && (target.PierceAllAfterFork
+                || arrowSkill && get(Stat.ArrowsAlwaysPierceAfterForking) != 0),
+            PierceAllAfterChain = !target.CannotPierce && (target.PierceAllAfterChain
+                || arrowSkill && get(Stat.ArrowsAlwaysPierceAfterChaining) != 0),
             PierceAllNearbyDistance = Math.Max(target.PierceAllNearbyDistance, get(Stat.ProjectilesPierceAllNearbyTargets) != 0 ? 35 : 0),
             SplitOnTerrain = target.SplitOnTerrain || splitOnTerrain,
             SplitAtEndOfRange = target.SplitAtEndOfRange || splitAtEndOfRange,

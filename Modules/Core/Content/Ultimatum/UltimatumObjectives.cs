@@ -7,6 +7,39 @@ namespace GameServer.Modules.Ultimatum;
 
 public sealed partial class UltimatumModule
 {
+    static readonly string[] UltimatumConquerRadiusInputs = ["radius_inc_pct"];
+
+    static double ComputeUltimatumConquerRadius(int radiusIncPct)
+    {
+        double code = Math.Clamp(8d * (1d + radiusIncPct / 100d), 1d, 30d);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_ultimatum_conquer_radius", code, UltimatumConquerRadiusInputs,
+            [radiusIncPct]);
+        return Math.Clamp(value, 1, 30);
+    }
+
+    static readonly string[] UltimatumAltarLifeInputs = ["base_monster_life", "life_inc_pct"];
+
+    static int ComputeUltimatumAltarLife(int baseMonsterLife, int lifeIncPct)
+    {
+        int code = (int)Math.Clamp((decimal)baseMonsterLife * 50L * Math.Max(1L, 100L + lifeIncPct) / 100L, 1, int.MaxValue);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.Of("wave18_ultimatum_altar_life_live", code, UltimatumAltarLifeInputs,
+            [baseMonsterLife, lifeIncPct]);
+        return (int)Math.Clamp(value, 1, int.MaxValue);
+    }
+
+    static readonly string[] UltimatumSurvivalSecondsInputs = ["time_inc_pct"];
+
+    static double ComputeUltimatumSurvivalSeconds(int timeIncPct)
+    {
+        double code = Math.Clamp(15d * (1d + timeIncPct / 100d), 1d, 3600d);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_ultimatum_survival_live", code, UltimatumSurvivalSecondsInputs,
+            [timeIncPct]);
+        return Math.Clamp(value, 1, 3600);
+    }
+
     const string AltarType = "Metadata/Terrain/Leagues/Ultimatum/Objects/UltimatumChallengeInteractable";
     const string RuneType = "Metadata/Terrain/Leagues/Ultimatum/Objects/CaptureRune";
     static (IReadOnlyList<string> Components, StateMachineData? States) AltarData, RuneData;
@@ -37,14 +70,21 @@ public sealed partial class UltimatumModule
     {
         // Duration, capture count and altar life are server calibration, not values exported by the retail server.
         if (kind == UltimatumObjective.Kind.Survival)
-            return new(kind, Math.Clamp(15 * (1 + S(p, "map_ultimatum_survival_encounter_time_+%") / 100d), 1, 3600));
+            return new(kind, ComputeUltimatumSurvivalSeconds(S(p, "map_ultimatum_survival_encounter_time_+%")));
         if (kind == UltimatumObjective.Kind.Defense)
         {
-            long life = (Monsters.BaseLife(UltimatumTables.Monsters[0], live.Level) ?? 100) * 50L;
-            life = Math.Clamp(life * Math.Max(1L, 100L + S(p, "map_ultimatum_defense_encounter_altar_life_+%")) / 100, 1, int.MaxValue);
+            int baseMonsterLife = Monsters.BaseLife(UltimatumTables.Monsters[0], live.Level) ?? 100;
+            int life = ComputeUltimatumAltarLife(baseMonsterLife, S(p, "map_ultimatum_defense_encounter_altar_life_+%"));
             return new(kind, count, (uint)life);
         }
         if (kind != UltimatumObjective.Kind.Conquer) return new(kind, count);
+        if (live.Inscription is not null && p.Layout.Level is { } level)
+        {
+            var markers = level.RoomObjects.Where(o => o.Type == "Metadata/Terrain/Leagues/Ultimatum/Objects/UltimatumArenaCaptureMarker")
+                .Select(o => p.Layout.Near((o.X, o.Y))).Distinct().Take(8).ToArray();
+            if (markers.Length > 0)
+                return new(kind, 5, circleRadius: 8, circles: [.. markers.Select(at => new UltimatumObjective.Circle(at.X, at.Y))]);
+        }
         int circles = Math.Min(4, 1 + live.Run.Completed / 3);
         var cells = new List<UltimatumObjective.Circle>();
         (int X, int Y)[] offsets = [(18, 0), (-18, 0), (0, 18), (0, -18)];
@@ -64,7 +104,7 @@ public sealed partial class UltimatumModule
             }
             cells.Add(new(at.X, at.Y));
         }
-        return new(kind, 5, circleRadius: Math.Clamp(8 * (1 + S(p, "map_ultimatum_conquer_encounter_radius_+%") / 100d), 1, 30),
+        return new(kind, 5, circleRadius: ComputeUltimatumConquerRadius(S(p, "map_ultimatum_conquer_encounter_radius_+%")),
             circles: [.. cells]);
     }
 
@@ -176,23 +216,17 @@ public sealed partial class UltimatumModule
         }
     }
 
-    static float Remaining(Live live) => live.Run.Current == UltimatumRun.Stage.Fighting
-        && live.Run.Objective?.State is { Kind: UltimatumObjective.Kind.Survival } s ? (float)Math.Max(0, s.Target - s.Elapsed) : 0;
-
     async Task Progress(Player p, Live live)
     {
         if (live.Total == 0) return;
-        var objective = live.Run.Objective;
-        var s = objective?.State;
-        (uint Current, uint Target) progress = s?.Kind switch
-        {
-            UltimatumObjective.Kind.Survival => ((uint)Math.Min(s.Target, s.Elapsed), (uint)Math.Ceiling(s.Target)),
-            UltimatumObjective.Kind.Conquer => ((uint)objective!.Captured, (uint)s.Circles.Length),
-            _ => ((uint)(s?.Kills ?? live.Total - live.Run.Living.Count), (uint)live.Total),
-        };
-        await PlayerOf(p).Send(InstanceUltimatum.Progress(progress.Current, progress.Target));
-        await PlayerOf(p).Send(InstanceUltimatum.RuneArrows(s?.Kind == UltimatumObjective.Kind.Conquer
-            && live.Run.Current == UltimatumRun.Stage.Fighting ? [.. s.Circles.Where(c => c.Seconds < s.Target).Select(c => ((uint)c.X, (uint)c.Y))] : []));
+        var channel = PlayerOf(p);
+        var objective = live.Run.Current == UltimatumRun.Stage.Fighting && Active(p, live) && !live.Run.BossRound
+            ? live.Run.Objective : null;
+        // The 0x0164 dispatcher receives instance +8 (0x142150b72). Kind 3 writes
+        // +0xd7cc there (0x142156ce0), the fraction the HUD reads at instance +0xd7d4.
+        await channel.Send(InstanceHeist.HudGauge(BitConverter.SingleToUInt32Bits(objective?.Progress ?? 0), 3));
+        await channel.Send(InstanceUltimatum.RuneArrows(objective?.State is { Kind: UltimatumObjective.Kind.Conquer } s
+            ? [.. s.Circles.Where(c => c.Seconds < s.Target).Select(c => ((uint)c.X, (uint)c.Y))] : []));
     }
 
     async Task PublishProgress(Player p, Live live)
@@ -201,9 +235,6 @@ public sealed partial class UltimatumModule
         {
             await ShowObjectives(peer, live);
             await Progress(peer, live);
-            if (live.Run.Current == UltimatumRun.Stage.Fighting && ObjectiveKind(live) == UltimatumObjective.Kind.Survival)
-                await PlayerOf(peer).Send(InstanceUltimatum.Choices(2, Remaining(live), (byte)live.Run.Completed, 0, 0, false, 255,
-                    UltimatumTables.WireRows(live.Run.Active), UltimatumTables.WireRows(live.Run.Offered)));
         }
     }
 
@@ -257,7 +288,7 @@ public sealed partial class UltimatumModule
                 || Distance(here, target.Walk.Position(now)) < Distance(here, altar));
             var aim = playerTarget ? target!.Walk.Position(now) : altar;
             var attack = BossKits.Choose(m, now, Distance(here, aim), a => playerTarget
-                || a.Use is null && a.Summon is null && a.Trap is null && a.Storm is null && a.Strike is null) ?? m.Attack;
+                || a.ComboSteps is null && a.Use is null && a.Summon is null && a.Trap is null && a.Storm is null && a.Strike is null) ?? m.Attack;
             if (Distance(here, aim) > attack.Range + (playerTarget ? 0 : 3))
             {
                 if (m.Walk.MovementBlocked(now) || now < m.Walk.ArrivesAt && m.LastTarget == aim) continue;

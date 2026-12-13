@@ -1,26 +1,38 @@
-using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
 using static Program;
 
-/// <summary>The Act 2 encounter; the Atziri, map and Machinarium actors have different skills.</summary>
+/// <summary>The Act 2 Oversoul and Atziri's twin Vessels share the three-arm rig.</summary>
 // The boss, its area and its two instance flags are in VaalOversoul.Table.cs.
 public static partial class VaalOversoul
 {
     public const int Slam = 1118, Summon = 1122, Laser = 1125, Travel = 1130, Ice = 1132, Cold = 1135, Rocks = 1137, RockHit = 1139;
     static readonly int[] Effects = [Rocks, Ice, Travel, Slam, Summon, Laser, RockHit, Cold];
+    // Same arm slots as Effects. The meat arm rains ice, the claw fires Ball Lightning.
+    const int VesselStorm = 1419, VesselSpray = 2489, VesselTravel = 1131, VesselSlam = 1121, VesselSummon = 1123, VesselLaser = 1128;
+    static readonly int[] VesselEffects = [VesselStorm, VesselSpray, VesselTravel, VesselSlam, VesselSummon, VesselLaser];
+    static bool Vessel(MonsterCatalog.Variety? v) => v?.Row == 3438;
+    static int[] Rows(MonsterCatalog.Variety? v) => Vessel(v) ? VesselEffects : Effects;
     const string Art = "Metadata/Effects/Spells/monsters_effects/act2/inca_boss/";
-    static readonly Store<InstanceState, Fight> Fights = new();
+    static readonly Store<InstanceState, Arena> Fights = new();
+    sealed class Arena
+    {
+        public readonly SemaphoreSlim Gate = new(1);
+        public readonly Dictionary<uint, Fight> Fights = [];
+    }
     static readonly Store<Player, GroundExposure> Exposures = new();
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int Effect, int Level), IReadOnlyDictionary<uint, int>>> SkillStats = new();
     sealed class GroundExposure { public double Dps; }
-    public static bool IsBoss(MonsterCatalog.Variety? v) => v?.Id == Boss;
+    public static bool IsBoss(MonsterCatalog.Variety? v) => v?.Id == Boss || Vessel(v);
+    // The controller schedules the rig's actions by their Act 2 effects. Only the rows
+    // bound to those slots and the storm and spray payloads differ between the rigs.
     static ushort Skill(int effect) => (ushort)(0x4000 + Array.IndexOf(Effects, effect));
     public static int Level(SkillCatalog catalog, int effect, int monsterLevel) => catalog.MaxLevelAt(effect, monsterLevel);
-    static int TravelDurationMs(Player player, int monsterLevel) =>
-        Math.Max(1000, Stat(player, Travel, monsterLevel, global::Stat.BaseSkillEffectDuration));
+    static int Duration(Player player, int row, int level) =>
+        Stat(player, row, level, global::Stat.BaseSkillEffectDuration);
     public static int Stat(Player player, int effect, int level, uint name)
     {
         var catalog = Game.SkillsFor(player);
@@ -31,51 +43,79 @@ public static partial class VaalOversoul
     internal static MonsterAttack Attack(Player player, MonsterCatalog.Variety v, byte level, int effect)
     {
         var catalog = Game.SkillsFor(player);
-        var damage = catalog.HitDamage(effect, Level(catalog, effect, level));
+        int row = Vessel(v) ? VesselEffects[Array.IndexOf(Effects, effect)] : effect;
+        int skillLevel = Level(catalog, row, level);
+        var damage = catalog.HitDamage(row, skillLevel);
         if (effect == Slam)
         {
             var (min, max) = Monsters.BaseDamage(v, level) ?? (1, 1);
             damage = DamagePacket.Of(DamageType.Physical, min, max)
-                .Scale(Math.Max(0, 1 + Stat(player, effect, level, global::Stat.ActiveSkillDamagePlusPctFinal) / 100d));
+                .Scale(Math.Max(0, 1 + Stat(player, row, level, global::Stat.ActiveSkillDamagePlusPctFinal) / 100d));
+            if (row == VesselSlam) damage = damage.Scale(catalog.DamageCoefficients(row, skillLevel).Base / 10000d);
             var physical = damage[DamageType.Physical];
             damage = DamagePacket.Of(DamageType.Physical, physical.Min / 2, physical.Max / 2)
                 .Add(DamageType.Fire, physical.Scale(.5));
         }
-        double seconds = Math.Max(.1, catalog.CastTimeMs(effect) / 1000d);
+        double seconds = Math.Max(.1, catalog.CastTimeMs(row) / 1000d);
         if (effect is Summon or Laser)
-            seconds /= 1 + Stat(player, effect, level, global::Stat.ActiveSkillCastSpeedPlusPctFinal) / 100d;
-        return new(Skill(effect), seconds, 105, effect is Travel or Ice ? DamagePacket.Empty : damage)
+            seconds /= 1 + Stat(player, row, level, global::Stat.ActiveSkillCastSpeedPlusPctFinal) / 100d;
+        return new(Skill(effect), seconds, 105, row is Travel or VesselTravel or Ice ? DamagePacket.Empty : damage)
         {
-            Spell = true, Scripted = true, Effect = effect,
-            Ailments = IncomingAilmentSettings(name => Stat(player, effect, level, name)),
+            Spell = true, Scripted = true, Effect = row,
+            Ailments = IncomingAilmentSettings(name => Stat(player, row, level, name)),
         };
     }
-    public static IReadOnlyList<GrantedSkill>? SkillsFor(Player player, MonsterCatalog.Variety v, byte level)
+    public static IReadOnlyList<GrantedSkill>? SkillsFor(Player player, MonsterCatalog.Variety v, byte level,
+        SpawnedMonster? monster = null)
     {
         if (!IsBoss(v)) return null;
         var catalog = Game.SkillsFor(player);
-        return [.. Effects.Select(effect =>
+        return [.. Rows(v).Select((row, index) =>
         {
-            var stats = Attack(player, v, level, effect).SkillStats().ToList();
+            int effect = Effects[index];
+            var attack = Attack(player, v, level, effect);
+            var stats = (monster is null ? attack : Scale(monster, attack)).SkillStats().ToList();
             // The controller aims each of the three shots separately; the geometry must not repeat each shot again.
             if (effect == Laser) stats.Add((global::Stat.SkillRepeatCount, 0));
             // IncaBossTravel reads the final skill duration when it hides the model underground.
-            if (effect == Travel) stats.Add((global::Stat.SkillEffectDuration, TravelDurationMs(player, level)));
-            return catalog.FindByRow(Skill(effect), effect, Level(catalog, effect, level), Game.WithBehaviourVariation(player, effect, stats));
+            if (effect == Travel || row is VesselStorm or VesselSpray)
+                stats.Add((global::Stat.SkillEffectDuration, Duration(player, row, level)));
+            if (row == VesselStorm)
+                stats.Add((global::Stat.FireStormFireballDelayMs, Stat(player, row, level, global::Stat.FireStormFireballDelayMs)));
+            return catalog.FindByRow(Skill(effect), row, Level(catalog, row, level), Game.WithBehaviourVariation(player, row, stats));
         }).OfType<GrantedSkill>()];
     }
+    static MonsterAttack Scale(SpawnedMonster m, MonsterAttack attack) => !Vessel(m.Variety) ? attack : attack with
+    {
+        Seconds = m.Effects.CastSeconds(attack.Seconds), Damage = m.Effects.Hit(attack.Damage, m.Level),
+    };
     public static bool CannotCrit(SpawnedMonster m, MonsterAttack attack) => IsBoss(m.Variety) && attack.SkillId == Skill(Slam);
 
     public static async Task Tick(Player player)
     {
-        if (player.Layout.Id != Area || !player.Connection.PlayerSent || player.Closed || player.LeavingArea) return;
-        (uint Id, SpawnedMonster M)? found;
-        found = player.Area.Monsters.Where(p => IsBoss(p.Value.Variety)).Select(p => ((uint, SpawnedMonster)?)(p.Key, p.Value)).FirstOrDefault();
-        if (found is null) return;
-        var fight = Fights.GetValue(player.Instance, _ => new(found.Value.Id, found.Value.M, player));
-        await fight.Gate.WaitAsync();
-        try { await fight.Bind(player); if (IsMonsterRunner(player)) await fight.Step(player, AreaTime(player)); }
-        finally { fight.Gate.Release(); }
+        if (player.Layout.Id is not (Area or "MapAtziri1" or "MapAtziri2")
+            || !player.Connection.PlayerSent || player.Closed || player.LeavingArea) return;
+        var arena = Fights.GetValue(player.Instance, _ => new());
+        await arena.Gate.WaitAsync();
+        try
+        {
+            // Each altar wakes separately. Once the instance has its actors, no recurring
+            // scan of the map's monsters is needed. Stepping can itself add summons.
+            var fights = arena.Fights;
+            bool twins = player.Layout.Id != Area;
+            if (fights.Count < (twins ? 2 : 1))
+                foreach (var (id, monster) in player.Area.Monsters)
+                    if ((twins ? Vessel(monster.Variety) : monster.Variety?.Id == Boss) && !fights.ContainsKey(id))
+                        fights.Add(id, new Fight(id, monster, player));
+            bool runner = IsMonsterRunner(player);
+            bool lostTwin = twins && fights.Values.Any(static fight => fight.Dead);
+            foreach (var fight in fights.Values)
+            {
+                await fight.Bind(player);
+                if (runner) await fight.Step(player, AreaTime(player), lostTwin);
+            }
+        }
+        finally { arena.Gate.Release(); }
     }
     public static Task Leaving(Player player) { ClearExposure(player); return Task.CompletedTask; }
     static void ClearExposure(Player player)
@@ -88,16 +128,26 @@ public static partial class VaalOversoul
     {
         public void Dispose()
         {
-            foreach (var pair in Fights) pair.Value.Stop();
+            foreach (var pair in Fights)
+                foreach (var fight in pair.Value.Fights.Values) fight.Stop(pair.Key);
             foreach (var pair in Exposures) ClearExposure(pair.Key);
         }
     }
 
     sealed class Fight
     {
-        public readonly SemaphoreSlim Gate = new(1);
         readonly uint id;
         readonly SpawnedMonster boss;
+        readonly bool vessel;
+        readonly int summonLimit;
+        bool enraged;
+        // Keep the active phase on Game reload. The original area clock and monster survive.
+        sealed record VesselPhase(int X, int Y, int Stance, bool Rising, double? Ready, double? Summon,
+            bool Underground, double Surface, int ToX, int ToY);
+        string PhaseKey => $"VaalVessel.{id}";
+        public bool Dead => boss.Dead || boss.Life == 0;
+        string Label => vessel ? $"Vessel 0x{id:x}" : "Vaal Oversoul";
+        MonsterAttack Move(Player p, int role) => Scale(boss, Attack(p, boss.Variety!, boss.Level, role));
         readonly (int X, int Y) centre;
         readonly List<Player> players = [];
         readonly HashSet<Player> bound = [];
@@ -114,17 +164,34 @@ public static partial class VaalOversoul
         public Fight(uint objectId, SpawnedMonster monster, Player player)
         {
             (id, boss) = (objectId, monster);
+            vessel = Vessel(boss.Variety);
+            summonLimit = vessel ? Stat(player, VesselSummon, boss.Level, global::Stat.NumberOfIncaMinionsAllowed) : 8;
             centre = boss.Walk.Position(AreaTime(player));
             rising = boss.EntranceGrace;
             readyAt = rising ? double.NaN : AreaTime(player);
             nextSummon = readyAt;
             lastTick = AreaTime(player);
+            if (!vessel) return;
+            enraged = boss.TemporaryStats.ContainsKey(EnrageKey);
+            if (player.Instance.ContentState.TryRemove(PhaseKey, out var text)
+                && JsonSerializer.Deserialize<VesselPhase>(text) is { } phase)
+            {
+                centre = (phase.X, phase.Y);
+                stance = phase.Stance;
+                rising = phase.Rising;
+                readyAt = phase.Ready ?? double.NaN;
+                nextSummon = phase.Summon ?? double.NaN;
+                burrowing = phase.Underground;
+                surfaceAt = phase.Surface;
+                destination = (phase.ToX, phase.ToY);
+                boss.EntranceGrace = rising || burrowing;
+            }
         }
         bool Awake(Player c) { return MonsterShown(c, id) && !MonsterAsleep(c, id); }
         public async Task Bind(Player player)
         {
             players.RemoveAll(p => p.Closed || p.LeavingArea);
-            bound.RemoveWhere(p => p.Closed || p.LeavingArea);
+            bound.RemoveWhere(p => p.Closed || p.LeavingArea || !Awake(p));
             if (!players.Contains(player)) players.Add(player);
             if (boss.Dead || !Awake(player) || !bound.Add(player)) return;
             // What this player's own view of the fight needs is written to that player alone, as a world record of the
@@ -133,17 +200,28 @@ public static partial class VaalOversoul
             Program.ViewOf.Value = player;
             try
             {
-                await SendWorldRecord(player, id, InstanceEntities.PlayerSkillsChange(id, SkillsFor(player, boss.Variety!, boss.Level)!,
-                    boss.Attack is { } attack && !Effects.Any(e => Skill(e) == attack.SkillId) ? [attack.SkillId] : []), "[Vaal Oversoul] native skill list");
+                await SendWorldRecord(player, id, InstanceEntities.PlayerSkillsChange(id, SkillsFor(player, boss.Variety!, boss.Level, boss)!,
+                    boss.Attack is { } attack && (uint)(attack.SkillId - 0x4000) >= Rows(boss.Variety).Length ? [attack.SkillId] : []), "[Vaal Oversoul] native skill list");
                 if (!rising) await SendWorldRecord(player, id,
                     InstanceEntities.TransitionableUpdate(id, TransitionIndex(), 2), "[Vaal Oversoul] targetable actor");
-                if (!burrowing) await SendWorldRecord(player, id, ModelScale(), "[Vaal Oversoul] model scale");
+                if (!burrowing || vessel) await SendWorldRecord(player, id, ModelScale(burrowing ? 0 : 1), $"[{Label}] model scale");
+                if (vessel && stance != 1)
+                    await SendWorldRecord(player, id, InstanceProtocol.SetStance(id, (byte)(stance - 1),
+                        InstanceProtocol.WorldOrderKey(id), 0xa001), $"[{Label}] restore stance {stance}");
             }
             finally { Program.ViewOf.Value = previousView; }
         }
-        public async Task Step(Player runner, double now)
+        // vaal_twin_enrage (BuffDefinitions 307) names the stats. [ESTIMATE] magnitudes and altar reach.
+        const string EnrageKey = "vaal_twin_enrage";
+        static readonly IReadOnlyDictionary<uint, int> Enrage = new Dictionary<uint, int>
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            [global::Stat.AttackSpeedPlusPct] = 100, [global::Stat.BaseCastSpeedPlusPct] = 100,
+            [global::Stat.DamagePlusPct] = 50, [global::Stat.BaseMovementVelocityPlusPct] = 100,
+        };
+
+        public async Task Step(Player runner, double now, bool lostTwin)
+        {
+            if (stopped || !CurrentGameWork || runner.Paused || dead && (vessel || exitOpened)) return;
             if (!rising && !burrowing && boss.BusyUntil > lastTick)
             {
                 double shift = Math.Max(0, now - lastTick) * (1 - MonsterActionFactor(boss, now));
@@ -155,17 +233,18 @@ public static partial class VaalOversoul
             }
             lastTick = now;
             await Expire(now);
-            if (boss.Dead || boss.Life == 0)
+            if (Dead)
             {
                 if (!dead)
                 {
                     dead = true; events.Clear(); hits.Clear(); cold.Clear();
+                    if (enraged) runner.Area.Buffs.Clear(id, 307, id);
                     readyAt = now + 20; // All three native death clips last 20 seconds.
                     foreach (var p in players) ClearExposure(p);
                     foreach (var fx in effects.ToArray()) await All(InstanceProtocol.RemoveObject(fx.Id));
                     effects.Clear();
                 }
-                if (!exitOpened && now >= readyAt)
+                if (!vessel && !exitOpened && now >= readyAt)
                 {
                     exitOpened = true;
                     runner.Instance.SetState(Defeated);
@@ -175,15 +254,27 @@ public static partial class VaalOversoul
                         await UpdateQuestObjectStates(p, [Defeated]);
                         await UpdateShownTransitions(p, "Vaal Oversoul defeated in this instance");
                     }
-                    Console.WriteLine("[gateway] Vaal Oversoul: defeated; arena exit opened");
+                    Console.WriteLine("[gateway] Vaal Oversoul: death sequence finished");
                 }
                 return;
             }
+            if (vessel && lostTwin && !enraged)
+            {
+                enraged = true;
+                boss.SetTemporaryStats(EnrageKey, Enrage);
+                boss.RebuildStats();
+                runner.Area.Buffs.Set(id, new(307, id));
+                await All(InstanceEntities.PlayerSkillsChange(id, SkillsFor(runner, boss.Variety!, boss.Level, boss)!, []), true);
+                Console.WriteLine($"[gateway] {Label}: twin slain, enraged");
+            }
             if (rising && double.IsNaN(readyAt))
             {
-                await Basic(runner, 0x0101, now, 27);
+                var opener = vessel ? players.FirstOrDefault(p => p.PlayerLife > 0 && !InGracePeriod(p) && Awake(p)
+                    && Distance(centre, p.Walk.Position(now)) <= 60) : runner;
+                if (opener is null) return;
+                await Basic(opener, 0x0101, now, 27);
                 readyAt = now + 27;
-                Console.WriteLine("[gateway] Vaal Oversoul: 27 s awakening");
+                Console.WriteLine($"[gateway] {Label}: 27 s awakening");
             }
             await Events(runner, now);
             await LandHits(runner, now);
@@ -195,19 +286,21 @@ public static partial class VaalOversoul
                 await All(ModelScale(), true);
                 UpdateOriginTransition(runner, 2);
                 await All(InstanceEntities.TransitionableUpdate(id, TransitionIndex(), 2), true);
-                Console.WriteLine("[gateway] Vaal Oversoul: awakened, damage enabled");
+                Console.WriteLine($"[gateway] {Label}: awakened, damage enabled");
             }
             if (burrowing)
             {
                 if (now < surfaceAt) return;
                 burrowing = false;
+                if (vessel) boss.EntranceGrace = false;
                 boss.Walk.Teleport(destination.X, destination.Y, now);
                 await All(InstanceProtocol.Teleport(id, destination.X, destination.Y, worldZ: InstanceProtocol.FollowTerrainZ), true);
                 await All(ModelScale(), true);
                 readyAt = now + .8;
-                Console.WriteLine($"[gateway] Vaal Oversoul: re-emerged at {destination}");
+                Console.WriteLine($"[gateway] {Label}: re-emerged at {destination}");
             }
             if (now < readyAt || now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
+            if (vessel && !runner.AiEnabled) return;
             boss.EntranceGrace = false;
             var pos = boss.Walk.Position(now);
             var target = players.Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p) && Awake(p))
@@ -224,7 +317,7 @@ public static partial class VaalOversoul
             int minions;
             minions = runner.Area.Monsters.Values.Count(m => m.SummonerId == id && !m.Dead && m.Life > 0);
             int selected;
-            if (now >= nextSummon && minions < 8) selected = Summon;
+            if (now >= nextSummon && minions < summonLimit) selected = Summon;
             else
             {
                 int roll = AreaRng(runner).Next(100);
@@ -246,17 +339,18 @@ public static partial class VaalOversoul
             generation = ++boss.ActionGeneration; boss.SwingGeneration = null; boss.BusyUntil = now + seconds;
             await SendMonsterAction(c, id, boss, generation, () =>
             { var p = boss.Walk.Position(AreaTime(c)); return [.. InstanceProtocol.ActionStarted(id, p.X, p.Y, p.X, p.Y, skill, c.NextActionSequence(), 0x0408), .. InstanceProtocol.ActionEnded(id)]; },
-                $"[Vaal Oversoul] basic 0x{skill:x4}, stance {stance}");
+                $"[{Label}] basic 0x{skill:x4}, stance {stance}");
         }
         async Task Cast(Player c, int effect, double now, (int X, int Y)? overrideAim = null)
         {
-            var attack = Attack(c, boss.Variety!, boss.Level, effect);
+            var attack = Move(c, effect);
             var pos = boss.Walk.Position(now); var aim = overrideAim ?? c.Walk.Position(now);
             int generation;
             generation = ++boss.ActionGeneration; boss.BusyUntil = now + attack.Seconds + .2; boss.SwingGeneration = null;
+            ushort sequence = c.NextActionSequence();
             await SendMonsterAction(c, id, boss, generation, () =>
-                [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, Skill(effect), c.NextActionSequence(), 0x0408), .. InstanceProtocol.ActionEnded(id)],
-                $"[Vaal Oversoul] {Game.SkillsFor(c).EffectId(effect)}, stance {stance}");
+                [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, Skill(effect), sequence, 0x0408), .. InstanceProtocol.ActionEnded(id)],
+                $"[{Label}] {Game.SkillsFor(c).EffectId(attack.Effect!.Value)}, stance {stance}, {attack.Seconds:0.000} s");
             if (effect != Travel) await All(ModelScale(), true);
             if (effect == Laser)
                 events.Add((now + attack.Seconds * .499 / 2.666, generation, Laser, aim, 0));
@@ -271,6 +365,18 @@ public static partial class VaalOversoul
                 double[] contacts = effect == Summon ? [.633,1.633,2.599,3.533,4.599,5.699,6.766,7.666] : [.466,.966,1.566,2.099,2.733,3.233,3.832,4.466];
                 for (int i = 0; i < contacts.Length; i++) events.Add((now + contacts[i] / (effect == Summon ? 9.333 : 6.666) * attack.Seconds, generation, effect, aim, i));
                 if (effect == Summon) { nextSummon = now + 20; boss.BusyUntil = now + attack.Seconds + .5; events.Add((now + attack.Seconds + .25, generation, Travel, aim, 0)); }
+            }
+            else if (effect == Rocks && vessel)
+            {
+                int duration = Duration(c, VesselStorm, boss.Level);
+                int interval = Stat(c, VesselStorm, boss.Level, global::Stat.FireStormFireballDelayMs);
+                if (interval <= 0 || duration <= 0) return;
+                // IncaBossIcestorm has a spread modifier but no radii. [ESTIMATE] use Icestorm's
+                // 22-cell placement area and 16-cell impact (GrantedEffectStatSets 5046).
+                double spread = 22 * Math.Sqrt(1 + Stat(c, VesselStorm, boss.Level, global::Stat.FirestormBaseAreaOfEffectPlusPct) / 100d);
+                var storm = new SkillCatalog.StormInfo(duration, interval, spread, attack.Damage);
+                foreach (var fall in StormFalls(storm, now + attack.Seconds * .3 / 4, aim, id, sequence))
+                    hits.Add((fall.At, fall.Cell, Rocks, 16, null));
             }
             else if (effect == Rocks)
             {
@@ -291,7 +397,7 @@ public static partial class VaalOversoul
                     var end = ((int)Math.Round(pos.X + (ev.Aim.X - pos.X) / distance * 105),
                         (int)Math.Round(pos.Y + (ev.Aim.Y - pos.Y) / distance * 105));
                     foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea))
-                        await Hit(p, Attack(c, boss.Variety!, boss.Level, Laser), pos, end, 3, line: true);
+                        await Hit(p, Move(c, Laser), pos, end, 3, line: true);
                 }
                 else if (ev.Kind == Rocks)
                 {
@@ -308,6 +414,18 @@ public static partial class VaalOversoul
                 else if (ev.Kind is Summon or Ice)
                 {
                     double angle = Math.Atan2(ev.Aim.Y - pos.Y, ev.Aim.X - pos.X) + (ev.Index - 3.5) * .20;
+                    if (vessel && ev.Kind == Ice)
+                    {
+                        var attack = Move(c, Ice);
+                        if (MonsterBallLightningArt(VesselSpray) is { } art && Game.SkillsFor(c).Projectile(art) is { } row)
+                        {
+                            var ball = new SkillCatalog.MonsterProjectileInfo(row.Id, row.Speed, false, 2);
+                            var aim = ((int)Math.Round(pos.X + Math.Cos(angle) * 105), (int)Math.Round(pos.Y + Math.Sin(angle) * 105));
+                            LaunchMonsterProjectile(c, id, boss, attack with { Ranged = true, Projectile = ball },
+                                ball, ev.Generation, aim, sequence: c.NextActionSequence());
+                        }
+                        continue;
+                    }
                     var at = Floor(c, ((int)Math.Round(pos.X + Math.Cos(angle) * 24), (int)Math.Round(pos.Y + Math.Sin(angle) * 24)));
                     double flight = Distance(pos, at) / (750 / WorldUnits.PerCell);
                     uint fx = await Effect(c, pos, Art + (ev.Kind == Summon ? "summon_monster_proj.ao" : "iceshoot.ao"), now + flight, ev.Kind == Summon ? 0u : 1u);
@@ -318,8 +436,14 @@ public static partial class VaalOversoul
                 {
                     await Effect(c, ev.Aim, Art + "summon_monster_proj.ao", now + 2, 1);
                     int living; living = c.Area.Monsters.Values.Count(m => m.SummonerId == id && !m.Dead && m.Life > 0);
-                    if (living >= 8) continue;
-                    string kind = ev.Index % 2 == 0 ? "Metadata/Monsters/incaminion/ShadowBossMinion" : "Metadata/Monsters/Skeletons/SkeletonMeleeKnightElementalSummoned";
+                    if (living >= summonLimit) continue;
+                    string kind = (vessel, ev.Index % 2) switch
+                    {
+                        (true, 0) => "Metadata/Monsters/incaminion/FragmentMultipleProjectileAtziri",
+                        (true, _) => "Metadata/Monsters/Snake/SnakeMeleeIncaAtziri",
+                        (false, 0) => "Metadata/Monsters/incaminion/ShadowBossMinion",
+                        _ => "Metadata/Monsters/Skeletons/SkeletonMeleeKnightElementalSummoned",
+                    };
                     if (Monsters.Find(kind) is not { Supported: true } v) continue;
                     await SpawnMonster(c, v, boss.Level, MonsterRarity.Normal, ev.Aim.X, ev.Aim.Y,
                         owned: (_, m) => m.SummonerId = id);
@@ -337,10 +461,10 @@ public static partial class VaalOversoul
                     boss.EntranceGrace = true; burrowing = true;
                     double angle = AreaRng(c).NextDouble() * Math.Tau;
                     destination = Floor(c, ((int)Math.Round(centre.X + Math.Cos(angle) * 18), (int)Math.Round(centre.Y + Math.Sin(angle) * 18)));
-                    surfaceAt = now + TravelDurationMs(c, boss.Level) / 1000d;
+                    surfaceAt = now + Duration(c, vessel ? VesselTravel : Travel, boss.Level) / 1000d;
                     await Cast(c, Travel, now, destination);
                     boss.BusyUntil = surfaceAt; readyAt = surfaceAt;
-                    Console.WriteLine($"[gateway] Vaal Oversoul: submerged until {surfaceAt:0.000}, destination {destination}");
+                    Console.WriteLine($"[gateway] {Label}: submerged until {surfaceAt:0.000}, destination {destination}");
                 }
             }
         }
@@ -350,8 +474,14 @@ public static partial class VaalOversoul
             {
                 hits.Remove(hit);
                 if (hit.Generation is int generation && (generation != boss.ActionGeneration || MonsterActionFactor(boss, now) == 0)) continue;
+                if (vessel && hit.Effect == Rocks)
+                {
+                    double ice = Stat(c, VesselStorm, boss.Level, global::Stat.FirestormDropGroundIceDurationMs) / 1000d;
+                    cold.Add((0, hit.Aim, hit.At + ice));
+                }
+                var attack = Move(c, hit.Effect);
                 foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea))
-                    await Hit(p, Attack(c, boss.Variety!, boss.Level, hit.Effect), hit.Aim, hit.Aim, hit.Radius);
+                    await Hit(p, attack, hit.Aim, hit.Aim, hit.Radius);
             }
         }
         async Task Hit(Player p, MonsterAttack attack, (int X, int Y) from, (int X, int Y) to, double radius, bool line = false)
@@ -362,7 +492,7 @@ public static partial class VaalOversoul
             {
                 if (!CurrentGameWork || stopped || boss.Dead || p.Closed || p.LeavingArea || p.Paused || InGracePeriod(p)) return null;
                 double now = Math.Max(ProjectileWorldTime(p), AreaTime(p));
-                int effect = Effects[attack.SkillId - 0x4000];
+                int effect = attack.Effect!.Value;
                 var minionAttack = attack with { Damage = attack.Damage.Scale(Math.Max(0,
                     1 + Stat(p, effect, boss.Level, global::Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d)) };
                 foreach (var minion in p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).ToArray())
@@ -381,11 +511,14 @@ public static partial class VaalOversoul
             foreach (var p in players)
             {
                 if (p.Closed || p.LeavingArea || p.PlayerLife == 0) { ClearExposure(p); continue; }
-                bool inside = !InGracePeriod(p) && cold.Any(g => Distance(g.At, p.Walk.Position(now)) <= 7.5);
-                var exposure = Exposures.GetValue(p, _ => new());
-                double dps = inside && !PlayerImmunities(p).Contains(DamageType.Cold)
-                    ? Stat(p, Cold, boss.Level, global::Stat.BaseColdDamageToDealPerMinute) / 60d * (1 - Math.Min(MaxResistance(p, DamageType.Cold), Resistance(p, DamageType.Cold)) / 100d) : 0;
-                p.Degens.Set(exposure, DamageType.Cold, dps); exposure.Dps = dps;
+                bool inside = !InGracePeriod(p) && cold.Any(g => Distance(g.At, p.Walk.Position(now)) <= (vessel ? 16 : 7.5));
+                if (!vessel)
+                {
+                    var exposure = Exposures.GetValue(p, _ => new());
+                    double dps = inside && !PlayerImmunities(p).Contains(DamageType.Cold)
+                        ? Stat(p, Cold, boss.Level, global::Stat.BaseColdDamageToDealPerMinute) / 60d * (1 - Math.Min(MaxResistance(p, DamageType.Cold), Resistance(p, DamageType.Cold)) / 100d) : 0;
+                    p.Degens.Set(exposure, DamageType.Cold, dps); exposure.Dps = dps;
+                }
                 if (inside)
                 {
                     var stats = CharacterPlayerStats(p);
@@ -393,7 +526,7 @@ public static partial class VaalOversoul
                     ApplyPlayerAilmentsLocked(p, now, ailments =>
                         ailments.Inflict(PlayerElementalAilments.Kind.Chill, 30, .5, now, defences, p.IncomingHitRandom));
                 }
-                VaalGroundMinionsLocked(p, now, Stat(p, Cold, boss.Level, global::Stat.BaseColdDamageToDealPerMinute) / 60d,
+                if (!vessel) VaalGroundMinionsLocked(p, now, Stat(p, Cold, boss.Level, global::Stat.BaseColdDamageToDealPerMinute) / 60d,
                     at => cold.Any(patch => Distance(patch.At, at) <= 7.5), minionDotCarry);
             }
             await Task.CompletedTask;
@@ -431,16 +564,21 @@ public static partial class VaalOversoul
         }
         byte TransitionIndex() => (byte)boss.Variety!.ComponentsOrBase.ToList().IndexOf("Transitionable");
         // The travel action sets x/y scale to zero underground. Viewers above ground need ordinary scale.
-        byte[] ModelScale() => InstanceEntities.ComponentUpdate(id, 0,
-            new BlobWriter().U16(0x20).F32(1).F32(1).F32(1).ToArray());
+        byte[] ModelScale(float scale = 1) => InstanceEntities.ComponentUpdate(id, 0,
+            new BlobWriter().U16(0x20).F32(scale).F32(scale).F32(1).ToArray());
         void UpdateOriginTransition(Player c, byte state)
         {
             if (c.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
                 c.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { TransitionState = state } };
         }
-        public void Stop()
+        public void Stop(InstanceState instance)
         {
-            stopped = true; boss.EntranceGrace = false;
+            stopped = true;
+            if (!vessel) boss.EntranceGrace = false;
+            else if (!Dead)
+                instance.ContentState[PhaseKey] = JsonSerializer.Serialize(new VesselPhase(centre.X, centre.Y, stance,
+                    rising, double.IsFinite(readyAt) ? readyAt : null, double.IsFinite(nextSummon) ? nextSummon : null,
+                    burrowing, surfaceAt, destination.X, destination.Y));
             foreach (var p in players) ClearExposure(p);
             // The effects go once, for every client (the area's records), not once per player.
             foreach (var fx in effects)
@@ -459,26 +597,7 @@ public static partial class VaalOversoul
 public static partial class Game
 {
     public static void VaalGroundMinionsLocked(Player player, double now, double rawDps,
-        Func<(int X, int Y), bool> inside, Dictionary<uint, double> carry)
-    {
-        foreach (var g in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values).ToArray())
-        {
-            var m = g.Monster;
-            if (!GolemCurrent(player, g) || m.Dead || m.Life == 0 || GolemIgnoresDots(g)
-                || !inside(m.Walk.Position(now))) continue;
-            int Player(uint n) => GolemStat(g.Player, n);
-            if (g.Definition.IsGolem && (Player(Stat.GolemImmunityToElementalDamage) != 0
-                || g.Definition.Kind is "Flame" or "Ice" or "Lightning" && Player(Stat.ElementalGolemImmunityToElementalDamage) != 0)) continue;
-            var res = MonsterHitResistance(m, DamageType.Cold, default);
-            double damage = rawDps * .25 * Math.Max(0, 1 - Math.Min(res.Value, res.Maximum) / 100d) + carry.GetValueOrDefault(g.Id);
-            int amount = (int)Math.Floor(damage); carry[g.Id] = damage - amount;
-            amount = (int)Math.Min(int.MaxValue, g.ShieldPool.Damage(amount, false, now));
-            PublishEnergyShieldLocked(player, g);
-            m.Life = (uint)Math.Max(0, (long)m.Life - amount);
-            if (amount > 0) MinionHeldAtOneLife(player, g, now);
-            m.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, .5, now, _ => 0, n => m.Effects[n], stated: 30);
-            player.Minions.OutputQueue.Add(new([], "Vaal chilled ground damages minion", g.Id, m, PlayerMinions.OutputKind.Life));
-            if (m.Life == 0) GolemDieLocked(player, g, now);
-        }
-    }
+        Func<(int X, int Y), bool> inside, Dictionary<uint, double> carry) =>
+        ApplyCampaignMinionGroundLocked(player, now, .25, DamageType.Cold,
+            at => inside(at) ? rawDps : 0, carry, "Vaal chilled ground damages minion", chill: true);
 }

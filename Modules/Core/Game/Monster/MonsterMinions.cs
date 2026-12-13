@@ -12,6 +12,7 @@ public static partial class Game
 {
     internal const int CarrionQueenSpawnEffect = 2071;
     internal const int TriskeriakiTailEffect = 4424;
+    internal const int ParasiteTreeSummonEffect = 884;
 
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadMonsterMinionsData()
@@ -28,6 +29,16 @@ public static partial class Game
     /// minion), so they bring nothing. A skill that raises a corpse needs one (MonsterSkills.OnCorpse).</para></summary>
     public static SkillCatalog.MonsterSummonInfo? MonsterSummonOf(SkillCatalog catalog, int effect, byte level)
     {
+        if (effect == ParasiteTreeSummonEffect)
+        {
+            var treeStats = NativeMonsterSkillStats(catalog, effect, level);
+            // TriggerSpawners[14] (TreeMonkeyParasite) chooses the parasite tree, not a MonsterVarieties row.
+            if (NativeMonsterStat(treeStats, Stat.TriggerSpawnersOverrideRow) != 15
+                || Monsters.Find("Metadata/Monsters/Monkeys/MonkeyBloodParasite") is not { Supported: true } ape)
+                return null;
+            return new(ape.Row, 1, 0, NoRewards: true, catalog.CastTimeMs(effect) / 1000d,
+                catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d);
+        }
         if (effect == TriskeriakiTailEffect)
         {
             var tailStats = NativeMonsterSkillStats(catalog, effect, level);
@@ -81,6 +92,29 @@ public static partial class Game
             Lifetime = definition.Persistent || ms <= 0 ? double.PositiveInfinity : ms / 1000.0,
             AtTarget = true,
         };
+    }
+
+    const string ParasiteTreeSpawner = "Metadata/Monsters/Monkeys/TreeMonkeySpawnerParasite";
+    static readonly RuleTable<ServerLevels.Level, (int X, int Y)[]> ParasiteTrees = new();
+
+    static (int X, int Y)? ParasiteTreeFor(Player player, (int X, int Y) from, double reach)
+    {
+        if (player.Layout.Level is not { } level) return null;
+        var trees = ParasiteTrees.GetValue(level, static layout => layout.TileMonsterObjects.Concat(layout.RoomObjects)
+            .Where(o => o.Type.Equals(ParasiteTreeSpawner, StringComparison.OrdinalIgnoreCase))
+            .Select(o => (o.X, o.Y)).Distinct().ToArray());
+        (int X, int Y)? closest = null;
+        double nearest = reach;
+        foreach (var tree in trees)
+        {
+            double distance = Dist(from, tree);
+            if (distance > nearest || distance == nearest && closest.HasValue) continue;
+            var at = player.Layout.Near(tree);
+            if (!player.Layout.WalkableFor(at.X, at.Y, 0) || player.Barrier.Contains(at)) continue;
+            closest = at;
+            nearest = distance;
+        }
+        return closest;
     }
 
     static List<SkillCatalog.SummonGroup> MonsterSkeletonArmy(Func<uint, int> stat)

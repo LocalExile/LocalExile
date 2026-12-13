@@ -1,3 +1,4 @@
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
@@ -9,9 +10,13 @@ using GameServer.Core.Protocol.Login;
 /// </summary>
 public static partial class Game
 {
+    // A volley keeps its action sequence across connections. Some effects
+    // also limit the whole set of overlapping strikes to one hit per victim.
+    readonly record struct PendingStrike(MonsterPlacedObjects.Marker Marker, ushort? Sequence, HashSet<uint>? HitOnce);
+
     sealed class AreaMarkers
     {
-        public readonly Dictionary<uint, MonsterPlacedObjects.Marker> Markers = [];
+        public readonly Dictionary<uint, PendingStrike> Markers = [];
         public readonly Dictionary<uint, double> Impacts = [];
     }
     static readonly RuleTable<GameArea, AreaMarkers> MonsterMarkers = new();
@@ -25,7 +30,7 @@ public static partial class Game
             {
                 foreach (uint id in placed.Impacts.Keys)
                     world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
-                foreach (var marker in placed.Markers.Values)
+                foreach (var (marker, _, _) in placed.Markers.Values)
                     if (marker.Strike.MarkerArt is not null)
                         world.Delta.RemoveSharedObject(marker.Id, InstanceProtocol.RemoveObject(marker.Id));
                 placed.Impacts.Clear();
@@ -36,15 +41,17 @@ public static partial class Game
         }
     }
 
-    static async Task PlaceMonsterMarker(Player player, uint id, SpawnedMonster m, MonsterAttack a,
-        MonsterDelayedStrike strike, (int X, int Y) aim)
+    internal static async Task PlaceMonsterMarker(Player player, uint id, SpawnedMonster m, MonsterAttack a,
+        MonsterDelayedStrike strike, (int X, int Y) aim, int? action = null,
+        ushort? sequence = null, HashSet<uint>? hitOnce = null)
     {
         if (a.Effect is not int effect) return;
         uint placed = 0;
         await SendWorldBatch(player, [], admission =>
         {
             var markers = MonsterMarkers.GetOrCreateValue(player.Area);
-            if (!MonsterPresent(player, id, m)) return null;
+            if (action is int generation ? !MonsterActionCurrent(player, id, m, generation)
+                : !MonsterPresent(player, id, m)) return null;
             double now = AreaTime(player);
             uint marker = player.TakeObjectId();
             var payload = a with { Strike = null };
@@ -53,10 +60,10 @@ public static partial class Game
                 double areaScale = m.Effects.AreaScaleFactor;
                 strike = strike with { PulseRadius = strike.PulseRadius * areaScale, TargetRadius = strike.TargetRadius * areaScale };
             }
-            markers.Markers[marker] = new(marker, id, m, effect, payload, strike, aim, now + strike.Seconds)
+            markers.Markers[marker] = new(new(marker, id, m, effect, payload, strike, aim, now + strike.Seconds)
             {
                 NextPulseAt = now + strike.PulseSeconds,
-            };
+            }, sequence, hitOnce);
             placed = marker;
             if (strike.MarkerArt is not { } art) return null;
             var bytes = new WorldRecordBuilder(player, admission);
@@ -65,7 +72,7 @@ public static partial class Game
             bytes.Presentation(marker, InstanceProtocol.EnterWakeZone(marker));
             return bytes.Build();
         });
-        if (placed != 0 && (!a.Damage.IsZero || strike.MarkerArt is not null || GameServer.Core.Diagnostics.ServerTrace.Ai))
+        if (placed != 0 && (ServerTrace.Combat || ServerTrace.Ai || strike.MarkerArt is not null))
             Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) sets marker 0x{placed:x} at ({aim.X}, {aim.Y}), "
                 + $"strikes in {strike.Seconds:0.00}s, radius {a.AreaRadius:0.#}; art {strike.MarkerArt ?? "none"}");
     }
@@ -78,7 +85,7 @@ public static partial class Game
         var area = player.Area;
         if (!MonsterMarkers.TryGetValue(area, out var placed) || (placed.Markers.Count == 0 && placed.Impacts.Count == 0))
             return;
-        List<MonsterPlacedObjects.Marker> struck = [];
+        List<PendingStrike> struck = [];
         await SendWorldBatch(player, [], admission =>
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !ReferenceEquals(player.Area, area))
@@ -91,8 +98,9 @@ public static partial class Game
                     placed.Impacts.Remove(impact);
                     bytes.Remove(impact);
                 }
-            foreach (var marker in placed.Markers.Values.ToArray())
+            foreach (var pending in placed.Markers.Values.ToArray())
             {
+                var marker = pending.Marker;
                 if (!placed.Markers.ContainsKey(marker.Id)) continue;
                 bool owner = MarkerOwnerPresent(area, marker);
                 if (owner && now < marker.StrikeAt)
@@ -102,24 +110,35 @@ public static partial class Game
                     {
                         marker.NextPulseAt += (1 + Math.Floor((now - marker.NextPulseAt) / interval)) * interval;
                         if (MonsterMarkerPulseTarget(player, marker, now) is { } target)
-                            Strike(marker with { At = target, Payload = marker.Payload with { AreaRadius = marker.Strike.PulseRadius } });
+                            Strike(pending with { Marker = marker with
+                            {
+                                At = target, Payload = marker.Payload with { AreaRadius = marker.Strike.PulseRadius },
+                            } });
                     }
                     continue;
                 }
-                var going = !owner || !marker.Strike.StrikesTogether ? [marker]
-                    : placed.Markers.Values.Where(o => o.Owner == marker.Owner && o.Effect == marker.Effect).ToList();
-                foreach (var gone in going)
+                if (owner && marker.Strike.StrikesTogether)
                 {
-                    placed.Markers.Remove(gone.Id);
-                    if (gone.Strike.MarkerArt is not null) bytes.Remove(gone.Id);
-                    if (owner) Strike(gone);
+                    foreach (var other in placed.Markers.Values.Where(o =>
+                        o.Marker.Owner == marker.Owner && o.Marker.Effect == marker.Effect).ToArray())
+                        Remove(other, true);
                 }
+                else Remove(pending, owner);
             }
             return bytes.Count > 0 ? bytes.Build() : null;
 
-            void Strike(MonsterPlacedObjects.Marker going)
+            void Remove(PendingStrike pending, bool strike)
             {
-                struck.Add(going);
+                var gone = pending.Marker;
+                placed.Markers.Remove(gone.Id);
+                if (gone.Strike.MarkerArt is not null) bytes.Remove(gone.Id);
+                if (strike) Strike(pending);
+            }
+
+            void Strike(PendingStrike pending)
+            {
+                struck.Add(pending);
+                var going = pending.Marker;
                 if (going.Strike.ImpactArt is not { } art) return;
                 uint impact = player.TakeObjectId();
                 placed.Impacts[impact] = now + going.Strike.ImpactSeconds;
@@ -130,29 +149,40 @@ public static partial class Game
             }
         });
         if (struck.Count == 0) return;
-        Console.WriteLine($"[gateway] {player.Connection.Remote} monster markers strike: " + string.Join(", ", struck.Select(s => $"0x{s.Id:x} of 0x{s.Owner:x}")));
+        if (ServerTrace.Combat || ServerTrace.Ai)
+            Console.WriteLine($"[gateway] {player.Connection.Remote} monster markers strike: "
+                + string.Join(", ", struck.Select(s => $"0x{s.Marker.Id:x} of 0x{s.Marker.Owner:x}")));
         var peers = AreaPlayers(player).ToArray();
-        foreach (var marker in struck)
+        foreach (var pending in struck)
         {
-            await Task.WhenAll(peers.Select(peer => StrikeMarker(peer, area, marker)));
+            var marker = pending.Marker;
+            if (marker.Effect == SparkDaemon && pending.Sequence is ushort sequence)
+            {
+                if (ReferenceEquals(player.Area, area) && MarkerOwnerPresent(area, marker))
+                    ArchitectProjectiles.Spark(player, marker.Owner, marker.Monster, marker.At, sequence);
+                continue;
+            }
+            await Task.WhenAll(peers.Select(peer => StrikeMarker(peer, area, pending)));
             if (ReferenceEquals(player.Area, area) && MarkerOwnerPresent(area, marker))
                 await LeaveSkillGround(player, marker.Owner, marker.Payload, marker.At);
         }
     }
 
-    static Task StrikeMarker(Player peer, GameArea area, MonsterPlacedObjects.Marker marker)
+    static Task StrikeMarker(Player peer, GameArea area, PendingStrike pending)
     {
-        bool Owner() => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area)
+        var (marker, sequence, hitOnce) = pending;
+        bool Owner() => !peer.Closed && !peer.LeavingArea && !peer.Immune && peer.PendingTransfer is null && ReferenceEquals(peer.Area, area)
             && MarkerOwnerPresent(area, marker);
         if (!Owner() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
             return Task.CompletedTask;
         return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, marker.Owner, marker.Monster,
-            marker.Payload with { Ground = null }, marker.At, marker.Payload.AreaRadius, peer.NextActionSequence(), Owner));
+            marker.Payload with { Ground = null }, marker.At, marker.Payload.AreaRadius,
+            sequence ?? peer.NextActionSequence(), Owner, pathFrom: null, reaveFrom: null, hitOnce));
     }
 
     static bool MarkerOwnerPresent(GameArea area, MonsterPlacedObjects.Marker marker) =>
         ReferenceEquals(area.Monsters.GetValueOrDefault(marker.Owner), marker.Monster)
-        && !marker.Monster.Dead && marker.Monster.Life > 0;
+        && !marker.Monster.Dead && marker.Monster.Life > 0 && !StagedAttack.HeldGeneral(marker.Monster);
     static (int X, int Y)? MonsterMarkerPulseTarget(Player player, MonsterPlacedObjects.Marker marker, double now)
     {
         if (InGracePeriod(player)) return null;

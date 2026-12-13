@@ -5,6 +5,14 @@ using GameServer.Core.Protocol.Instance;
 /// or to virtual supports granted by its mods. GemTags identifies the native gem families.</summary>
 public static class SocketedGemBonuses
 {
+    internal static int ColourQuality(SocketColour socket, Item gem, ItemCatalog items,
+        IReadOnlyDictionary<uint, int> local)
+    {
+        if (!SocketColours.IsColoured(socket)) return 0;
+        int colour = items.ByHash(gem.TypeHash) is { } type ? items.Gem(type)?.Colour ?? 0 : 0;
+        return (int)socket == colour || local.GetValueOrDefault(Stat.LocalCanSocketGemsIgnoringColour) != 0 ? 10 : 0;
+    }
+
     public static (int Level, int Quality) For(Item host, int socket, Item gem, ItemCatalog items,
         SkillCatalog skills, IReadOnlyDictionary<uint, int> local, int playerLevel)
     {

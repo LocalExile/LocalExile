@@ -12,6 +12,17 @@ namespace GameServer.Modules.Blight;
 /// </summary>
 public static class BlightTowers
 {
+    static readonly string[] BlightTowerMoreMultInputs = ["more_pct"];
+
+    static double ComputeBlightTowerMoreMult(int morePct)
+    {
+        double code = Math.Max(0.1d, (100d + morePct) / 100d);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_blight_tower_more_mult", code, BlightTowerMoreMultInputs,
+            [morePct]);
+        return Math.Clamp(value, 0, int.MaxValue);
+    }
+
     public const string SmotheringStatsKey = "blight_smothering";
     public const string TemporalStatsKey = "blight_temporal";
     public const string PetrifiedStatsKey = "blight_petrified";
@@ -182,6 +193,8 @@ public static class BlightTowers
         return key != 0 && ringStats.GetValueOrDefault(key) > 0;
     }
 
+    static readonly string[] BlightEmpowerBonusInputs = ["base_pct", "extra_pct", "effect_pct"];
+
     /// <summary>Exact 3.29.3c Empowering Tower damage bonus percent (+50/100/150%, scaled by Empowering ring anoints).</summary>
     public static int EmpoweringDamagePct(int empowerTier, IReadOnlyDictionary<uint, int>? ringStats = null)
     {
@@ -189,7 +202,9 @@ public static class BlightTowers
         int basePct = empowerTier switch { 1 => 50, 2 => 100, _ => 150 };
         int extra = ringStats?.GetValueOrDefault(Stat.BlightEmpoweringTowerGrantDamagePlusPct) ?? 0;
         int effect = ringStats?.GetValueOrDefault(Stat.BlightEmpoweringTowerBuffEffectPlusPct) ?? 0;
-        return (int)Math.Round((basePct + extra) * (1.0 + effect / 100.0));
+        int code = (int)Math.Round((basePct + extra) * (1.0 + effect / 100.0));
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("blight_empower_aura_bonus", code, BlightEmpowerBonusInputs, [basePct, extra, effect]), int.MinValue, int.MaxValue);
     }
 
     /// <summary>Exact 3.29.3c Empowering Tower cast speed bonus percent (+20/30/40%, scaled by Empowering ring anoints).</summary>
@@ -199,7 +214,9 @@ public static class BlightTowers
         int basePct = empowerTier switch { 1 => 20, 2 => 30, _ => 40 };
         int extra = ringStats?.GetValueOrDefault(Stat.BlightEmpoweringTowerGrantCastSpeedPlusPct) ?? 0;
         int effect = ringStats?.GetValueOrDefault(Stat.BlightEmpoweringTowerBuffEffectPlusPct) ?? 0;
-        return (int)Math.Round((basePct + extra) * (1.0 + effect / 100.0));
+        int code = (int)Math.Round((basePct + extra) * (1.0 + effect / 100.0));
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("blight_empower_aura_bonus", code, BlightEmpowerBonusInputs, [basePct, extra, effect]), int.MinValue, int.MaxValue);
     }
 
     /// <summary>Computes the highest Empowering Tower tier (0..3) covering a given cell among finished towers (honoring Empowering range anoints).</summary>
@@ -521,12 +538,12 @@ public static class BlightTowers
 
         // 4. Tower-wide damage multipliers: Sepia Oil, Cassia's Pride (+300% more from AtlasKeystoneCassiasPride or explicit stat),
         // Sturdy Construction (+% damage taken by Blight monsters), and Distinct Archetype Ring Anoint (Archetype >= 0 includes Fireball = 0!).
-        double mapTowerMore = Math.Max(0.1, (100.0 + areaStats.GetValueOrDefault(Stat.BlightedMapTowerDamagePlusPctFinal)) / 100.0);
+        double mapTowerMore = ComputeBlightTowerMoreMult(areaStats.GetValueOrDefault(Stat.BlightedMapTowerDamagePlusPctFinal));
         int atlasMorePct = areaStats.GetValueOrDefault(Stat.MapBlightTowerDamagePlusPctFinalFromAtlasPassive)
             + areaStats.GetValueOrDefault(Stat.BlightTowerDamagePlusPctFinalFromAtlasPassive);
         if (atlasMorePct == 0 && areaStats.GetValueOrDefault(Stat.AtlasKeystoneCassiasPride) > 0) atlasMorePct = 300;
-        double atlasTowerMore = Math.Max(0.1, (100.0 + atlasMorePct) / 100.0);
-        double sturdyTakeMore = Math.Max(0.1, (100.0 + areaStats.GetValueOrDefault(Stat.MapBlightMonstersTakePlusPctDamage)) / 100.0);
+        double atlasTowerMore = ComputeBlightTowerMoreMult(atlasMorePct);
+        double sturdyTakeMore = ComputeBlightTowerMoreMult(areaStats.GetValueOrDefault(Stat.MapBlightMonstersTakePlusPctDamage));
         int distinctArchetypes = finished.Select(x => x.Tower.Archetype).Where(a => a >= 0).Distinct().Count();
         int perTypeIncPct = distinctArchetypes * ringStats.GetValueOrDefault(Stat.BlightTowerDamagePerTowerTypePlusPct);
 

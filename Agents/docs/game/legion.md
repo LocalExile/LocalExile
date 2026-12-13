@@ -205,8 +205,36 @@ The ruleset `LegionRules` (Rulesets 94) is added via `0x1f` (and via `GameEvents
 - Generals, Sergeants and soldiers (`LegionSkillHooks.cs`): the clip events of their `EmptyAction*` parents are bound to child effects by
   name (the clips give the event names, the data the effects). GUESS: Viper's 10-hit sweep alternates physical and poison projectiles
   (the order is not in the data); the Faridun Commander's fling binds only variety 10492 (the parent is shared with Ridan 10489 and 10490).
+- The Karui Sergeant’s rain marks the target. The snipe event also triggers the rock explosion and ground effect.
+  Fire arrows leave at five different contact points but change speed together at the clip’s second_form event.
+- The Templar Peacekeeper dashes on the `move` cue of its shield combo.
+  The Maraketh Sergeant fires arrow 8893 on each of five `trigger_proj` cues and uses arrow 1790 for dashes.
+  Each volley arrow resolves 10741 once in a 20-cell radius on impact, including the direct target.
+  The exact deceleration curve remains unknown.
+- Viper Napuatzi’s retracting pulse fixes its centre at contact and checks each ring on the `ExpandingPulse` clock.
+  Each target can be struck once per pulse.
+  Her caustic impact schedules three snakes at the offsets in `caustic_impact.ao` after 142, 144 and 150 ms.
+  Each snake fires on `low_attack` and its spark leaves a caustic cloud of radius 5 for two seconds on expiry.
+  The spark deals no direct hit damage.
+  Snake lifetime and the link to Viper’s separate mortar remain unconfirmed.
+- An in-place swing keeps its aim when another player draws aggro during windup.
+  If the target dies or leaves, shared area attacks and combos keep their original timing with a surviving player.
+  A stun, caster death or replacement action still cancels pending contacts.
 - An Enshrouding Crystal (CurrencyItems action `legion_cocoon_unique`) used on an uncorrupted, non-Foulborn, non-Vestigial
   unique of its class makes the Enshrouded item of that class (`Metadata/Items/Legion/Cocooned*`); its CocoonedItem
-  component names the original unique (`LegionEnshroud`). The Variants Tested needed (100) is ESTIMATED.
-- Not yet built: the Domain's Crystal of Permutation (`LegionCocoonCrystal`: the insert window, the Variants Tested
-  progress and the Vestigial unique it gives).
+  component names the original unique (`LegionEnshroud`). Mirrored items and donors without a mapped implicit
+  are refused. The Variants Tested needed (100) is ESTIMATED.
+- The four Crystals of Permutation share the character's cocoon inventory (row 108). The Domain binds LegionRules
+  before the area HUD, then opens the matching two-column slice with 0x7b kind 0x6b. The staged item is removable
+  until Insert (action 8 with slot and object id). The character keeps committed items across Domain runs.
+  LegionRules messages 9, 11 and 10 attach the item, refresh its progress and shatter the crystal on redemption.
+- Active army kills charge the killer's and living party members' inserted items in the same instance, scaled by
+  the area's cocoon modifier. Each full bar adds one Variant Rarity up to three. From rarity one, redemption
+  drops a private, different unique of the same class with a mapped implicit from the donor.
+  The server uses the Domain level for drop eligibility and item level. This, party credit, power conversion
+  and keeping the rarest of one weighted roll per rarity are estimates. Client Divergent mods have no spawn
+  weights, so multiple mapped implicits have equal chances.
+- Checked on 3.29.3d with two Goldrims in separate slots, a new Domain, repeated clicks and pickup. The empty
+  crystal gives a hint when there is no eligible item. Native Insert or clicking the ground closes
+  the panel. A direct transfer with the panel open can leave an empty client panel until a ground click.
+  Leaving returns uncommitted items to the bag when they fit. Otherwise they stay in the same slot for pickup.

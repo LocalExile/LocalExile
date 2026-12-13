@@ -216,6 +216,11 @@ public static partial class Game
         if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds,
                 minimumUses, managesActivePause: focus) is not { } plan)
             return null;
+        if (skills.IsTravel(effect) && Bonus(Stat.TravelSkillCooldownSpeedPlusPctFinalFromFireRune) is < 0 and var travelPenalty)
+        {
+            double factor = Math.Max(0.01, 1 + travelPenalty / 100.0);
+            plan = plan with { BaseMilliseconds = ActorScale.Saturate((long)Math.Ceiling(plan.BaseMilliseconds / factor)) };
+        }
         if (dischargeCooldown > 0)
             plan = plan with { BaseMilliseconds = ActorScale.Saturate(dischargeCooldown) };
         if (skills.EffectId(effect) == MadnessEffect && MadnessActiveLocked(player))
@@ -565,6 +570,7 @@ public static partial class Game
             // 0x01ab, causing the client's 0x141ea4290 to decrement the charge buff a second time or fail on the last charge.
             if (reserve && bypass is { } spentBypass)
                 ChargesOf(player).HoldPresentation(spentBypass, AreaTime(player) + 0.15);
+            bool retaliationCritical = false;
             if (reserve && opportunity is { } spent)
             {
                 if (!retainRetaliationUse) SpendRetaliationWindow(player, spent);
@@ -572,7 +578,7 @@ public static partial class Game
                 if (payer is null || paid is not null)
                 {
                     player.RecentEvents.Record(StatConditions.UsedRetaliation, AreaTime(player));
-                    RecordRetaliationUse(player, effect, AreaTime(player));
+                    retaliationCritical = RecordRetaliationUse(player, effect, AreaTime(player));
                 }
             }
             // Snapshot the charges still held after paying any cooldown bypass. A later charge gain or expiry
@@ -598,6 +604,7 @@ public static partial class Game
                 SharedUses = sharedUses, Paid = paid, Attack = attack, TotemPlacements = totemPlacements,
                 PreBypassAttackSeconds = preBypassAttackSeconds,
                 FrozenLegionUses = frozenLegionUses,
+                RetaliationCritical = retaliationCritical,
                 CooldownReset = cooldownReset, ResetBaseMilliseconds = resetBaseMilliseconds
             };
             if (ticket is not null) ticket.EnduranceChargesAfterCost = enduranceCharges;
@@ -734,6 +741,11 @@ public static partial class Game
         if (charges.CanSpend(charge)) charges.ResyncPresentation(charge);
     }
 
+    static byte[]? DueCooldownRecord(Player player, int epoch) =>
+        NativeCooldownRefresh(player, epoch, () => GemSkillEffects(player)
+            .Where(g => CooldownFor(player, g.Effect, g.Level, g.Quality) is not null)
+            .Select(g => (g.Id, g.Effect)).ToArray());
+
     public static Task SendNativeCooldownRefresh(Player player)
     {
         if (ChargeSessions.TryGetValue(player, out var charges)) charges.ReleasePresentation();
@@ -742,11 +754,8 @@ public static partial class Game
         foreach (var s in player.SingleUseCooldowns.Values)
             if (s.NativeRefreshDue(player.Connection.ServerFrame)) { dirty = true; break; }
         if (!dirty) return Task.CompletedTask;
-        int epoch;
-        epoch = player.ProjectileEpoch;
-        Func<byte[]?> build = () => NativeCooldownRefresh(player, epoch, () => GemSkillEffects(player)
-            .Where(g => CooldownFor(player, g.Effect, g.Level, g.Quality) is not null)
-            .Select(g => (g.Id, g.Effect)).ToArray());
+        int epoch = player.ProjectileEpoch;
+        Func<byte[]?> build = () => DueCooldownRecord(player, epoch);
         // Follow world-record order. An action executed at the lockstep delimiter may also defer its cooldown correction
         // to the next frame so the client can consume the use first.
         if (InAreaFrame(player))

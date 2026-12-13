@@ -74,19 +74,19 @@ public static partial class Game
 
     static void ScheduleTriggeredArc(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
-        (int X, int Y)? brandOrigin, Func<bool> current, uint triggerTarget)
+        (int X, int Y)? brandOrigin, Func<bool> current, uint triggerTarget, SpawnedMonster? brandedTarget)
     {
         var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: true);
         var critical = CaptureSkillCriticalRoll(player, gem.Id);
         ScheduleArcContact(player, session, gem, aim, brandOrigin, current, triggerTarget, session.Runtime.Now,
-            0xffff, critical, sacrifice);
+            0xffff, critical, sacrifice, brandedTarget: brandedTarget);
     }
 
     static void ScheduleArcContact(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
         (int X, int Y)? brandOrigin, Func<bool> current, uint triggerTarget, long due, ushort sequence,
         SkillCriticalRoll? critical, SacrificeUse sacrifice, double damageMore = 1, int beamChains = 0,
-        double hitAndAilmentMore = 1, int repeat = 0, bool suspend = false)
+        double hitAndAilmentMore = 1, int repeat = 0, bool suspend = false, SpawnedMonster? brandedTarget = null)
     {
         session.Runtime.Schedule(due, () =>
         {
@@ -130,7 +130,7 @@ public static partial class Game
                 var task = AreaSkillHitForUse(null, player, gem.Id, gem, from, at, immediate: true, sequence: sequence,
                     repeat: repeat, radiusOverride: 1, damageMore: damageMore, criticalRoll: critical, sacrifice: sacrifice,
                     triggeredCurrent: Current, scheduledSession: session, targetFilter: (id, _) => id == victim,
-                    hitAndAilmentMore: hitAndAilmentMore * chainMore, decayMore: chainMore);
+                    hitAndAilmentMore: hitAndAilmentMore * chainMore, decayMore: chainMore, brandedTarget: brandedTarget);
                 if (!task.IsCompleted) throw new InvalidOperationException("Scheduled Arc hit must not yield.");
                 task.GetAwaiter().GetResult();
             }
@@ -200,7 +200,9 @@ public static partial class Game
         void Land(uint id, int remaining, (int X, int Y) from)
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) return;
-            if (m.Invulnerable || MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats)) return;
+            if (m.Invulnerable) return;
+            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats) ? MonsterBlockedDamagePct(m) : -1;
+            if (blockedPct == 0) return;
             double more = damageMore * Math.Max(0, 1 + remaining * (Get(Stat.ArcDamagePlusPctFinalForEachRemainingChain) / 100d));
             uint lifeBefore = m.Life;
             var addedPhysical = PoachersAddedPhysical(m, now);
@@ -210,9 +212,12 @@ public static partial class Game
                 GameEvents.WithOutgoingDamage(player, caster, m, skillRolls.RollBeforeDamageMultiplier(contactHit.Scale(more), AreaRng(player))), now);
             int chance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
                 SupportedCriticalChanceVsBlinded(player, skillId, false), SupportedCriticalChanceVsGround(player, skillId, false));
-            bool crit = RollCriticalStrike(player, chance, out bool twiceCritical, skill.Stats, attack: false,
-                skillRoll: criticalRoll, playerStats: caster);
+            bool twiceCritical = false;
+            bool crit = CanCritTarget(m, caster, now)
+                && RollCriticalStrike(player, chance, out twiceCritical, skill.Stats, attack: false,
+                    skillRoll: criticalRoll, playerStats: caster);
             rolled = hitRolls.Against(m, now).ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
+            rolled = HitRollModifiers.ApplyStrikeDamage(rolled, crit, caster);
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, false, now, resistance,
                 PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: !totem);
@@ -221,6 +226,11 @@ public static partial class Game
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
             bool cannotKill = Get(Stat.HitsCannotKillEnemies) != 0;
+            if (blockedPct > 0)
+            {
+                ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, allyAt: from, cannotKill: cannotKill, byMinion: true, byTotem: totem, skillStats: skill.Stats);
+                return;
+            }
             var cull = Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill };
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from, cull: cull,
                 critical: crit, breakdown: mitigated) is not { } accepted) return;
@@ -229,12 +239,12 @@ public static partial class Game
             if (totem)
             {
                 ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
-                LeechFromTotemHitLocked(player, m, damage, now, ownerStats);
+                LeechFromTotemHitLocked(player, m, damage, now, ownerStats, crit);
                 var totemTaken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
                 GrantTotemSelfLeechLocked(player, FindTotemById(player, emitter), m, totemTaken, damage, lifeBefore, crit,
                     HitLeechSources(caster, attack: false, skill.Stats, null, melee: false), now);
             }
-            if (mine) LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, caster, id, takenRules);
+            if (mine) LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, caster, crit, id, takenRules);
             if (!m.Dead && damage > 0)
             {
                 AilmentsOnHitLocked(player, id, m, mitigated, true, crit, criticalMultiplier, caster, skill.Stats, now, AreaRng(player),

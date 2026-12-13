@@ -44,6 +44,9 @@ public static partial class MapStrongboxes
         public long DropAtTicks { get; init; }
         /// <summary>A unique box's UniqueChests Id (<see cref="StrongboxCatalog.Uniques"/>); its mods are in <see cref="Mods"/>.</summary>
         public string? Unique { get; init; }
+        /// <summary>Only the map owner can open or modify this box. Its guards and drops stay shared.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool MapOwnerOnly { get; init; }
         /// <summary>Optional pack-pool area id for guard spawns in biome-populated instances where <c>Packs.For(Layout.Id)</c> is empty.</summary>
         public string? PackArea { get; init; }
         /// <summary>True once guard/wave spawning has been initiated for this open cycle, so Tick will not deadlock if all guards fail to spawn.</summary>
@@ -79,6 +82,7 @@ public static partial class MapStrongboxes
         public readonly Dictionary<uint, (uint Id, string Art)> Worn = [];
         /// <summary>The daemons' ground effects (StrongboxDaemonSpells.cs).</summary>
         public readonly List<Zone> Zones = [];
+        public readonly Dictionary<int, (int Cycle, CorpseExplosion Spell)> Explosions = [];
     }
     static readonly Store<InstanceState, Area> Areas = new();
     static readonly Store<Player, HashSet<uint>> Presented = new();
@@ -294,6 +298,7 @@ public static partial class MapStrongboxes
         /// <summary>A strongbox type by its Chests Id, and the rarity it has (a map's own fixed boxes).</summary>
         public string? TypeId { get; init; }
         public byte? Rarity { get; init; }
+        public bool MapOwnerOnly { get; init; }
     }
 
     static StrongboxCatalog.Definition? PickKind(StrongboxCatalog.Contents kind, int level, bool hardMode, MapMods mods, Random random)
@@ -333,6 +338,11 @@ public static partial class MapStrongboxes
             var created = new List<Box>(requests.Count);
             foreach (var req in requests)
             {
+                // Enter and the last kill can both restore a hall's cache. An opened cache still owns its marker.
+                if (player.Layout.Id == HallOfGrandmasters.Area
+                    && StrongboxCatalog.IsUniqueMapObjectiveChest(player.Layout.Id, req.Unique)
+                    && boxes.Any(b => b.X == req.X && b.Y == req.Y && StrongboxCatalog.IsUniqueMapObjectiveChest(player.Layout.Id, b.Unique)))
+                    continue;
                 int level = Math.Clamp(req.Level, 1, 100);
                 var mods = req.Mods;
                 bool corrupted = mods.Get(Stat.MapStrongboxesAreCorrupted) != 0;
@@ -376,6 +386,7 @@ public static partial class MapStrongboxes
                         Rarity = rarity, Unidentified = rarity != 0, Mods = Kept(rolled), Corrupted = corrupted, PackArea = req.PackArea,
                     };
                 }
+                if (req.MapOwnerOnly) box = box with { MapOwnerOnly = true };
                 boxes.Add(box);
                 created.Add(box);
                 added++;
@@ -554,7 +565,8 @@ public static partial class MapStrongboxes
         IReadOnlyList<string> desiredIds = areaId switch
         {
             // Oba's Cursed Trove: UniqueMapFloors places his three boxes and the two rare Ornate ones in the treasure room.
-            "MapWorldsPromenadeUnique" => PickGrandmasterCaches(player.Seed),
+            // Only layouts without native end markers need the old placement fallback.
+            HallOfGrandmasters.Area when !HallOfGrandmasters.HasCacheMarkers(player) => PickGrandmasterCaches(player.Seed),
             _ => [],
         };
         if (desiredIds.Count == 0 || player.Layout.Walkable is not { } walk) return false;
@@ -891,6 +903,11 @@ public static partial class MapStrongboxes
     {
         if (await EnsureAreaAsync(player) is not { } area || area.Boxes?.FirstOrDefault(b => b.Id == use.TargetId) is not { } box) return false;
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
+        if (!CanUse(player, area, box))
+        {
+            await OwnerRequired(player);
+            return true;
+        }
         if (box.Phase != 0)
         {
             int current = player.ActionCount;
@@ -909,7 +926,7 @@ public static partial class MapStrongboxes
         try
         {
             box = area.Boxes!.First(b => b.Id == use.TargetId);
-            if (box.Phase != 0 || !PlayerActionCurrent(player, action) || player.PlayerLife == 0
+            if (box.Phase != 0 || !CanUse(player, area, box) || !PlayerActionCurrent(player, action) || player.PlayerLife == 0
                 || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (box.X, box.Y), 1)) return true;
             await Open(player, area, box);
         }
@@ -930,11 +947,21 @@ public static partial class MapStrongboxes
         try
         {
             foreach (var box in area.Boxes.ToArray())
-                if (box.Phase == 0 && (long)(box.X - at.X) * (box.X - at.X) + (long)(box.Y - at.Y) * (box.Y - at.Y) <= (long)radius * radius)
+                if (box.Phase == 0 && CanUse(player, area, box)
+                    && (long)(box.X - at.X) * (box.X - at.X) + (long)(box.Y - at.Y) * (box.Y - at.Y) <= (long)radius * radius)
                     await Open(player, area, box);
         }
         finally { area.Gate.Release(); }
     }
+
+    // A guest can create or restore the area's boxes before the owner enters. Resolve
+    // authority against the original instance even after a walk-up or a module reload.
+    static bool CanUse(Player player, Area area, Box box) => !box.MapOwnerOnly ||
+        MapRunOf(player)?.Owner is { Length: > 0 } owner && Areas.TryGetValue(player.Instance, out var current)
+        && current == area && string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+
+    static Task OwnerRequired(Player player) => Send(player, InstanceChat.ChatLine("You must be the map owner to do this."),
+        "0x0017 strongbox requires owner");
 
     /// <summary>The frames after the click at which a box's guards arrive, one third of them each time.</summary>
     static readonly int[] GuardWaveFrames = [7, 14, 22];
@@ -1265,8 +1292,10 @@ public static partial class MapStrongboxes
                 // The drop waits for every guard to die (chest_delay_drops_until_daemons_finish): no branch drops
                 // while a wave is still unspawned, a spawn still pending, or a guard still standing. DropAtTicks is
                 // only an extra minimum floor on top of that gate.
-                if (prior.Pending.Count > 0 || prior.Waves.Count > 0 || (!prior.SpawningStarted && prior.Guards.Count == 0)) continue;
-                if (prior.Guards.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0)) continue;
+                bool fighting = prior.Pending.Count > 0 || prior.Waves.Count > 0 || (!prior.SpawningStarted && prior.Guards.Count == 0)
+                    || prior.Guards.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0);
+                if (area.Explosions.Count > 0) await TickCorpseExplosion(player, area, prior, finished: !fighting);
+                if (fighting) continue;
                 if (prior.DropAtTicks > 0 && DateTime.UtcNow.Ticks < prior.DropAtTicks) continue;
                 if (!player.Instance.SetState($"Ambush/rewards/{prior.Index}/{prior.Cycle}")) continue;
                 var opened = prior with { Phase = 2 };

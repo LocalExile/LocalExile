@@ -575,7 +575,7 @@ public static class DeepwaterCrafting
     // ---- currency application ----
 
     /// <summary>Applies a single Allflame crafting currency to <paramref name="target"/> (or null for Changeling's Ducat).
-    /// Returns null for invalid targets or deferred niche currencies (Resonators, Veiled, Conflict/Dominance, Heist, Memory)
+    /// Returns null for invalid targets or deferred niche currencies (Resonators, Veiled, Conflict, Heist, Memory)
     /// before any Sulphur or currency is spent.</summary>
     public static Item? ApplyCraftCurrency(Player player, ItemCatalog.BaseType currencyType, Item? target,
         ItemCatalog.BaseType? targetType, Random random)
@@ -612,6 +612,8 @@ public static class DeepwaterCrafting
                 return CurrencyEffects.Sacred(target, catalog.Defences(targetType), random, catalog.Mods);
             case CurrencyEffects.AncientOrb:
                 return uniques.Reforge(target, drops.UniqueWeight, random);
+            case CurrencyEffects.OrbOfDominance:
+                return OrbOfDominance.Apply(catalog, target, random);
         }
 
         Item effective = treatUniqueAsRare ? target with { Rarity = ItemRarity.Rare } : target;

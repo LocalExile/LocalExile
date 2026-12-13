@@ -79,8 +79,66 @@ public static class BreachTables
     /// <summary>How many Breaches of an area may be open at once: 2 (3.29.0 patch note).</summary>
     public const int MaxOpen = 2;
 
-    /// <summary>How long a Breach stays open after the touch without the enrage: 60 s. ESTIMATED.</summary>
-    public const double OpenSeconds = 60;
+    // The ring (retail 3.30, capture-20261210-153705, 3 Breaches with the max radius 151.5) [capture]: each line carries
+    // the timer's radius (start), the kill bar's radius (target) and how long the timer takes to reach it (duration).
+    // The kills only move the target and send a line; the timer, the ground the client draws, grows on its own at a
+    // speed that depends on the age alone, and catching the kill bar collapses the Breach (poewiki: "fill the bar from
+    // killing Hiveborn before the timer catches up"). Kept here as shares of the max radius, so an atlas-sized ring
+    // keeps the timing (ESTIMATED: the capture had one size).
+
+    /// <summary>Where the kill bar starts: 37 of 151.5 [capture].</summary>
+    public const double KillStart = 37 / 151.5;
+
+    /// <summary>What one kill adds to the kill bar: 0.409 of 151.5 × the variety's ExperienceMultiplier / 100 × its rarity
+    /// factor [capture: 193 single kills of 10 varieties, e.g. HandSpider (100) 0.409, FingerDemon (105) 0.429, Toothy
+    /// (110) 0.450, ElitePale1 (180) 0.736, magic ones twice that].</summary>
+    public const double KillStep = 0.409 / 151.5;
+
+    /// <summary>The kill step's rarity factor: magic 2 [capture], rare 9.1 [capture: two rare Toothies, 4.09 each],
+    /// unique 20 (ESTIMATED: none in the capture).</summary>
+    public static double KillRarityFactor(MonsterRarity rarity) => rarity switch
+    {
+        MonsterRarity.Unique => 20,
+        MonsterRarity.Rare => 9.1,
+        MonsterRarity.Magic => 2,
+        _ => 1,
+    };
+
+    /// <summary>The timer's speed (radius per second at 151.5) by age: the lines' (target - start) / duration, the same
+    /// in all three Breaches whatever their kills [capture].</summary>
+    static readonly (double Age, double Speed)[] TimerSpeeds =
+        [(0, 4.62), (1.3, 4.29), (2.1, 3.86), (3.3, 3.65), (4.5, 3.60), (6, 3.47), (8, 3.33), (11, 3.25), (13, 3.14),
+         (15, 3.0), (19, 2.93), (23, 2.86), (27, 2.80), (31, 2.75), (35, 2.73)];
+
+    /// <summary>The timer's speed <paramref name="age"/> seconds after the touch, as a share of the max radius per second.</summary>
+    public static double TimerSpeed(double age)
+    {
+        var s = TimerSpeeds;
+        if (age <= 0) return s[0].Speed / 151.5;
+        for (int i = 1; i < s.Length; i++)
+            if (age < s[i].Age)
+                return (s[i - 1].Speed + (s[i].Speed - s[i - 1].Speed) * (age - s[i - 1].Age) / (s[i].Age - s[i - 1].Age)) / 151.5;
+        return s[^1].Speed / 151.5;
+    }
+
+    /// <summary>The timer's radius <paramref name="age"/> seconds after the touch, as a share of the max radius: the
+    /// speed integrated (retail: 4.4 at 1 s, 13.6 at 3.3 s, 40 at 11 s, 99.5 at 31 s of 151.5) [capture].</summary>
+    public static double TimerRadius(double age)
+    {
+        var s = TimerSpeeds;
+        double r = 0;
+        for (int i = 1; i < s.Length && age > s[i - 1].Age; i++)
+        {
+            double to = Math.Min(age, s[i].Age);
+            r += (s[i - 1].Speed + TimerSpeed(to) * 151.5) / 2 * (to - s[i - 1].Age);
+        }
+        if (age > s[^1].Age) r += s[^1].Speed * (age - s[^1].Age);
+        return r / 151.5;
+    }
+
+    /// <summary>How fast the timer runs up to the kill bar once that is full, as a share of the max radius per second: 11
+    /// of 151.5 (the stabilising lines took 2.3-5.6 s for 25-63) [capture]. The enraged line goes out when it gets there.</summary>
+    public const double StabiliseSpeed = 11 / 151.5;
 
     /// <summary>How long state 2 (enraged) lasts at least before state 3 (closing_enraged): 1.0 s. ESTIMATED. A stabilised
     /// Breach stays enraged (open at its full radius) until its final group is dead.</summary>
@@ -89,12 +147,79 @@ public static class BreachTables
     /// <summary>The environment override's blend time (seconds): 2.0, a fade in. ESTIMATED (Delirium's pattern).</summary>
     public const double EnvSeconds = 2.0;
 
-    /// <summary>How long after state 3 / 4 the Initiator goes: the close itself, 5.0 s [data] (the official closing_enraged
-    /// and closing lines shrink the ring over an ExpandingRadius duration of 5.0). The 2.666 s end clip cut it short.</summary>
-    public const double RemoveAfter = 5.0;
+    /// <summary>How the close runs [capture]: retail sets the hand's encounter_state to 4 and sends a ring line in state 3
+    /// (start, target 0, duration, elapsed 0.033), then one in state 4 (elapsed = duration) when the shrink ends; the held
+    /// loot starts falling a frame later, and the hand stays. A won Breach always shrinks from 100 over 5 s
+    /// (capture-20261210-153705, 3 Breaches; 204414, 4); a failed one from its ground's radius, at most 100, at 20 a
+    /// second (204414: 65 over 3.25 s, 104 as 100 over 5 s).</summary>
+    public const float CloseRadius = 100, CloseSpeed = 20;
 
-    /// <summary>How far a wave pack's centre stands from the Breach's cell (cells): up to 110 [data].</summary>
-    public const double WaveMaxDistance = 110;
+    /// <summary>Where a close shrinks from (the ground, at most <see cref="CloseRadius"/>) and how long it takes.</summary>
+    public static (float From, float Seconds) CloseFrom(float ground)
+    {
+        float from = Math.Min(ground, CloseRadius);
+        return (from, from / CloseSpeed);
+    }
+
+    /// <summary>How long the held loot takes to fall once the close is done: 4.4 s [capture: 42-133 items in 4.0-4.7 s,
+    /// 10 Breaches of 153705 and 204414], one item every 4.4/n s from a frame after the closed line (smaller counts are
+    /// not in the captures).</summary>
+    public const double LootSeconds = 4.4;
+
+    /// <summary>How many more ticks a falling item that failed to drop is tried (the last at the fall's centre).</summary>
+    public const int FallRetries = 2;
+
+    /// <summary>The time between two falling items of <paramref name="count"/>.</summary>
+    public static double LootGap(int count) => LootSeconds / Math.Max(1, count);
+
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double OpenSeconds = 60;
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double RemoveAfter = 5.0;
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double WaveMaxDistance = 110;
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double RulesetGap = 0.2;
+
+    /// <summary>The held loot's walk around the player: 36 items a turn, 16 cells out, 6 further each turn. ESTIMATED from
+    /// the capture's items (10° apart, 10-30 cells from their centre, two turns).</summary>
+    public const int LootPerTurn = 36;
+    public const double LootRadius = 16, LootTurnStep = 6;
+
+    /// <summary>The walk widens for at most this many turns (40 cells out), then stays on that circle: the captures'
+    /// 42-133 items reach the fourth turn at most, and a juiced Breach's hundreds of stacks must not land off screen
+    /// or across walls. ESTIMATED.</summary>
+    public const int LootMaxTurns = 4;
+
+    /// <summary>How far out the <paramref name="i"/>-th held item falls.</summary>
+    public static double LootWalkRadius(int i) => LootRadius + LootTurnStep * (i / LootPerTurn % (LootMaxTurns + 1));
+
+    /// <summary>The <paramref name="i"/>-th held item's angle: <see cref="LootPerTurn"/> a turn; after the widest
+    /// turn the walk starts again from the inner circle, each lap turned by a golden-ratio share of a step.</summary>
+    public static double LootWalkAngle(int i) =>
+        (i % LootPerTurn + i / LootPerTurn / (LootMaxTurns + 1) * 0.6180339887 % 1) * Math.Tau / LootPerTurn;
+
+    /// <summary>When Vruun's three Flesh Bells come, in seconds after him: 0.85, 1.19, 1.58 [capture] (153705, one Breach;
+    /// 204414's four came 0.85-5.95 s after him, 0.27-0.35 s apart, so what starts them is not known).</summary>
+    public static readonly double[] BellDelays = [0.85, 1.19, 1.58];
+
+    /// <summary>How far out the wave reaches at the full ring (cells): retail 3.30 captures' furthest members stood 300
+    /// (201228) and 315 (153705) cells from the hand [capture]; 320 fits the latter's medians. That is well beyond the
+    /// drawn ring (<see cref="BreachRulesets.FullRadius"/>), as in both captures: the ring catches up. Those players'
+    /// atlas radius passives are unknown, so the spawn code scales it down linearly with a smaller ring (2/3 at the
+    /// smallest) and never past it (ESTIMATED).</summary>
+    public const double WaveReach = 320;
+
+    /// <summary>The ring of ground the wave spawns on <paramref name="age"/> seconds after the touch (cells from the hand),
+    /// out to <paramref name="reach"/>. It moves outward and never comes back, so ground already covered does not refill (except
+    /// where the band has no open ground, small or narrow maps, see SpawnWave). Retail 3.30 members' first creates, measured
+    /// from the hand whatever the player's position or kills [capture]: 201228 stood 27-65 cells out at 0 s, 100-141 at
+    /// 2 s, 193-240 at 10 s and 205-300 from 17 s on; 153705 (3 Breaches) had medians 62-90 at 0-2 s, 121 at 2-4 s, 186-200
+    /// at 8-10 s, 239-242 at 14-16 s, 278-294 at 22-24 s, 280-312 later, and no member under ~120 cells after 4 s. Fit to
+    /// 153705's medians (rms 9 cells): outer edge reach × (1 - 0.78 e^(-age/10)), inner edge 0.45 of it at the touch
+    /// growing to 0.8 within a few seconds.</summary>
+    public static (double Inner, double Outer) WaveBand(double age, double reach)
+    {
+        age = Math.Max(0, age);
+        double outer = reach * (1 - 0.78 * Math.Exp(-age / 10));
+        return (outer * (0.8 - 0.35 * Math.Exp(-age / 2)), outer);
+    }
 
     /// <summary>How many members one tick spawns at most: 16.</summary>
     public const int MaxWavePerTick = 16;
@@ -120,9 +245,6 @@ public static class BreachTables
 
     /// <summary>The members' measured rarity mix (both captures: normal 524, magic 108, rare 11 of 643) [data].</summary>
     public const double NormalShare = 524.0 / 643, MagicShare = 108.0 / 643;
-
-    /// <summary>How far apart the open Breach's ramp lines go out (seconds): 0.2 [data].</summary>
-    public const double RulesetGap = 0.2;
 
     // ---- Cross-subsystem hooks wired by BreachModule.cs (breach-tree) ------------------------------------------------
 
@@ -400,7 +522,8 @@ public static class BreachTables
     public static async Task Broadcast(List<Player> members, byte[] message, string? log)
     {
         for (int i = 0; i < members.Count; i++)
-            await Send(members[i], message.ToArray(), i == 0 ? log : null);
+            try { await Send(members[i], message.ToArray(), i == 0 ? log : null); }
+            catch (Exception e) { Console.WriteLine($"[breach] a line to {members[i].Character} failed: {e.Message}"); }
     }
 
     public static Task DropGroundItem(Player player, (int X, int Y) near, Item item, string log) =>

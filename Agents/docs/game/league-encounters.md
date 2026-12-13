@@ -68,15 +68,21 @@ of 10 to twice the skill's radius from the geyser; it does not aim at anyone. It
 
 The module places one instance-owned trial for `map_area_contains_ultimatum` in a map, or rolls one where random league
 content may spawn. Row 24 is "not rolled", so the chance is Expedition's: WorldAreaLeagueChances +0x74 (8 in a map
-area; the Ruthless row in a HardMode league), the map's league stats, then `map_ultimatum_encounter_additional_chance_%`,
+area; the Ruthless row in a HardMode league), the map's primary content bonus, then `map_ultimatum_encounter_additional_chance_%`,
 `map_ultimatum_encounter_chance_+%` and `map_disable_ultimatum_from_chance`. The trial uses the Vaal kill, survival, altar
 defence or stone-circle row, picked by the four objective chance stats.
 The Trialmaster, altar and runes have scoped connection views; trial progress, spawned actors and banked rewards belong to the instance.
 The NPC's native `in_area` state shows choices, hides him during combat and restores him at the result.
-Confirmed `0x016b` choices start a wave; `0x016a` takes rewards from completed rounds once.
+Confirmed `0x016b` choices start a wave. Early withdrawal uses `0x016a`. The last wave pays automatically
+because the client disables the decision buttons without a next reward.
 Leaving or dying during a started trial forfeits that challenger's rewards; survivors continue the shared trial.
 
-The native preview is a manager-1 inventory, created before its ruleset binding and altar-wake event.
+The client binds the HUD during area entry. Include ruleset 114 in the initial area message.
+`0x016d` names two manager-1 inventories, next reward first and earned rewards second. An absent inventory
+uses 0xffffffff. In `0x016f`, a selection other than 0xff locks subsequent choices in this area. Only a forced
+choice should set it. Voluntary votes use `0x0170`.
+The objective bar reads the big-endian float sent in `0x0164` kind 3. The handler at `0x142156ce0`
+writes to instance +0xd7d4, read at `0x14069cd3b`. Clear it for spectators and after the fight.
 Removing an inventory before its first create throws in the client's `0x141d65a40` path.
 Modifier vectors carry raw little-endian zero-based `UltimatumModifiers` rows after big-endian counts.
 The client's `0x14232db30` bounds-checks the index and multiplies by the `0xee` row size; HASH16 entries resolve to null
@@ -96,9 +102,18 @@ and an earlier objective's shots cannot damage a later altar. The kill quota and
 Forfeiture is committed before disconnect cleanup sends; scene views and preview inventories rebuild independently
 of the retained objective, preventing duplicate objects and stale inventory removals after reload or reentry.
 
-The first interaction enrolls up to six living nearby players. Each owns a preview, bank, vote and exit; late arrivals
-cannot enter a started trial. Confirmed votes resolve by majority, with a seeded tie break and a retained real-time
-party decision deadline. Death and seven Ruin stacks forfeit that participant; the remaining challengers can continue.
+The map owner's first confirmation enrolls up to six living nearby players, even if a guest entered the map first.
+Each challenger has a private preview, reward bank and payout.
+Late arrivals and players returning after withdrawal or disconnect spectate without a decision panel or countdown.
+The choice with the most confirmed votes wins, with a seeded tie break and a 30-second party deadline.
+The last remaining challenger has no deadline.
+On timeout or disconnect, the paused tick releases the clock and the next shared area frame resolves the vote.
+Spawning during the paused tick can leave clients receiving attacks before the attacker exists.
+Players who die or reach seven Ruin stacks lose their rewards while the remaining challengers continue.
+Reload restores each challenger's Ruin count. Check for seven stacks again after removing the fighters
+and before banking the round. A final hit can land during cleanup.
+The Ruin archer's Blast Rain (5292) times five impacts from arrow release. Each checks nearby
+challengers independently, even if the original target has left the area.
 Native votes use `0x0170`. A choice holds the instance clock and sends the client pause and Ultimatum stop-time flags;
 Escape-menu unpause cannot release the module hold. Reload restores participants and their individual entitlements.
 Several players can capture separate circles; standing together never multiplies one circle's progress.
@@ -121,22 +136,52 @@ available timings. Totem buffs use `ExecuteGEAL` commands' seven-second duration
 Player and minion degeneration includes maximum-life/energy-shield percentages, typed mitigation and elemental healing.
 Reload retains hazard sources and deadlines. Ruin counts admitted, unblocked hits, including the shade's skill stat.
 Death inside a hazard tick commits forfeiture before deferred cleanup, avoiding re-entry into the trial lock.
+Blistering Cold uses the summoner for cadence and its summoned pustule for the charged state and explosion.
+Ruinous Wager scales the scripted hits and ground damage separately from the wave monsters. The damage
+reduction on the mana-cost lightning choice is inferred from the Atlas wording and applies only to that choice.
+Ordinary hazard exposure grants no Ruin. The shade's skills and higher-tier graveyard zombies can apply it on hit.
+
+Stormcaller Runes clear their charge effect at `chargestate=3`. The server sends that state on discharge,
+then resets it when the storm expires. Dwell time and the mapping of discharge to that state are inferred.
 
 The guaranteed Trialmaster round owns its skill rotation, three life gates, frozen sequences, delayed contacts,
 physical/elemental projectiles, spear pulses, tether and hostile currency. The 75% and 25% gates stop time; the 50%
 gate places the native currency objects. `MiscBeams.TrialmasterTether` supplies the chain art.
 A paused-tick hook advances the frozen sequence independently of simulation time; combat contacts resume on area time.
 The standalone Tower of Ordeals fight uses the same gates. Each shrine can be claimed once.
+That legacy map is drop-disabled and has no Atlas node. The 3.29.3d device rejects its Map component
+(`0x141d53480`, `MapDeviceErrorNotMap`). The Utzaal node below accepts Inscribed Ultimatums.
+Send a new stance at least one simulation tick before the attack. Otherwise the client can select
+`BarrageStart` in the preceding stance as Cyclone begins.
 The tether measures from the heart and resolves the snap before removing the heart and chain.
+`TrialMasterBoss.act` puts spear attacks in stance2. The caster effect alone leaves the actor in the wrong stance.
+With Escalating Monster Speed, use the accepted swing duration without the lockstep tail for clip events.
+Spear flight time and the grounded spear's 3666 ms retrieval animation run independently of the thrower's speed.
+The ground spear starts pulsing after impact and stops when retrieval begins.
+The spike mortar already launches six projectiles per trigger. Its association with the spike slam, the two melee
+cone timings from the AO damage windows and the spear pulse interval from the nova duration are inferred.
 
-Reward categories include currency, catalysts, cards, equipment, gems, maps and league items. Category chance, tier and
-duplication stats apply; Inscription conversion belongs to the map owner's catalyst reward.
+The 18 reward categories use the client chance modifiers. Map rewards use tiered MapKeys and the fragment pool
+draws pieces of working device sets. Within each category, enabled item weights come from the server drop catalog
+where available. Catalysing and Inscription apply to the map owner alone. Guests keep independent offers.
+Temptation Step, Gamblesprint and Relic of the Pact are round prizes. The boss pool includes
+Ixchel’s Temptation. Prove Yourself Worthy duplicates the finished primary item with its catalyst
+quality, leaving the independent Tainted Catalysts and Brave the Tower stack alone. The Tower
+shares the boss pool and receives no trial bonuses. The primary weights use 203 recorded kills
+from 3.25 and 3.26 as an estimate for 3.29.
+
 `UltimatumTrial` component 159 (3.29.3d `0x142511d10` -> `0x1428f0110`) contains the area level, encounter/reward
 hashes, modifier hashes and a conditional card hash or two unique-name hashes. Character and stash SQLite saves retain
 the component in `items.ultimatum_trial`.
 
+The Atlas node `0x49e1` opens the Inscribed Ultimatum in Utzaal. Validate the fixed challenge before the
+device consumes the item. Inventory 66 in manager 0 holds the owner's sacrifice. Confirming `0x016b`
+commits it to the single round. An unconfirmed stake stays recoverable even if the bag and cursor are
+full on disconnect. Players already present can help complete objectives. Only the owner receives a prize,
+and the trial ends if the owner leaves. Currency and card payouts use two legal stacks.
+
 The kill population (up to 24 actors), radius (70 cells), survival duration (15 seconds), circles (1–4, five seconds
-each, eight-cell radius), altar life (50 times a normal guard's base life), reward weights/stack growth, daemon placement
+each, eight-cell radius), altar life (50 times a normal guard's base life), category weights and stacks, daemon placement
 and unexported reach, boss rotation/contact geometry and six-second frozen sequences remain local calibration.
 The retail server's complete population, targeting and reward curves are not exported by the client.
 PR evidence distinguishes retained-state fixtures from normal visible play.
@@ -206,6 +251,11 @@ The pinned client tables supply all twelve Bestiary scarab/lure inputs and seven
 rows. Family lures use BestiaryCapturableMonsters, BestiaryGroups and BestiaryFamilies; Shadowed Crow selects
 AtlasMorriganBeast rather than a similarly named ordinary bird. Herd, Duplicating, Crow, Greed and Fumes modify an
 existing master encounter; they do not independently guarantee one. The base scarabs and legacy lures carry that stat.
+
+Two-Hearted Hunt gives a red beast an extra modifier from its family's spawn tag. The 100% roll grants
+a separate BeastChanceToNotBeConsumed modifier. Its 10–40% value applies at successful Blood Altar settlement.
+Tier odds are estimated. Natural Selection weights red kinds inversely by the number in their Bestiary group,
+an estimate because BestiaryEncounters supplies no rarity weights.
 
 The account/league capture store retains the capturable row, variety, level, rarity, modifiers and separate copy IDs.
 Its source identity prevents repeated kills or reload from crediting the same capture twice. The mission snapshot
@@ -279,13 +329,19 @@ guarantees a mirror. Mania scales reward-counter points and monster depth (cappe
 types. Neuroses places Omniphobia and Kosis through the ordinary monster path and adds a distinct reward type per
 boss killed. Their ids, spawn and reward flags survive module reload and reentry; repeated boss callbacks pay once.
 
+Ruthless Unending Nightmare (Atlas passive 44043) keeps the Mirror fog active and clears the reward
+tiles on entry, including when the whole party returns. A map opened with Delirium layers keeps its own
+reward types. The client reads `RandomHeightOffset` and `RandomNumber` as soon as a Faridun pod appears.
+The eight variants use the actor's animation seed. The offset stays at ground level because the client
+gives no distribution. Reload preserves the original pod triggers, spawn limits and volatile fuses.
+
 Delusions prepares newly generated map drops before ground publication, including containers and encounter rewards.
 The ground hook has no game rules. Player drops and restored ground objects bypass it; duplicate references to the same
 generated item share its result. Unique maps and maps already carrying Delirium layers keep their original modifiers.
 The enchant uses `AfflictionMapDeliriumStacks` and `AfflictionRewardMapMods`, with the reward formatter's one-based values.
 It applies independently of whether the map contains a mirror.
 
-Fidelity limits: the existing Mirror's fog, population, depth scaling and reward rates remain calibrated estimates.
+The Mirror's fog speed, population, depth scaling and reward rates remain estimates.
 Neuroses uses the existing boss kits and places both bosses in the first spawned group. Found maps draw 1–5 layers and
 reward types uniformly; the client tables supply their identities and 20% layer size, not the retail distribution.
 Permanent Delirium-map gameplay is a separate engine from this scarab's found-item enchant.
@@ -351,18 +407,303 @@ exchanges) enforce level 35+, persist stock across restarts, and apply Runic Ast
 3.29 reward-pool parity (excluding retired Incubators, Timeless Splinters, and Abyss Jewels).
 
 The four Incursion inputs force eligible Alva missions, add the table's 12-16 map packs, increase room population and
-roll the Champions minimum rarity once per incursion. Timelines copies the final incursion's architect outcome once
-per map. Newly found temples randomize room tiers without changing the character's plan. The item retains the eleven
-room hashes and the server graph's open-edge mask. The d-client's item reader format is verified; retail door-bit
-ordering and polarity remain unverified. The past-room terrain section, temple area and its reward encounters remain
-base-module work.
+roll the Champions minimum rarity once per incursion. Killing an architect in the final room with Timelines
+gives one Chronicle when the room ends. It randomizes the copy’s tiers independently of the saved plan.
+Treasure Hunt enables cursed treasures. Each costs eight seconds to open.
+The additional rare rewards for killing architects guarantee one Temple modifier per item.
+The Omnitect rolls the four room bonuses for those rares independently.
+Base types and weights for these modifiers are estimates.
 
-The four Betrayal inputs use the supported Transportation and Intervention encounters. Available unassigned targets
-can join either supported mission; all writable Syndicate targets can reinforce it. Each member owns its kneel and
-Interrogate choice. Interrogation excludes the target for three subsequent completed encounters, then releases it
-with one rank lost unless the retained scarab roll preserves it. Reinforcement odds use a calibrated 40% baseline,
-scaled by the map's increased chance. Board relationships, recruitment/Execute choices, Fortification/Research,
-safehouses and Catarina remain separate work. The Allflame scarab multiplies the client table's pack substitution
+The Architects' `combo_01` plays right and left slashes before the stomp.
+Topotante uses the shared `fire` cue for lightning (9586). Tacati's chaos hit (6914) uses the
+positioned `chaos` cue before movement. These skill bindings are inferred.
+Tacati's Ruckus (7943) triggers cascade 8439. Its nine arms use five distinct directions.
+Overlapping upheavals (6750) share one hit per player. The mix of single and six-shot volleys is inferred.
+Topotante's 7930 triggers 8438. At level 68 and above, four arms strike at 40 then 20 cells from
+the original aim. Each valid strike (7812) leaves a marker (7816) that releases six Sparks (7844)
+two seconds later. A party member leaving after placement does not cancel the volley.
+
+If the low-level architect pool runs out, a former challenger can return to finish the plan.
+At completion the Shrine of Empowerment and Sanctum of Unity upgrade one or two connected
+neighbours. The Temple Nexus upgrades every eligible neighbour, even across closed passages.
+This happens once, before saving the finished rooms or making a Chronicle.
+
+After 12 incursions Alva offers Enter Temple and Take Temple Chronicle.
+Enter Temple triggers Alva’s portal animation and voice line through `open_temple`.
+It opens six portals at a free map device in the player's hideout or the Karui Shores.
+Hideout portals appear for the whole party. In Karui Shores they are personal by default.
+An eligible guest with no active town portals can select the owner’s party travel button to see the remaining
+portals at the device. Each entrance spends a portal from the same run.
+When the previous map has portals in another area, Alva and Jun can replace it after Auth confirms its
+instance expired. An unopened map or pending first entry still reserves the device.
+Elsewhere and when another map still reserves the device, Alva takes the player straight in once.
+The return portal and checkpoint lead back to the source instance. A Portal Scroll moves this exit
+without granting another entrance. Party travel cannot enter a direct run.
+At the map device, select the Temple of Atzoatl node next to Cage to open a Chronicle.
+The single-item recipe uses Atlas node `0x329b` and grants six portals.
+It uses the same level, room mods and connections.
+The panel, the Chronicle and the terrain plugin share the client's room and passage order.
+The panel reads 26 open passage bits starting at byte 29 of the plan.
+Character saves retain the original graph order and store closed passages.
+
+The map owner starts the room. Anyone inside can kill an architect or open a passage for that plan.
+The owner’s plan saves at timeout. Monster loot and cursed treasure fall beside Alva on return.
+Stones of Passage drop inside the room and expire with it (ClientStrings 4002–4003).
+If the owner leaves before timeout, party members return to Alva and the room resets without paying out.
+Once the plan saves, losing a connection during the return still spends the portal and pays the room once.
+On 3.29.3d, sending `0x7b` kind `0x18` with value 0 reopens the panel. Use only `0x223` to clear the active room.
+
+Armour and weapon caches can be tile markers. Other caches and strongboxes use the room's markers.
+The client supplies chest weights, Ruthless pools and implicit modifiers, including +350% quantity
+on cursed treasure. Base item counts and the contents of each themed pool remain estimates.
+The six architect chests roll a unique, or a magic item on a miss, plus two or three rares.
+In Ruthless a miss gives a Sacrifice fragment and these chests omit the modifier gear.
+The Roomba log cited in the Omnitect reward SQL records 446 uniques from 1,647 chests.
+The resulting estimate combines room types and versions.
+The Omnitect's primary roll awards one unique or level-eligible Vial. A room can add a second
+Vial, even below level 50. The nine tier III weights total 9,932. The estimated scale of 100,000
+reflects 45 bonuses from 1,623 runs with unknown room compositions. Ambition rolls independently
+at area level 80 or above. Three of 149 belts in the 3.29 sample had two corrupted implicits.
+Temple caches commit their items before the opening animation. If everyone leaves during the delay,
+the next visitor sees the remaining shared items with any unexpired allocations.
+The Breach room places one Unstable Breach per tier, with 10% and 20% faster time at tiers II and III.
+Ahuana drops an additional unique at every sacrifice tier outside Ruthless.
+In Ruthless the alternate room descriptions in `IncursionRooms.__col19` match the modifiers in
+`__col20`. An empty alternate list removes the normal bonuses, including faster Breaches.
+Both Alva and the map device apply the league’s mod values.
+
+The Temple seed selects one of seven Tempests from the room weights. Player and monster durations
+use the two millisecond fields in `ExplodingStormBuffs` in that order, an inference.
+Spirits at room markers supplement the roaming count. The three Torment tiers add 5/5/5 roaming
+spirits normally and 3/5/0 in Ruthless. Sadist's Den grants one possession per architect and
+Omnitect in Ruthless. Its normal description says several, estimated at two. The green egg clusters use the same caustic effect as
+the two linked clusters. Distant spike waves and darts keep their clocks while offscreen.
+
+The Locus of Corruption and Doryani's Institute each give the map owner one use.
+The button spends a hidden currency in inventory row 38.
+Closing the window or trying an invalid target preserves the charge.
+The charge also expires on a successful double corruption that destroys the item.
+
+The Throne of Atziri needs its `ArenaCenter` marker in the client for empowered casts.
+`Atziri.act` supplies the 18 spear contacts, 10 or 20 Storm Call marks and 6 or 10 Flameblast stages.
+Storm Call chains at 80 ms or 125 ms. The impact radius inferred from the art, the starting action
+index for marker placement and the Flameblast radius per stage are estimates.
+
+The Omnitect's thruster (6916) hits players within 10 cells of the boss (GeometryAttack 38).
+Each unblocked hit refreshes that player's one-second debuff and adds 50% more damage to
+subsequent thruster hits, up to 100 stacks (BuffDefinitions 1162).
+
+At half life the Omnitect stops attacking while Energised Phantasms approach.
+Each phantasm that arrives begins a 1.5 second sacrifice (7940). Its 1,048 ms contact triggers
+the explosion (6915, GeometryAttack 35, radius 20). A kill before contact prevents both the explosion
+and that share of the shield refill. The wave keeps its original timeout and shield progress across reloads.
+The eight starting positions come from the boss room's movement markers.
+Each arrival grants the difference between successive eighths of maximum shield. Together all eight
+grant a full pool, preserving damage taken between arrivals. Wave size, the one-eighth share and the
+timeout for blocked phantasms are estimates.
+The Forge and Lightning rooms activate attacks at the Omnitect's turret and wall positions.
+Each lightning initiator starts five pairs of wall turrets. Tier III starts both banks together
+(IncursionRoomBossFightEvents 8). Each turret charges for 1.5 seconds, then fires 250 ms into
+the 533 ms cast. The turret resets at the end of that cast.
+Forge sweeps cast for six seconds and cool down in eight. The sweep can hit from 1.497 to
+4.503 seconds into the cast, the spray events in `VaalSaucerTurret9.ao`. The 39 by 20 cell
+strip sweeps through 110 degrees and checks positions every 67 ms. Each player can take damage from
+a given sweep at most once every 250 ms. The Hatchery activates nine spider spawners, adds two golems
+at tier II and switches to Augmented Hatchlings at tier III.
+Wall volley spacing, repeat damage, target selection and spawner spacing remain estimates.
+
+The Altar of Sacrifice takes one unique equipment item. Tier II and III keep its item class.
+At tier III a matching vial upgrades the unique instead. The eleven pairs come from
+`IncursionUniqueUpgradeComponents`. The equipment and vial share inventory row 32.
+Unused inputs return to the backpack on leaving when space permits.
+
+Explosives rooms place one Flashpowder Cache per tier.
+The Temple needs `IncursionTempleRules` on entry for Place Explosives to appear while carrying a keg.
+Party members can open caches and spend one keg per wall or Sealed Coffer. Leaving drops unused kegs in the Temple.
+Only the owner can spend a charge at the corruption, gem or sacrifice altars.
+
+Jun's Investigation uses the game's board and choice windows. The 3.29.3d client reads a 187-byte block after
+`0x024a` and four bytes after `0x0248` (target, partner, action, division). The board places four six-byte divisions
+before 14 nine-byte members, three two-byte prisoners at offset 150 and two-bit relationships at offset 161.
+The choice buttons reply with `0x0249` (target, first option, release). The client requests the board with `0x024c`
+and a safehouse with `0x024f` (BetrayalJobs row). The board also needs `0x0252` (five little-endian u32
+access results, including row zero, reader `0x1421bb9a0`). A full intelligence bar alone leaves the button
+disabled. `0x0253` returns the one-byte result of the request. Zero means success in both messages.
+The map owner's board supplies the roster and receives Atlas equipment upgrades even if a guest
+triggers the fight while the owner is in town. Only the owner decides. A member already imprisoned
+or replaced in another area leaves without another choice or reward.
+The last captive bargains. A trusted final pair can offer Betray. Other groups offer Execute,
+even at rank three. Bargains omit scarabs below level 68 and only end rivalries by division.
+Removing a member brings in a reserve, preserving the 14 slots. The first board imports
+`Betrayal.ranks.v1`. Unassigned prisoners from that save lack a division and earn no retroactive intelligence.
+
+The 3.29.3d choice text at `0x1424b7550` uses the partner's division for Befriend and Steal Intelligence.
+Stealing uses the partner's rank without a leader bonus. Free Prisoners pays the remaining turns to
+each division. Interrogation lasts three subsequent encounters. A fourth prisoner displaces the oldest.
+Only a term that existed when an encounter was created can earn its turn. The revision distinguishes
+a second interrogation of the same member from the first one.
+The initial leaders come from `BetrayalTargets`. [Leaders](https://www.poewiki.net/wiki/Immortal_Syndicate)
+join field fights as reinforcements. Vacancies go to a free member of highest rank, or a
+free unassigned recruit if an empty division has full intelligence. When all members are assigned,
+a non-leader can move from a division with several members. Succession, the 40% reinforcement
+base, relationship weights and choice frequencies are server estimates.
+
+The first Act 9 encounter in the Vastiri Desert or Foothills requests a fort (area stat 8609 = -1).
+Fort walls, healing totems and turrets occupy room points. Each living wall closes both hull layers
+for everyone present, including players joining after a restore. The totems grant 225% life regeneration per
+minute after a one-second cast. The nearest available totem supports one member at a time.
+A party death fails an active field Intervention while any attacker still fights. Safehouses are exempt.
+Research pairs the evidence and scientist markers in each room.
+A surviving scientist destroys its evidence after four damage stages. Only the Syndicate Conduit has
+BetrayalScientistReflectionBeam. Its short_beam_01 clip connects at 600 ms. The bounce order, two-cell
+half-width and use of the secondary duration (300 ms) between reflectors are estimates, as are the
+eight-second evidence pulses and one surviving cache requirement. Carts follow walkable ground from
+their three positions. A straight route that clears all three rounded tracks can substitute for a
+longer path. Travel speed (7 cells per second on a path, 4 in formation) and escape distance are estimates.
+On a live party join eight seconds into a Dunes convoy, the client needed the remaining travel after
+the create frame. Replaying a retained MoveTo sent the guest back to the original cart position.
+A failed field encounter leaves no choices. Keep it ticking until every removal and the party's tracker
+updates finish. A lost convoy or laboratory gets Jun's failure line (2160 or 2163). An unavailable
+primary member instead fails the job silently.
+
+The Conduit's Arc has zero chains and contacts at 366 ms. Stormcell's pulse uses the cast contact
+plus GeometryAttack 101's 750 ms delay. The Fabricator's grenade carries the separate explosion
+(GeometryAttack 102). Its throw animation has no contact event, so release at 600 ms is inferred.
+
+The first entrant receives JobAssassinationRules after population and before the first payload.
+The number of portals changes with MonsterSpawnerGroupsPerLevel. TableMonsterSpawners supplies
+level brackets, varieties and weights. Its scripts specify the initial 90% damage reduction over
+1.5 seconds for assassins and 3 seconds for fort and cart guards. Interpreting unnamed fields as
+the initial delay, interval, live cap and total count is an estimate. So is the assignment of
+tiers to cart and fort markers. A module reload retains occupied slots and the next spawn time.
+
+Members kneel instead of dying. Reward them once at that transition, sharing experience with nearby players.
+Another player can resume an interrupted arrival. When a member kneels, the instance records
+which drops still need to appear. Play resumes there before Jun arrives, without repeating earlier grants.
+The map owner still makes the board decision.
+Some granted skills are child effects without standalone animations. In 3.29.3d Hillock has LeapSlam
+and no GroundSlam. Aisling's BlastRain spin has 21 mortar contacts and no SpellProjectile clip.
+Tora's flip, snipe and butterfly animations carry 8, 1 and 33 contacts. Rin and Tora use
+their paired geometry spells on impact. Their slowing arrows still use straight flight.
+Janus releases 16 geysers with 666 ms to dodge each one. Following the target at each
+release is inferred. Riker's Arc Bomb has no standalone SpellProjectile clip despite its
+release art specifying SpellProjectileLightning. The separate trap trigger is unknown.
+Riker's smoke bomb hides him at 1413 ms. Thane Jorgin's enrage and return clips switch his
+effect at 661 and 522 ms. His stance3 gait is 653 instead of 435. Alternating on the two skills'
+13-second cooldown, combo bindings and the direction of fixed-distance shots are inferred.
+
+In 3.29.3d a higher-priority NPCTextAudio row can discard a pending 0x01c7 even with a delay.
+Field fights start immediately. Space Jun, primary and reinforcement speech by the measured
+English clip lengths on the area clock. This ordering is inferred. BetrayalDialogue gates rival
+lines on relationship 0 and cooperative lines on 1 or 2.
+
+League quest flags 537–587 record member ranks. QuestStates 1129 requires flag 588, awarded only for a
+desert fort in Standard or any desert encounter in Ruthless (HardMode flag 989). Flags 589–591 record
+Transportation, Research and Intervention. Closing Jun's tutorial board sends 0x0082 option 7 to
+the still-open NPCTalk 1915. Continue to 1916 for flag 592. Her vault dialogue sets 595.
+JunFirstFortChoseInterrogate (94) selects NPCTalk 1913 in place of 1912. Gossip also checks
+seeing Janus (594), full intelligence (597), leader intelligence (596) and access to the leader
+(593). For the Medallion version of Betrayal, a safehouse clear grants 596 and carrying a
+Medallion into Jun's hub grants 593. Entering the Mastermind area grants both. Execution sets
+DefeatedCatarina (536).
+
+A full division opens six portals through Jun and the owner's idle hideout Map Device. After a map encounter
+the owner can also open them near Jun. The map keeps its own portals and the party shares the raid's six
+entries. The first successful transfer fixes the instance for later entries. Executing its leader
+spends the intelligence once. Each division has its own claim, so opening a second division
+keeps the first raid playable. A later leadership change leaves the opening roster intact for this raid
+and spares the successor on completion. In a two-member raid the sole survivor leads temporarily.
+The next field encounter draws a rank-one leader from the available unassigned members.
+Reopening the same division supersedes its previous claim.
+QuestStates 445 supersedes “Execute the Leader” for an abandoned raid. A completed raid keeps its
+unopened rewards. Atlas invitations have no claim on Jun’s investigation.
+Caravan uses seed 3 instead of 1 (client and server tile hash 2924078193).
+The generated arena is behind a local transition. Jun waits at the entrance. The caravan and lab
+have fixed escorts and scientists. Shore triggers start assassin and champion waves. Siege markers
+use the corresponding numbered spawners. The 55-cell activation range and one trigger per point are estimates.
+The reward rooms and loot hallway exclude random packs. A member without a room gets a hall chest.
+The safehouse craft window 0x23 takes object, inventory and BYOCrafting row. The client submits
+0x0259 with the object id. An invalid input needs 0x025c (object, ClientStrings row + 1) to release
+the Craft button. Reopening with an item still in the slot leaves it disabled.
+In 3.29.3d the timed craft window (0x007b kind 0x24 at `0x14216aa0f`) takes object id,
+CraftingSpreeType row plus one, input inventory and milliseconds. The trapped stash (kind 0x25)
+takes object id and milliseconds. Both start with 0x0259. The reply 0x025a binds the object
+to a temporary inventory (2×4 crafting supplies or 12×5 stash). ClientStrings 4462 and a live
+Vagan swap support replacing the bench item during the timer. Each new item must pass the
+station's admission rules. Riker's theft allows one pickup (4461). A reload keeps the inventory,
+remaining stacks and deadline. Death, departure or expiry ends the offer without removing the
+owner's bench item. Shift-repeat (0x72) carries the source inventory at offset 15, distinguishing
+a delayed repeat from spending an orb in the player's bag.
+
+A Syndicate member's veil can be the only positive spawn tag for a modifier. The item classes
+for these drops and options are inferred from the corresponding JunMaster2 bench recipes.
+Matching the name first separates Tora's one- and two-handed rolls. Gravicius's BannerEffect
+instead matches BannerAuraEffect by ModType.
+
+CraftingSpreeType has no currency lists or link to a target. Matches to BetrayalTraitorRewards,
+durations and stack sizes are inferred. Research Haku's reference to hair and Hinekora1–3 suggest
+an in-place Lock. A tattoo targets the passive tree. Guff's Reflecting Mist requires an empty cursor
+for the second copy. Cameria's three series apply to basic, Abyss and Cluster Jewels. In Ruthless
+ten Research gambles use the HardMode craft rows' item classes and rarity masks. Those stations start
+with normal equipment or a magic jewel. Their Alteration, Augmentation and Regal supplies and equipment
+Transmutations are local balance choices.
+Cadiro's Research offers use the three NPCShopSets tiers. NPCTalk 3754/3764/3774 use
+BuyItemsFromInstanceLocalVendor, distinct from the Atlas dealer's RandomContentPerandus (3784).
+The raid preserves stock and price until
+a successful purchase triggers his trade-complete dialogue. The stock size and rank multiplier on
+GoldPriceFromItemLevel are server tuning. Scarabs use family weights and Ruthless eligibility.
+[Earlier family chests](https://www.poewiki.net/wiki/Rin_Yuushu) yielded 2, 3 or 4 scarabs by rank.
+[3.29](https://poedb.tw/us/Version_3.29.0) doubled the average. Both modes use estimated counts
+of 4, 6 and 8. The client lists the families but gives no quantity distribution.
+Chest quantities and the split between traps and guards are estimates. A trapped cache can summon
+division guards, freeze, ignite, explode, curse or cast Ice Nova, Firestorm, Lightning Storm or Caustic Cloud.
+The statue's four-second gaze starts pulsing at SpellBuff's 666 ms event.
+Three consecutive pulses half a second apart are an estimate. Breaking the gaze resets only that player's count.
+Unholy Relics emerge for two seconds and explode once at the spell contact. Killing a relic cancels its blast.
+Ruthless uses the second reward column. Jorgin's Delve bases and Guff's tier cutoff are local rolls.
+In a live Fortification raid (seed 403595024) Vagan's statue petrified the player for three seconds.
+His stash froze the player and dropped three Enshrouded uniques. Leo's and Guff's stashes cast Ice Nova.
+
+Opening a safehouse through Jun and entering a safehouse portal require an Act 9 Highgate visit
+(QuestFlags 1501, [3.27 changes](https://poedb.tw/us/Version_3.27.0)). Refuse the entrant before
+spending a portal. A failed transfer closes the whole run.
+Jun uses the division’s highest completed encounter level. Only Ruthless averages contributing areas
+([3.24 changes](https://poedb.tw/us/Version_3.24.0)). Counting an area once per division, rounding down
+and capping at 84 are local choices. Older saves without a level history use WorldAreas level 73.
+Atlas invitations keep their recipe level and leave the investigation intact.
+
+Executing a leader can drop a Veiled Chaos Orb. At area level 78 the leader’s +2 item levels
+also meet the Medallion’s drop level of 80. Division uniques become eligible at the same threshold.
+The chances by rank are estimates in both modes. Rank three uses 15% for a Medallion, 50% for a
+Veiled Chaos Orb and 5% for a division unique. The first two ranks scale linearly.
+[3.29](https://poedb.tw/us/Version_3.29.0) removed leader Allflames.
+MapDeviceRecipes row 65 opens the Mastermind's Lair with one Medallion.
+QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution. The
+entrance and Sculpture Garden exclude random packs. The eight named Djinn in entrance.arm must
+stay dormant until revival, including when a second player arrives. Catarina's two mortar clips
+release 16 and 3 shots. Unearth has 12 releases of three projectiles. Each peer resolves its own
+contacts, with one visible flight per projectile. Salvo angles are inferred.
+Execution records Bloodline witnesses and rolls loot. BetrayalCatarinaFinal.ot delays drops by 13 seconds.
+Jun's entrance position comes from entrance.arm. Her dialogue after execution uses NPCs 365, NPCTalk
+1951 and 1952 and flag 2002. The Garden has no Jun marker, so she appears beside the defeated boss.
+Chest and boss drops enter the instance before their animations finish so a disconnect cannot reroll them.
+Each rune locks the next life interval. ExecuteGEAL id 16 grants Blackflame Ignite (1257, 1,000 fire damage
+per minute) within 200 cells of the pillar. Targeting every eligible entrant is an estimate. Marked players
+in the active rune's named graveyard gain Ritual of Undeath (1260) and charge it at one shared rate.
+The server uses the graveyard1–4 rectangles from boss_arena.arm, including their edges. These nearly
+coincide with the bbq_zone rectangles. The exact boundary is inferred. Partial charge survives a module reload.
+The staff and its ground effect enter their end clips together. The daemon event in staff_summoned.ao
+releases Spark at 2.568 seconds. Both objects retire at four seconds, or immediately on defeat.
+The Garden groups ground and tomb spawners by nearest rune. TableMonsterSpawners 198–201 supply the waves.
+GeometryAttack IDs 165 and 167 give the volatile radius (20) and pillar delay (850 ms).
+The pillar uses MiscAnimated 2724 and treats the rectangle's 50 cells as full width over 110 cells of travel.
+Wave grouping, thresholds, charge duration and attack cadence are estimates.
+
+Ziggurat's Nightmare of Catarina has a separate .ot. Its initial engage=0 hides the staff while
+no_normal_staff=0 shows it. Keep the staff hidden until the first attack to avoid relying on the
+order of those callbacks. The standalone variant has neither callback.
+
+The Allflame scarab multiplies the client table's pack substitution
 counts; Ember-specific reward and behaviour scripts are separate from this count effect.
 
 Pandemonium rolls per non-unique population pack and replaces the entire selected pack with one supported standalone

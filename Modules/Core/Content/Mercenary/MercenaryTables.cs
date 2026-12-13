@@ -193,11 +193,19 @@ public static class MercenaryTables
 
     /// <summary>One eligible class and one of its builds, drawn from <paramref name="rng"/>; null when no class is eligible.
     /// Classes are equally likely unless <paramref name="stats"/> (the map's) holds one of their
-    /// <see cref="Class.SpawnChanceStats"/>: each one present scales that class's weight by (100 + value)%.</summary>
-    public static (Class Kind, Build Build)? Pick(Random rng, bool infamous = false, IReadOnlyDictionary<uint, int>? stats = null)
+    /// <see cref="Class.SpawnChanceStats"/>: each one present scales that class's weight by (100 + value)%.
+    /// When <paramref name="excludedAttributeMasks"/> is provided, matching classes are omitted unless every eligible class
+    /// would be excluded (in which case selection falls back to the full eligible pool).</summary>
+    public static (Class Kind, Build Build)? Pick(Random rng, bool infamous = false, IReadOnlyDictionary<uint, int>? stats = null,
+        IReadOnlySet<byte>? excludedAttributeMasks = null)
     {
         var pool = Eligible(infamous);
         if (pool.Count == 0) return null;
+        if (excludedAttributeMasks is { Count: > 0 })
+        {
+            var filtered = pool.Where(c => !excludedAttributeMasks.Contains(MercenaryGear.Attributes(c))).ToArray();
+            if (filtered.Length > 0) pool = filtered;
+        }
         var weights = stats is null ? null : pool.Select(c => SpawnWeight(c, stats)).ToArray();
         Class kind;
         if (weights is null || weights.All(w => w == 1)) kind = pool[rng.Next(pool.Count)];
@@ -219,6 +227,9 @@ public static class MercenaryTables
         var builds = BuildsOf(kind.Row, infamous);
         return (kind, builds[rng.Next(builds.Count)]);
     }
+
+    /// <summary>A mercenary follows only a player at most 20 levels below it.</summary>
+    public static bool UsableBy(int mercenaryLevel, int playerLevel) => mercenaryLevel <= playerLevel + 20;
 
     /// <summary>A class's weight relative to 1: the product of (100 + X)% over its spawn-chance stats in the map.</summary>
     public static double SpawnWeight(Class kind, IReadOnlyDictionary<uint, int> stats) =>
@@ -423,16 +434,22 @@ public static class MercenaryTables
         return row.Level84;
     }
 
+    static readonly string[] MercenaryWagerGoldCostInputs = ["base_cost", "infamous", "wager_pct"];
+
     /// <summary>Retail-calibrated wager gold cost for a mercenary duel (deducted on duel start, refunded on win).</summary>
     public static uint WagerGoldCost(byte level, bool infamous, int wagerAmountPlusPct = 0)
     {
         int lvl = Math.Clamp((int)level, 1, 100);
-        double cost = lvl <= 24 ? 20 + lvl * 3.5
+        double baseCost = lvl <= 24 ? 20 + lvl * 3.5
             : lvl <= 68 ? 100 + (lvl - 24) * 16.0
             : 800 + Math.Pow(lvl - 68, 1.55) * 45.0;
+        double cost = baseCost;
         if (infamous) cost *= 1.5;
         cost *= Math.Max(0.0, 1.0 + wagerAmountPlusPct / 100.0);
-        return (uint)Math.Max(10, Math.Round(cost / 10.0) * 10);
+        uint code = (uint)Math.Max(10, Math.Round(cost / 10.0) * 10);
+        return !Quantities.HasOverrides ? code
+            : (uint)Math.Clamp(Quantities.OfDouble("mercenary_wager_gold_cost", code, MercenaryWagerGoldCostInputs,
+                [baseCost, infamous ? 1 : 0, wagerAmountPlusPct]), 10, uint.MaxValue);
     }
 
     /// <summary>Retail-calibrated revive gold cost for a dead hired mercenary.</summary>

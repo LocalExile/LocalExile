@@ -12,6 +12,7 @@ public sealed partial class DelveModule
     public static void LoadDelveRoutesData()
     {
         DelveMine.LoadDepthScaling();
+        DelveTerrain.LoadFeatures();
         CatchupDepths = ClientTables.Table("DelveCatchupDepths").ToDictionary(row => row.Int("Level"), row => row.Int("Depth"));
     }
 
@@ -53,9 +54,12 @@ public sealed partial class DelveModule
     {
         var mine = Mine(module, player);
         byte level = MineLevel(module, player);
-        if (ServerLevels.DelveTerrain(player.Seed) is null && mine.LastScene is { Terrain: { } saved } scene && scene.SceneSeed == player.Seed)
+        if (ServerLevels.DelveTerrain(player.Seed) is null)
         {
-            if (ServerLevels.PrepareDelve(player.Seed, level, saved) is not null)
+            byte[] terrain = mine.LastScene is { Terrain: { } saved } scene && scene.SceneSeed == player.Seed
+                ? saved
+                : DelveTerrain.Data(player.Seed);
+            if (ServerLevels.PrepareDelve(player.Seed, level, terrain) is not null)
                 PlayerOf(player).Use(AreaLayouts.For(InstanceDelve.MineArea, player.Seed));
         }
         return new(ServerLevels.DelveTerrain(player.Seed) ?? DelveTerrain.Data(player.Seed), [2]) { Level = level };
@@ -180,9 +184,12 @@ public sealed partial class DelveModule
                 if (!player.Closed && !player.LeavingArea)
                     foreach (uint id in monsters) await RemoveSceneObject(modPlayer, id);
             }
-            if (!PlayerOf(modPlayer).Closed && !PlayerOf(modPlayer).LeavingArea)
+            var abortPlayer = PlayerOf(modPlayer);
+            ClearAllTrailLights(abortPlayer, state);
+            if (!abortPlayer.Closed && !abortPlayer.LeavingArea)
                 foreach (uint id in state.Trail) await RemoveSceneObject(modPlayer, id);
             state.Trail.Clear();
+            ResetDarknessState(abortPlayer, state, clearBuffs: !abortPlayer.Closed && !abortPlayer.LeavingArea);
         }
         var leavingPlayer = PlayerOf(modPlayer);
         if (!leavingPlayer.Closed && !leavingPlayer.LeavingArea && leavingPlayer.Connection.PlayerSent)
@@ -202,11 +209,17 @@ public sealed partial class DelveModule
         var player = PlayerOf(modPlayer);
         if ((state.Rail ??= DelveRailRoute.Load(modPlayer.AreaId, player.Seed)) is not { } rail) return;
         if (state.Trail.Contains(state.DestinationLight)) state.DestinationLight = 0;
+        ClearAllTrailLights(player, state);
         foreach (uint id in state.Trail) await RemoveSceneObject(modPlayer, id);
         state.Trail.Clear();
         uint[] flareIds;
         lock (state.ActiveFlares) { flareIds = [.. state.ActiveFlares]; state.ActiveFlares.Clear(); }
-        foreach (uint id in flareIds) await RemoveSceneObject(modPlayer, id);
+        foreach (uint id in flareIds)
+        {
+            UnregisterFlareLight(player, state, id);
+            await RemoveSceneObject(modPlayer, id);
+        }
+        ResetDarknessState(player, state, clearBuffs: true);
         await CreditRemainingAzuriteShards(modPlayer, state, notifyClient: true);
         bool completed = !forceStart && (state.Journey?.Completed == true || player.Instance.HasState(DestinationFlag(modPlayer)));
         var start = completed ? rail.Points[^1] : rail.Points[0];
@@ -221,6 +234,7 @@ public sealed partial class DelveModule
             await global::Game.FadeTeleportPlayer(player, (start.X + 10, start.Y), "Delve scene reset");
         }
         await global::Game.SendWorldRecord(modPlayer, state.Crawler, InstanceProtocol.AnimationUpdate(state.Crawler, 0, 0, 1));
+        if (forceStart) return; // StartTrip removes any parked blockers before the Crawler moves.
         var presentation = new DelveJourney(rail.Points, 0);
         await BlockCrawler(module, modPlayer, state, start.X, start.Y, presentation.Heading(completed ? presentation.Length : 0));
     }

@@ -27,6 +27,7 @@ public static class HeistProgress
         public void Normalize()
         {
             const int expected = InstanceHeist.RogueCount * InstanceHeist.JobSlotsPerRogue;
+            JobXp ??= [];
             if (JobXp.Length != expected)
             {
                 var next = new uint[expected];
@@ -74,28 +75,42 @@ public static class HeistProgress
         return result;
     }
 
-    /// <summary>Ensures Rogue Harbour unlock league quest flags (<c>736</c>, <c>739..744</c>) are set on the account.</summary>
-    public static async Task EnsureRogueUnlocks(Player player)
+    // Karst, Tibbs and Isla have no league flag. The other six are introduced
+    // by another rogue on a qualifying contract. Never revoke existing progress.
+    public static Task EnsureRogueUnlocks(Player player) =>
+        player.Character.LeagueQuestFlags.Contains(HeistTables.HeistVisitedHubFlag)
+            ? Task.CompletedTask : SetLeagueQuestFlags(player, [HeistTables.HeistVisitedHubFlag]);
+
+    internal static bool Available(Player player, byte row) => row < HeistTables.Rogues.Length
+        && (HeistTables.Rogues[row].UnlockLeagueFlag is not int flag || player.Character.LeagueQuestFlags.Contains(flag));
+
+    internal static HeistTables.RogueInfo? Introduction(Player player, int level, byte hired) =>
+        Available(player, hired) ? HeistTables.Rogues.FirstOrDefault(r => r.IntroducedBy == hired
+            && r.UnlockLeagueFlag != null && level >= r.IntroductionLevel && !Available(player, r.Row)) : null;
+
+    const string Recruit = "Heist.introduction";
+
+    // Only a paid contract introduces a rogue. Their companion follows the crew
+    // but is not hired, paid, assigned a job or awarded XP for this contract.
+    internal static async Task Admit(Player player, HeistContractPlan plan)
     {
-        var missing = new List<int>();
-        if (!player.Character.LeagueQuestFlags.Contains(HeistTables.HeistVisitedHubFlag))
-            missing.Add(HeistTables.HeistVisitedHubFlag);
-        foreach (int flag in HeistTables.RogueUnlockFlags)
-            if (!player.Character.LeagueQuestFlags.Contains(flag))
-                missing.Add(flag);
-        if (missing.Count > 0)
-            await SetLeagueQuestFlags(player, missing);
+        if (plan.Blueprint || plan.Quest != null || plan.Wing.Crew is not [var hired]
+            || Introduction(player, plan.AreaLevel, hired) is not { UnlockLeagueFlag: int flag } rogue) return;
+        player.Instance.ContentState[Recruit] = rogue.Row.ToString();
+        await SetLeagueQuestFlags(player, [flag]);
+        Console.WriteLine($"[heist] {HeistTables.Rogues[hired].Name} introduced {rogue.Name} at level {plan.AreaLevel}");
     }
 
-    /// <summary>Computes a rogue's effective level for <paramref name="jobRow"/>: base level from XP + Ally Equipment job bonuses.</summary>
+    internal static byte? Accompanying(Player player) =>
+        player.Instance.ContentState.TryGetValue(Recruit, out var stored) && byte.TryParse(stored, out byte row)
+        && row < HeistTables.Rogues.Length ? row : null;
+
+    /// <summary>The native 3.29 contract picker allows Karst to take Lockpicking 5 immediately,
+    /// even below the XP threshold for tier 2. XP remains part of the saved state and 0x27c.</summary>
     public static int EffectiveJobLevel(Player player, ProgressData progress, byte rogueRow, byte jobRow)
     {
-        if (!HeistTables.TryFindRogueJobSlot(rogueRow, jobRow, out int slot, out byte maxLevel))
-            return 0;
-        uint xp = progress.JobXp[rogueRow * InstanceHeist.JobSlotsPerRogue + slot];
-        int level = HeistTables.JobLevelFromXp(jobRow, xp, maxLevel);
-        level += EquippedJobLevelBonus(player, rogueRow, jobRow);
-        return Math.Clamp(level, 1, 6);
+        if (!HeistTables.TryFindRogueJobSlot(rogueRow, jobRow, out _, out byte skill)) return 0;
+        return Math.Clamp(skill + EquippedJobLevelBonus(player, rogueRow, jobRow), 1, 6);
     }
 
     /// <summary>Stat id for the job-specific +job-level bonus (<c>HeistJobs</c> rows 0..8).</summary>
@@ -142,10 +157,13 @@ public static class HeistProgress
     {
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
-        bool IsContract(InventoryItem entry) =>
-            catalog.ByHash(entry.Item.TypeHash) is { Class: "HeistContract" };
-        return items.Items(HeistTables.ContractMissionRow).Any(IsContract)
-            || items.Items(PlayerInventories.MainInventory).Any(IsContract);
+        bool IsMission(InventoryItem entry) =>
+            entry.Item.HeistBlueprint is { Confirmed: true } ||
+            catalog.ByHash(entry.Item.TypeHash) is { } type && (type.Class == "HeistContract" || HeistQuest.IsContract(type))
+            && HeistContractPlan.CanSign(entry.Item, type.Row);
+        return items.Items(HeistTables.ContractMissionRow).Any(IsMission)
+            || items.Items(HeistTables.BlueprintMissionRow).Any(IsMission)
+            || items.Items(PlayerInventories.MainInventory).Any(IsMission);
     }
 
     public static byte[] BuildStatePacket(Player player, ProgressData? progress = null)

@@ -483,6 +483,10 @@ public sealed class ItemRolls
     public Item? EldritchEmber(Item item, ItemCatalog.BaseType type, int tier, Random random) =>
         EldritchImplicit(item, type, tier, ExarchImplicit, EaterImplicit, random);
 
+    public static bool HasRunesmithingEnchant(Item item, ItemCatalog catalog) =>
+        item.Mods.Any(m => m.Section == ModSection.Enchant
+            && catalog.Mods.ByHash(m.Hash)?.Tags.Contains("village_runesmithing_enchant") == true);
+
     /// <summary>True when the item carries an Eater of Worlds or Searing Exarch implicit, i.e. an Eldritch Ichor or Ember
     /// was used on it. The Eldritch orbs themselves use <see cref="EldritchDominantSide"/>; this is for other callers.</summary>
     public bool HasEldritchImplicit(Item item) =>
@@ -844,9 +848,10 @@ public sealed class ItemRolls
         }
         // A required-tag reforge must use the roll restrictions present before it removes the old explicits.
         var generation = requiredTag is not null ? rules : new MetacraftRules(item with { Mods = kept }, catalog.Mods);
-        var pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))
             .Where(p => (!(respectMetamods || requiredTag is not null) || generation.Allows(p.Mod))
                 && (allow is null || allow(p.Mod))).ToList();
+        if (t_affixFilter is { } filter) pool = filter(pool);
         var chosen = new List<ModCatalog.Mod>(count + 2);
         var usedHashes = new HashSet<uint>();
         var usedFamilies = new HashSet<int>();
@@ -863,7 +868,7 @@ public sealed class ItemRolls
             if (kept[i].Section == ModSection.Explicit && catalog.Mods.ByHash(kept[i].Hash) is { } km)
                 Track(km);
         int keptCount = chosen.Count;
-        if (guaranteed is not null) Track(guaranteed);
+        if (guaranteed is not null && guaranteed.CanGenerateWith(t.Tags, chosen)) Track(guaranteed);
 
         bool Fits(ModCatalog.Mod mod)
         {
@@ -871,7 +876,7 @@ public sealed class ItemRolls
             if (usedHashes.Contains(mod.Hash)) return false;
             for (int f = 0; f < mod.Families.Count; f++)
                 if (usedFamilies.Contains(mod.Families[f])) return false;
-            return true;
+            return mod.CanGenerateWith(t.Tags, chosen);
         }
         if (requiredTag is not null)
         {
@@ -949,6 +954,31 @@ public sealed class ItemRolls
                 .. explicitMods.Skip(fracturedKept).OrderBy(m => catalog.Mods.ByHash(m.Hash)?.GenerationType ?? 0)];
         }
         return result with { Mods = mods, NameWords = rarity == ItemRarity.Rare ? RareName(t, rng) : [] };
+    }
+
+    /// <summary>Moves each eligible affix one tier within its family. A roll past an end keeps the affix.</summary>
+    public Item? ChangeAffixTiers(Item item, ItemCatalog.BaseType type, Random rng)
+    {
+        if (item.Rarity != ItemRarity.Rare || !TryModifiable(item, out _)
+            || !ItemDrops.EquipmentClasses.Contains(type.Class) && type.Class is not ("Jewel" or "AbyssJewel")
+            || ClusterJewels.ThemeOf(type, item) is not null) return null;
+        var available = Pool(type, item).Select(entry => entry.Mod).ToArray();
+        var fractured = item.FracturedIndexes();
+        var mods = item.Mods.ToArray();
+        bool eligible = false;
+        for (int i = 0; i < mods.Length; i++)
+        {
+            if (mods[i].Section != ModSection.Explicit || fractured.Contains(i)
+                || catalog.Mods.ByHash(mods[i].Hash) is not { Families.Count: > 0 } current) continue;
+            var family = available.Where(affix => affix.GenerationType == current.GenerationType && affix.ModType == current.ModType
+                && affix.Families.SequenceEqual(current.Families)).OrderBy(affix => affix.Level).ThenBy(affix => affix.Row).ToArray();
+            int at = Array.FindIndex(family, mod => mod.Hash == current.Hash);
+            if (at < 0 || family.Length < 2) continue;
+            eligible = true;
+            int next = at + (rng.Next(2) == 0 ? -1 : 1);
+            if ((uint)next < (uint)family.Length) mods[i] = family[next].Roll(ModSection.Explicit, rng);
+        }
+        return eligible ? item with { Mods = mods } : null;
     }
 
     /// <summary>Divine Orb: every explicit mod keeps its place and tier and rerolls only its values (a new tier would
@@ -1128,8 +1158,29 @@ public sealed class ItemRolls
         var have = item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
         return [.. Pool(t, item).Where(p => (rules is null || rules.Allows(p.Mod)) &&
             have.Count(h => h.GenerationType == p.Mod.GenerationType) < (p.Mod.GenerationType == Prefix ? max.Prefix : max.Suffix) &&
-            !have.Any(h => h.Families.Intersect(p.Mod.Families).Any()) && (requiredTag is null || p.Mod.Tags.Contains(requiredTag)))];
+            !have.Any(h => h.Families.Intersect(p.Mod.Families).Any()) && p.Mod.CanGenerateWith(t.Tags, have) &&
+            (requiredTag is null || p.Mod.Tags.Contains(requiredTag)))];
     }
+
+    public delegate IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> AffixFilter(
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool);
+
+    [ThreadStatic] static AffixFilter? t_affixFilter;
+
+    /// <summary>Filter random affixes for the duration of one synchronous roll, after eligibility checks.
+    /// The filter must leave the shared pool intact. Nested calls restore the enclosing filter.</summary>
+    public static T WithAffixFilter<T>(AffixFilter filter, Func<T> roll)
+    {
+        var outer = t_affixFilter;
+        t_affixFilter = filter;
+        try { return roll(); }
+        finally { t_affixFilter = outer; }
+    }
+
+    /// <summary>The pool through the enclosing <see cref="WithAffixFilter"/> filter, for callers that pick from a pool
+    /// themselves; unchanged outside one.</summary>
+    public static IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> FilterAffixes(
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool) => t_affixFilter is { } filter ? filter(pool) : pool;
 
     /// <summary>The Foulborn orbs' "higher level modifiers being more likely" (their CurrencyItems text): each eligible
     /// affix weighs <c>weight × (1 + Mods.Level / 20)</c>, the rule Deepwater's vat used, so low tiers can still roll.</summary>
@@ -1142,6 +1193,7 @@ public sealed class ItemRolls
         var allowed = AffixesToAdd(item, max, respectMetamods, requiredTag);
         if (spawnTag is not null)
             allowed = [.. allowed.Where(p => p.Mod.SpawnWeights.Any(w => w.Tag == spawnTag && w.Weight > 0))];
+        if (t_affixFilter is { } filter) allowed = filter(allowed);
         if (allowed.Count == 0) return null;
         if (favorHigherTiers) allowed = FavorHigherTiers(allowed);
         return AddExplicit(item, Pick(allowed, rng), rng);

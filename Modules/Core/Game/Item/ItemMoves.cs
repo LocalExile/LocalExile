@@ -25,7 +25,10 @@ public static class ItemMoves
     /// items that arrived; or the item id that left the tab and what is left of it there).</summary>
     public sealed record Transfer(byte Row, uint InventoryItemId, InventoryItem? LeftInInventory, int Tab,
         IReadOnlyList<InventoryItem> TabChanged, IReadOnlyList<InventoryItem> TabAdded,
-        IReadOnlyList<InventoryItem> InventoryChanged, IReadOnlyList<InventoryItem> InventoryAdded, uint TabItemId = 0, InventoryItem? LeftInTab = null);
+        IReadOnlyList<InventoryItem> InventoryChanged, IReadOnlyList<InventoryItem> InventoryAdded, uint TabItemId = 0, InventoryItem? LeftInTab = null)
+    {
+        public IReadOnlyList<uint> InventoryGone { get; init; } = [];
+    }
 
     /// <summary>
     /// An item out of a stash tab into the main inventory (Ctrl + click, C→S 0xe3): a stack onto the inventory's stacks of
@@ -47,7 +50,8 @@ public static class ItemMoves
             var leftInTab = moved == inTab.Item.StackSize ? null : stash.Shrink(tab, itemId, moved);
             if (leftInTab is null) stash.Take(tab, itemId);
             stash.SetLastTab(tab);
-            return new Transfer(Main, 0, null, tab, [], [], stacked.Changed, stacked.Added, itemId, leftInTab);
+            return new Transfer(Main, 0, null, tab, [], [], stacked.Changed, stacked.Added, itemId, leftInTab)
+            { InventoryGone = stacked.Gone };
         }
         if (items.FreeCell(Main, shape.Width, shape.Height, shapeOf) is not { } cell || stash.Take(tab, itemId) is not { } taken) return null;
         stash.SetLastTab(tab);
@@ -223,7 +227,7 @@ public static class ItemMoves
     /// <summary>Quick-moves a Heist equipment item between carried inventory (main/expanded) and one of the nine Heist NPC
     /// equipment rows (rows 45..53, kind 0x22; C→S 0x00fd and controller C→S 0x002d).</summary>
     public static BenchMove? MoveHeistNpcEquipment(PlayerInventories items, byte slot, uint itemId, bool intoTarget,
-        bool fromExpanded, Func<Item, PlayerInventories.Shape?> shapeOf) => Saves.Atomically<BenchMove?>(() =>
+        bool fromExpanded, Func<Item, PlayerInventories.Shape?> shapeOf, Func<byte, Item, byte, bool>? canEquip = null) => Saves.Atomically<BenchMove?>(() =>
     {
         if (slot >= PlayerInventories.HeistNpcEquipmentCount) return null;
         byte targetRow = (byte)(PlayerInventories.HeistNpcEquipmentFirst + slot);
@@ -248,7 +252,7 @@ public static class ItemMoves
                 "HeistEquipmentReward" => 6,
                 _ => null,
             };
-            if (slotX is not byte x) return null;
+            if (slotX is not byte x || canEquip?.Invoke(to, item.Item, x) == false) return null;
             bool occupied = items.Items(to).Any(i => shapeOf(i.Item) is { } s && i.X < x + shape.Width && x < i.X + s.Width && i.Y < shape.Height);
             if (occupied || items.Remove(from, itemId) is not { } taken) return null;
             return new(from, to, items.Put(to, taken with { X = x, Y = 0 }));
@@ -550,10 +554,14 @@ public static class ItemMoves
 
     /// <summary>All currencies and the crafted item commit together, including multi-currency flask crafts.</summary>
     public static BenchResult? CraftAtBench(PlayerInventories items, AccountStash stash, BenchCrafting bench,
-        int recipe, Random random) => Saves.Atomically<BenchResult?>(() =>
+        int recipe, Random random) => CraftAtBench(items, stash, bench, recipe, random, chanceUnique: null);
+
+    /// <summary>All currencies and the crafted item commit together, with an optional chance-to-unique hook for bench Action 7.</summary>
+    public static BenchResult? CraftAtBench(PlayerInventories items, AccountStash stash, BenchCrafting bench,
+        int recipe, Random random, Func<Item, Random, Item?>? chanceUnique) => Saves.Atomically<BenchResult?>(() =>
     {
         var targets = items.Items(PlayerInventories.CraftingBench);
-        if (targets.Count != 1 || bench.Apply(recipe, targets[0].Item, random) is not { } craft) return null;
+        if (targets.Count != 1 || MemoryStrands.Bench(bench, recipe, targets[0].Item, random, chanceUnique) is not { } craft) return null;
         foreach (var (currency, amount) in craft.Costs)
             if (amount < 0 || (long)items.Count(Main, currency) + stash.CountOf(currency) < amount) return null;
         var payments = new List<Price>();
@@ -680,6 +688,8 @@ public static class ItemMoves
         var result = Saves.Atomically(() =>
         {
             if (items.Items(Cursor) is not [var held, ..]) { reason = "nothing held"; return null; }
+            if (held.Item.Reservation is not null || items.IsOffered(held.Id))
+            { reason = "held item is reserved or offered"; return null; }
             // A map held over the map tab goes to its page, the same routing the inventory path uses (#382/#605).
             int destination = stash.UniqueDestination(tab, held.Item);
             if (destination < 0) { reason = "the item has no collection slot"; return null; }
@@ -704,7 +714,8 @@ public static class ItemMoves
             }
             if (stash.Place(tab, x, y, held, shapeOf, out reason) is not var (placed, displaced)) return null;
             stash.SetLastTab(tab);
-            items.Remove(Cursor, held.Id);
+            if (!ReferenceEquals(items.Remove(Cursor, held.Id), held))
+                throw new InvalidOperationException("Stash placement lost the held item during the move.");
             if (displaced is not null) items.Put(Cursor, displaced);
             return new StashPlacement(placed, held, displaced, displaced, Merged: false, One: false, Tab: tab);
         });
@@ -744,21 +755,28 @@ public static class ItemMoves
     /// something is held while <paramref name="held"/> is set.</summary>
     public static (InventoryItem? Left, InventoryItem? Changed, InventoryItem? Held)? Use(PlayerInventories items, AccountStash stash,
         Spot used, Spot target, Item? change, Item? held) =>
-        Saves.Atomically<(InventoryItem?, InventoryItem?, InventoryItem?)?>(() =>
+        Saves.Atomically(() => UseInTransaction(items, stash, used, target, change, held, expected: null));
+
+    // The caller owns the transaction so a failure after consumption rolls back before it handles the refusal.
+    internal static (InventoryItem? Left, InventoryItem? Changed, InventoryItem? Held)? UseInTransaction(PlayerInventories items, AccountStash stash,
+        Spot used, Spot target, Item? change, Item? held, Item? expected)
+    {
+        if (used == target || change is null && held is null) return null;
+        if (!Present(items, stash, used) || Find(items, stash, target) is not { } current
+            || expected is not null && !ReferenceEquals(current.Item, expected)) return null;
+        if (target.Tab is null && items.IsOffered(target.Id)) return null;
+        if (held is not null && items.Items(Cursor).Count > 0) return null;
+        if (!TakeOne(items, stash, used, out var left)) return null;
+        InventoryItem? changed = null;
+        if (change is not null)
         {
-            if (used == target) return null;
-            if (change is null && held is null || !Present(items, stash, used) || !Present(items, stash, target)) return null;
-            if (target.Tab is null && items.IsOffered(target.Id)) return null;
-            if (held is not null && items.Items(Cursor).Count > 0) return null;
-            if (!TakeOne(items, stash, used, out var left)) return null;
-            InventoryItem? changed = null;
-            if (change is not null)
-            {
-                changed = target.Tab is int targetTab ? stash.Change(targetTab, target.Id, _ => change) : items.Change(target.Row, target.Id, _ => change);
-                if (changed is null) return null;
-            }
-            return (left, changed, held is null ? null : items.Add(Cursor, 0, 0, held));
-        });
+            changed = target.Tab is int tab ? stash.Change(tab, target.Id, _ => change) : items.Change(target.Row, target.Id, _ => change);
+            if (changed is null) throw new CurrencyTargetChanged();
+        }
+        return (left, changed, held is null ? null : items.Add(Cursor, 0, 0, held));
+    }
+
+    internal sealed class CurrencyTargetChanged : Exception { }
 
     /// <summary>A currency item used on two items, the first consumed (an Awakener's Orb's donor, C→S 0x73), each in a
     /// character inventory or a stash tab: one leaves the currency's stack, <paramref name="consumed"/> is gone and
@@ -786,9 +804,14 @@ public static class ItemMoves
     /// destroyed item, or null (nothing changes) when either item is gone or the target is offered in a trade.</summary>
     public static (InventoryItem? Left, InventoryItem Destroyed)? UseAndDestroy(PlayerInventories items, AccountStash stash,
         Spot used, Spot target) =>
+        UseAndDestroy(items, stash, used, target, expected: null);
+
+    internal static (InventoryItem? Left, InventoryItem Destroyed)? UseAndDestroy(PlayerInventories items, AccountStash stash,
+        Spot used, Spot target, Item? expected) =>
         Saves.Atomically<(InventoryItem?, InventoryItem)?>(() =>
         {
-            if (used == target || !Present(items, stash, used) || !Present(items, stash, target)) return null;
+            if (used == target || !Present(items, stash, used) || Find(items, stash, target) is not { } current
+                || expected is not null && !ReferenceEquals(current.Item, expected)) return null;
             if (target.Tab is null && items.IsOffered(target.Id)) return null;
             if (!TakeOne(items, stash, used, out var left)) return null;
             // Both were checked above; a failure now would leave the currency spent, so it undoes the whole save.
@@ -797,9 +820,12 @@ public static class ItemMoves
             return (left, gone);
         });
 
-    static bool Present(PlayerInventories items, AccountStash stash, Spot spot) =>
-        spot.Tab is int t ? t >= 0 && t < stash.Count && stash.Inventory(t).Items.Any(i => i.Id == spot.Id)
-            : items.Items(spot.Row).Any(i => i.Id == spot.Id);
+    static InventoryItem? Find(PlayerInventories items, AccountStash stash, Spot spot) =>
+        spot.Tab is int t
+            ? t >= 0 && t < stash.Count ? stash.Inventory(t).Items.FirstOrDefault(i => i.Id == spot.Id) : null
+            : items.Items(spot.Row).FirstOrDefault(i => i.Id == spot.Id);
+
+    static bool Present(PlayerInventories items, AccountStash stash, Spot spot) => Find(items, stash, spot) is not null;
 
     // One currency item leaves its stack, in a stash tab or a character inventory row (the last one removes the stack).
     // False when the stack is gone or offered in a trade; nothing changes then.

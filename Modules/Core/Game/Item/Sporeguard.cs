@@ -129,11 +129,10 @@ public static partial class Game
                 }
             }
         }
-        if (player.FlaskGrounds.Any
-            && (stats ?? PlayerStatValues(player)).GetValueOrDefault(Stat.CreateFungalGroundInsteadOfConsecratedGround) > 0)
+        if (player.FlaskGrounds.HasFungalGround)
         {
             foreach (var ground in player.FlaskGrounds.Grounds)
-                if (ground.Kind == FlaskGrounds.Kind.ConsecratedGround && now < ground.Ends)
+                if (ground.Kind == FlaskGrounds.Kind.FungalGround && now < ground.Ends && ground.SourceAlive?.Invoke(now) != false)
                     zones.Add((ground.X, ground.Y, ground.Radius));
         }
     }
@@ -157,12 +156,11 @@ public static partial class Game
                 }
             }
         }
-        if (player.FlaskGrounds.Any
-            && (stats ?? PlayerStatValues(player)).GetValueOrDefault(Stat.CreateFungalGroundInsteadOfConsecratedGround) > 0)
+        if (player.FlaskGrounds.HasFungalGround)
         {
             foreach (var ground in player.FlaskGrounds.Grounds)
-                if (ground.Kind == FlaskGrounds.Kind.ConsecratedGround && now < ground.Ends
-                    && Dist(at, (ground.X, ground.Y)) <= ground.Radius)
+                if (ground.Kind == FlaskGrounds.Kind.FungalGround && now < ground.Ends
+                    && ground.SourceAlive?.Invoke(now) != false && ground.Covers(at))
                     return true;
         }
         return false;

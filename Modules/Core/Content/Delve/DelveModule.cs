@@ -50,6 +50,8 @@ public sealed partial class DelveModule : IModule
     /// <summary>The Azurite Mine Encampment (<c>WorldAreas</c> Delve_Hub).</summary>
     public const ushort Hub = 0x8b9b;
     const string HubId = "Delve_Hub";
+    static readonly string[] DelveFlareDurationInputs = ["base_sec", "inc_pct"];
+    static readonly string[] DelveDynamiteDamageInputs = ["inc_pct"];
     const string MineId = "Delve_Main";
     const string NikoNpc = "Metadata/NPC/League/Delve/DelveMiner";
     static readonly TownNpcs.Town HighgateAct4 = TownWith(0xb63e, new TownNpcs.Line(NikoNpc, 139, 361, 1.11794f));
@@ -92,6 +94,7 @@ public sealed partial class DelveModule : IModule
     {
         public uint Crawler;
         public byte? CrawlerMinimapIndex;
+        public uint CrawlerLight;
         public (int X, int Y) CrawlerCell;
         public readonly List<uint> Blockers = [];
         public readonly List<uint> Attachments = [];
@@ -107,7 +110,19 @@ public sealed partial class DelveModule : IModule
         public readonly List<uint> Trail = [];
         public readonly List<(uint Id, int X, int Y, uint Value)> AzuriteShards = [];
         public readonly List<uint> ActiveFlares = [];
+        public readonly object LightLock = new();
+        public readonly Dictionary<uint, (int X, int Y)> TrailLights = [];
+        public readonly Dictionary<uint, (int X, int Y)> FlareLights = [];
+        public (int CrawlerRadius, int FlareRadius, int DarknessResistancePct)? LightStats;
+        public int? LightDepth;
+        public int LightVersion;
+        public readonly Dictionary<uint, uint> LitMonsters = [];
+        public readonly HashSet<uint> DarkImmuneMonsters = [];
+        public uint PlayerLightSource;
+        public int DarknessStacks;
+        public double DarknessClock, DarknessCarry;
         public DelveRailRoute? Rail;
+        public bool RailUnavailable;
         /// <summary>What the next Delve chart (S→C 0x240) carries; /delve_chart sets it (one cell at 0, 0 by default).</summary>
         public (uint A, ushort B, List<InstanceDelve.Cell> Cells)? ChartProbe;
     }
@@ -194,8 +209,14 @@ public sealed partial class DelveModule : IModule
     public static async Task GrantBonusSulphite(Player player, int amount, string reason)
     {
         if (amount <= 0) return;
-        var modPlayer = PlayerOf(player);
-        var world = WorldOf(modPlayer);
+        var (before, after) = CreditBonusSulphite(player, amount);
+        if (after > before)
+            await PlayerOf(player).Send(InstanceDelve.SulphiteChanged(before, after), $"{reason}: {before} -> {after}");
+    }
+
+    static (ushort Before, ushort After) CreditBonusSulphite(Player player, int amount)
+    {
+        var world = WorldOf(player);
         ushort before = 0, after = 0;
         Saves.Atomically(() =>
         {
@@ -207,8 +228,7 @@ public sealed partial class DelveModule : IModule
             });
             return true;
         });
-        if (after > before)
-            await modPlayer.Send(InstanceDelve.SulphiteChanged(before, after), $"{reason}: {before} -> {after}");
+        return (before, after);
     }
 
     static async Task GrantSulphiteInfusionOnMapCompleted(Player player)
@@ -253,11 +273,15 @@ public sealed partial class DelveModule : IModule
         LoadData();
         DelveRailRoute.Warmup();
         module.Lifetime.Own(DelveRailRoute.ForgetOnUnload());
+        module.Lifetime.Own(new DarknessCleanup(ClearDarknessOnUnload));
         RegisterSulphite(module);
         RegisterTrips(module);
         GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) =>
             npc.Id.StartsWith("Metadata/NPC/League/Delve/", StringComparison.Ordinal));
         GameEvents.ExtraTownNpcs.Add(module.Manifest.Id, ExtraTownNpcs);
+        // A generated mine can contain a beach tile waypoint. Only the encampment offers waypoint travel.
+        InstanceEvents.AreaWaypoint.Add(module.Manifest.Id, (player, waypoint) =>
+            player.Layout.Id == MineId ? null : waypoint);
         GameEvents.PortalBlocked.Add(module.Manifest.Id, player => player.Layout.Id is MineId or HubId);
         GameEvents.CheckpointResurrectBlocked.Add(module.Manifest.Id, player => player.Layout.Id == MineId);
         GameEvents.ResurrectDestination.Add(module.Manifest.Id, (player, _) =>
@@ -307,10 +331,16 @@ public sealed partial class DelveModule : IModule
             await HandleDelveEquipmentThrow(module, player, skill == InstanceDelve.ThrowFlareSkillId, ((int)x, (int)y));
             return true;
         });
+        GameEvents.AreaTick.Add(module.Manifest.Id, player =>
+            player.Layout.Id == MineId ? StepDarkness : null);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, why) =>
         {
             if (why == "disconnected") _lastWorldArea.TryRemove(CharacterName(player), out _);
-            if (_states.TryGetValue(PlayerOf(player), out var st)) st.GeneratorOpen = false;
+            if (_states.TryGetValue(PlayerOf(player), out var st))
+            {
+                st.GeneratorOpen = false;
+                ClearDarkness(player, st);
+            }
             return Task.CompletedTask;
         });
         GameEvents.AreaHeader.Add(module.Manifest.Id, player =>
@@ -376,6 +406,7 @@ public sealed partial class DelveModule : IModule
             {
                 await SpawnCrawler(module, modPlayer);
                 await SpawnGenerator(module, modPlayer);
+                await CreateWalls(player);
             }
             finally { Program.ViewOf.Value = null; }
             await StartPendingTrip(module, modPlayer);
@@ -589,10 +620,10 @@ public sealed partial class DelveModule : IModule
     {
         var world = WorldOf(player);
         var state = _states.GetOrCreateValue(player);
-        if (world.AreaHash is not (Hub or InstanceDelve.MineArea) || state.Crawler != 0) return;
+        if (world.AreaHash is not (Hub or InstanceDelve.MineArea) || state.Crawler != 0 || state.RailUnavailable) return;
         var rails = world.AreaHash == InstanceDelve.MineArea ? DelveRailRoute.Load(player.AreaId, PlayerOf(player).Seed) : null;
         state.Rail = rails;
-        if (world.AreaHash == InstanceDelve.MineArea && rails is null) return;
+        if (world.AreaHash == InstanceDelve.MineArea && rails is null) { state.RailUnavailable = true; return; }
         bool savedDestination = world.AreaHash == InstanceDelve.MineArea && PlayerOf(player).Instance.HasState(DestinationFlag(player));
         var (x, y) = world.AreaHash == Hub ? CrawlerAt : rails!.Points[savedDestination ? ^1 : 0];
         const uint id = 0x0d200000;
@@ -602,7 +633,9 @@ public sealed partial class DelveModule : IModule
         bool mine = world.AreaHash == InstanceDelve.MineArea;
         float rotation = mine ? new DelveJourney(rails!.Points, 0).Heading(0) : CrawlerRotation;
         await CreateCrawlerBody(player, state, x, y, rotation, roaming: mine && Mine(module, player).Pending is not null);
-        await BlockCrawler(module, player, state, x, y, rotation);
+        // ResetScene places the mine's blockers at the saved checkpoint. Creating them here
+        // too replaces all three awake objects in the same frame.
+        if (!mine) await BlockCrawler(module, player, state, x, y, rotation);
         if (mine && rails is { } rail)
         {
             foreach (var (point, checkpointId, completed) in new[] { (rail.Points[0], id + 5, true), (rail.Points[^1], id + 4, savedDestination) })
@@ -696,8 +729,13 @@ public sealed partial class DelveModule : IModule
                 InstanceEntities.ObjectTypeHash(DelveTrailLightObject.MetadataPath),
                 new DelveTrailLightObject(spot.X, spot.Y).Blob()), $"Delve flare 0x{flareId:x} at {spot}", valid);
             await global::Game.SendWorldRecord(player, flareId, InstanceProtocol.EnterWakeZone(flareId), null, valid);
+            RegisterFlareLight(player, state, flareId, spot);
+            int incPct = stats.GetValueOrDefault(Stat.DelveFlareDurationPlusPct);
             double baseSec = 10.0 + stats.GetValueOrDefault(Stat.DelveFlareDurationMsPlus) / 1000.0;
-            double durationSec = Math.Clamp(baseSec * (100 + stats.GetValueOrDefault(Stat.DelveFlareDurationPlusPct)) / 100.0, 4.0, 35.0);
+            double durationSec = Math.Clamp(baseSec * (100 + incPct) / 100.0, 4.0, 35.0);
+            if (Quantities.HasOverrides)
+                durationSec = Math.Clamp(Quantities.OfDouble("delve_flare_duration_sec", durationSec,
+                    DelveFlareDurationInputs, [baseSec, incPct], LeagueFor(player)), 4.0, 35.0);
             _ = ExpireFlareAsync(player, modPlayer, state, flareId, durationSec, valid);
         }
         else
@@ -709,7 +747,11 @@ public sealed partial class DelveModule : IModule
                 InstanceEntities.ObjectTypeHash(DelveDynamiteObject.MetadataPath),
                 new DelveDynamiteObject(spot.X, spot.Y, rot).Blob()), $"Delve dynamite 0x{dynId:x} at {spot}", valid);
             int radius = (int)Math.Clamp(25.0 * (100 + stats.GetValueOrDefault(Stat.DelveDynamiteRadiusPlusPct)) / 100.0, 15.0, 60.0);
-            int dmgPct = Math.Max(100, 100 + stats.GetValueOrDefault(Stat.DelveDynamiteDamagePlusPct));
+            int dynDmgInc = stats.GetValueOrDefault(Stat.DelveDynamiteDamagePlusPct);
+            int dmgPct = Math.Max(100, 100 + dynDmgInc);
+            if (Quantities.HasOverrides)
+                dmgPct = (int)Math.Clamp(Quantities.Of("delve_dynamite_damage_pct", dmgPct,
+                    DelveDynamiteDamageInputs, [dynDmgInc], LeagueFor(player)), 100, int.MaxValue);
             _ = DetonateDynamiteAsync(player, modPlayer, dynId, spot, radius, dmgPct, valid);
         }
     }
@@ -720,6 +762,7 @@ public sealed partial class DelveModule : IModule
         {
             await AreaDelay(player, seconds);
             lock (state.ActiveFlares) state.ActiveFlares.Remove(flareId);
+            UnregisterFlareLight(player, state, flareId);
             if (valid()) await RemoveSceneObject(modPlayer, flareId);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
@@ -734,6 +777,7 @@ public sealed partial class DelveModule : IModule
             if (!valid()) return;
             await RemoveSceneObject(modPlayer, dynId);
             if (player.Area is null) return;
+            await BreakWalls(player, spot, radius);
             KeyValuePair<uint, SpawnedMonster>[] targets;
             using (global::Game.ProjectileMutation(player, advance: false, phase: "delve dynamite"))
                 targets = [.. player.Area.MonstersNear(spot, radius)];
@@ -750,6 +794,9 @@ public sealed partial class DelveModule : IModule
     static async Task CreateCrawlerBody(IPlayer player, State state, int x, int y, float rotation, bool roaming)
     {
         uint id = state.Crawler;
+        var crawlerPlayer = PlayerOf(player);
+        ClearLightSourceAuras(crawlerPlayer, state.CrawlerLight);
+        state.CrawlerLight = 0;
         await RemoveSceneObject(player, id, state.CrawlerMinimapIndex ?? 4);
         state.CrawlerMinimapIndex = roaming ? (byte)8 : (byte)4;
         foreach (uint part in Enumerable.Range(1, 3).Select(n => id + (uint)n))
@@ -777,6 +824,14 @@ public sealed partial class DelveModule : IModule
             await global::Game.SendWorldCreate(player, part, InstanceEntities.CreateObject(part, InstanceEntities.ObjectTypeHash(type),
                 new DelveCrawlerAttachmentObject(x, y, id, model, bone, light).Blob()), $"Crawler attachment 0x{part:x}: {bone}");
             await global::Game.SendWorldRecord(player, part, InstanceProtocol.EnterWakeZone(part));
+            // The parked DelveMapViewer has no Buffs component. Its powered DelveLight torch
+            // and the roaming DelveRobot both have one, so only those can host the aura records.
+            if (light && crawlerPlayer.Layout.Id == MineId)
+            {
+                state.CrawlerLight = roaming ? id : part;
+                var (crawlerRadius, _, _) = DelveLightStats(crawlerPlayer, player, state);
+                AttachLightSourceAuras(crawlerPlayer, state.CrawlerLight, (byte)Math.Clamp(crawlerRadius, 1, byte.MaxValue));
+            }
         }
     }
 

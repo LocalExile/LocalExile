@@ -7,7 +7,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// (verified against 3.29.3c/d <c>Client/Game.exe</c>).
 /// <list type="bullet">
 /// <item><description>C→S <c>0x0279</c> (writer <c>0x141fa3d30</c> → <c>0x141fab790</c>): <c>u8 count</c>, <c>count × u8</c> rogue rows (<c>0xff</c> = empty).</description></item>
-/// <item><description>C→S <c>0x027d</c> (writer <c>0x141fa3ee0</c>, 5 B): <c>u8 wingIndex</c>, <c>u8 roomTarget</c> (<c>0xff</c> wing, <c>0xfe</c> escape, else room index), <c>u8 revealerRow</c>.</description></item>
+/// <item><description>C→S <c>0x027d</c> (writer <c>0x141fa3ee0</c>, 5 B): <c>u8 wingIndex</c>, <c>u8 roomTarget</c> (<c>0xff</c> wing, <c>0xfe</c> entire wing, else room index), <c>u8 revealerRow</c>.</description></item>
 /// <item><description>C→S <c>0x027e</c> (writer <c>0x140911160</c>, 2 B): confirm blueprint plans (empty payload).</description></item>
 /// <item><description>C→S <c>0x027f</c> (writer <c>0x141fa3fc0</c> → <c>0x141fab790</c>): <c>u8 wingIndex</c>, <c>u8 count</c>, <c>count × u8</c> rogue rows (<c>0xff</c> = empty).</description></item>
 /// <item><description>S→C <c>0x023b</c> (case <c>0xb2</c>, reader <c>0x141fa3f70</c>, 5 B): echo of a blueprint reveal (<c>u8 wingIndex</c>, <c>u8 roomTarget</c>, <c>u8 revealerRow</c>).</description></item>
@@ -21,6 +21,7 @@ public static class InstanceHeist
     public const ushort AlertLevelId = 0x0164;
     public const ushort RevealResultId = 0x023b;
     public const ushort SignContractId = 0x0279;
+    public const ushort BeginJobId = 0x027a;
     public const ushort HeistStateId = 0x027c;
     public const ushort RevealBlueprintId = 0x027d;
     public const ushort ConfirmBlueprintId = 0x027e;
@@ -42,10 +43,53 @@ public static class InstanceHeist
 
     /// <summary>Sentinel <c>RoomTarget</c> values in C→S <c>0x027d</c> / S→C <c>0x023b</c> (verified at <c>0x1404a1a17</c>).</summary>
     public const byte RevealTargetWing = 0xff;
-    public const byte RevealTargetEscapeRoute = 0xfe;
+    public const byte RevealTargetEntireWing = 0xfe;
+    // Kept for existing callers. Escape routes are addressed by room index.
+    public const byte RevealTargetEscapeRoute = RevealTargetEntireWing;
 
     /// <summary><c>S→C 0x0164</c> kind byte routing to the Heist alert bar (<c>instance +0x4ff8</c> → PC HUD <c>+0xce8</c>).</summary>
     public const byte AlertBarKind = 2;
+
+    /// <summary>Subtype 1 binds the local actor. Without it, the client hides
+    /// the job button and ignores the league hotkey (0x140c962f0, 0x140cafac0).</summary>
+    public static byte[] ContractActor(byte row, uint entityId)
+    {
+        Span<byte> payload = stackalloc byte[5];
+        payload[0] = 1;
+        BinaryPrimitives.WriteUInt32LittleEndian(payload[1..], entityId);
+        return InstanceRulesets.Data(row, payload);
+    }
+
+    public readonly record struct Companion(uint EntityId, byte Npc, byte State, byte[] Jobs);
+
+    /// <summary>HeistContractRules subtype 0 (reader 0x14168e730). The ruleset payload
+    /// uses native little-endian ids inside the big-endian 0x02c9 envelope.</summary>
+    public static byte[] ContractCrew(byte row, IReadOnlyList<Companion> companions)
+    {
+        byte[] payload = new byte[2 + companions.Sum(c => 7 + c.Jobs.Length)];
+        payload[1] = checked((byte)companions.Count);
+        int pos = 2;
+        foreach (var c in companions)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(pos), c.EntityId);
+            pos += 4;
+            payload[pos++] = c.Npc;
+            payload[pos++] = checked((byte)c.Jobs.Length);
+            payload[pos++] = c.State;
+            c.Jobs.CopyTo(payload, pos);
+            pos += c.Jobs.Length;
+        }
+        return InstanceRulesets.Data(row, payload);
+    }
+
+    /// <summary>Clicking the world job icon or pressing the league hotkey sends 0x027a + the target's u32 id.</summary>
+    public static bool TryReadBeginJob(ReadOnlySpan<byte> packet, out uint target)
+    {
+        target = 0;
+        if (packet.Length != 6 || BinaryPrimitives.ReadUInt16BigEndian(packet) != BeginJobId) return false;
+        target = BinaryPrimitives.ReadUInt32BigEndian(packet[2..]);
+        return target != 0;
+    }
 
     public readonly record struct RevealBlueprintRequest(byte WingIndex, byte RoomTarget, byte RevealerRow);
     public readonly record struct SetBlueprintCrewRequest(byte WingIndex, byte[] Crew);

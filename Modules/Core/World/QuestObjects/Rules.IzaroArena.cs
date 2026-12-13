@@ -26,6 +26,7 @@ static partial class QuestobjectsRules
         public readonly List<PortalSlot> Portals = [];
         public readonly List<IdolSlot> Idols = [];
         public readonly List<LieutenantSlot> Lieutenants = [];
+        public readonly List<EssenceSlot> Essences = [];
         public readonly List<IzaroFont> Fonts = [];
         // The statues an earlier trial left on: their "…2" effects, with the buff on Izaro.
         public readonly List<(IzaroEffects.Effect Effect, ushort Buff)> Returned = [];
@@ -63,6 +64,8 @@ static partial class QuestobjectsRules
         if (!beaten && IzaroEffects.InArena(trial, IzaroPortals.Mechanic)) await PlaceIzaroPortals(player, arena);
         if (!beaten && IzaroEffects.InArena(trial, IzaroChronos.Mechanic)) await PlaceIzaroIdols(player, arena);
         if (!beaten && IzaroEffects.InArena(trial, IzaroLieutenants.Mechanic)) await PlaceIzaroLieutenants(player, arena);
+        if (!beaten && startTrial && trial.Tier == 2 && IzaroEffects.InArena(trial, IzaroElemental))
+            await PlaceIzaroEssences(player, arena);
         if (!beaten && startTrial && IzaroEffects.InArena(trial, IzaroFonts))
             await PlaceIzaroFonts(player, arena);
         await PlaceIzaroCarried(player, arena, all, beaten, startTrial);
@@ -146,6 +149,16 @@ static partial class QuestobjectsRules
                 }
                 if (onLedge is { } ledge) await SpawnIzaroLieutenant(player, effect, ledge);
             }
+            else if (effect.Mechanic == IzaroElemental && startTrial)
+            {
+                if (inAlcove is { } at && await SpawnIzaroEssence(player, effect, at, id) is { } slot)
+                {
+                    slot.Railing = alcove.Railing;
+                    arena.Essences.Add(slot);
+                    arena.CarriedSpawns.Add((effect, at, id, alcove.Railing));
+                }
+                if (onLedge is { } ledge) await SpawnIzaroEssence(player, effect, ledge, id);
+            }
             else if (effect.Mechanic == IzaroFonts)
             {
                 // Returned fonts are indestructible alcove/ledge doodads behind raised railings.
@@ -197,6 +210,7 @@ static partial class QuestobjectsRules
         await ReleaseIzaroPortals(player, arena, here);
         await ReleaseIzaroIdols(player, arena, here);
         await ReleaseIzaroLieutenants(player, arena, here);
+        if (arena.Essences.Count > 0) _ = RunIzaroEssences(player, arena, here);
         await ReleaseIzaroFonts(player, arena, here);
         if (arena.GoddessMonster is { } goddess)
             _ = GoddessOfJustice.Run(player, arena.Goddess, goddess, boss, () => here() && !arena.Over);
@@ -216,6 +230,7 @@ static partial class QuestobjectsRules
             .Concat(arena.Portals.Where(p => p.Buff != 0).Select(p => p.Effect))
             .Concat(arena.Idols.Where(i => i.Buff != 0).Select(i => i.Effect))
             .Concat(arena.Lieutenants.Where(l => l.Buff != 0).Select(l => l.Effect))
+            .Concat(arena.Essences.Where(e => e.Bonded || e.ReturnedActive).Select(e => e.Effect))
             .Concat(arena.Fonts.Where(f => f.Buff != 0).Select(f => f.Effect)).ToList();
         boss.EncounterStats = on.Count == 0 ? null : IzaroEffects.Sum(on);
     }
@@ -236,12 +251,15 @@ static partial class QuestobjectsRules
         var statues = arena.Statues.Where(s => s.Carried).Select(s => s.Statue).ToList();
         var gargoyles = arena.Gargoyles.Where(g => g.Carried is null && !GargoyleDead(player, g)).Select(g => g.Effect).ToList();
         var killed = arena.Gargoyles.Where(g => g.Carried is not null && GargoyleDead(player, g)).Select(g => g.Carried!)
-            .Concat(arena.Lieutenants.Where(l => l.Carried is not null && LieutenantDead(player, l)).Select(l => l.Carried!)).ToList();
+            .Concat(arena.Lieutenants.Where(l => l.Carried is not null && LieutenantDead(player, l)).Select(l => l.Carried!))
+            .Concat(arena.Essences.Where(e => e.Carried is not null && EssenceDead(player, e)).Select(e => e.Carried!)).ToList();
         var portals = arena.Portals.Where(p => p.Carried is null && !PortalDead(player, p)).Select(p => p.Effect).ToList();
         var idols = arena.Idols.Where(i => i.Carried is null && IdolLeft(i)).Select(i => i.Effect).ToList();
         var lieutenants = arena.Lieutenants.Where(l => l.Carried is null && !LieutenantDead(player, l)).Select(l => l.Effect).ToList();
+        var essences = arena.Essences.Where(e => e.Carried is null && (e.Bonded || !EssenceDead(player, e)))
+            .Select(e => e.Effect);
         var fonts = arena.Fonts.Where(f => f.Monster is not null && !IzaroFontDestroyed(player, f)).Select(f => f.Effect).ToList();
-        var left = statues.Concat(gargoyles).Concat(portals).Concat(idols).Concat(lieutenants).Concat(fonts)
+        var left = statues.Concat(gargoyles).Concat(portals).Concat(idols).Concat(lieutenants).Concat(essences).Concat(fonts)
             .Select(e => e.Id).ToList();
         if (player.Character.Name is { Length: > 0 } character)
         {
@@ -348,6 +366,16 @@ static partial class QuestobjectsRules
             if (l.Lift is { } lift) await SendLiftState(player, lift.Id, lift.At, IzaroFights.Down, null);
         }
         arena.Lieutenants.Clear();
+        foreach (var essence in arena.Essences)
+        {
+            if (izaro != 0 && essence.Bonded)
+                player.Area.Buffs.Clear(izaro, essence.Effect.Buff, izaro);
+            if (izaro != 0 && essence.ReturnedActive)
+                player.Area.Buffs.Clear(izaro, essence.Effect.Buff, essence.Id);
+            await RetireIzaroMonster(player, essence.Id, essence.Monster);
+            if (essence.Lift is { } lift) await SendLiftState(player, lift.Id, lift.At, IzaroFights.Down, null);
+        }
+        arena.Essences.Clear();
         foreach (var font in arena.Fonts)
         {
             if (font.Buff != 0 && izaro != 0)
@@ -379,6 +407,8 @@ static partial class QuestobjectsRules
         if (IzaroEffects.InArena(arena.Trial, IzaroPortals.Mechanic)) await PlaceIzaroPortals(live, arena);
         if (IzaroEffects.InArena(arena.Trial, IzaroChronos.Mechanic)) await PlaceIzaroIdols(live, arena);
         if (IzaroEffects.InArena(arena.Trial, IzaroLieutenants.Mechanic)) await PlaceIzaroLieutenants(live, arena);
+        if (arena.Trial.Tier == 2 && IzaroEffects.InArena(arena.Trial, IzaroElemental))
+            await PlaceIzaroEssences(live, arena);
         if (IzaroEffects.InArena(arena.Trial, IzaroFonts)) await PlaceIzaroFonts(live, arena);
         foreach (var (effect, at, carriedId, railing) in arena.CarriedSpawns)
         {
@@ -401,6 +431,14 @@ static partial class QuestobjectsRules
                 {
                     slot.Carried = carriedId;
                     arena.Idols.Add(slot);
+                }
+            }
+            else if (effect.Mechanic == IzaroElemental)
+            {
+                if (await SpawnIzaroEssence(live, effect, at, carriedId) is { } slot)
+                {
+                    slot.Railing = railing;
+                    arena.Essences.Add(slot);
                 }
             }
             else if (effect.Mechanic == IzaroLieutenants.Mechanic)

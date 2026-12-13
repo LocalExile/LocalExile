@@ -56,7 +56,7 @@ public sealed class AtlasModule : IModule
         return earned;
     }
 
-    static async Task PublishBonusPoints(Player player, IPlayer modPlayer, int earned, string label)
+    internal static async Task PublishBonusPoints(Player player, IPlayer modPlayer, int earned, string label)
     {
         await AtlasFeature.SyncTreeFlags(player);
         if (earned == 0) return;
@@ -111,37 +111,42 @@ public sealed class AtlasModule : IModule
                 var mapRun = global::Game.MapRunOf(peer);
                 bool again = AtlasProgress.Completed(data).Contains(node.Id);
                 bool completed = AtlasProgress.Complete(data, [node]);
-                bool caughtUp = StandardCatchUp.Apply(peer, data, node);
+                bool meetsBonus = mapRun is { Atlas: true } run && AtlasProgress.MeetsBonusObjective(run, node);
+                var caughtUp = StandardCatchUp.Apply(peer, data, node, meetsBonus);
                 EldritchInfluence.SyncKiracProgress(peer, data, mapRun?.Area.Tier);
-                bool bonus = mapRun is { Atlas: true } run && AtlasProgress.MeetsBonusObjective(run, node)
-                    && AtlasProgress.CompleteBonus(data, [node]);
+                bool bonus = meetsBonus && AtlasProgress.CompleteBonus(data, [node]);
                 bool alreadyBonus = bonus || AtlasProgress.BonusCompleted(data).Contains(node.Id);
                 bool witnessed = monster is { } witnessBoss && await MavenWitnessing.OnMapBossKilled(player, peer, witnessBoss, node);
                 witnessedAny |= witnessed;
                 int earned = bonus ? ApplyBonusPoints(peer, data) : 0;
                 var (tangle, cleansing) = AtlasFeature.PrimordialTrackerCounts(data);
-                if (completed || witnessed)
+                try
                 {
-                    await Send(peer, AtlasProgress.NodeMessage(node, bonus: completed ? bonus : alreadyBonus,
-                        witnessed: witnessed, tangleCount: tangle, cleansingCount: cleansing),
-                        $"0x01a4 Atlas map {(completed ? "completed" : "witnessed")}: {node.Name} ({node.Id}) by {description}{(witnessed ? " [Maven witnessed]" : "")}");
-                    await AtlasFeature.Refresh(peer);
-                    if (completed) await modPeer.Tell($"Atlas: {node.Name} completed.");
+                    if (completed || witnessed)
+                    {
+                        await Send(peer, AtlasProgress.NodeMessage(node, bonus: completed ? bonus : alreadyBonus,
+                            witnessed: witnessed, tangleCount: tangle, cleansingCount: cleansing),
+                            $"0x01a4 Atlas map {(completed ? "completed" : "witnessed")}: {node.Name} ({node.Id}) by {description}{(witnessed ? " [Maven witnessed]" : "")}");
+                        await AtlasFeature.Refresh(peer);
+                        if (completed) await modPeer.Tell($"Atlas: {node.Name} completed.");
+                    }
+                    // A map completed before: the client announces any 0x1a4 after the area entry as "{0} (Complete)"
+                    // (ClientStrings AtlasMapCompleteNotification, Agents/docs/re/013-atlas-progress.md section 3), so the
+                    // corner shows every run's completion; the node is already in both sets.
+                    else
+                    {
+                        if (again)
+                            await Send(peer, AtlasProgress.NodeMessage(node, bonus: alreadyBonus, witnessed: false,
+                                tangleCount: tangle, cleansingCount: cleansing),
+                                $"0x01a4 Atlas map completed again: {node.Name} ({node.Id}) by {description}");
+                        // A bonus objective done on a later run still refreshes the Atlas, repeat completion or not.
+                        if (bonus) await AtlasFeature.Refresh(peer);
+                    }
+                    if (bonus) await PublishBonusPoints(peer, modPeer, earned, "Atlas bonus objective completed");
+                    else if (completed) await AtlasFeature.SyncTreeFlags(peer);
                 }
-                // A map completed before: the client announces any 0x1a4 after the area entry as "{0} (Complete)"
-                // (ClientStrings AtlasMapCompleteNotification, Agents/docs/re/013-atlas-progress.md section 3), so the
-                // corner shows every run's completion; the node is already in both sets.
-                else
-                {
-                    if (again)
-                        await Send(peer, AtlasProgress.NodeMessage(node, bonus: alreadyBonus, witnessed: false,
-                            tangleCount: tangle, cleansingCount: cleansing),
-                            $"0x01a4 Atlas map completed again: {node.Name} ({node.Id}) by {description}");
-                    // A bonus objective done on a later run still refreshes the Atlas, repeat completion or not.
-                    if (bonus || caughtUp) await AtlasFeature.Refresh(peer);
-                }
-                if (bonus) await PublishBonusPoints(peer, modPeer, earned, "Atlas bonus objective completed");
-                else if (completed) await AtlasFeature.SyncTreeFlags(peer);
+                // The catch-up is saved after the run's own node is sent (Apply's doc), and also when a send above failed.
+                finally { await StandardCatchUp.Announce(peer, data, caughtUp, mapRun?.Area.Tier); }
                 await MemoryTears.OnMapCompleted(peer, node);
                 await AstrolabesAndVaults.OnMapCompleted(peer, node);
                 await GameEvents.RunMapCompleted(peer);
@@ -215,7 +220,11 @@ public sealed class AtlasModule : IModule
         ExtraPlayerMessages = player => AtlasFeature.Restore(player);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyScry);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);
+        GameEvents.MapOpening.Add(module.Manifest.Id, VoidstoneRewards.DeviceOpening);
+        GameEvents.AreaPopulated.Add(module.Manifest.Id, VoidstoneRewards.TempleCreated);
         GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
+        // After VoidstoneRewards: the Orb of Intention's extra strands go on its strand drops too.
+        GameEvents.Drops.Add(module.Manifest.Id, OriginatorStrandDrops.Equipment);
         GameEvents.AreaPopulated.Add(module.Manifest.Id, EldritchInfluence.OnAreaPopulated);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, EldritchInfluence.OnPlayerEntered);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, EldritchInfluence.AreaQuestFlags);
@@ -251,6 +260,7 @@ public sealed class AtlasModule : IModule
         GameEvents.Drops.Add(module.Manifest.Id, EldritchAltars.ApplyDrops);
         GameEvents.ItemUse.Add(module.Manifest.Id, AtlasFeature.UseAtlasSkillBook);
         GameEvents.MapDeviceOpened.Add(module.Manifest.Id, AtlasFeature.AttachCarriedMapDeviceAlterations);
+        GameEvents.MapDeviceOpened.Add(module.Manifest.Id, MavenWitnessing.SyncWritAccess);
         GameEvents.Packet(InstanceMapDevice.SelectEldritchAltarId).Add(module.Manifest.Id, (player, bytes) =>
             bytes.Length >= InstanceMapDevice.SelectEldritchAltarLength
                 ? EldritchAltars.HandleSelectAltar(player, InstanceMapDevice.ReadSelectEldritchAltar(bytes))
@@ -374,6 +384,8 @@ public sealed class AtlasModule : IModule
             await Send(player, InstanceEntities.AtlasWindowReply(), "0x0091 Atlas window reply");
             if (AtlasFeature.VaultPassMessage(player) is { } pass)
                 await Send(player, pass, "0x012a Atlas Vault Pass");
+            if (global::Game.AtlasPresetsNeedingReload(player) is { Length: > 0 } presets)
+                await PlayerOf(player).Tell($"Atlas presets {string.Join(", ", presets.Select(i => i + 1))} have saved passives that could not be loaded. Restore the matching game data and re-enter before editing them.");
             return true;
         });
         GameEvents.Packet(InstanceMapDevice.AtlasScryId).Add(module.Manifest.Id, async (player, bytes) =>
@@ -476,7 +488,7 @@ public static class AtlasFeature
         1019,                         // AtlasMavenCollectedEnoughMaps
         1100, 1101, 1102, 1103, 1104, 1161, // VoidMavenCollectedEnoughMaps1–6
         979, 980, 981, 982,           // AtlasMavenFightComplete1–4 → Kirac offers Atlas5
-        1075, 426,                    // MavenBossUnlocked, MavenVoidQuestUnlocked
+        MavenWitnessing.LqfMavenBossUnlocked, MavenWitnessing.LqfVoidQuestUnlocked,
     ];
 
     internal static readonly int[] DeviceSlotLeagueFlags = [6, 7];
@@ -848,6 +860,8 @@ public static class AtlasFeature
     /// <summary>Completion league quest flags for all MavenFights invitations (Void1..6 + Atlas1..5 = 11 points).</summary>
     static int[] _mavenInvitationFlags = [];
 
+    internal static bool HasCompletedInvitation(IReadOnlySet<int> flags) => _mavenInvitationFlags.Any(flags.Contains);
+
     /// <summary>Atlas Passive Skill Points earned from consumed Atlas Books of Skill and completed Maven Invitations.</summary>
     public static int AtlasQuestPassivePoints(Player player)
     {
@@ -1130,7 +1144,7 @@ public static class AtlasFeature
         var random = Random.Shared;
         if (chance <= 0 || !player.Instance.ContentState.TryAdd("Atlas.HigherTierMapRolled", "1")
             || random.Next(10_000) >= chance
-            || DropsFor(player).MapAtTier(run.Area.Tier + 1, monster.Level, monster.Rarity, random,
+            || DropsFor(player).MapAtTier(mods, global::Game.RollMapInfluence, run.Area.Tier + 1, monster.Level, monster.Rarity, random,
                 // A map drop takes the map-drop rarity only (Atlas map_dropped_maps_rarity), never the area's or the player's (as RollMapDropForKill).
                 mods.Get(Stat.MapDroppedMapsRarityPlusPct), mods.Get(Stat.MapDroppedMapsAreCorruptedWith8Mods) > 0) is not { } drop) return;
         var at = player.Layout.Near((monster.X, monster.Y));
@@ -1328,9 +1342,18 @@ public static class AtlasFeature
         await Send(player, AtlasTreeNamesMessage(player), $"0x003c Atlas tree names (preset {rename.Preset})");
     }
 
+    static async Task<bool> RefuseIncompleteAtlasPreset(Player player, byte preset)
+    {
+        if (!global::Game.AtlasPresetsNeedingReload(player).Contains(preset)) return false;
+        await PlayerOf(player).Tell($"Atlas preset {preset + 1} has saved passives that could not be loaded. Restore the matching game data and re-enter before editing it.");
+        await SendAtlasSlots(player, "Atlas preset incomplete");
+        return true;
+    }
+
     // C→S 0x40: refund every allocated node in one Atlas preset for gold (GameConstants.AtlasPassiveRespecCost each).
     public static async Task RefundAllAtlasPassives(Player player, byte preset)
     {
+        if (await RefuseIncompleteAtlasPreset(player, preset)) return;
         if (preset >= player.Character.AtlasPassives.Length || !TreeUnlocked(player, preset))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0040 Atlas refund all preset {preset} refused: " +
@@ -1388,6 +1411,7 @@ public static class AtlasFeature
     // C→S 0x41: consume an unused one-off free full reset on an Atlas preset.
     public static async Task ResetAtlasPassivesFree(Player player, byte preset)
     {
+        if (await RefuseIncompleteAtlasPreset(player, preset)) return;
         if (preset >= player.Character.AtlasPassives.Length || !TreeUnlocked(player, preset) || !HasAtlasFreeReset(player))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0041 Atlas free reset preset {preset} refused: " +
@@ -1422,6 +1446,7 @@ public static class AtlasFeature
     public static async Task ChangeAtlasPassive(Player player,
         byte preset, uint node, bool allocate, bool gold = false)
     {
+        if (await RefuseIncompleteAtlasPreset(player, preset)) return;
         if (preset >= player.Character.AtlasPassives.Length || !TreeUnlocked(player, preset) || node > ushort.MaxValue
             || AtlasPassiveNodes.Find((ushort)node) is not { } passive || passive.Id == "atlas_start_node")
         {

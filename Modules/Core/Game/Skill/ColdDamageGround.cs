@@ -56,7 +56,7 @@ public static partial class Game
             more *= Math.Max(0, 1 + get(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
         double multiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)) / 100d);
         return Math.Max(0, own(Stat.BaseColdDamageToDealPerMinute) / 60d) * Math.Max(0, 1 + increased / 100) * more * multiplier
-            * DamageStats.SkillDotMore(DamageType.Cold, get)
+            * Game.SupportedDotMore(DamageType.Cold, get)
             * DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal));
     }
 
@@ -86,7 +86,9 @@ public static partial class Game
             int chance = coldSnapGrounds.Where(snap => GroundCoversPoint(snap.Ground, point, GroundRadiusAt(snap.Ground, atQuanta)))
                 .Select(snap => snap.KillChance).DefaultIfEmpty(0).Max();
             if (chance <= 0 || chance < 100 && AreaRng(Player).Next(100) >= chance) return;
-            ChargesOf(Player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "Cold Snap ground kill"));
+            var charge = PlayerStat(Player, Stat.ColdSnapUsesAndGainsPowerChargesInsteadOfFrenzy) != 0
+                ? ChargeType.Power : ChargeType.Frenzy;
+            ChargesOf(Player).Enqueue(new ChargeEvent.Grant(charge, 1, "Cold Snap ground kill"));
         }
 
         void ColdSnapEachSecond(GameArea area, DamageGround ground, double at)
@@ -138,7 +140,6 @@ public static partial class Game
                 if (ArcaneSurgeActive(Player, now))
                     dps *= Math.Max(0, 1 + Own(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
             }
-            dps *= LifetapDamageOverTimeMore(Player, now, Own);
             PlaceCreepingGround(value.Position, radius, duration, dps, stats, new(shot.Effect, pace, limit), KillLootSupport.Read(own),
                 proxy: shot.FromTotem || shot.FromTrapOrMine || shot.Mirage || shot.ActualCaster is not null);
         }
@@ -175,7 +176,7 @@ public static partial class Game
                 chillStats: area, loot: KillLootSupport.Read(own));
         }
 
-        internal void PlaceVortexTotemGround(int effect, IReadOnlyDictionary<uint, int> own,
+        internal void PlaceVortexTotemGround(TotemState.Totem totem, int effect, IReadOnlyDictionary<uint, int> own,
             IReadOnlyDictionary<uint, int> caster, (int X, int Y) centre, double damageMore)
         {
             var area = SkillAreaStats(Player, own, effect, caster);
@@ -188,7 +189,7 @@ public static partial class Game
                 * damageMore;
             int radius = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             PlaceDamageGround(Vector(centre), radius, duration, DamageType.Cold, dps, Runtime.Now,
-                chillStats: area, loot: KillLootSupport.Read(own), proxy: true);
+                chillStats: area, loot: KillLootSupport.Read(own), proxy: true, totem: totem);
         }
 
         internal void ReleaseVortexProjection((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,

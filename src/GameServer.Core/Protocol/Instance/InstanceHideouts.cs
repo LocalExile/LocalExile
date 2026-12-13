@@ -13,11 +13,14 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed record HideoutObject(int GridX, int GridY, float Rotation, IReadOnlyList<string> Components, HideoutDoodad? Doodad = null,
     IReadOnlyList<int>? States = null, string? Model = null)
 {
+    public ItemDisplayCaseData? DisplayCase { get; init; }
     public IReadOnlyList<string> Components { get; init => field = Owned.List(value); } = Owned.List(Components);
     public IReadOnlyList<int>? States { get; init => field = Owned.List(value); } = Owned.List(States);
     /// <summary>The type's define_shared_timer count: the client's StateMachine reader requires the type's timer count
     /// (#2031: the Djinn map devices' countdown). Each is written idle.</summary>
     public int SharedTimers { get; init; }
+    /// <summary>Base-data script variables available before the object's animation and state callbacks run.</summary>
+    public IReadOnlyList<EntityVariable> Variables { get; init => field = Owned.List(value); } = [];
     static readonly HashSet<string> Supported = ["Positioned", "BaseEvents", "Animated", "InteractionAction", "HideoutDoodad", "StateMachine", "MinimapIcon", "ItemDisplayCase",
         "Functions", "ControlZone", "TriggerableBlockage"];
 
@@ -27,7 +30,8 @@ public sealed record HideoutObject(int GridX, int GridY, float Rotation, IReadOn
     {
         if (!CanSerialize(Components)) throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
         var w = new BlobWriter();
-        w.U8(0).U8(0);                                                              // object flags, base data entry count
+        w.U8(0);                                                                    // object flags
+        EntityVariable.WriteAll(w, Variables);
         foreach (string c in Components)
             switch (c)
             {
@@ -42,10 +46,31 @@ public sealed record HideoutObject(int GridX, int GridY, float Rotation, IReadOn
                     break;
                 case "MinimapIcon": w.U8(0); break;
                 case "TriggerableBlockage": w.U8(0); break;                       // not blocked (QuestObject's form)
+                case "ItemDisplayCase": (DisplayCase ?? ItemDisplayCaseData.Empty).Write(w); break;
                 // BaseEvents is server-only, Functions and ControlZone carry no data: nothing on the wire.
             }
         w.U8(0);                                                                    // tasks
         return w.ToArray();
+    }
+}
+
+/// <summary>
+/// An Item Display Case's ItemDisplayCase component (creation and S→C 0x2bc update reader 0x141e6bf30: object vtable
+/// 0x1435b39c8 slot 17 0x1415dbbd0 and slot 20 0x1415dbbe0 both jump to its slot 22): u8 flags, then for bit 0 the shown
+/// item, unframed (<see cref="Item.Payload"/>, read 0x1421f2d00), then for bit 1 a WStr32 (u32 count + UTF-16, kept at
+/// +0x178; not sent). Bit 2 (+0x198) marks an item placed in another league: the case's window (0x1406e3590) then offers
+/// "Destroy Item" (C→S 0x69) instead of "Take Item" (0x68 flag 0); with no item it offers placing one (C→S 0x67).
+/// Sending nothing for the component is a fatal Buffer Underflow when the hideout loads.
+/// </summary>
+public sealed record ItemDisplayCaseData(Item? Item, bool OtherLeague = false)
+{
+    public static readonly ItemDisplayCaseData Empty = new((Item?)null);
+
+    public void Write(BlobWriter w)
+    {
+        var item = Item is { } i && GameServer.Core.Protocol.Instance.Item.CanSerialize(i.Components) ? i : null;
+        w.U8((byte)((item is null ? 0 : 1) | (item is not null && OtherLeague ? 4 : 0)));
+        if (item is not null) w.Bytes(item.Payload());
     }
 }
 

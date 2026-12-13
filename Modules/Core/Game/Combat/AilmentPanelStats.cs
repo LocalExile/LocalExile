@@ -34,10 +34,12 @@ public static class AilmentPanelStats
     public readonly record struct Context(string Hand, bool Spell, bool Melee = false, string? Skill = null)
     {
         public long PoisonOnlyIncrease { get; init; }
+        internal DamageType? AilmentSourceType { get; init; }
         internal int PoisonDotMultiplierPlus { get; init; }
         public bool Attack => Hand is "main_hand" or "off_hand";
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
         public bool Dead { get; init; }
+        internal bool TargetBleeding { get; init; }
         internal bool AllDamageWithTriggeredSpell { get; init; }
         internal bool CapturePoisonAgainstVines { get; init; }
         internal bool PoisonTargetConditionsKnown { get; init; }
@@ -50,6 +52,11 @@ public static class AilmentPanelStats
     }
 
     public const int BleedPercent = 70, IgnitePercent = 90, PoisonPercent = 30;
+    static readonly DamageType[][] ElementalIgniteSources =
+    [
+        [DamageType.Fire], [DamageType.Fire, DamageType.Cold],
+        [DamageType.Fire, DamageType.Lightning], [DamageType.Fire, DamageType.Cold, DamageType.Lightning],
+    ];
     static readonly DamageType[] DefaultPoisonSources = [DamageType.Physical, DamageType.Chaos];
 
     /// <summary>A support's more multiplier that reaches ailments: the damage type the portion or the ailment needs
@@ -118,8 +125,8 @@ public static class AilmentPanelStats
         get = WeaponAttributeDamage.Read(context.Attack && !context.Spell && WeaponAttributeDamage.Armed(
             get(context.Hand == "off_hand" ? Stat.OffHandWeaponType : Stat.MainHandWeaponType)), get);
         var rows = new List<(uint, int)>();
-        var paths = conversion.Trace(raw).ToList();
-        double more = ChargeEffects.DamageMore(get, context.Spell, ailment: true)
+        var paths = conversion.Trace(raw);
+        double more = Game.DotSupportMore(get) * ChargeEffects.DamageMore(get, context.Spell, ailment: true)
             * DamageStats.ElementalMore(get(Stat.EnfeebleDamagePlusPctFinal));
         int DamageRow(double damage, int percent)
         {
@@ -145,8 +152,9 @@ public static class AilmentPanelStats
         if (context.Attack && !igniteOnly) Add("bleeding", DamageType.Physical, [DamageType.Physical], BleedPercent);
         DamageType[] ignite = MonsterElementalAilments.AllDamageCan("ignite", get)
             || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0
-            ? DamageTypes.ConversionOrder : get(Stat.UniqueColdDamageIgnites) != 0
-                ? [DamageType.Fire, DamageType.Cold] : [DamageType.Fire];
+            ? DamageTypes.ConversionOrder
+            : ElementalIgniteSources[(MonsterIgnites.ColdIgniteAllowed(get) ? 1 : 0)
+                | (MonsterIgnites.LightningIgniteAllowed(get) ? 2 : 0)];
         if (get(Stat.UniqueFireDamageShocks) != 0) ignite = [.. ignite.Where(type => type != DamageType.Fire)];
         if (get(Stat.BasePhysicalDamageCanIgnite) != 0 && Array.IndexOf(ignite, DamageType.Physical) < 0)
             ignite = [.. ignite, DamageType.Physical];
@@ -228,7 +236,7 @@ public static class AilmentPanelStats
             : (int)Math.Clamp(Quantities.OfDouble("ailment_panel_per_minute", code, PerMinuteInputs, [perSecond]), 0, int.MaxValue);
     }
 
-    static (double Min, double Max) Range(List<DamageConversionPath> paths, string ailment, DamageType[] sources,
+    static (double Min, double Max) Range(IReadOnlyList<DamageConversionPath> paths, string ailment, DamageType[] sources,
         DamageType ailmentType, Context context, Func<uint, int> get, bool critical, long additionalIncreased)
     {
         // The ailment deals its own type: a prohibition of that type stops it whatever its base (PoB CalcOffence gates
@@ -252,6 +260,7 @@ public static class AilmentPanelStats
         bool attack = context.Attack && !context.Spell;
         bool bowAttack = attack
             && get(context.Hand == "off_hand" ? Stat.OffHandWeaponType : Stat.MainHandWeaponType) == WeaponTypeStats.Bow;
+        if (context.Spell && get(Stat.StrongCasting) != 0) common += DamageStats.StrengthDamageBonus(get);
         if (attack) common += get(Stat.AttackAilmentDamagePlusPct);
         if (bowAttack) common += (double)get(Stat.BowDamagePlusPct) + get(Stat.BowAilmentDamagePlusPct)
             + get(Stat.BowHitAndAilmentDamagePlusPct) + get(Stat.DamageOverTimePlusPctWithBowSkills)
@@ -350,7 +359,14 @@ public static class AilmentPanelStats
             // Trickster Polymath: "X% more Damage for each different type of Mastery you have Allocated".
             * (get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0
                 ? Math.Max(0, 1 + (double)perMastery * get(Stat.NumberOfDifferentMasteries) / 100) : 1);
-        var typed = DamageTypes.ConversionOrder.Select(type => (History: DamageTypes.HistoryOf(type), Increased: get(Stat.Of(Slug(type) + "_damage_+%")))).ToArray();
+        ReadOnlySpan<(DamageTypeHistory History, int Increased)> typed =
+        [
+            (DamageTypeHistory.Physical, get(Stat.PhysicalDamagePlusPct)),
+            (DamageTypeHistory.Lightning, get(Stat.LightningDamagePlusPct)),
+            (DamageTypeHistory.Cold, get(Stat.ColdDamagePlusPct)),
+            (DamageTypeHistory.Fire, get(Stat.FireDamagePlusPct)),
+            (DamageTypeHistory.Chaos, get(Stat.ChaosDamagePlusPct)),
+        ];
         int elemental = get(Stat.ElementalDamagePlusPct);
         int attackElemental = attack ? get(Stat.ElementalDamageWithAttackSkillsPlusPct) : 0;
         int attackFire = attack ? get(Stat.FireDamageWithAttackSkillsPlusPct) : 0,
@@ -359,8 +375,10 @@ public static class AilmentPanelStats
         int ryslathaMin = context.Attack ? get(Stat.UniqueRyuslathasClutchesMinimumPhysicalAttackDamagePlusPctFinal) : 0;
         int ryslathaMax = context.Attack ? get(Stat.UniqueRyuslathasClutchesMaximumPhysicalAttackDamagePlusPctFinal) : 0;
         double min = 0, max = 0;
-        foreach (var path in paths)
+        for (int i = 0; i < paths.Count; i++)
         {
+            var path = paths[i];
+            if (context.AilmentSourceType is { } sourceType && path.Type != sourceType) continue;
             if (!sources.Contains(path.Type)) continue;
             // The hit's prohibitions (PlayerHitDamage): a portion the hit cannot deal contributes no ailment base.
             if (DamageStats.Prohibited(path.Type, get, context.Attack)) continue;
@@ -388,6 +406,8 @@ public static class AilmentPanelStats
             double factor = Math.Max(0, 1 + increased / 100) * multiplier * more
                 .Where(m => m.Type == DamageTypeHistory.None || (types & m.Type) != 0)
                 .Aggregate(1.0, (v, m) => v * Math.Max(0, 1 + get(m.Stat) / 100.0));
+            if (context.TargetBleeding && context.Melee && attack && (path.History & DamageTypeHistory.Physical) != 0)
+                factor *= Math.Max(0, 1 + get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) / 100d);
             if (context.Prismatic) factor *= Game.CombatFocusMore(types, get);
             // Elemental Overload's window reaches an elemental ailment (ignite) as it reaches the hit; bleed and poison
             // deal physical and chaos damage, whatever their portion converted from.

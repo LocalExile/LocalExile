@@ -41,7 +41,7 @@ public sealed partial class DeliriumModule
             return rows;
         }
         /// <summary>One item of one AfflictionRewardTypes kind, or null when its pool has nothing at this level.</summary>
-        public Item? Kind(int kind, int orbChancePct = 0)
+        public Item? Kind(int kind, int orbChancePct = 0, bool allowDeliriumOrbs = true)
         {
             if (kind == 18)
                 kind = DeliriumMirrorEncounter.MirrorRewardPool[Random.Next(DeliriumMirrorEncounter.MirrorRewardPool.Length)];
@@ -56,11 +56,11 @@ public sealed partial class DeliriumModule
             else if (kind == 25)
             {
                 const double BaseOrbChance = 0.55;
-                bool wantCluster = orbChancePct == 0
+                bool wantCluster = !allowDeliriumOrbs || (orbChancePct == 0
                     ? Random.Next(100) < 45
-                    : Random.NextDouble() >= Math.Clamp(BaseOrbChance * (1 + orbChancePct / 100d), 0, 1);
+                    : Random.NextDouble() >= Math.Clamp(BaseOrbChance * (1 + orbChancePct / 100d), 0, 1));
                 var preferred = All.Where(t => wantCluster ? t.Cluster is not null : Eligible(25, t, Gems) && t.Cluster is null).ToArray();
-                var pool = preferred.Length > 0 ? preferred : All.Where(t => Eligible(25, t, Gems)).ToArray();
+                var pool = preferred.Length > 0 || !allowDeliriumOrbs ? preferred : All.Where(t => Eligible(25, t, Gems)).ToArray();
                 var type = pool.Length == 0 ? null : pool[Random.Next(pool.Length)];
                 item = type is null ? null : ItemCatalog.Create(type);
                 if (item is not null && type is not null && (ItemDrops.EquipmentClasses.Contains(type.Class) || type.Class.Contains("Jewel", StringComparison.Ordinal)))
@@ -121,27 +121,29 @@ public sealed partial class DeliriumModule
     public static List<Item> RollMirrorRewards(Player player, byte level, IReadOnlyList<int> rewards, IReadOnlyList<int> counts, int splinters)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
+        var leagueStats = player.Instance?.AreaStats(() => AreaLeagueStats(player)) ?? AreaLeagueStats(player);
+        if (DeliriumMirrorEncounter.SuppressMirrorRewardTypes(leagueStats)) return [];
         bool hasTileRewards = false;
         for (int i = 0; i < rewards.Count; i++)
         {
             if (i < counts.Count && counts[i] > 0) { hasTileRewards = true; break; }
         }
         var result = new List<Item>();
-        var leagueStats = player.Instance?.AreaStats(() => AreaLeagueStats(player)) ?? AreaLeagueStats(player);
         bool unendingNightmare = leagueStats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
             || leagueStats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0;
         if (hasTileRewards)
         {
             var rolls = new RewardRolls(player, level);
-            int orbChance = unendingNightmare ? -100 : leagueStats.GetValueOrDefault(Stat.MapAfflictionRewardsPlusPctChanceToDropDeliriumOrbs);
+            int orbChance = leagueStats.GetValueOrDefault(Stat.MapAfflictionRewardsPlusPctChanceToDropDeliriumOrbs);
             for (int i = 0; i < rewards.Count; i++)
             {
                 int count = i < counts.Count ? counts[i] : 0;
                 for (int n = 0; n < count; n++)
-                    if (rolls.Kind(rewards[i], orbChance) is { } earned) result.Add(earned);
+                    if (rolls.Kind(rewards[i], orbChance, allowDeliriumOrbs: !unendingNightmare) is { } earned) result.Add(earned);
             }
         }
-        if (splinters > 0 && !unendingNightmare && ItemsFor(player).Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
+        if (splinters > 0 && !unendingNightmare && leagueStats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmareHardMode) <= 0
+            && ItemsFor(player).Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
         {
             int remaining = splinters;
             while (remaining > 0)

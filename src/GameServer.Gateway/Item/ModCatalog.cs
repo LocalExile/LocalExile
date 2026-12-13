@@ -143,6 +143,21 @@ public sealed class ModCatalog
             return weight;
         }
 
+        /// <summary>Recheck generation exclusions as affixes are chosen. The cached pool knows the base and
+        /// theme, but not the tags added by retained or newly rolled explicits. Order matters: large and medium
+        /// match before has_affliction_notable (0%), small matches after it.</summary>
+        public bool CanGenerateWith(IReadOnlySet<string> baseTags, IReadOnlyList<Mod> affixes)
+        {
+            for (int i = 0; i < GenerationWeights.Count; i++)
+            {
+                var (tag, weight) = GenerationWeights[i];
+                if (baseTags.Contains(tag)) return weight > 0;
+                for (int j = 0; j < affixes.Count; j++)
+                    if (affixes[j].AddedTags.Contains(tag)) return weight > 0;
+            }
+            return true;
+        }
+
         /// <summary>The list a mod goes into when nothing else says so: prefixes and suffixes are explicit,
         /// enchantments enchants, everything else (base implicits, corruptions …) implicit.</summary>
         public ModSection DefaultSection => GenerationType switch { 1 or 2 => ModSection.Explicit, 10 or 21 or 22 => ModSection.Enchant, _ => ModSection.Implicit };
@@ -340,7 +355,12 @@ public sealed class ModCatalog
                 Ranges = ranges,
                 MaxLevel = r.IntOrNull("MaxLevel") is int max && max > 0 ? max : 100,
                 Families = [.. r.Ints("Families")],
-                SpawnWeights = Weights(r, "SpawnWeight_TagsKeys", "SpawnWeight_Values"),
+                // Royale (battle royale mode) rows never roll, like Royale base types (ItemCatalog). Four of them,
+                // MovementVelocity2Royale and three speed suffixes, carry normal item spawn weights but have a lower
+                // level and higher maximum rolls than the normal mods (up to 25% movement speed at level 5). They get
+                // no spawn weights, so no rolling path picks them; an item that already has one still reads it by hash.
+                SpawnWeights = (r.Text("Id") ?? "").Contains("Royale", StringComparison.Ordinal) ? []
+                    : Weights(r, "SpawnWeight_TagsKeys", "SpawnWeight_Values"),
                 GenerationWeights = Weights(r, "GenerationWeight_TagsKeys", "GenerationWeight_Values"),
                 EssenceOnly = r.Bool("IsEssenceOnlyModifier"),
                 Unscalable = r.BoolOrNull("IsUnscalable") == true,

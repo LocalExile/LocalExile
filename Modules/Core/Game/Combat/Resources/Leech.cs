@@ -123,6 +123,7 @@ public static partial class Game
         return life.IsZero && mana.IsZero && shield.IsZero && overkill == 0 && vsShocked == 0 && vsCursed == 0 && vsFrozen == 0
             ? null : new(life, mana, shield)
             {
+                NoLifeLeechOnCritical = Get(Stat.CannotLeechLifeFromCriticalStrikes) != 0,
                 OverkillLifePct = overkill, LifeLeechVsShocked = vsShocked,
                 LifeLeechVsCursed = vsCursed, EnergyShieldLeechVsFrozen = vsFrozen,
             };
@@ -181,6 +182,7 @@ public static partial class Game
         }
         // Called before the hit's damage is applied, so the target's Life is what the hit has to overkill.
         amounts.Life += sources.OverkillLife(directDamage, target.Life);
+        if (critical && sources.NoLifeLeechOnCritical) amounts.Life = 0;
         var session = LeechOf(player);
         if (target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) amounts = default;
         else
@@ -205,7 +207,7 @@ public static partial class Game
             gain.Life = ActorScale.Saturate((long)gain.Life + 200);
         var cursedGain = sources.GainOnCursedAttackHit;
         if (sources.Attack && (cursedGain.Life > 0 || cursedGain.Mana > 0) && target.HasCurses
-            && target.Curses.All.Values.Any(curse => curse.Until > now))
+            && target.Curses.HasActive(now))
         {
             gain.Life = ActorScale.Saturate((long)gain.Life + cursedGain.Life);
             gain.Mana = ActorScale.Saturate((long)gain.Mana + cursedGain.Mana);
@@ -256,13 +258,22 @@ public static partial class Game
     }
 
     static void LeechFromMinionDamageLocked(Player player, SpawnedMonster target, int damage, double now,
-        IReadOnlyDictionary<uint, int>? ownerStats)
+        IReadOnlyDictionary<uint, int>? ownerStats, bool zombieHit)
     {
-        if (damage <= 0 || player.PlayerLife == 0 || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0
-            || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) return;
+        if (damage <= 0 || player.PlayerLife == 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) return;
         ownerStats ??= CharacterPlayerStats(player);
-        int rate = ownerStats.GetValueOrDefault(Stat.LifeLeechFromMinionDamagePct);
-        LeechFromOwnedDamageLocked(player, target, damage * (rate / 100d), now);
+        double lifeRate = ownerStats.GetValueOrDefault(Stat.LifeLeechFromMinionDamagePct) / 100d;
+        double shieldRate = 0;
+        if (zombieHit)
+        {
+            var current = CharacterPlayerStats(player);
+            if (current.GetValueOrDefault(Stat.Strength) >= 1000)
+                lifeRate += current.GetValueOrDefault(Stat.ZombieDamageLeechedAsLifeToYouPermyriadIfOver1000Strength) / 10_000d;
+            if (current.GetValueOrDefault(Stat.Intelligence) >= 1000)
+                shieldRate = current.GetValueOrDefault(Stat.ZombieDamageLeechedAsEnergyShieldToYouPermyriadIfOver1000Intelligence) / 10_000d;
+        }
+        if (target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0) lifeRate = 0;
+        LeechFromOwnedDamageLocked(player, target, damage * lifeRate, now, damage * shieldRate);
     }
 
     // Capture the damage-type split before applying the hit, which may change the monster's phase or debuffs.
@@ -277,29 +288,38 @@ public static partial class Game
     }
 
     static void LeechFromTotemHitLocked(Player player, SpawnedMonster target, int damage, double now,
-        IReadOnlyDictionary<uint, int> ownerStats, double physicalAttackLeechRate = 0)
+        IReadOnlyDictionary<uint, int> ownerStats, bool critical, double physicalAttackLeechRate = 0, string? effectId = null)
     {
+        if (target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) return;
         double rate = ownerStats.GetValueOrDefault(Stat.TotemDamageLeechedAsLifeToYouPermyriad) + physicalAttackLeechRate;
-        if (rate <= 0 || damage <= 0 || !target.Hostile || target.Invulnerable || player.PlayerLife == 0
-            || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0)
+        int esRate = AncestorTotemEsLeechPermyriad(effectId, ownerStats);
+        if ((rate <= 0 && esRate <= 0) || damage <= 0 || !target.Hostile || target.Invulnerable || player.PlayerLife == 0)
             return;
-        LeechFromOwnedDamageLocked(player, target, damage * (rate / 10000d), now);
+        double life = target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0
+            || critical && ownerStats.GetValueOrDefault(Stat.CannotLeechLifeFromCriticalStrikes) != 0
+            ? 0 : damage * (Math.Max(0, rate) / 10000d);
+        double shield = damage * (esRate / 10000d);
+        LeechFromOwnedDamageLocked(player, target, life, now, shield: shield);
     }
 
-    static void LeechFromOwnedDamageLocked(Player player, SpawnedMonster target, double amount, double now)
+    static void LeechFromOwnedDamageLocked(Player player, SpawnedMonster target, double life, double now, double shield = 0)
     {
-        if (amount <= 0) return;
+        if (life <= 0 && shield <= 0) return;
         var session = LeechOf(player);
-        if (session.ConvertsLifeToEnergyShield && target.Effects[Stat.CannotHaveEnergyShieldLeechedFrom] != 0) return;
-        ApplyOwnedLeechLocked(player, session, amount, 0, now);
+        if (target.Effects[Stat.CannotHaveEnergyShieldLeechedFrom] != 0)
+        {
+            shield = 0;
+            if (session.ConvertsLifeToEnergyShield) life = 0;
+        }
+        if (life > 0 || shield > 0) ApplyOwnedLeechLocked(player, session, Math.Max(0, life), 0, now, Math.Max(0, shield));
     }
 
     // Applies amounts already resolved by a minion hit or a corpse meal. The leech session handles conversion and limits.
-    static void ApplyOwnedLeechLocked(Player player, LeechSession session, double life, double mana, double now)
+    static void ApplyOwnedLeechLocked(Player player, LeechSession session, double life, double mana, double now, double shield = 0)
     {
         uint manaCap = (uint)UnreservedMana(player);
         session.SetLifeRecoveryRedirected(now, HasVampiricRecipient(player, now));
-        var instant = session.Hit(now, (life, mana, 0),
+        var instant = session.Hit(now, (life, mana, shield),
             player.PlayerLife >= LifeCap(player), player.PlayerMana >= manaCap,
             player.EnergyShield.Current >= player.EnergyShield.Maximum);
         if (instant.Life > 0 && !RecoverVampiricRecipients(player, instant.Life, now))

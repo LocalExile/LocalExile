@@ -24,16 +24,21 @@ public sealed class GamePack : IDisposable
     /// <summary>The single files packed beside them.</summary>
     static readonly HashSet<string> Files = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Data/BetrayalForts.datc64", "Data/BetrayalJobs.datc64", "Data/CoreLeagues.datc64", "Data/DeepwaterBiomes.datc64", "Data/DeepwaterRooms.datc64", "Data/DelveRooms.datc64", "Data/ExtraTerrainFeatures.datc64",
+        "Data/BetrayalForts.datc64", "Data/BetrayalJobs.datc64", "Data/CoreLeagues.datc64", "Data/DeepwaterBiomes.datc64", "Data/DeepwaterRooms.datc64",
+        "Data/DelveBiomes.datc64", "Data/DelveFeatures.datc64", "Data/DelveLevelScaling.datc64", "Data/DelveRooms.datc64", "Data/ExtraTerrainFeatures.datc64",
         "Data/Hideouts.datc64", "Data/LabyrinthAreas.datc64",
         "Data/LabyrinthNodeOverrides.datc64", "Data/MercenaryClasses.datc64",
         "Data/Labyrinths.datc64", "Data/LabyrinthSecrets.datc64", "Data/LabyrinthSection.datc64", "Data/LabyrinthSectionLayout.datc64",
-        "Data/SanctumRooms.datc64", "Data/TerrainPlugins.datc64", "Data/Topologies.datc64", "Data/WorldAreaLeagueChances.datc64", "Data/WorldAreas.datc64",
+        "Data/SanctumRooms.datc64", "Data/SpecialRooms.datc64", "Data/TerrainPlugins.datc64", "Data/Topologies.datc64", "Data/WorldAreaLeagueChances.datc64", "Data/WorldAreas.datc64",
         "metadata/passiveskillgraph.psg", "metadata/alternateskillgraphs/customascendancypassiveskillgraph.psg",
     };
 
     /// <summary>Whether the pack holds this path when the game has it.</summary>
     public static bool Covers(string path) => Files.Contains(path) || Types.Contains(Path.GetExtension(path));
+
+    /// <summary>Named files absent from the base archive, regardless of any mod overrides.</summary>
+    public string[] MissingFiles() =>
+        [.. Files.Where(path => !_entries.TryGetValue(path, out var entry) || entry.Length == 0)];
 
     /// <summary>The schema the mods' areas are appended to WorldAreas with.</summary>
     public const string SchemaFile = "data/schema/schema.min.json";

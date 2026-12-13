@@ -103,7 +103,7 @@ public static partial class Game
         await MirageWarriorsTick(player, now);
         if (!Current()) return;
         TickDeepwaterBarnaclesLocked(player, now);
-        if (player.Companion is not null)
+        if (player.Companion is not null || HasPendingAllyHits(player))
             using (ProjectileMutation(player))
                 if (Current() && !player.Closed && !player.LeavingArea)
                     CompanionIncomingContactsLocked(player, now);
@@ -336,12 +336,14 @@ public static partial class Game
             amount = (int)Math.Min(int.MaxValue, minion.Monster.MaxLife * (long)blast.LifePct / 100);
             var packet = DamagePacket.Of(blast.Type, amount, amount);
             var ownerStats = PlayerStatValues(player);
+            bool coldOnly = ownerStats.GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0;
             var rng = AreaRng(player);
             foreach (var (id, m) in player.Area.Monsters.ToArray())
             {
                 if (!m.Hostile || m.Dead || m.Life == 0 || Dist(m.Walk.Position(now), at) > blast.Radius) continue;
                 int physical = PoachersAddedPhysical(m, now).Roll(rng);
                 var contact = packet.Add(DamageType.Physical, new(physical, physical));
+                if (coldOnly) contact = ColdOnlyMinionHit(contact);
                 var resisted = MitigateMonsterHit(m, contact, now);
                 int damage = MonsterTakesMitigated(m, resisted, spell: false, now);
                 var cull = MinionIgniteKillRule(ownerStats, m, now);

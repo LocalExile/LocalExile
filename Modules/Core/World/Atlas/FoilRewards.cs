@@ -5,8 +5,7 @@ namespace GameServer.Modules.Atlas;
 /// <summary>
 /// The unique a Valdo Map or the Voidborn Reliquary rewards, by its name in world.db. Exact names only, never
 /// UniqueCatalog.Find's substring fallback ("Cortex" must not become Replica Cortex): a class or base variant
-/// ("Forbidden Flame (Witch)"), an exact unique, a legendary map (Cortex, Vaults of Atziri: UniqueCatalog.NamedMap), or
-/// Impossible Escape (its catalogue, a random keystone). Null when the name is none of them.
+/// ("Forbidden Flame (Witch)"), an exact unique, or a legendary map (Cortex, Vaults of Atziri).
 /// </summary>
 internal static class FoilRewards
 {
@@ -20,10 +19,7 @@ internal static class FoilRewards
             return uniques.Create(chosen, random);
         if (uniques.All.FirstOrDefault(d => UniqueCatalog.NameKey(d.Name).Equals(key, StringComparison.OrdinalIgnoreCase)) is { } exact)
             return uniques.Create(exact, random);
-        if (uniques.NamedMap(name) is { } map) return map;
-        if (key.Equals("Impossible Escape", StringComparison.OrdinalIgnoreCase) && ImpossibleEscapeCatalogue.All is { Count: > 0 } keystones)
-            return ImpossibleEscapeCatalogue.Create(ItemsFor(player), keystones[random.Next(keystones.Count)].Name);
-        return null;
+        return uniques.NamedMap(name);
     }
 
     /// <summary>The reward's name word (Words HASH32) for the Valdo Map's "Reward: Foil {0}" line; null when it resolves

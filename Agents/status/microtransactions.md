@@ -21,7 +21,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (K) load (C→S 0x1f2 → S→C 0x1f4, hideout and guild lists empty via 0x1f5 / 0x1f4);
   a pick in the Cosmetics tab (C→S 0x1f9) is saved per character and worn (S→C 0x1f3, also on every area entry);
   in the world: equipment skins and weapon effects (including the bow in its left-hand model slot), attachments and character effects on the model (Inventories component
-  references), footprints and apparitions through the stats, portals (the map device's), cursors and flask skins.
+  references), footprints through the stats, portals (the map device's), cursors and flask skins.
   Verified live 2026-10-23.
   Verified live 2026-11-12: a pet (Kiwi: spawned, beside the player again after a teleport, gone when the slot is
   emptied; rejoining its owner across disconnected arena rooms is built, not yet checked live; not yet the
@@ -51,12 +51,24 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Apparitions follow the player and repeat on the area clock. Fade timing still needs live checks across skins.
 - Tiered MTX bytes (VisibleItem), incremental deltas (`0x1ff`–`0x205`, `0x0204` equip/unequip, `tag=2` passive jewel
   skill slots, `0x1f7`–`0x20f`), and mannequins (`0x5f`–`0x6f`) are built.
 - Tier stats (`TieredMicrotransactions` __col6-8: Night Lotus vines, petal blood, Elemancer variations) join
   `CosmeticStats` at the worn tier. Seen live 2026-12-10 (on 0.7.3-beta as a core patch).
-- Finishers (`OnKillEffect`): their .ao art plays where a rare or unique monster died (`CosmeticFinishers`), 63 of
-  70; effect packs and corpse scripts are not played. Seen live 2026-12-10 (on 0.7.3-beta as a core patch).
+- Finishers (`OnKillEffect`): worn cosmetics emit native `S→C 0x0230` (`MicrotransactionOnKillEffect`, carrying
+  `MicrotransactionOnKillEffects.HASH32` and the victim id) for `ObjectEffect1`/`ObjectEffect2`,
+  `OnKillBeam`, effect packs and corpse scripts directly (live recheck pending).
+  When the effect is done with the corpse (`CosmeticEffects.CorpseSecondsOf`) the body gets the visual-only
+  `ritual_corpse_sink` buff. The area timer preserves corpse use for the party (live check pending).
+- Past leagues' challenge tiers (Night Lotus, Chaosborn, Beastmaster, Victorious, Iridescent, Mischievous Hawker):
+  their `…_league_challenges_completed` counts (and `virtual_effective_` forms) go out with the cosmetic stats at
+  each league's top `TieredMicrotransactions` threshold (`CosmeticEffects.PastLeagueChallengeStats`). Tiers gated on
+  play progress the server does not track yet (kill count, kill streak, collector sack wealth, Kalguuran Seafarer,
+  the Chayula set) stay locked.
+- Currency Orb Charge Effect: the orbs of the currencies the account has used are offered (Player +0x1e8 bits via
+  private `0x2bc` flag 0x200, `UsedCurrencies.cs`). Picks and saved tiers require the matching account bit.
+  The picked orb sends `mtx_currency_charges_active_tier`.
 - Offline local MTX shop & mystery/salvage boxes (`0x12c`–`0x139`, `0x204`–`0x206`, `0x26e`, `0x282`): offline ok.
 - Cosmetics skill target lifetime and request validation (issue [#306](https://github.com/Wrathen/LocalExile/issues/306)).
   Key reuse across gem replacements and acceptance of stale/incompatible picks are reproduced in Gateway tests.

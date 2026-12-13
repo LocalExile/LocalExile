@@ -138,7 +138,8 @@ public static class ItemModStats
                 // A mod that displays an aura for other creatures ("Nearby Enemies have 50% increased Fire and Cold
                 // Resistances") carries that aura's stats in the same row; they belong to the nearby enemies or allies,
                 // never to the wearer (Eye of Malice, The Admiral). No seeded unique mixes one with self stats.
-                if (row.Stats.Any(IsOthersAura)) continue;
+                bool othersAura = row.Stats.Any(IsOthersAura);
+                if (othersAura && !local) continue;
                 long basePercent = EffectPercent(mod, row, effect);
                 long taggedBonus = mod.Section == ModSection.Explicit ? ExplicitModTagScaling.BonusPercentFor(row, in taggedEffect) : 0;
                 // Eldritch "while a Pinnacle Boss is in your Presence": a mod carrying the condition stat only
@@ -150,24 +151,28 @@ public static class ItemModStats
                 // and takes no subject.
                 if (!local && BlockedByPresenceRequirement(row, mod, subject)) continue;
                 for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
-                    if (row.Stats[s].Local == local
-                        || !local && sourceBound && StatConditions.SourceLocalCondition(row.Stats[s].Name))
-                    {
-                        uint id = row.Stats[s].Id;
-                        string name = row.Stats[s].Name;
-                        var state = StatConditions.Of(name, subject);
-                        // Unknown source relationships retain the local view instead of leaking into a global one.
-                        if (row.Stats[s].Local && !local && state is StatConditions.State.NotModelled) continue;
-                        if (!StatConditions.Counts(state)) continue;
-                        // The condition holds: a conditional stat with no consumer of its own moves onto its plain
-                        // name, which is what the pools read (issue #504).
-                        long percent = row.Stats[s].Scalable ? basePercent + taggedBonus : basePercent;
-                        int value = IsEffectStat(row.Stats[s].Id) ? mod.Values[s]
-                            : rule?.Invoke(mod, row, s, percent) ?? Scale(mod.Values[s], percent);
-                        value = StatConditions.Counted(name, value, state, subject, statExists, out var targets);
-                        if (targets is null) yield return (id, value);
-                        else foreach (string target in targets) yield return (Stat.Of(target), value);
-                    }
+                {
+                    uint id = row.Stats[s].Id;
+                    // The release reads these modifiers from the weapon that fired, never the character sum.
+                    bool handProjectile = id is Stat.AttacksNumberOfAdditionalProjectilesWhenInOffHand
+                        or Stat.AttacksNumOfAdditionalChainsWhenInMainHand;
+                    if (row.Stats[s].Local != local
+                        && (local || !sourceBound || handProjectile || !StatConditions.SourceLocalCondition(row.Stats[s].Name))) continue;
+                    if (othersAura && !IsHelmetEnemyAuraDisplay(id)) continue;
+                    string name = row.Stats[s].Name;
+                    var state = StatConditions.Of(name, subject);
+                    // Unknown source relationships retain the local view instead of leaking into a global one.
+                    if (row.Stats[s].Local && !local && state is StatConditions.State.NotModelled) continue;
+                    if (!StatConditions.Counts(state)) continue;
+                    // The condition holds: a conditional stat with no consumer of its own moves onto its plain
+                    // name, which is what the pools read (issue #504).
+                    long percent = row.Stats[s].Scalable ? basePercent + taggedBonus : basePercent;
+                    int value = IsEffectStat(row.Stats[s].Id) ? mod.Values[s]
+                        : rule?.Invoke(mod, row, s, percent) ?? Scale(mod.Values[s], percent);
+                    value = StatConditions.Counted(name, value, state, subject, handProjectile ? null : statExists, out var targets);
+                    if (targets is null) yield return (id, value);
+                    else foreach (string target in targets) yield return (Stat.Of(target), value);
+                }
             }
         if (game?.ItemDerivedValues(item, mods) is { } derived)
             for (int i = 0; i < derived.Length; i++)
@@ -203,6 +208,11 @@ public static class ItemModStats
         row.Domain == 28
         || row.Tags.Contains("unveiled_mod")
         || row.Id.StartsWith("JunMasterVeiled", StringComparison.Ordinal);
+
+    static bool IsHelmetEnemyAuraDisplay(uint id) => id is
+        Stat.LocalDisplayNearbyEnemyPhysicalDamageTakenPlusPct or Stat.LocalDisplayNearbyEnemyElementalDamageTakenPlusPct
+        or Stat.LocalDisplayNearbyEnemyFireDamageResistancePct or Stat.LocalDisplayNearbyEnemyColdDamageResistancePct
+        or Stat.LocalDisplayNearbyEnemyLightningDamageResistancePct or Stat.LocalDisplayNearbyEnemyChaosDamageResistancePct;
 
     /// <summary>How much the item's untagged effect stats raise this modifier: only explicit affixes are affected, by
     /// the all-explicit stat, the stat for their own side, and unveiled modifier effect. Tagged explicit-mod scalers

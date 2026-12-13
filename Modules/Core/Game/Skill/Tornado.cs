@@ -136,7 +136,7 @@ public static partial class Game
                 variety.MovementSpeed * Math.Max(.01, 1 + Own(Stat.TornadoMovementSpeedPlusPct) / 100d),
                 Own(Stat.TornadoMaximumNumberOfHits), Own(Stat.TornadoDamageAbsorbedPct), element, current, hit);
             tornado.Actor = new(new(tornado.Id, epoch), 2, tornado.Position, 0)
-                { Size = Math.Max(0, variety.ObjectSize - 1), CanBeChainTarget = false };
+                { Size = Math.Max(0, variety.ObjectSize - 1), CanBeChainTarget = false, InsideEndpoints = static (_, _) => true };
             tornadoes.Add(tornado.Id, tornado);
             AreaTornadoes.GetOrCreateValue(Player.Area).Add(tornado.Id, tornado);
             Player.TrackProjectileObject(tornado.Id);
@@ -233,8 +233,10 @@ public static partial class Game
             var rng = contact.Projectile.RandomSource;
             var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, stats)
                 .Hit(shot.Hit).Scale(contact.Multiplier).Roll(rng);
-            if (RollCriticalStrike(Player, shot.CriticalChance, out bool twiceCritical, shot.SkillStats, attack: !shot.Spell,
-                skillRoll: shot.CriticalRoll, playerStats: stats))
+            bool critical = RollCriticalStrikeCore(Player, shot.CriticalChance, out bool twiceCritical, shot.SkillStats,
+                !shot.Spell, shot.Spell, shot.CriticalRoll, stats, forced: false, random: null, shot.FinalSpellRepeat);
+            packet = HitRollModifiers.ApplyStrikeDamage(packet, critical, stats);
+            if (critical)
                 packet = packet.Scale(BifurcatedCriticalMultiplier(Math.Max(100, shot.CriticalMultiplier), twiceCritical) / 100d);
             orb.Absorbed = orb.Absorbed.Add(packet.Scale(orb.Absorb / 100d));
             orb.Hits++;

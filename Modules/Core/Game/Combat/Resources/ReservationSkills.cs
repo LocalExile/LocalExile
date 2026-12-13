@@ -312,6 +312,7 @@ public static partial class Game
                 if (m.Hostile != true || m.Dead || m.Life == 0 || m.Invulnerable || m.Asleep
                     || MonsterAsleep(player, id)
                     || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) continue;
+                int blockedPct = -1;
                 if (tempest && MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats, playerStats, player.Id))
                 {
                     var atBlock = m.Walk.Position(now);
@@ -319,7 +320,8 @@ public static partial class Game
                         flags: MonsterHitFlags(blocked: true, critical: false), kind: 0x03,
                         angle: HitAngle(atBlock.X - origin.X, atBlock.Y - origin.Y)),
                         aura.Name + " blocked hit", id, m, WorldId: player.Id));
-                    continue;
+                    blockedPct = MonsterBlockedDamagePct(m);
+                    if (blockedPct == 0) continue;
                 }
                 // Select the target profile before applying this contact's own Blind or Chill.
                 bool targetWasBlinded = Blinded(player, id, now);
@@ -340,10 +342,9 @@ public static partial class Game
                         (long)Player(Stat.CriticalStrikeChancePlusPct) + Own(Stat.CriticalStrikeChancePlusPct), Player, Own);
                 criticalChance += BrittleCriticalChance(m, now);
                 bool twiceCritical = false;
-                bool critical = spell && BifurcatesSpellCritical(playerStats, skill.Stats)
-                    ? RollCriticalStrike(player, criticalChance, out twiceCritical, skill.Stats, attack: false,
-                        playerStats: playerStats, random: AreaRng(player))
-                    : RandomRolls.Chance(criticalChance, 10000, AreaRng(player));
+                bool critical = CanCritTarget(m, playerStats, now)
+                    && RollCriticalStrikeCore(player, criticalChance, out twiceCritical, skill.Stats, attack: false,
+                        spell, skillRoll: null, playerStats, forced: false, random: AreaRng(player));
                 int multiplier = spell ? SupportedCriticalMultiplier(player, aura.SkillId)
                     : CriticalHitMultiplier(150L + Player(Stat.BaseCriticalStrikeMultiplierPlus)
                         + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
@@ -351,6 +352,7 @@ public static partial class Game
                 var rolled = hitRolls.RollBeforeDamageMultiplier(targetPacket, AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
                 rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, playerStats, skill.Stats)
                     .ApplyDamageMultiplier(rolled, AreaRng(player));
+                rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
                 bool invertElemental = thunder && hitRolls.InvertsResistance(AreaRng(player),
                     Own(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
                 var mitigated = MitigateMonsterHit(m, rolled, now, PenetrationAgainst(player, id, now, penetration),
@@ -365,6 +367,11 @@ public static partial class Game
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
                 uint lifeBefore = m.Life;
                 var cull = thunder || tempest ? Cull.Of(playerStats, skill.Stats, critical, spell) : default;
+                if (blockedPct > 0)
+                {
+                    ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, cannotKill: cull.CannotKill, skillStats: skill.Stats);
+                    continue;
+                }
                 var counterLeech = thunder ? thunderLeech : tempest ? leech : null;
                 Action? onAccepted = counterLeech is { } sources && damage > 0
                     ? () => LeechOnHitTargetLocked(player, m, MonsterTakenComponents(m, mitigated, spell, now, takenRules),
@@ -471,7 +478,7 @@ public static partial class Game
             * Math.Max(0, 1 + ReservationStat(player, aura, Stat.HeraldOfAshBurningDamagePlusPctFinal) / 100.0)
             * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.SupportBurningDamagePlusPctFinal) / 100.0)
             * DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
-            * DamageStats.SkillDotMore(DamageType.Fire, Get, spell: false, includeCharges: false)
+            * Game.SupportedDotMore(DamageType.Fire, Get, spell: false, includeCharges: false)
             * (Get(Stat.KeystoneHeraldOfDoom) != 0 ? 1.5 : 1)
             * HeraldLifeReservationDamageMore(player, aura, playerStats);
         double radius = ReservationRadius(player, aura, 10, skill, playerStats);

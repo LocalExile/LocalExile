@@ -444,7 +444,7 @@ public static class EldritchAltars
 
     /// <summary>Rolls two Eldritch Altar options (Choice 1 = Top, Choice 2 = Bottom) honoring Atlas passives:
     /// <c>Eldritch Gaze</c> (extra downside + increased upside effect), <c>Wrath of the Cosmos</c> (increased
-    /// Searing Exarch downside effect + chance for extra upside), and extra upside/downside altar stats.</summary>
+    /// Searing Exarch downside effect on options with an extra upside), and extra upside/downside altar stats.</summary>
     public static (AltarOption Choice1, AltarOption Choice2)? RollAltarChoices(
         PrimordialBoss boss, bool hardMode, bool allowBossTarget, IReadOnlyDictionary<uint, int>? areaStats, Random rng)
     {
@@ -495,8 +495,8 @@ public static class EldritchAltars
 
             usedModRows.Add(primaryDown.ModRow);
             usedModRows.Add(primaryUp.ModRow);
-            downsides.Add(RollValues(primaryDown, exarchDownsideEffectPct, rng));
-            upsides.Add(RollValues(primaryUp, upsideEffectPct, rng));
+            downsides.Add(RollValues(primaryDown, rng));
+            upsides.Add(RollValues(primaryUp, rng));
 
             // Eldritch Gaze / map_primordial_altar_extra_downside: add extra downside(s) of the same target type.
             for (int e = 0; e < Math.Min(extraDownsides, 2); e++)
@@ -504,7 +504,7 @@ public static class EldritchAltars
                 if (PickChoice(downsidePool, usedModRows, rng) is { } extraDown)
                 {
                     usedModRows.Add(extraDown.ModRow);
-                    downsides.Add(RollValues(extraDown, exarchDownsideEffectPct, rng));
+                    downsides.Add(RollValues(extraDown, rng));
                 }
             }
 
@@ -514,7 +514,7 @@ public static class EldritchAltars
                 if (PickChoice(upsidePool, usedModRows, rng) is { } extraUp)
                 {
                     usedModRows.Add(extraUp.ModRow);
-                    upsides.Add(RollValues(extraUp, upsideEffectPct, rng));
+                    upsides.Add(RollValues(extraUp, rng));
                 }
             }
 
@@ -524,7 +524,7 @@ public static class EldritchAltars
                 if (downsides.Count < 3 && PickChoice(downsidePool, usedModRows, rng) is { } bonusDown)
                 {
                     usedModRows.Add(bonusDown.ModRow);
-                    downsides.Add(RollValues(bonusDown, exarchDownsideEffectPct, rng));
+                    downsides.Add(RollValues(bonusDown, rng));
                 }
                 if (upsides.Count < 3)
                 {
@@ -533,11 +533,15 @@ public static class EldritchAltars
                     if (PickChoice(otherPool, usedModRows, rng) is { } bonusUp)
                     {
                         usedModRows.Add(bonusUp.ModRow);
-                        upsides.Add(RollValues(bonusUp, upsideEffectPct, rng));
+                        upsides.Add(RollValues(bonusUp, rng));
                     }
                 }
             }
 
+            // Wrath of the Cosmos scales only options that actually gained a second upside.
+            // Roll values in their original order so this condition cannot change later picks.
+            if (upsides.Count > 1) ScaleValues(downsides, exarchDownsideEffectPct);
+            ScaleValues(upsides, upsideEffectPct);
             return new AltarOption(target, downsides, upsides);
         }
 
@@ -580,18 +584,27 @@ public static class EldritchAltars
         return pool.Last(p => !exclude.Contains(p.ModRow));
     }
 
-    static RolledMod RollValues(AltarModDef def, int effectPlusPct, Random rng)
+    static RolledMod RollValues(AltarModDef def, Random rng)
     {
         int[] values = new int[def.Stats.Count];
         for (int i = 0; i < def.Stats.Count; i++)
         {
             var (_, min, max) = def.Stats[i];
-            int v = min == max ? min : rng.Next(min, max + 1);
-            if (effectPlusPct != 0 && !(min == 1 && max == 1))
-                v = (int)Math.Clamp((long)v * (100L + effectPlusPct) / 100L, int.MinValue, int.MaxValue);
-            values[i] = v;
+            values[i] = min == max ? min : rng.Next(min, max + 1);
         }
         return new RolledMod(def, values);
+    }
+
+    static void ScaleValues(List<RolledMod> rolls, int effectPlusPct)
+    {
+        if (effectPlusPct == 0) return;
+        foreach (var roll in rolls)
+            for (int i = 0; i < roll.StatValues.Length; i++)
+            {
+                if (roll.Def.Stats[i] is (_, 1, 1)) continue;
+                long changed = roll.StatValues[i] * (100L + effectPlusPct) / 100;
+                roll.StatValues[i] = (int)Math.Clamp(changed, int.MinValue, int.MaxValue);
+            }
     }
 
     // ---- Altar Spawning on Eldritch Pack Kills ----

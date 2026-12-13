@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Terrain.Generation;
 using GameServer.Modding;
 using static Program;
 
@@ -138,6 +139,7 @@ public static class MemoryTears
 
     public sealed record AreaInfo(string Id, ushort Hash16, string Name, int Level);
 
+    static readonly Dictionary<int, AtlasProgress.Node[]> Neighbours = [];
     static Dictionary<string, MemoryLineTypeInfo> _typesById = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<int, MemoryLineTypeInfo> _typesByCurrencyRow = [];
     static Dictionary<string, AreaInfo> _areasById = new(StringComparer.OrdinalIgnoreCase);
@@ -294,11 +296,17 @@ public static class MemoryTears
         _areasById = areas;
 
         var atlasNodeAreas = new Dictionary<int, string>();
+        Neighbours.Clear();
         if (ClientTables.Has("AtlasNode"))
         {
             int idx = 0;
+            // 0x141f7d860 samples Connections in row order, filtering on +0xe9 (__col28) and +0x7e (Region).
+            var maps = AtlasProgress.Maps.Where(n => n.IsWitnessable).ToDictionary(n => n.Row);
             foreach (var row in ClientTables.Table("AtlasNode"))
             {
+                if (maps.TryGetValue(idx, out var start))
+                    Neighbours[idx] = [.. row.Ints("Connections").Select(maps.GetValueOrDefault)
+                        .OfType<AtlasProgress.Node>().Where(n => n.Region == start.Region)];
                 int areaRow = row.IntOrNull("Area1") ?? row.IntOrNull("Area2") ?? -1;
                 if (areaRow >= 0 && areaByRow.TryGetValue(areaRow, out var info))
                     atlasNodeAreas[idx] = info.Id;
@@ -310,17 +318,16 @@ public static class MemoryTears
         var byCurrency = new Dictionary<int, MemoryLineTypeInfo>();
         if (ClientTables.Has("MemoryLineType"))
         {
-            int idx = 0;
             foreach (var row in ClientTables.Table("MemoryLineType"))
             {
                 string id = row.Text("Id") ?? "";
                 ushort hash = (ushort)(row.IntOrNull("HASH16") ?? 0);
                 int lqf = row.IntOrNull("__col5") ?? 0;
                 string suffix = row.Text("Suffix") ?? "";
-                int minSteps = Math.Max(1, row.IntOrNull("__col7") ?? 4);
-                int maxSteps = Math.Max(minSteps, row.IntOrNull("__col8") ?? minSteps);
+                int minSteps = Math.Clamp(row.IntOrNull("__col7") ?? 4, 3, byte.MaxValue);
+                int maxSteps = Math.Clamp(row.IntOrNull("__col8") ?? minSteps, minSteps, byte.MaxValue);
                 int finalNodeRow = row.IntOrNull("FinalAtlasNode") ?? -1;
-                string finalArea = atlasNodeAreas.GetValueOrDefault(finalNodeRow, CourtyardOfWastingArea);
+                if (!atlasNodeAreas.TryGetValue(finalNodeRow, out string? finalArea)) continue;
                 int tier = row.IntOrNull("Tier") ?? 16;
                 int? currencyRow = row.IntOrNull("CurrencyItem");
                 int[] statRows = [.. row.Ints("Stats")];
@@ -328,10 +335,9 @@ public static class MemoryTears
                 var stats = new List<(uint, int)>();
                 for (int i = 0; i < Math.Min(statRows.Length, statVals.Length); i++)
                     if (statRows[i] >= 0) stats.Add(((uint)statRows[i] + 1, statVals[i]));
-                var info = new MemoryLineTypeInfo(idx, id, hash, lqf, suffix, minSteps, maxSteps, finalNodeRow, finalArea, tier, currencyRow, stats);
+                var info = new MemoryLineTypeInfo(row.Index, id, hash, lqf, suffix, minSteps, maxSteps, finalNodeRow, finalArea, tier, currencyRow, stats);
                 if (id.Length > 0) byId[id] = info;
                 if (currencyRow is int cr) byCurrency[cr] = info;
-                idx++;
             }
         }
         _typesById = byId;
@@ -386,28 +392,90 @@ public static class MemoryTears
 
     // ---- Saved Memory Lines (S→C 0x01a3 section 0x08) ------------------------------------------------------------------
 
-    public static List<SavedMemoryLine> LoadLines(ISavedData data)
+    // The client reconstructs all nodes, including the last, from four zero-extended 32-bit words.
+    // A dead end clears the whole line (0x141f7da70), then 0x14077f0d0 dereferences the cleared type.
+    static List<string>? Walk(uint id, AtlasProgress.Node start, ushort typeHash, int steps)
     {
-        string? json = data.Get(MemoryLinesKey);
-        if (string.IsNullOrWhiteSpace(json)) return [];
-        try { return JsonSerializer.Deserialize<List<SavedMemoryLine>>(json) ?? []; }
-        catch (JsonException) { return []; }
+        var rng = new TinyMt(id, start.Hash16, typeHash, (uint)steps);
+        var path = new List<string>(steps) { start.Id };
+        var current = start;
+        while (path.Count < steps)
+        {
+            AtlasProgress.Node? next = null;
+            uint count = 0;
+            foreach (var node in Neighbours[current.Row])
+                if (!path.Contains(node.Id) && rng.Pick(++count) == 0)
+                    next = node;
+            if (next is null) return null;
+            path.Add(next.Id);
+            current = next;
+        }
+        // 0x1407c0f80 substitutes FinalAtlasNode at display time. The device opens FinalAreaId at that index.
+        return path;
     }
+
+    static SavedMemoryLine? BuildLine(ISavedData data, MemoryLineTypeInfo type, ushort? startHash,
+        int steps, HashSet<uint> used, SavedMemoryLine? saved = null)
+    {
+        var start = startHash is ushort hash ? AtlasProgress.FindByHash16(hash) : null;
+        if (start is not { IsWitnessable: true }) start = AtlasProgress.Maps.FirstOrDefault(n => n.IsWitnessable);
+        if (start is null) return null;
+        int total = Math.Clamp(steps, type.MinSteps, type.MaxSteps);
+        byte current = saved is not null && saved.CurrentStepIndex < total ? saved.CurrentStepIndex : (byte)0;
+        SavedMemoryLine? Try(uint id)
+        {
+            if (id == 0 || used.Contains(id) || Walk(id, start, type.Hash16, total) is not { } path) return null;
+            return new(id, start.Hash16, type.Id, type.Hash16, current, (byte)total, path, type.FinalAreaId, type.Tier);
+        }
+
+        if (saved is not null && Try(saved.LineId) is { } valid) return valid;
+        // Keep the selected map and progress. Bound the search even if the graph has no long enough path.
+        SavedMemoryLine? line = null;
+        data.Change(NextLineIdKey, old =>
+        {
+            uint.TryParse(old, out uint id);
+            for (int attempt = 0; attempt < 256; attempt++)
+            {
+                if (++id == 0) id = 1;
+                line = Try(id);
+                if (line is not null) return id.ToString();
+            }
+            return null;
+        });
+        return line;
+    }
+
+    public static List<SavedMemoryLine> LoadLines(ISavedData data) => Saves.Atomically(() =>
+    {
+        var lines = new List<SavedMemoryLine>();
+        string? json = data.Get(MemoryLinesKey);
+        if (string.IsNullOrWhiteSpace(json) || _typesById.Count == 0) return lines;
+        JsonElement[]? saved;
+        try { saved = JsonSerializer.Deserialize<JsonElement[]>(json); }
+        catch (JsonException) { return lines; }
+        if (saved is null) return lines;
+
+        var used = new HashSet<uint>();
+        bool changed = false;
+        foreach (var entry in saved)
+        {
+            // A field outside its wire range must not hide other active lines on this account.
+            SavedMemoryLine? old;
+            try { old = entry.Deserialize<SavedMemoryLine>(); }
+            catch (JsonException) { continue; }
+            if (old?.TypeId is null || !_typesById.TryGetValue(old.TypeId, out var type)) continue;
+            if (BuildLine(data, type, old.StartNodeHash16, old.TotalSteps, used, old) is not { } line) continue;
+            used.Add(line.LineId);
+            lines.Add(line);
+            changed |= old with { StepNodeIds = line.StepNodeIds } != line
+                || old.StepNodeIds is null || !old.StepNodeIds.SequenceEqual(line.StepNodeIds);
+        }
+        if (changed || lines.Count != saved.Length) SaveLines(data, lines);
+        return lines;
+    });
 
     public static void SaveLines(ISavedData data, IReadOnlyList<SavedMemoryLine> lines) =>
         data.Change(MemoryLinesKey, _ => JsonSerializer.Serialize(lines));
-
-    static uint AllocateLineId(ISavedData data)
-    {
-        uint allocated = 1;
-        data.Change(NextLineIdKey, old =>
-        {
-            uint next = uint.TryParse(old, out uint cur) && cur > 0 ? cur + 1 : 1;
-            allocated = next;
-            return next.ToString();
-        });
-        return allocated;
-    }
 
     public static IReadOnlyList<AtlasProgress.MemoryLineWire> ActiveLinesWire(ISavedData data) =>
         [.. LoadLines(data).Select(l => new AtlasProgress.MemoryLineWire(
@@ -428,42 +496,23 @@ public static class MemoryTears
     public static SavedMemoryLine? CreateLine(ISavedData data, string typeId, AtlasProgress.Node? startNode = null, int? stepCountOverride = null)
     {
         if (!_typesById.TryGetValue(typeId, out var type)) return null;
-        var normalMaps = AtlasProgress.Maps.Where(n => n.IsNormalMap && !n.RequiresSpecificItem).ToList();
-        var start = startNode ?? normalMaps.FirstOrDefault();
-        if (start is null) return null;
-        int totalSteps = Math.Clamp(stepCountOverride ?? type.MinSteps, 2, Math.Max(2, type.MaxSteps));
-        var stepIds = new List<string> { start.Id };
-        foreach (var candidate in normalMaps)
-        {
-            if (stepIds.Count >= totalSteps - 1) break;
-            if (candidate.Id != start.Id && candidate.Region == start.Region)
-                stepIds.Add(candidate.Id);
-        }
-        foreach (var candidate in normalMaps)
-        {
-            if (stepIds.Count >= totalSteps - 1) break;
-            if (!stepIds.Contains(candidate.Id))
-                stepIds.Add(candidate.Id);
-        }
-        stepIds.Add(type.FinalAreaId);
-
-        SavedMemoryLine? created = null;
-        Saves.Atomically(() =>
+        return Saves.Atomically(() =>
         {
             var lines = LoadLines(data);
-            lines.RemoveAll(l => string.Equals(l.TypeId, type.Id, StringComparison.OrdinalIgnoreCase));
-            uint id = AllocateLineId(data);
-            created = new SavedMemoryLine(id, start.Hash16, type.Id, type.Hash16, 0, (byte)stepIds.Count, stepIds, type.FinalAreaId, type.Tier);
+            var created = BuildLine(data, type, startNode?.Hash16, stepCountOverride ?? type.MinSteps,
+                lines.Select(l => l.LineId).ToHashSet());
+            if (created is null) return null;
+            lines.RemoveAll(l => l.TypeId == type.Id);
             lines.Add(created);
             SaveLines(data, lines);
+            return created;
         });
-        return created;
     }
 
     /// <summary>Creates a repeatable Originator Memory Line when applying a Memory Thread (4687..4689) via C→S 0x0075/0x0076.</summary>
     public static (SavedMemoryLine Line, int UnlockLqf)? CreateLineFromThread(ISavedData data, AtlasProgress.Node startNode, int currencyItemRow)
     {
-        if (!_typesByCurrencyRow.TryGetValue(currencyItemRow, out var type)) return null;
+        if (!startNode.IsWitnessable || !_typesByCurrencyRow.TryGetValue(currencyItemRow, out var type)) return null;
         var line = CreateLine(data, type.Id, startNode);
         return line is null ? null : (line, type.Lqf);
     }
@@ -513,13 +562,13 @@ public static class MemoryTears
         // 2. Originator's Memories (MapZanaInfluenced): ensure implicit/mod Zana influence carries petal stats.
         if (opening.Mods.Get(Stat.MapZanaInfluence) > 0)
         {
-            var extra = new Dictionary<uint, int>
-            {
-                [Stat.MapZanaInfluence] = Math.Max(1, opening.Mods.Get(Stat.MapZanaInfluence)),
-                [Stat.MapZanaInfluenceDoodadDensity] = Math.Max(5, opening.Mods.Get(Stat.MapZanaInfluenceDoodadDensity)),
-                [Stat.DropZanaInfluencePetalsOnDeath] = 1,
-            };
-            opening = opening with { Mods = opening.Mods.WithFragmentStats(extra) };
+            // The device already includes the item's implicit. Fragment values add to that roll.
+            var mods = opening.Mods;
+            if (mods.Get(Stat.MapZanaInfluenceDoodadDensity) == 0)
+                mods = mods.WithFragmentStat(Stat.MapZanaInfluenceDoodadDensity, 5);
+            if (mods.Get(Stat.DropZanaInfluencePetalsOnDeath) == 0)
+                mods = mods.WithFragmentStat(Stat.DropZanaInfluencePetalsOnDeath, 1);
+            opening = opening with { Mods = mods };
             request.Opening = opening;
         }
 
@@ -901,6 +950,7 @@ public static class MemoryTears
             _ => PickWeightedMemoryLine(player.Instance?.AreaStats(() => global::Game.AreaLeagueStats(player)) ?? global::Game.AtlasStats(player)),
         };
         var line = CreateLine(data, typeId, currentNode);
+        if (line is null) return null;
         var lqfsToSet = new List<int> { LqfMemoryTearUsed };
         if (stage == 1) lqfsToSet.Add(LqfEagonMemoryQuestStartSeen);
         if (_typesById.TryGetValue(typeId, out var typeInfo) && typeInfo.Lqf > 0)

@@ -80,10 +80,13 @@ public static partial class Game
         !player.Immune && PlayerMonsterAuraExposures.TryGetValue(player, out var exposure)
         && exposure.SiphonSource is { Dead: false, Life: > 0 };
 
-    public static Func<uint, int> PlayerElementalDefencesAt(Player player, double now, Func<uint, int> read) =>
-        KiaraImmunityAt(player, now)
-            ? stat => stat is Stat.ImmuneToChill or Stat.ImmuneToFreeze ? 1 : read(stat)
-            : read;
+    public static Func<uint, int> PlayerElementalDefencesAt(Player player, double now, Func<uint, int> read)
+    {
+        var defences = DamagingAilmentDefencesAt(player, now, read);
+        return KiaraImmunityAt(player, now)
+            ? stat => stat is Stat.ImmuneToChill or Stat.ImmuneToFreeze ? 1 : defences(stat)
+            : defences;
+    }
 
     static readonly uint[] KiaraClientImmunities = [Stat.BaseImmuneToChill, Stat.ImmuneToChill,
         Stat.BaseImmuneToFreeze, Stat.ImmuneToFreeze, Stat.BaseCannotBeStunned, Stat.CannotBeStunned, Stat.ImmuneToCurses];

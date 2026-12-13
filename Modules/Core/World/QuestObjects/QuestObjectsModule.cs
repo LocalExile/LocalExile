@@ -114,6 +114,8 @@ public sealed class QuestObjectsModule : IModule
             or "Metadata/NPC/Epilogue/EagonConversation" or "Metadata/NPC/Epilogue/EagonFragmentedMemory"
             or "Metadata/NPC/Epilogue/EagonTemplarVault"
             or "Metadata/NPC/Info/ShaperMemoryFragmentBook");
+        module.Lifetime.Own(Act11Objects.RegisterCaerBlaiddGate(module.Manifest.Id, Act11Objects.CaerBlaiddColdGate));
+        module.Lifetime.Own(Act11Objects.RegisterCaerBlaiddGate(module.Manifest.Id, Act11Objects.CaerBlaiddLightningGate));
         var acts = Acts();
         // The tables run for the leagues that list this module (Quests.For): they are registered under its id.
         module.Lifetime.Own(Quests.Register(module.Manifest.Id, acts));

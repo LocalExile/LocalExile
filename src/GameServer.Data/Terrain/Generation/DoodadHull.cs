@@ -19,6 +19,11 @@ public sealed class DoodadHull
 {
     public List<HullSection> Sections { get; } = [new("")];
 
+    public List<float[]> HeightTriangles { get; } = [];
+    public List<(float X, float Y, float Z, float Radius)> HeightCircles { get; } = [];
+    public bool HasHeight => HeightTriangles.Count != 0 || HeightCircles.Count != 0;
+
+    /// <summary>Empty for walk and sight collision. A height-only platform leaves both grids open.</summary>
     public bool IsEmpty => Sections.All(s => s.Triangles.All(l => l.Count == 0) && s.Circles.All(l => l.Count == 0));
 
     /// <summary>The Hull of an .ao, following <c>extends</c> while a file has none; null without one.</summary>
@@ -53,6 +58,9 @@ public sealed class DoodadHull
             if (eq < 0) continue;
             string key = line[..eq].Trim();
             string value = line[(eq + 1)..].Trim().Trim('"');
+            if (key == "section") { hull.Sections.Add(new HullSection(value)); continue; }
+            // Animated shapes contain bone names instead of fixed coordinates.
+            if (key is not ("walk_tri" or "proj_tri" or "walk_circle" or "proj_circle" or "height_tri" or "height_circle")) continue;
             float[] n = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
                 .Select(v => float.Parse(v, NumberStyles.Float, CultureInfo.InvariantCulture)).ToArray();
             var section = hull.Sections[^1];
@@ -62,7 +70,8 @@ public sealed class DoodadHull
                 case "proj_tri" when n.Length >= 6: section.Triangles[1].Add(n[..6]); break;
                 case "walk_circle" when n.Length >= 3: section.Circles[0].Add((n[0], n[1], n[2])); break;
                 case "proj_circle" when n.Length >= 3: section.Circles[1].Add((n[0], n[1], n[2])); break;
-                case "section": hull.Sections.Add(new HullSection(value)); break;
+                case "height_tri" when n.Length >= 9: hull.HeightTriangles.Add(n[..9]); break;
+                case "height_circle" when n.Length >= 4: hull.HeightCircles.Add((n[0], n[1], n[2], n[3])); break;
             }
         }
         return hull;
@@ -163,7 +172,7 @@ public sealed partial class Walkability
 
     /// <summary><c>0x141d9d430</c>: the cells a triangle covers, in 1/16 cells with a top-left rule (cell (x, y) is the
     /// sample at 16·x, 16·y), the corners put in counter-clockwise order first.</summary>
-    static void Triangle((float X, float Y) p1, (float X, float Y) p2, (float X, float Y) p3, Action<int, int> cell)
+    internal static void Triangle((float X, float Y) p1, (float X, float Y) p2, (float X, float Y) p3, Action<int, int> cell)
     {
         static int F(float v) => (int)MathF.Floor(v * 16 + 0.5f);
         int x1 = F(p1.X), y1 = F(p1.Y), x2 = F(p2.X), y2 = F(p2.Y), x3 = F(p3.X), y3 = F(p3.Y);

@@ -25,7 +25,7 @@ public static partial class Game
         return Math.Max(0, get(Stat.BaseChaosDamageToDealPerMinute) / 60d) * more * Math.Max(0, 1 + increased / 100)
             * Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ChaosDotMultiplierPlus)
                 + get(Stat.DotMultiplierPlusWithBowSkills)) / 100)
-            * DamageStats.SkillDotMore(DamageType.Chaos, get);
+            * Game.SupportedDotMore(DamageType.Chaos, get);
     }
 
     static readonly uint[] FireGroundMore =
@@ -53,7 +53,7 @@ public static partial class Game
         foreach (uint stat in FireGroundMore) more *= Math.Max(0, 1 + own.GetValueOrDefault(stat) / 100d);
         double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d);
         double dps = basePerMin / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMultiplier
-            * DamageStats.SkillDotMore(DamageType.Fire, Get);
+            * Game.SupportedDotMore(DamageType.Fire, Get);
         return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, dps, seconds)).DamagePerSecond;
     }
 
@@ -108,6 +108,7 @@ public static partial class Game
             public PlacedSkills.Ground? Placement { get; init; }
             public SiphoningLinks? Siphoning { get; init; }
             public bool Proxy { get; init; }
+            public TotemState.Totem? Totem { get; init; }
             public bool Registered;
             public Dictionary<SpawnedMonster, (uint Id, long Since, long Until)>? Residue;
 
@@ -178,6 +179,7 @@ public static partial class Game
         }
 
         static bool ActiveDamageGround(DamageGround ground) => ground.Source.Active
+            && (ground.Totem is not { } totem || SpellTotemCurrent(ground.Source.Player, totem))
             && (ground.Placement is not { } placement || !placement.Cancelled && ground.Source.Player.PlayerLife > 0)
             && (ground.Siphoning is null || ground.Source.Player.PlayerLife > 0);
 
@@ -203,7 +205,7 @@ public static partial class Game
             long at = ProjectileRuntime.Time(now);
             var point = Vector(position);
             return state.Grounds.Any(ground => ground.ChillStats is not null && ground.Start <= at && at < ground.End
-                && ground.Source.Active && ReferenceEquals(ground.Source.Player, owner)
+                && ReferenceEquals(ground.Source.Player, owner) && ActiveDamageGround(ground)
                 && GroundCoversPoint(ground, point, GroundRadiusAt(ground, at)));
         }
 
@@ -273,11 +275,12 @@ public static partial class Game
 
         internal void PlaceDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
             double dps, long start, int artVariation = 0, IReadOnlyDictionary<uint, int>? chillStats = null,
-            double linger = 0, KillLootSupport? loot = null, bool proxy = false)
+            double linger = 0, KillLootSupport? loot = null, bool proxy = false, TotemState.Totem? totem = null,
+            bool desecrated = false)
         {
             if (radius <= 0 || seconds <= 0 || dps <= 0 && chillStats is null) return;
             Visual? visual = null;
-            var kind = GroundKindOf(type switch
+            var kind = GroundKindOf(desecrated ? "Desecration" : type switch
             {
                 DamageType.Fire => "Fire",
                 DamageType.Cold => "Maelstorm",
@@ -300,7 +303,7 @@ public static partial class Game
                 }, wake: true);
             }
             AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats,
-                linger: ProjectileRuntime.Time(linger), loot: loot, proxy: proxy);
+                desecrated: desecrated, linger: ProjectileRuntime.Time(linger), loot: loot, proxy: proxy, totem: totem);
         }
 
         internal void AddBurningGroundSegment(ProjectileVector from, ProjectileVector to, double radius,
@@ -323,7 +326,8 @@ public static partial class Game
             double dps, long start, Visual? visual = null, IReadOnlyDictionary<uint, int>? chillStats = null,
             GroundMovement? movement = null, bool desecrated = false, ProjectileVector? segmentEnd = null,
             long linger = 0, FlameWallBurn wallBurn = FlameWallBurn.None, PlacedSkills.Ground? placement = null,
-            SiphoningLinks? siphoning = null, KillLootSupport? loot = null, double startRadius = 0, bool proxy = false)
+            SiphoningLinks? siphoning = null, KillLootSupport? loot = null, double startRadius = 0, bool proxy = false,
+            TotemState.Totem? totem = null)
         {
             var area = Player.Area;
             var state = DamageGroundsByArea.GetOrCreateValue(area);
@@ -348,6 +352,7 @@ public static partial class Game
                 Placement = placement,
                 Siphoning = siphoning,
                 Proxy = proxy,
+                Totem = totem,
             };
             RegisterDamageGround(area, state, ground, start, end);
             return ground;
@@ -532,8 +537,15 @@ public static partial class Game
                     if (ground.ChillStats is { } chill && chillLeft > 0)
                     {
                         uint owner = ground.Source.Player.Id;
+                        int ChillStat(uint key)
+                        {
+                            int value = PanelStats.Of(key, chill.GetValueOrDefault);
+                            return linked is null && key == Stat.VirtualChillEffectPlusPct
+                                ? ActorScale.Saturate((long)value + chill.GetValueOrDefault(Stat.ChilledGroundEffectPlusPct))
+                                : value;
+                        }
                         var applied = monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, ground.ChillSource, chillLeft, at,
-                            key => PanelStats.Of(key, chill.GetValueOrDefault), key => monster.Effects[key],
+                            ChillStat, key => monster.Effects[key],
                             linked is null && chill.GetValueOrDefault(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var magnitude
                                 ? magnitude : null,
                             coldTakenFromChill: linked is null && ChillingAreaIncreasesColdTaken(chill), owner: owner);

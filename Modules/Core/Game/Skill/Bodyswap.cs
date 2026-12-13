@@ -134,7 +134,7 @@ public static partial class Game
             totem.NextCast = now + .25;
             return;
         }
-        if (TotemCastSeconds(player, totem.SkillId) is not double seconds) return;
+        if (TotemCastSeconds(player, totem, now) is not double seconds) return;
         var aim = target.Monster.Walk.Position(now);
         ushort sequence = ++totem.Sequence;
         totem.NextCast = now + seconds;

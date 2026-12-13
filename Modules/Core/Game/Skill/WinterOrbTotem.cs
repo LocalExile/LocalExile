@@ -28,7 +28,7 @@ static partial class Game
     {
         range = Math.Min(range, SystemSettings.Default.ProjectileMaximumRangeCells);
         var target = PickSpellTotemTarget(player, totem, range, now, preferSight: true);
-        if (TotemCastSeconds(player, totem.SkillId) is not double castSeconds) return;
+        if (TotemCastSeconds(player, totem, now) is not double castSeconds) return;
         if (target.Monster is null && !WinterOrbTotems.TryGetValue(totem, out _)) return;
 
         var orb = WinterOrbTotems.GetValue(totem, static _ => new());

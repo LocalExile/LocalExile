@@ -80,6 +80,10 @@ Recipe that found the completed flag:
    bits 0x1 / 0x2 are set (`0x14215ca00`: bit `r` of byte `r / 8` is AtlasNode row `r`; rows from 170 ignored).
    Writer `0x1421b00c0` writes the u16 id first, then those four bytes. 0x1a4 reader `0x141f9cf90`: u16 HASH16
    (byteswapped through `0x142f4de50`), three u8s.
+6. **0x1a4 flags byte** (`+0x14`, dispatcher case 0x80 at `0x1421576ac`): bit-test helper `0x14012c1b0`. The node
+   always goes into `+0xd030`; bit 1 (`0x02`) adds it to `+0xd070` (step 3), bit 2 (`0x04`) to `+0xcfe8` (Maven
+   witnessed). Bit 0 is never tested, so the point bit retail 3.30 sets on Standard catch-up nodes (capture 204225,
+   flags `03`) is ignored by 3.29.3d.
 
 `0x14076d580` / `0x142442080` resolve an AtlasNode HASH16 through `Data/AtlasNode.dat`. That is the 0x1a4 key, not
 WorldAreas HASH16 (that is C→S 0x00e7, node pick).

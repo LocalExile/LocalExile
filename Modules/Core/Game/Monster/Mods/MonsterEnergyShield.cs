@@ -164,7 +164,13 @@ public static partial class Game
         double delay = MonsterEsBaseRechargeDelaySeconds / Math.Max(0.01, 1 + effects[Stat.EnergyShieldDelayMinusPct] / 100.0);
         double from = now - seconds;
         double rechargeStart = Math.Max(from, state.LastHitAt + delay);
-        double rechargeSeconds = rechargeStart < now ? now - rechargeStart - EnervationOverlap(m, rechargeStart, now) : 0;
+        if (m.HasCurses)
+            foreach (var curse in m.Curses.All.Values)
+                if (curse.PreventsEnergyShieldRecharge && curse.Applied < now && curse.Until > rechargeStart)
+                    rechargeStart = Math.Min(curse.Until, now);
+        // ElderNoEnergyShieldRecharge (including the Omnitect) leaves deliberate refills and regeneration intact.
+        double rechargeSeconds = rechargeStart < now && effects[Stat.CannotRechargeEnergyShield] == 0
+            ? now - rechargeStart - EnervationOverlap(m, rechargeStart, now) : 0;
         double rechargeRate = state.Max * MonsterEsBaseRechargeRatePerSecond
             * Math.Max(0, 1 + effects[Stat.EnergyShieldRechargeRatePlusPct] / 100.0);
         double recharge = state.RechargeCarry + rechargeRate * rechargeSeconds;
@@ -192,11 +198,20 @@ public static partial class Game
     public static void RefillMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m) =>
         RestoreMonsterEnergyShieldLocked(area, id, m, 100);
 
-    public static void RestoreMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m, int percent)
+    public static void RestoreMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m, int percent) =>
+        RestoreMonsterEnergyShieldLocked(area, id, m, 0, percent, 100);
+
+    // Credit only the difference between cumulative shares. This carries integer rounding across
+    // several restores without replacing shield lost to damage between them.
+    public static void RestoreMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m,
+        int previous, int current, int parts)
     {
-        if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0 || percent <= 0) return;
+        if (previous < 0 || previous >= parts || current <= previous
+            || !MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0) return;
         uint before = state.Current;
-        state.Current = (uint)Math.Min(state.Max, state.Current + (long)state.Max * Math.Min(percent, 100) / 100);
+        long max = state.Max;
+        long gain = max * Math.Min(current, parts) / parts - max * previous / parts;
+        state.Current = (uint)Math.Min(max, state.Current + gain);
         if (state.Current == state.Max) state.RechargeCarry = state.RegenerationCarry = 0;
         if (state.Current != before) area.Life.Set(id, AreaLife.EnergyShieldPool, state.Current);
     }
@@ -223,6 +238,7 @@ public static partial class Game
     {
         // A dead body owns no action: release the executor entry so a later body with the same identity is free.
         ForgetMonsterAction(area, m);
+        if (m.Variety?.Row == 7783) SanctusShatterShield.Retire(m);
         SettleReapMarksOnDeathLocked(area, m, reapHitOwner, reapDamageEnd);
         MaimDotTaken.Remove(m);
         TimedWitherResistances.Remove(m);

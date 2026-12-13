@@ -63,6 +63,10 @@ public static partial class Game
         if (blocked)
         {
             TryBlockedMonsterFlinchLocked(player, targetId, target, stun, now, random);
+            if (MonsterBlockedDamagePct(target) is > 0 and var pct)
+                ApplyMonsterBlockedDamageLocked(player, target, pct, damage,
+                    MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, ignorePhysicalReduction: ignorePhysicalReduction),
+                    now, allyAt: source.Walk.Position(now), byMinion: true);
             return false;
         }
         if (ApplyTypedMonsterHitLocked(player, target, damage,
@@ -91,7 +95,7 @@ public static partial class Game
         string curseEffect, double now)
     {
         if (!target.HasCurses || !target.Curses.All.ContainsKey((casterId, curseEffect))) return;
-        target.Curses.Remove(casterId, curseEffect);
+        target.Curses.Remove(casterId, curseEffect, now);
         bool activeTarget = ReferenceEquals(player.Area.Monsters.GetValueOrDefault(target.ObjectId), target);
         if (target.Curses.Presented.Remove((casterId, curseEffect), out var old) && activeTarget)
             player.Area.Buffs.Clear(target.ObjectId, old.Row, old.BuffCaster, tag: old.Buff);

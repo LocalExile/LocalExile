@@ -33,9 +33,9 @@ public static partial class Game
 
     static void ApplySkillDecayLocked(Player player, uint id, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int>? skill, bool spell, double now,
-        DecayContact contact)
+        DecayContact contact, uint decayStat = DecayOnHit)
     {
-        long basis = (long)caster.GetValueOrDefault(DecayOnHit) + (skill?.GetValueOrDefault(DecayOnHit) ?? 0);
+        long basis = (long)caster.GetValueOrDefault(decayStat) + (skill?.GetValueOrDefault(decayStat) ?? 0);
         if (basis <= 0 || target is not { Hostile: true, Dead: false, Invulnerable: false, EntranceGrace: false }) return;
 
         int Get(uint key) => ActorScale.Saturate((long)caster.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0));
@@ -69,7 +69,7 @@ public static partial class Game
             more *= More(Stat.SkitterbotsTrapMineDamagePlusPctFinal);
         }
         double dps = basis * Math.Max(0, 1 + increased / 100) * Math.Max(0, 1 + multiplier / 100) * more
-            * HitRollsFor(caster).DamageFactor * DamageStats.SkillDotMore(DamageType.Chaos, Get);
+            * HitRollsFor(caster).DamageFactor * Game.SupportedDotMore(DamageType.Chaos, Get);
         ApplyDecayToMonsterLocked(player, id, target, dps, now, contact.Source == 0 ? player.Id : contact.Source,
             KillLootSupport.Read(skill));
     }

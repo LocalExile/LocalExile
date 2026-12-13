@@ -5,13 +5,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Voyage chart modifiers place Wealthy Barrels and empower monsters with Wisps in the affected cells.
 - Retail area/world framing parity: `0x0020` (`preload=0`) before `0x001d`, `0x001d` preloads (`v1`/`v4`/`optc8`),
   `0x0023` mid-instance preloads, `0x0021` hideout/portal/tail flags, awake-on-create `0x02bb` with 23-cell tile wake
-  and relevance throttling, `0x01f0` ack, frame-synced `0x001c` Pong, `0x01a8` `DestroyObject`, and `0x02b2` emerge
-  blocking.
+  and relevance throttling, `0x01f0` ack, frame-synced `0x001c` Pong, `0x01a8` `DestroyObject`, `0x01b5` `SetStance`,
+  `0x01bb` `StopMovement`, and `0x02b2` emerge blocking.
 - Presentation polish across core modules: `0x0263`/`0x0225`/`0x0174` item/currency/utility-flask audio and FX, `0x00bb`+`0x00cb` fade teleports, portal `TransitionType` audio, keyed `AreaEnvironments` (`0x00df`), in-place Act 3/5/7 doors, and delayed animated despawns ([31](../docs/protocol/31-presentation-audio-and-polish.md)).
 - Map entry and re-entry report the level of the instance to the client.
-- Unique maps: Hall of Grandmasters opens waves and Death and Taxes advances all four avatars.
+- Unique maps: Hall of Grandmasters opens ten waves of five per hall and Death and Taxes advances all four avatars.
 
 - Rotting Core: organ portals and Black Heart work; the blood passage brings players and shared arena loot to Lilly
   ([Act 9](../docs/game/campaign/act9.md)).
@@ -77,6 +78,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   `/tp` (dev) teleports the player to a cell or next to a named monster, NPC, transition, waypoint or captured object.
   Code: `AreaLayout.Arrival`, Gateway; `/tp` is the `gm-commands` mod's (`Rules.TeleportTargets.cs`, LocalExile-Mods).
   Docs: [09](../docs/protocol/09-area-change.md) §4.
+- Campaign chests and breakables keep the same seeded positions across entry routes and leave entrances clear.
 - Instances: one per town (all 12 act towns from WorldAreas `IsTown`);
   other areas get private instances that live 6 minutes once empty.
   Code: `InstanceRegistry.cs`, `WorldAreaTowns.cs`.
@@ -117,7 +119,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- Mao Kun: Fairgraves starts the crew and Fairgraves, Never Dying directly (8 Booty Chests / ghostly phase pending).
+- A survivor can claim the remaining Voyage lanterns without taking map ownership. The handoff trigger is estimated.
+
+- Mao Kun: Fairgraves starts the crew and eight Booty Chests. The first seven summon temporary ghosts.
+  The last summons guards and Fairgraves, Never Dying. Placement, timings and currency rolls are estimates.
 - An exploding barrel (Chests ModsKeys: ChestBarrelExplosion) hits the players within 12 cells with its BarrelExplosion
   fire damage 51 ms after it breaks; the radius is estimated from 3.30 captures (hit at 10 cells, missed at 15), and
   monsters are not hit (no capture explosion hit one). `BarrelBlast.cs`.
@@ -169,10 +174,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   waves and guard the box, Revive raises the dead near it. An opening plays as the game's (live 2026-11-22): the
   model's own `open` clip with its lid sounds, the rarity's `ChestEffects` glow while closed and its open effect, the
   box shown opened once the clip is over; the guards' dust columns and spawn sounds come in three waves 7, 14 and 22
-  frames after the click, and the items drop only once all the guards are dead. The spell daemons' hits act, but their
-  falling projectiles are not right yet: Firestorm and Lightning Storm show only the client's first meteor/bolt, and
-  Putrifying's single delayed corpse explosion finds nothing unless corpses already lie within 21 cells (the "Strongbox
-  daemon spells" issue). Gems with experience drop at a random level up to 20; Deshret's weapons drop identified; the
+  frames after the click, and the items drop only once all the guards are dead.
+  Firestorm and Lightning Storm use native art and shared storm falls. Putrifying checks corpses through the last wave.
+  Gems with experience drop at a random level up to 20. Deshret's weapons drop identified and the
   party's currency bonus applies (not to Diviner's or Cartographer's).
   3.29: Arcanist's holds no quality currency (not checked in the client).
   Magic+ boxes spawn unidentified (poewiki); Wisdom or activating identifies them, rolling currency refuses them.
@@ -184,7 +188,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and clicked on the box), the source's stack updated. Our own:
   `__col2` as the item count, Jumbled Abundance's one-in-four, the freeze's one second, stand-ins for the summons the
   tables leave empty. Fixed unique-map objective chests also spawn in Oba's Cursed Trove (`ObaChest1`–`ObaChest3`) and
-  Hall of Grandmasters (two Grandmaster caches, placed across intra-area transitions) alongside Vaults of Atziri;
+  Hall of Grandmasters (one cache at each cleared hall’s end marker) alongside Vaults of Atziri;
   opening one completes the unique map's Atlas objective once per instance.
   Source: `Modules/Core/Game/World/MapStrongboxes.cs` and the `Strongbox*.cs` beside it;
   [03](../docs/protocol/03-area-and-world.md#strongbox-objects-metadatachestsstrongboxes).
@@ -216,6 +220,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   the leader's instance with the `GuildHideout` wire flag; the instance chooser lists and admits only your own and your
   party's instances; Labyrinth and Delve refuse Portal Scrolls and "Resurrect at Checkpoint".
   Code: `PortalsFeature.cs`, `GuildFeature.cs`, `InstanceRegistry.cs`, `Player.cs`, `DelveModule.cs`.
+- Solo Frostblink can correct a blocked exit in either mode ([07](../docs/protocol/07-latency-visibility-movement.md)).
 - **Predictive actor collision.** Player paths include living monsters and published players in the same instance.
   Monster paths use their `MonsterVarieties.ObjectSize` clearance and avoid other living bodies, including friendlies.
   A 50 ms pass steps the player's and the monsters' estimates in time order as the client does (no packets): a step
@@ -277,6 +282,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   grid, the walkability and projectile grids, the doodads, every cell's ground height (`CellHeights.cs`) and the area
   transitions and waypoints (`AreaObjects.cs`: the tiles' objects, and a room's `Waypoint` line where no tile places
   one, as The Ledge's `waypoint.arm`).
+  Player Z and projectile paths use static height shapes, movable hideout surfaces and optional surface captures.
+  Dungeon floors share one Vaal side-area roll until a floor keeps an entrance or places the fallback room.
   1669 of the 1671 seed-1 traces match the client in tile hash, both grids, every random draw the port makes and every doodad,
   and 2884 of the 2886 loads the 3.29.3 client logged match by tile hash (`scripts/re/levelgen/gate.ps1`); of the 118
   loads the client itself failed to generate, the port fails 112 the same way (115 expected once the gate reruns:
@@ -444,9 +451,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Breach: Unstable Breaches, kill-driven Hives/Fortress, Monastery, Genesis Tree, Wombgifts, Foulborn, Vruun & Tul/Esh.
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
-  Unstable Breaches: the HUD's time and kill bars as a 3.27 recording shows them, loot held to the close in stacks.
-  3.29: 25% fewer wave packs and kill progress x1.17 (robot-checked).
-  3.29: held loot is released in a spiral round its cell (robot-checked from the log).
+  Unstable Breaches use 25% fewer wave packs in 3.29. Waves move outward as the ring grows, and kills advance
+  the bar by experience and rarity. Killing the marked rares can summon Vruun and three Flesh Bells.
+  The hand stays after the ring closes and stacked loot falls around the player. Ring, boss and payout timings
+  are estimates for 3.29 based on 3.30 captures.
   3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
   3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).
   Campaign Hives from the Act 6 Mud Flats, found by their stabiliser, never beside an Unstable Breach (checked).

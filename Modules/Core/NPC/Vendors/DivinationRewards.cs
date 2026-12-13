@@ -45,14 +45,14 @@ static class DivinationRewards
     internal static Reward? Find(string card) => All.GetValueOrDefault(card);
 
     internal static Item? Create(Reward reward, ItemCatalog items, UniqueCatalog uniques, ItemRolls rolls, Random random,
-        int characterLevel = 80)
+        int characterLevel = 80, bool hardMode = false)
     {
         if (!reward.Enabled || reward.Count < 1) return null;
         if (reward.Kind == "set_pool")
         {
             var sets = reward.Members.Where(m => m.Kind == "set" && Find(m.Id) is { Enabled: true, Kind: not "set_pool" }).ToArray();
             if (sets.Length == 0) return null;
-            return Create(Find(DivinationEquipmentRewards.Pick(sets, random).Id)!, items, uniques, rolls, random, characterLevel);
+            return Create(Find(DivinationEquipmentRewards.Pick(sets, random).Id)!, items, uniques, rolls, random, characterLevel, hardMode);
         }
         Item? item;
         ItemCatalog.BaseType? type;
@@ -121,7 +121,7 @@ static class DivinationRewards
             item = item with { AlternateQualityType = catalysts[random.Next(catalysts.Count)] };
         }
         if (reward.Equipment is { } rule)
-            item = DivinationEquipmentRewards.Apply(item, type, reward, rule, items, rolls, random);
+            item = DivinationEquipmentRewards.Apply(item, type, reward, rule, items, rolls, random, hardMode);
         else if (reward.Kind == "rare") item = rolls.Alchemy(item, random);
         else if (reward.Kind == "magic") item = rolls.Transmute(item, random);
         if (item is null) return null;

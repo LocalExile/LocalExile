@@ -200,10 +200,11 @@ StartMods();
 // Loading the tables above leaves free GC memory committed; give it back
 // before serving, since several stacks often run side by side (Agents/docs/dev/performance.md).
 GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+using var cts = new CancellationTokenSource();
+var stopSignal = GatewayControl.ListenForStopAsync(cts);
 listener.Start();
 Console.WriteLine($"[gateway] listening on {bind}:{port}");
 
-using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 // Periodically prune expired idle instances so InstanceEvents.InstanceClosing fires even when no new player enters.
 using var instancePruner = Program.Instances.StartIdlePruning(cancellationToken: cts.Token);
@@ -230,6 +231,7 @@ while (!cts.IsCancellationRequested)
 }
 
 listener.Stop();
+await stopSignal;
 SaveUnsavedProgressNow("the Gateway stopped");
 Console.WriteLine("[gateway] stopped");
 return 0;

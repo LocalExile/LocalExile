@@ -49,7 +49,47 @@ public static class ArenaHazards
         return result.Scale(minion ? Math.Max(0, 1 + Stat(c, effect, level,
             global::Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d) : 1);
     }
+
+    internal static void RetireObjects(GameArea area, uint[] ids)
+    {
+        if (ids.Length == 0) return;
+        void Remove(GameArea world)
+        {
+            foreach (uint objectId in ids)
+                world.Delta.RemoveSharedObject(objectId, InstanceProtocol.RemoveObject(objectId));
+        }
+        if (area.Driven && !area.Owned) area.Defer(Remove);
+        else Remove(area);
+    }
+
+    internal static (int X, int Y) DodgeCell((int X, int Y) from, (int X, int Y) facing, int direction, double distance)
+    {
+        var delta = direction switch
+        {
+            0 => (facing.Y, -facing.X),
+            1 => (-facing.Y, facing.X),
+            2 => facing,
+            3 => (-facing.X, -facing.Y),
+            _ => (0, 0),
+        };
+        double magnitude = Math.Sqrt((double)delta.Item1 * delta.Item1 + (double)delta.Item2 * delta.Item2);
+        return magnitude == 0 ? from : (from.X + (int)Math.Round(delta.Item1 * distance / magnitude),
+            from.Y + (int)Math.Round(delta.Item2 * distance / magnitude));
+    }
+
     internal static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+    internal static (int X, int Y) Landing(Player player, SpawnedMonster boss, (int X, int Y) from, (int X, int Y) aim)
+    {
+        var end = from;
+        int size = Math.Max(0, LivingCollision.Size(boss));
+        foreach (var cell in ClientPathfinder.Line(from, aim).Skip(1))
+        {
+            if (!player.Layout.WalkableFor(cell.X, cell.Y, size) || player.Barrier.Contains(cell)) break;
+            end = cell;
+        }
+        return end;
+    }
+
     internal static (int X, int Y) Toward((int X, int Y) from, (int X, int Y) to, double distance)
     {
         double d = Distance(from, to);
@@ -64,21 +104,25 @@ public static class ArenaHazards
         Hit(p, id, source, attack, inside, current, minionFactor, actorSource, affectsMinions: true);
 
     internal static async Task Hit(Player p, uint id, SpawnedMonster source, MonsterAttack attack,
-        Func<(int X, int Y), bool> inside, Func<bool> current, double minionFactor, bool actorSource, bool affectsMinions)
+        Func<(int X, int Y), bool> inside, Func<bool> current, double minionFactor, bool actorSource, bool affectsMinions,
+        Func<uint, bool>? contact = null)
     {
         MonsterHitOutcome? outcome = null;
         await SendWorldRecord(p, id, [], null, atGate: () =>
         {
-            if (!CurrentGameWork || !current() || p.Closed || p.LeavingArea || p.Paused || InGracePeriod(p)) return null;
+            if (!CurrentGameWork || !current() || p.Closed || p.LeavingArea || p.PendingTransfer is not null
+                || p.Paused || InGracePeriod(p)) return null;
             double now = Math.Max(AreaTime(p), ProjectileWorldTime(p));
+            if (affectsMinions) ObserveHazardContacts(p, source, attack, inside, now);
             var minion = attack with { Damage = attack.Damage.Scale(minionFactor) };
             foreach (var g in affectsMinions
                 ? p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray() : [])
-                if (!g.Monster.Dead && inside(g.Monster.Walk.Position(now))) GolemTakeHitLocked(p, g, id, source, minion, now, area: true, actorSource);
+                if (!g.Monster.Dead && inside(g.Monster.Walk.Position(now)) && contact?.Invoke(g.Id) != false)
+                    GolemTakeHitLocked(p, g, id, source, minion, now, area: true, actorSource);
             if (affectsMinions && p.Companion is { } comp && CompanionAliveInArea(p, comp)
-                && inside(comp.Monster.Walk.Position(now)))
+                && inside(comp.Monster.Walk.Position(now)) && contact?.Invoke(comp.EntityId) != false)
                 CompanionTakeEnemyHitLocked(p, comp, id, source, minion, now, area: true);
-            if (p.PlayerLife == 0 || !inside(p.Walk.Position(now))) return null;
+            if (p.PlayerLife == 0 || !inside(p.Walk.Position(now)) || contact?.Invoke(p.Id) == false) return null;
             outcome = CommitMonsterHitLocked(p, id, source, attack, now, p.Walk.Position(now),
                 source.Walk.Position(now), false, p.NextActionSequence());
             return outcome is null ? null : actorSource ? outcome.HitPacket : [];

@@ -1,5 +1,6 @@
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Modding;
 using static Program;
 
 namespace GameServer.Modules.Social;
@@ -26,11 +27,13 @@ static class PartyTravel
 
     internal static PendingTransfer? Destination(Player player, Player member)
     {
-        if (member.InstanceNumber == 0) return null;
+        if (member.InstanceNumber == 0 || global::Game.MapRunOf(member)?.DirectEntry == true) return null;
         PendingTransfer destination;
         // Party travel to a map goes outside its device. Direct entry would bypass its six-portal budget.
         var map = MapDevice.ForInstance(member);
-        if (map is not null || MapDevices.IsMapArea(member.Layout.Hash))
+        if (GameEvents.ResolvePartyTravelDestination(player, member) is { } meeting)
+            destination = meeting;
+        else if (map is not null || MapDevices.IsMapArea(member.Layout.Hash))
         {
             if ((map?.ReturnTo ?? map?.Entrance) is not { Instance: not 0 } origin) return null;
             string? owner = HideoutCatalog.ByArea(origin.Area) is not null && !player.Character.Ssf ? map!.Owner : null;
@@ -69,6 +72,14 @@ static class PartyTravel
             destination = AreaInstances.RecreatedOnEntry(destination.Area)
                 ? destination with { Instance = 0 }
                 : destination with { Instance = 0, ArriveAt = null };
+        }
+        // The existence check and the device visit can yield to a kick, disconnect or rebind.
+        if (Member(player, name) != member) return true;
+        if ((isMapOrigin || member.Layout.Id == MapDevice.EndgameTownArea)
+            && destination.Instance != 0 && global::Game.PartyDeviceVisit is { } visit)
+        {
+            destination = await visit(player, member, destination);
+            if (Member(player, name) != member) return true;
         }
         if (destination.Area == player.Layout.Hash && destination.Instance != 0 && destination.Instance == player.InstanceNumber) return true;
         // Pin the selected member's instance: another party member may be in a different copy of the same area.

@@ -85,7 +85,7 @@ public sealed partial class Player
                     var (id, m) = living[i];
                     if (!LivingCollision.StepsWithBodies(m)) continue;
                     var p = m.Walk.Position(now);
-                    bool blocksPlayer = !m.AlliedMinion;
+                    bool blocksPlayer = !LivingCollision.PlayerPassesThrough(m);
                     if (!blocksPlayer) HasAlliedMinion = true;
                     Monsters.Add((id, new(p.X, p.Y, LivingCollision.Size(m)), blocksPlayer));
                 }
@@ -97,7 +97,7 @@ public sealed partial class Player
                     var (id, m) = living[i];
                     if (owner.MonsterBody(id, m, now) is { } body)
                     {
-                        bool blocksPlayer = !m.AlliedMinion;
+                        bool blocksPlayer = !LivingCollision.PlayerPassesThrough(m);
                         if (!blocksPlayer) HasAlliedMinion = true;
                         Monsters.Add((id, body, blocksPlayer));
                     }
@@ -108,7 +108,7 @@ public sealed partial class Player
                         if (owner.Area.Monsters.TryGetValue(id, out var m) && (m.Dead || m.Life == 0)
                             && owner.MonsterBody(id, m, now) is { } body)
                         {
-                            bool blocksPlayer = !m.AlliedMinion;
+                            bool blocksPlayer = !LivingCollision.PlayerPassesThrough(m);
                             if (!blocksPlayer) HasAlliedMinion = true;
                             Monsters.Add((id, body, blocksPlayer));
                         }
@@ -117,7 +117,7 @@ public sealed partial class Player
                     foreach (var (id, m) in owner.Area.DormantMonsters)
                         if (owner.MonsterBody(id, m, now) is { } body)
                         {
-                            bool blocksPlayer = !m.AlliedMinion;
+                            bool blocksPlayer = !LivingCollision.PlayerPassesThrough(m);
                             if (!blocksPlayer) HasAlliedMinion = true;
                             Monsters.Add((id, body, blocksPlayer));
                         }

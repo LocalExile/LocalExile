@@ -32,7 +32,7 @@ public sealed partial class ProjectileRuntime
             void Pulse()
             {
                 if (!projectiles.ContainsKey(p.Id)) return;
-                var targets = ActorsInOrder(world.ActorsNear(p.Position, pulse.Radius + 2, Now), generations: false, out int listed);
+                var targets = NearbyActorsInOrder(p.Position, pulse.Radius + 2, generations: false, out int listed);
                 try
                 {
                     for (int i = 0; i < listed; i++)
@@ -41,7 +41,7 @@ public sealed partial class ProjectileRuntime
                         if (target.Team == p.Use.Team || target.Key == p.Use.Owner
                             || !ledger.CanHit(group, 0, pulse.Stage, target.Key, Now, p.CreatedAt, rule)) continue;
                         var delta = target.Position(Now) - p.Position;
-                        double limit = pulse.Radius + target.Radius;
+                        double limit = pulse.Radius + target.Radius + CircleTolerance;
                         if (Math.Abs(delta.X) <= limit && Math.Abs(delta.Y) <= limit
                             && delta.X * delta.X + delta.Y * delta.Y <= limit * limit)
                             Damage(p, target, pulse.Stage, group: group, rule: rule, isArea: pulse.AreaDamage, admissionPhase: 0);
@@ -134,12 +134,26 @@ public sealed partial class ProjectileRuntime
             var direction = recipe.RandomDirections ? parent.Direction.Rotate(angle) : baseDirection.Rotate(angle);
             var use = parent.Use with { Profile = child, Origin = parent.Position, Payload = payload,
                 Aim = parent.Position + direction * child.Range };
-            var spawned = Spawn(use, parent.UseId, parent.ChildEmission, parent.Id, parent.Position, direction);
-            if (excluded is { } target) spawned.TurnaroundTarget = target;
-            // Point Blank/Far Shot measure the whole continuation, not just the child's own segment.
-            spawned.Distance = parent.Distance;
+            long delay = recipe.LaunchWindow > 0 ? i * recipe.LaunchWindow / child.Count : 0;
+            if (delay > 0)
+                ScheduleChild(Now + delay, use, parent.UseId, parent.ChildEmission, parent.Id, direction, parent.Distance, excluded);
+            else
+                EmitChild(use, parent.UseId, parent.ChildEmission, parent.Id, direction, parent.Distance, excluded);
         }
         parent.EmissionNumber++;
+    }
+
+    // Keep the emission id, origin and distance from the launch. The parent may already be gone.
+    void ScheduleChild(long at, ProjectileUse use, long useId, long emission, long parentId,
+        ProjectileVector direction, double distance, ProjectileActorKey? excluded) =>
+        Schedule(at, () => EmitChild(use, useId, emission, parentId, direction, distance, excluded));
+
+    void EmitChild(ProjectileUse use, long useId, long emission, long parentId, ProjectileVector direction,
+        double distance, ProjectileActorKey? excluded)
+    {
+        var spawned = Spawn(use, useId, emission, parentId, use.Origin, direction);
+        if (excluded is { } target) spawned.TurnaroundTarget = target;
+        spawned.Distance = distance;
     }
 
     void TargetedHits(ProjectileEntity p, ProjectileActor primary, ProjectileTargetedRecipe recipe)
@@ -301,7 +315,7 @@ public sealed partial class ProjectileRuntime
         double lengthSquared = halfSegment.Dot(halfSegment);
         double halfLength = lengthSquared > 0 ? Math.Sqrt(lengthSquared) : 0;
         double inverseLengthSquared = lengthSquared > 0 ? 1 / lengthSquared : 0;
-        var targets = ActorsInOrder(world.ActorsNear(centre, radius + halfLength + 2, Now), generations: true, out int listed);
+        var targets = NearbyActorsInOrder(centre, radius + halfLength + 2, generations: true, out int listed);
         double coneEdge = recipe.ConeHalfAngle > 0 ? Math.Cos(recipe.ConeHalfAngle) : -1;
         var axis = coneEdge > -1 && axisRotation != 0 ? p.Direction.Rotate(axisRotation) : p.Direction;
         try
@@ -314,7 +328,7 @@ public sealed partial class ProjectileRuntime
                 var delta = target.Position(Now) - centre;
                 if (inverseLengthSquared > 0)
                     delta -= halfSegment * Math.Clamp(delta.Dot(halfSegment) * inverseLengthSquared, -1, 1);
-                double limit = radius + target.Radius;
+                double limit = radius + target.Radius + CircleTolerance;
                 if (Math.Abs(delta.X) <= limit && Math.Abs(delta.Y) <= limit
                     && delta.X * delta.X + delta.Y * delta.Y <= limit * limit
                     && (coneEdge <= -1 || delta.Dot(axis) >= coneEdge * delta.Length))
@@ -329,6 +343,27 @@ public sealed partial class ProjectileRuntime
             }
         }
         finally { Return(targets, listed); }
+    }
+
+    // A pulse or explosion only needs a temporary list until its independent hit snapshot is ready.
+    // A nested query during collection must have its own buffer.
+    List<ProjectileActor>? nearbyActors;
+    ProjectileActor[] NearbyActorsInOrder(ProjectileVector centre, double radius, bool generations, out int count)
+    {
+        if (world is not IOrderedProjectileWorld ordered)
+            return ActorsInOrder(world.ActorsNear(centre, radius, Now), generations, out count);
+        var actors = nearbyActors ?? [];
+        nearbyActors = null;
+        try
+        {
+            ordered.CollectActorsNear(centre, radius, Now, actors);
+            return ActorsInOrder(actors, generations, out count);
+        }
+        finally
+        {
+            actors.Clear();
+            nearbyActors = actors;
+        }
     }
 
     /// <summary>

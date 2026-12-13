@@ -30,6 +30,25 @@ public static partial class Game
         PresentStats(player);
     }
 
+    static void RememberArcaneSurge(Dictionary<(int CastSpeed, int ManaRegen), double> instances, double now,
+        double until, int castSpeed, int manaRegen)
+    {
+        foreach (var (strength, ends) in instances)
+            if (ends <= now) instances.Remove(strength);
+        var key = (castSpeed, manaRegen);
+        instances[key] = Math.Max(until, instances.GetValueOrDefault(key, double.NegativeInfinity));
+    }
+
+    static (int CastSpeed, int ManaRegen, double Until) StrongestArcaneSurge(
+        Dictionary<(int CastSpeed, int ManaRegen), double> instances, double now)
+    {
+        (int CastSpeed, int ManaRegen, double Until) best = (0, 0, double.NegativeInfinity);
+        foreach (var ((cast, mana), until) in instances)
+            if (until > now && (best.Until <= now || cast > best.CastSpeed || cast == best.CastSpeed && mana > best.ManaRegen))
+                best = (cast, mana, until);
+        return best;
+    }
+
     /// <summary>Arcane Blessing, "Gain Arcane Surge when you or your Totems Hit an Enemy with a Spell": a spell hit that
     /// landed on a hostile monster (the area and projectile executors, a totem's shots included; under the Monsters
     /// lock). <paramref name="player"/> is the hit's caster stats (a totem's are its owner's).</summary>
@@ -53,6 +72,8 @@ public static partial class Game
         {
             double prior = player.Lifetap.Until;
             Lifetap.Spend(player, own, life, lifePaidAt ?? now);
+            if (Lifetap.Supported(own)) PresentLifeSpent(player, player.Id, player.Lifetap.Spent);
+            if (prior != player.Lifetap.Until) MarkPlayerStats(player, PlayerStatStep.Recovery);
             TransfusionOnLifePaidLocked(player, own, life, now);
             if (prior != player.Lifetap.Until && player.RighteousFire is { ConditionalSupportMore.Lifetap: not 0 } rf)
                 RecordRighteousFireSupportChangeLocked(player, rf, now);

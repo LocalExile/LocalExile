@@ -183,7 +183,9 @@ sequenceDiagram
 **Slots.** Inventories row 13 `Map1` (3 × 2, inventory id 14) is an ordinary grid: items go in and out with the usual
 item messages (13-items.md). The server takes the ItemClasses `Map`, `MapKey` and `MapFragment` there
 (`PlayerInventories.Accepts`). Area-named maps need the item **Map** component (read `0x1423fa9d0`, write
-`0x1423fa920`: u8 +0x19, u8 +0x18, u8 flag, then a u32 HASH32 when the flag is set; the server sends three zeros).
+`0x1423fa920`: u8 +0x19, u8 +0x18, u8 flag, then a u32 HASH32 when the flag is set; the default is three zeros).
+When the base tier is zero, send `01 tier 00` from `MapCreationInformation` if it supplies a tier. Otherwise the
+client can show monster level 1 for a tier 16 legacy map.
 `/item Beach Map` makes one (`MapAtlasBeach`, tier 2). Generic 3.29 maps need the **MapKey** component (read
 `0x1424b5290`: u8 flags, then optional u32/u16/u8; zeros are enough because `MapKeyTierN` names the tier, and the server
 sends one zero byte). `/item Map (Tier 5)` makes a tier-5 map.
@@ -669,7 +671,10 @@ rogue row `0..8`). Player inventories: row `44` (`HeistContractMission`), rows `
 `55` (`HeistBlueprintMission`), and row `56` (`HeistStorage1`). Nine `Metadata/NPC/League/Heist/PlanningNPC` entities
 stand in `ops_1.arm` around the planning table with each rogue's `HeistNPCs.AOFile`. Their object type sets
 `BaseEvents.client_only` and `no_serialise`. The client creates them from the room. Rogue
-unlock league quest flags are `739..744` (`HeistNPCs.__col10`; `736` = `HeistVisitedHub`).
+unlock league flags are `739..744` (`HeistNPCs.__col10`). Flag 736 records a Harbour visit.
+A fresh roster starts with Karst, Tibbs and Isla. On entry to a paid regular contract, use
+`HeistNPCs.HeistNPCsKey` for the sponsor and `__col11` for the minimum area level (50).
+An accompanying recruit has no assigned job, fee, XP share or equipment effects.
 
 Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
 
@@ -677,7 +682,9 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
   `9 × 4 × u32 BE` rogue job XP (`+0x04..+0x93`), then trailing reveals in wire order `u8 whakano` (`+0x01`),
   `u8 niles` (`+0x03`), `u8 gianna` (`+0x02`).
 - **S→C `0x023b`** (case `0xb2`, reader `0x141fa3f70`, 5 B): `u8 wingIndex`, `u8 roomTarget` (`0xff` wing, `0xfe`
-  escape route, else room index), `u8 revealerRow`.
+  entire wing, else room index including escape routes), `u8 revealerRow`. The two wing buttons call
+  `0x1404a18b0` with 0 or 1. The second uses `0x141eb1ed0` to sum each remaining reveal in order.
+  `0x141eb1800` seeds the Marker price with the blueprint seed, wing and room index (255 for the wing).
 - **S→C `0x0164`** (case `0x6b`, reader `0x1421aeb30`, 7 B): `u32 BE value`, `u8 kind`. Kind `2` fires instance
   `+0x4ff8` → PC HUD `+0xce8` (`0x140dcc7b0`) → `0x1404c38d0` (Heist alert bar float clamped to `[0, 1]`). Lockdown
   countdown uses S→C `0x0163` with `timerType == 8` (`0x1404c3ad0`; [30](30-hud-signals-and-timers.md) §2).
@@ -685,12 +692,46 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
 - **C→S `0x027d`** (reveal blueprint, 5 B): `u8 wingIndex`, `u8 roomTarget`, `u8 revealerRow`.
 - **C→S `0x027e`** (confirm blueprint plans, 2 B): empty payload.
 - **C→S `0x027f`** (assign wing crew, `4 + n` B): `u8 wingIndex`, `u8 n`, `n × u8` rogue row (`0xff` empty).
-- Heist biome `.dgr` graphs (`HeistBunker*`–`HeistMansion*`) have `Nodes: 0, Edges: 0` and depend on the unported
-  `HeistPlugin` terrain plugin, so `0x0279` / `0x027e` keep contracts and Markers rather than opening broken portals.
+- Heist biome `.dgr` graphs (`HeistBunker*`–`HeistMansion*`) have zero nodes and edges. Signing checks the crew
+  against the contract jobs. The 3.29.3d picker accepts Karst for Lockpicking 5 before his first job level
+  from XP. Use the listed rogue skill plus equipment for assignments. Adiyah collects the contract or blueprint
+  and Markers on arrival after rechecking the wings, crew and slot. A partially spent Marker stack needs its
+  id in both lists of `0x00bf` (remove and replace) or the old balance stays visible until the next area.
+  Relist the extraction portal with `0x008f` after `0x01ef` or the client can hide it on entry.
+  For revealed wings the planner charges travel per distinct rogue, hiring per job and one Ring cut.
+  On Trial Run (seed 410868117), Karst’s plan cost seven Markers. The guest sees the same operation
+  and pays nothing. Contraband becomes safe on extraction. Each player can earn XP once per wing.
+- The `HeistPlugin` state (2373, factory `0x141d92b30`, reader `0x1424c0ff0`) starts with a little-endian seed,
+  then single-byte generation format, contract row, objective row and wing count. Each wing uses the blueprint
+  reader `0x1424c1bb0`. Per-rogue and area stats follow. A plan with zero wings fails in `0x141f44270`.
+  Format 1 uses the contract or blueprint seed for room placement even when the instance seed differs.
+  A failed branch retries only that wing, preserving obstacle counts and continuing its random sequence.
+  Grand Heists use `0xff` for both contract and objective. Hidden wings keep their blueprint indices while
+  only revealed wings get terrain records. With one revealed wing, Planned Heist matched tile hash 1278981212
+  on 3.29.3d at Mansion seed 1138511438.
+- `HeistContractRules` (row 107) needs S→C `0x02c9` subtype 1 with the local player's `u32 LE` entity id for
+  job controls. Subtype 0 carries the current crew, again with little-endian entity ids (`0x14168e730`).
+  A click on a job icon or the league hotkey sends C→S `0x027a` with the target's `u32 BE` id.
+  A hit on the working rogue can interrupt the job. Equipment can prevent the interruption.
+  Lockdown uses an estimated 22-second starting countdown. Opening a chest during the countdown
+  costs three seconds. Five job rows expose an Aplomb stat. The 25% lockdown penalty is inferred.
 - **HeistContract** item component (writer `0x1424ac540`, reader `0x1424ac770`): `u32 LE` seed,
   `u8` area level, `u8` `HeistObjectives` row, `u8` job count, `u8` NPC count, `jobCount × (u8 HeistJobs row, u8 level)`,
-  `npcCount × u8 HeistNPCs row`. Adiyah's `EndlessHeistContracts` option (`NPCTalkCategory` row 39, `NPCShop` row 37)
-  and contract drops/execution await `HeistContract` item save support and `HeistPlugin` terrain generation.
+  `npcCount × u8 HeistNPCs row`. Smuggler's Caches, Expedition and Ultimatum save one eligible job and no crew.
+  `heist_contracts` in world.db weights the bases. The Atlas modifies equal starting weights for eligible jobs
+  and targets [ESTIMATE]. A bare base has no playable job or objective. Adiyah's
+  `EndlessHeistContracts` option (NPCTalk 2424) belongs to the separate event.
+
+Heist finales use the arena room’s own mapboss points. The crew and arena actors are shared.
+For timing, use the cast and cooldown from each granted effect and the contact events in its
+`monster_contact_clips` profile. For example, Darnaw’s 5 s wave starts at 1.318 s and moves
+at 2.671 s. Kurai’s execution takes 6 s. The last twin waits at 1% life only when Kurai can
+perform the action. Changing stance and using its first skill in the same frame can make the
+client resolve the skill against the previous weapon. Send the first action on a later frame.
+Kurai's two earlier meetings use each dialogue cue's audio duration. Their clocks continue on
+reload, as does the final execution. The supplied data has no server AI script. The life floor,
+Nashta’s half-life charge, Tarollo’s thresholds, attack priorities, scatter and the interpretation
+of Darnaw’s MoveDaemon offsets are estimates.
 
 ### Horticrafting Station (recipe browser and execution)
 
@@ -1042,11 +1083,19 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
   - `C→S 0x255` (4 bytes, writer `0x141f99160`, sender `0x140bb8010`): u16 BE `Music.dat` row (`0xffff` = default);
     persisted in the hideout save and reported by `/save_hideout`. 3.29.3c has no `S→C 0x255` handler because the
     client starts local track playback in `0x140bb7f57` before sending (re-entry replay is not wired).
-  - Item Display Case (`Metadata/MiscellaneousObjects/Hideout/ItemDisplayCase`): its `ItemDisplayCase` component reads
-    0 bytes (`0x1400ecff0`). Clicking opens `S→C 0x7b` kind `0x49` (`0x140dcb9c0`); `C→S 0x67` (14 bytes, writer
-    `0x141f973b0`, sender `0x140705a40`: u32 object, u32 cursor inventory, u32 item) places/swaps a cursor item, and
-    `C→S 0x68` (7 bytes, writer `0x141f96e50`: u32 object, u8 flag) toggles or reclaims it. Stored items are strictly
-    league-scoped in the account's league stash, reject quest items, and block reclaiming/resetting while occupied.
+  - Item Display Case (`Metadata/MiscellaneousObjects/Hideout/ItemDisplayCase`): its `ItemDisplayCase` component is
+    read by `0x141e6bf30` (vtable `0x1435b39c8` slots 17 and 20 thunk to slot 22; `ClientItemDisplayCase`'s
+    `0x1400ecff0` is the empty one): `u8 flags`, bit0 an unframed `Item` payload follows (reader `0x1421f2d00`), bit1 a
+    WStr32, bit2 (`+0x198`) the item was placed in another league, so the window offers "Destroy Item" instead of "Take
+    Item" (`0x1406e3590`; the edit check `0x141e6c1e0` is hideout ownership only). A create without the byte underflows
+    and the hideout cannot load. `S→C 0x2bc` updates the component (`InstanceEntities.ItemDisplayCaseUpdate`). Clicking
+    opens `S→C 0x7b` kind `0x49` (`0x140dcb9c0`); `C→S 0x67` (14 bytes, writer `0x141f973b0`, sender `0x140705a40`: u32
+    object, u32 cursor inventory, u32 item) places/swaps a cursor item, `C→S 0x68` (7 bytes, writer `0x141f96e50`: u32
+    object, u8 flag) takes it back with flag 0 (flag 1 not seen used), and `C→S 0x69` (6 bytes: u32 object) is "Destroy
+    Item" after its typed confirmation. A case holds one item, kept in the league stash (or guild case league) it was
+    placed in; a case holding another league's item refuses a placement until that item is destroyed. Quest items are
+    refused, and reclaiming/resetting is blocked while a case is occupied. All three mutations require the editor
+    to have opened that case and to remain within reach.
 - **Horticrafting Ctrl + click, bench close, and recipe unlock notifications.**
   - `C→S 0xf8` (8 bytes, writer `0x141f993f0`, sender `0x14216eb70`): `u32 BE item id`, `u8 fromExpanded`, `u8 intoStation`
     quick-moves an item between carried inventory and `HarvestCraftingItem` (row 43).

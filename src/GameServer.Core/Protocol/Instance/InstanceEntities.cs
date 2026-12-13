@@ -383,6 +383,15 @@ public static class InstanceEntities
         return ComponentUpdate(entityId, componentIndex, w.ToArray());
     }
 
+    /// <summary>S→C 0x2bc to an Item Display Case's ItemDisplayCase component: its update reader is its creation reader,
+    /// so the update carries the creation layout (<see cref="ItemDisplayCaseData.Write"/>), and the case shows the item.</summary>
+    public static byte[] ItemDisplayCaseUpdate(uint entityId, byte componentIndex, ItemDisplayCaseData display)
+    {
+        var w = new BlobWriter();
+        display.Write(w);
+        return ComponentUpdate(entityId, componentIndex, w.ToArray());
+    }
+
     /// <summary>S→C 0x2bc to a Pointer component: slot 17 (0x1415daf60) jumps to slot 20 (0x141e2fa00), so updates
     /// carry the creation layout (<see cref="PointerData.Write"/>).</summary>
     public static byte[] PointerUpdate(uint entityId, byte componentIndex, PointerData pointer)
@@ -971,7 +980,7 @@ public static partial class InstanceInventories
         if (subTabKey is ulong key) w.RawU64(key);
         if (blockedRect is var (left, top, right, bottom)) w.U32(left).U32(top).U32(right).U32(bottom);
         InstanceProtocol.CompactUInt(w, (uint)(items?.Count ?? 0));
-        foreach (var it in items ?? []) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(it.Item.Wire());
+        foreach (var it in items ?? []) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(InstanceItems.InInventory(it.Item, inventoryId, manager).Wire());
         return w.U8(0).U8(0).ToArray();
     }
 
@@ -1053,6 +1062,9 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
     /// resolved by 0x1424fe990): a gate's "teleportN-&lt;key&gt;", e.g. BrutusAreaName "The Warden's Quarters".</summary>
     public uint? Label { get; init; }
 
+    /// <summary>For explicitly created exits whose object type ends in Transitionable.</summary>
+    public byte? TransitionState { get; init; }
+
     /// <summary>Optional trailing StateMachine component (reader 0x141e42430; 00 00 for zero shared states and timers).</summary>
     public StateMachineData? StateMachine { get; init; }
 
@@ -1074,7 +1086,10 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                 && list[^1] == "StateMachine";
     }
 
-    public byte[] Blob()
+    public byte[] Blob() => Blob(default);
+
+    /// <summary>The serialized ObjectMagicProperties of this instance's transition, if present.</summary>
+    public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency = false)
     {
         var w = new BlobWriter();
         w.U8(0);            // object flags
@@ -1099,18 +1114,23 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                 // HASH32 label), then for type 0 in a town (InTown) the compact int +0xa4, which nothing but the
                 // component's debug dump reads (Agents/docs/protocol/08-area-transitions.md §2, §8).
                 case "AreaTransition":
-                    w.U8((byte)(Kind & 0xf));
+                    // 3.29.3d: bit 5 becomes +0xb6 (0x141e5fe23). The 0x74/0x79 cursor checks it at 0x14011c5a6.
+                    w.U8((byte)((Kind & 0xf) | (allowCurrency ? 0x20 : 0)));
                     if (Label is uint label) w.U8(1).U32(label); else w.U8(2).U16(DestinationHash16);
                     if (InTown && Kind == 0) w.CompactI(Index);
                     break;
                 case "Stats": w.U8(0).U32(0).U32(0).U8(0); break;
                 // base magic properties first (0x142208700: u16 flags, rarity = low 3 bits; u8 +0x7a; sections behind
                 // flag bits 0x10/0x40/0x200/0x400/0x800 and, with bit3, 0x80/0x100/0x20), then the component's u8 flags.
-                case "ObjectMagicProperties": w.U16(0).U8(0).U8(0); break;
+                case "ObjectMagicProperties":
+                    if (magicProperties.IsEmpty) w.U16(0).U8(0).U8(0);
+                    else w.Bytes(magicProperties);
+                    break;
                 case "MinimapIcon": w.U8(0); break;
                 case "InteractionAction": w.U8(0); break;
             }
         }
+        if (TransitionState is byte state) w.U8((byte)(state & 0x7f));
         StateMachine?.Write(w);
         w.U8(0);            // tasks
         return w.ToArray();
@@ -1157,6 +1177,8 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     /// <summary>The blob's base data entries (key, kind byte, u32 value); none for an ordinary monster. A raised zombie's create
     /// carries <see cref="OwnerKey"/> (the player's object id), <see cref="SourceKey"/> and <see cref="SelfKey"/> (its own).</summary>
     public IReadOnlyList<(uint Key, byte Kind, uint Value)> BaseData { get; init => field = Owned.List(value); } = [];
+    /// <summary>Typed script variables available during construction, following the entity references in BaseData.</summary>
+    public IReadOnlyList<EntityVariable> Variables { get; init => field = Owned.List(value); } = [];
     /// <summary><see cref="SourceKey"/>: the object it came from (a raised zombie's corpse).</summary>
     public const uint OwnerKey = 0x9cfcf040, SelfKey = 0x3aac50b3, SourceKey = 0x79c80077;
 
@@ -1190,6 +1212,9 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     /// <summary>Facing in radians (Positioned +0x29c); the create blobs of the Mystic Fetishes carry 5.236, 1.047 and 3.142.</summary>
     public float Rotation { get; init; }
     public float Scale { get; init; } = 1;
+
+    /// <summary>Activate the model's TriggerableBlockage hull while the actor is alive.</summary>
+    public bool TerrainBlocked { get; init; }
 
     /// <summary>The action the client creates the monster running (Actor f0 0x04, <see cref="ActorAction"/>), from its first
     /// frame; null: none. Kept on the instance's record, so a client that joins later is created with it too.</summary>
@@ -1225,9 +1250,17 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
         ["Positioned", "Stats", "ObjectMagicProperties", "BaseEvents", "Pathfinding", "Buffs", "Life", "Animated",
          "Inventories", "Actor", "Monster"];
 
+    // Grandmaster.ot starts its own component list. It omits the zero-byte BaseEvents and ends in PlayerClass.
+    static readonly string[] GrandmasterComponents =
+        ["Positioned", "Stats", "ObjectMagicProperties", "Pathfinding", "Buffs", "Life", "Animated",
+         "Inventories", "Actor", "Monster", "PlayerClass"];
+
     // Anomaly actors have an Actor and Life but no Monster variety or inventory component.
     public static IReadOnlyList<string> AnomalyComponents { get; } = Array.AsReadOnly(
         new[] { "Positioned", "Stats", "Buffs", "Life", "BaseEvents", "Animated", "Pathfinding", "StateMachine", "Actor" });
+
+    // Stationary terrain can have life and buffs without an Actor or a monster variety.
+    static readonly string[] StationaryLifeComponents = ["Positioned", "BaseEvents", "Animated", "StateMachine", "Stats", "Buffs", "Life"];
 
     /// <summary>Components a type may add after the base list that this blob can write. StateMachine (per-type state
     /// lists from the .ot) needs <see cref="StateMachineData"/>; DiesAfterTime's primary vtable 0x1435a7888 and Timer's
@@ -1264,7 +1297,8 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     /// <param name="chain">The type's .ot chain (object-types.json). A lineage-gated extra is allowed only when
     /// the chain includes its base type; null or empty allows none.</param>
     public static bool CanSerialize(IReadOnlyList<string> components, bool haveStateMachine = false, IReadOnlyList<string>? chain = null) =>
-        haveStateMachine && components.SequenceEqual(AnomalyComponents)
+        haveStateMachine && (components.SequenceEqual(AnomalyComponents) || components.SequenceEqual(StationaryLifeComponents))
+        || components.Count == GrandmasterComponents.Length && components[^1] == "PlayerClass" && components.SequenceEqual(GrandmasterComponents)
         || components.Count >= BaseComponents.Length && components.Take(BaseComponents.Length).SequenceEqual(BaseComponents)
         && components.Skip(BaseComponents.Length).All(c => (Extras.Contains(c) || c == "ControlZone" || IsLineageExtra(c, chain))
             && (c != "StateMachine" || haveStateMachine));
@@ -1281,10 +1315,22 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
             throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
         var w = new BlobWriter();
         w.U8(ObjectFlags);            // object flags
-        w.U8((byte)BaseData.Count);            // base data entry count
+        if (BaseData.Count > byte.MaxValue - Variables.Count) throw new ArgumentException("too many script variables");
+        w.U8((byte)(BaseData.Count + Variables.Count));
         // Each entry: its key (big-endian), a kind byte, count 1, value type 1 (a u32).
         foreach (var (key, kind, value) in BaseData)
             w.U8((byte)(key >> 24)).U8((byte)(key >> 16)).U8((byte)(key >> 8)).U8((byte)key).U8(kind).U8(1).U8(1).U32(value);
+        if (Variables.Count != 0)
+        {
+            // Legacy keys above are already in wire order. EntityVariable writes its name hash little-endian.
+            var keys = new HashSet<uint>();
+            foreach (var entry in BaseData) keys.Add(BinaryPrimitives.ReverseEndianness(entry.Key));
+            foreach (var variable in Variables)
+            {
+                if (!keys.Add(variable.Hash)) throw new ArgumentException("duplicate script variable");
+                variable.Write(w);
+            }
+        }
         foreach (string c in Components)
         {
             switch (c)
@@ -1348,9 +1394,11 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
                 // type); per define_shared_state a compact int value + u8 flags (0x02 keeps the sent value), per
                 // define_shared_timer a u32 + u8. The .ot defaults are sent.
                 case "StateMachine": StateMachine!.Write(w); break;
-                // 0x141e47880: u8 blocked (then, only while blocked, a u8 count of sections). A monster is created
-                // unblocked: its own body is what stands in the way.
-                case "TriggerableBlockage": w.U8(0); break;
+                // 0x141e47880: u8 blocked, then only while blocked a u8 count of sections.
+                case "TriggerableBlockage":
+                    if (TerrainBlocked && Life > 0) w.U8(1).U8(0);
+                    else w.U8(0);
+                    break;
                 // ControlZone (slot 17 at 0x1400f1180: ret 0 in 3.29.3c) and BaseEvents, Pathfinding, Monster, Preload,
                 // Functions, PlayerClass, DiesAfterTime, Timer, LimitedLifespan, BlightTower, SectorEvents: no data.
             }

@@ -46,7 +46,7 @@ public static class PartyRoster
     static bool Same(Player a, Player b) => ReferenceEquals(a, b)
         || a.Character.Account is not null && string.Equals(a.Character.Account, b.Character.Account, StringComparison.OrdinalIgnoreCase)
             && string.Equals(CharacterName(a), CharacterName(b), StringComparison.Ordinal);
-    static bool Available(Player c) => c.Listed && !c.Closed && !c.LeavingArea && !c.Character.Ssf;
+    static bool Available(Player c) => c.Listed && !c.Closed && !c.LeavingArea && c.PendingTransfer is null && !c.Character.Ssf;
     static bool SameLeague(Player a, Player b) => a.Character.Hardcore == b.Character.Hardcore && a.Character.LeagueForm == b.Character.LeagueForm
         && string.Equals(a.Character.League, b.Character.League, StringComparison.OrdinalIgnoreCase);
     static bool Compatible(Player a, Player b) => Available(a) && Available(b) && SameLeague(a, b);
@@ -113,7 +113,8 @@ public static class PartyRoster
         lock (Gate)
         {
             party = Find(player);
-            if (party == 0 || !IsLeader(player, party) || OptionsOf(party) == (mode, scaling)) return;
+            if (party == 0 || !Available(player) || !ReferenceEquals(Humans[party][0], player)
+                || OptionsOf(party) == (mode, scaling)) return;
             Options[party] = (mode, scaling);
         }
         Console.WriteLine($"[gateway] <= 0x0099 {CharacterName(player)} sets party 0x{party:x} allocation mode {mode}, level scaling {scaling}");
@@ -317,8 +318,23 @@ public static class PartyRoster
                 guests = Companions.TryGetValue(party, out var extra) ? [.. extra] : [];
                 description = PublicDescriptions.GetValueOrDefault(party);
             }
+            // Only the visitor's view is temporary. Leaving the party does not close the owner's run.
+            if (removed.Length != 0)
+                foreach (var c in removed.Concat(humans))
+                    if (c.MapPortalRun is { Entrance.Personal: true } run
+                        && !string.Equals(CharacterName(c), run.Owner, StringComparison.OrdinalIgnoreCase)
+                        && (!humans.Contains(c) || !humans.Any(m => string.Equals(CharacterName(m), run.Owner, StringComparison.OrdinalIgnoreCase))))
+                        await Deliver(c, () => global::Game.RemoveMapPortals(c, run));
             foreach (var c in removed)
-                await Deliver(c, async () => { await Send(c, InstanceSocial.PartyRemove(party)); if (c.PartyId == party) { await SetPartySize(c, 1); c.PartyId = 0; c.PartyAllocationMode = 0; } });
+                await Deliver(c, async () =>
+                {
+                    await Send(c, InstanceSocial.PartyRemove(party));
+                    if (c.PartyId != party) return;
+                    c.PartyId = 0;
+                    c.PartyAllocationMode = 0;
+                    c.PartyLevelDownscaling = false;
+                    await SetPartySize(c, 1);
+                });
             if (humans.Length == 0) return;
             var leader = humans[0];
             string title = description ?? CharacterName(leader);
@@ -334,6 +350,7 @@ public static class PartyRoster
                     foreach (var guest in guests) await Send(to, [.. guest.Known]);
                     to.PartyId = party;
                     to.PartyAllocationMode = options.Mode;
+                    to.PartyLevelDownscaling = options.Scaling == 0;
                     await SetPartySize(to, entries.Length);
                     await Send(to, InstanceSocial.PartyInfo(party, title, leader.Character.Account ?? CharacterName(leader),
                         ownIndex, options.Mode, options.Scaling, 0, entries));
@@ -361,7 +378,8 @@ public static class PartyRoster
         lock (Gate)
         {
             party = Find(from);
-            if (!Compatible(from, to) || Find(to) != 0 || party != 0 && Count(party) >= Capacity) return true;
+            if (Same(from, to) || !Compatible(from, to) || Find(to) != 0
+                || party != 0 && (!Humans[party].Contains(from) || Count(party) >= Capacity)) return true;
             if (party == 0) Humans[party = Allocate()] = [from];
             Invites[(party, toName)] = (from, to);
         }
@@ -406,16 +424,15 @@ public static class PartyRoster
         lock (Gate)
         {
             var key = (party, CharacterName(to));
-            if (Invites.TryGetValue(key, out var invite) && Same(invite.To, to))
+            if (!Available(to)) return;
+            if (Invites.TryGetValue(key, out var invite))
             {
+                if (!ReferenceEquals(invite.To, to)) return;
                 Invites.Remove(key);
-                var liveFrom = InGame.Keys.FirstOrDefault(c => Same(c, invite.From) && Available(c));
-                if (liveFrom is not null && Compatible(liveFrom, to) && Find(to) == 0 && Find(liveFrom) == party && Count(party) < Capacity)
+                if (InGame.ContainsKey(invite.From) && Compatible(invite.From, to) && Find(to) == 0
+                    && Humans.TryGetValue(party, out var roster) && roster.Contains(invite.From) && Count(party) < Capacity)
                 {
-                    var members = Humans[party];
-                    int idx = members.FindIndex(m => Same(m, liveFrom));
-                    if (idx >= 0) members[idx] = liveFrom;
-                    members.Add(to);
+                    roster.Add(to);
                 }
                 else
                 {
@@ -462,17 +479,18 @@ public static class PartyRoster
         uint party;
         lock (Gate)
         {
+            if (!Available(actor)) return;
             party = Find(actor);
             if (desc.Length == 0)
             {
-                if (party == 0 || !Same(Humans[party][0], actor)) return;
+                if (party == 0 || !ReferenceEquals(Humans[party][0], actor)) return;
                 PublicDescriptions.Remove(party);
                 Normalize(party);
             }
             else
             {
                 if (party == 0) Humans[party = Allocate()] = [actor];
-                else if (!Same(Humans[party][0], actor)) return;
+                else if (!ReferenceEquals(Humans[party][0], actor)) return;
                 PublicDescriptions[party] = desc;
             }
         }
@@ -545,6 +563,7 @@ public static class PartyRoster
         lock (Gate)
         {
             if (requireOffline && InGameNow(c)) return;
+            if (!requireOffline && InGame.Keys.Any(p => !ReferenceEquals(p, c) && !p.Closed && Same(p, c))) return;
             uint party = Find(c);
             if (party != 0 && RemoveHuman(c, party)) affected.Add(party);
             foreach (var key in Invites.Keys.Where(k => Same(Invites[k].From, c) || Same(Invites[k].To, c)).ToArray())
@@ -577,9 +596,24 @@ public static class PartyRoster
 
     public static async Task<bool> LeaveHuman(Player c, uint party)
     {
-        if (!RemoveHuman(c, party)) return false;
+        bool left;
+        lock (Gate)
+        {
+            if (!Available(c)) return false;
+            if (Humans.TryGetValue(party, out var members) && members.Any(m => Same(m, c) && !ReferenceEquals(m, c)))
+                return false;
+            left = RemoveHuman(c, party);
+            if (!left)
+            {
+                var key = (party, CharacterName(c));
+                if (!Invites.TryGetValue(key, out var invite) || !ReferenceEquals(invite.To, c)) return false;
+                Invites.Remove(key);
+                Forget(party, c);
+                Normalize(party);
+            }
+        }
         await Publish(party);
-        await BanditChoices.OnPartyChanged(c);
+        if (left) await BanditChoices.OnPartyChanged(c);
         return true;
     }
 
@@ -609,8 +643,9 @@ public static class PartyRoster
         Player? kickedHuman = null;
         lock (Gate)
         {
+            if (!Available(actor)) return true;
             // 0x94 also cancels an invitation this participant sent; the target has not joined yet.
-            var pending = Invites.FirstOrDefault(p => Same(p.Value.From, actor)
+            var pending = Invites.FirstOrDefault(p => ReferenceEquals(p.Value.From, actor)
                 && (string.Equals(CharacterName(p.Value.To), name, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(p.Value.To.Character.Account, name, StringComparison.OrdinalIgnoreCase)));
             if (pending.Key.Party != 0)
@@ -624,7 +659,7 @@ public static class PartyRoster
             {
                 party = Find(actor);
                 if (party == 0) return false;
-                if (!Same(Humans[party][0], actor)) return true;
+                if (!ReferenceEquals(Humans[party][0], actor)) return true;
                 var human = Humans[party].Skip(1).FirstOrDefault(c => string.Equals(c.Character.Account, name, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase));
                 if (human is not null)
@@ -648,6 +683,13 @@ public static class PartyRoster
         uint party;
         lock (Gate)
         {
+            if (c.Closed || c.LeavingArea) return;
+            // An outstanding invitation can outlive either endpoint's area connection.
+            foreach (var (key, invite) in Invites)
+            {
+                bool from = Same(invite.From, c), to = Same(invite.To, c);
+                if (from || to) Invites[key] = (from ? c : invite.From, to ? c : invite.To);
+            }
             party = Find(c);
             if (party == 0) return;
             var list = Humans[party];

@@ -85,7 +85,7 @@ public static partial class Game
             feeder.Seen.Add(enemy);
         }
         foreach (var enemy in feeder.Covered)
-            if (!feeder.Seen.Contains(enemy)) RemoveBoneFeederEffect(feeder, enemy);
+            if (!feeder.Seen.Contains(enemy)) RemoveBoneFeederEffect(feeder, enemy, now);
         (feeder.Covered, feeder.Seen) = (feeder.Seen, feeder.Covered);
         feeder.Seen.Clear();
     }
@@ -93,17 +93,17 @@ public static partial class Game
     static void EndBoneFeederAura(Player player, BoneFeeder feeder)
     {
         if (feeder.AuraUntil == 0) return;
-        foreach (var enemy in feeder.Covered) RemoveBoneFeederEffect(feeder, enemy);
+        foreach (var enemy in feeder.Covered) RemoveBoneFeederEffect(feeder, enemy, AreaTime(player));
         feeder.Covered.Clear();
         feeder.AuraUntil = 0;
         feeder.Hex = null;
         player.Area?.Buffs.Clear(feeder.Id, BoneFeederAuraBuff, feeder.Id);
     }
 
-    static void RemoveBoneFeederEffect(BoneFeeder feeder, SpawnedMonster enemy)
+    static void RemoveBoneFeederEffect(BoneFeeder feeder, SpawnedMonster enemy, double now)
     {
         if (feeder.Hex is { } hex)
-            RemoveEmittedHex(enemy, feeder.Id, hex.Effect);
+            RemoveEmittedHex(enemy, feeder.Id, hex.Effect, now);
         else if (BoneFeederUnluckySources.TryGetValue(enemy, out var sources))
         {
             sources.Remove(feeder.Id);
