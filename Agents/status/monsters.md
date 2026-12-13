@@ -423,6 +423,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Act 1–10 boss encounters have dedicated staged controllers (Hillock through Kitava, including Act 6–10 Pantheon gods,
   Ryslatha, Abberath, Tukohama, Shavronne/Brutus, Tolman, General Adus, Basilisk and Plaguewing) and multi-skill AI
   (not all verified live).
+  Avarius and Innocence summon in the centre at their life thresholds ([Act 5](../docs/game/campaign/act5.md)).
+  Tukohama keeps chasing and attacking at half life until the last Protection totem falls, then loses his shield.
+  On the Act 6 rooftop, Shavronne channels over Brutus, supports him with a beam, lightning and tomes, then
+  leaves her shield to cast volleys, pulses and marked teleports before possessing him. Brutus uses his
+  empowered aura, melee, wall hooks, three tracking slam waves and a locked levitation landing.
 - In [Act 7](../docs/game/campaign/act7.md), Maligaro's life bar returns after both Black Death and Fidelitas.
 - Act 5 Kitava: body/heart sequence and rescue; AI tuning provisional ([Act 5](../docs/game/campaign/act5.md)).
 - Doedre: cauldron and effluent modes; AI tuning provisional ([Act 8](../docs/game/campaign/act8.md)).

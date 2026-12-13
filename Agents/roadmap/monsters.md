@@ -23,6 +23,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Act 10 has three heart intervals and the allied finale; calibrate HP thresholds, AI weights and hazard geometry.
   Check Malachai’s two Act 4 cleanses, estimated heart thresholds and recovery against a reference fight.
   Act 5 Kitava has the body/heart and rescue sequence; calibrate phase thresholds and AI weights against a reference.
+  Check Casticus's raven contacts and Innocence's wave sizes, sweep damage and statue timing against a campaign capture.
+  Calibrate Tukohama's ray speed, the rooftop life thresholds, tome lifetimes and Brutus's slam reach,
+  Nessa's cue and the timing of Greust's two beasts.
   Verify Maligaro's life bar in live co-op on late entry, after both Sanctum intermissions and after a reload.
   Arakaali has the Silk/stance transition and linked turret rails; corner travel and laser/HP calibration remain.
   Yugul still needs calibration of Fearful magnitudes, orb escalation and aura radii.

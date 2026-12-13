@@ -34,6 +34,10 @@ yet. What differs from the sections below:
 - Kitava's socket starts the encounter at `force:mapboss`, not at the socket itself. `KitavaActFive` owns the
   body/heart sequence and completes the quest after Sign destruction and Sin's rescue. The −30 % resistance penalty
   refreshes the character panel immediately; Sin's dialogue does not stack it, and earned Act 10 completion adds −30 %.
+- Avarius summons at 50 % and Innocence at 66 % and 33 %.
+  Each 24-second interval holds the boss at ArenaMiddle and hides the statues.
+  The three waves follow the skills' eight-second durations.
+  Wave sizes are provisional.
 - The Templar Courts door, the Ossuary tomb and the socket take their items; the Control Blocks' and the Chamber's
   exits, the court gate and Lilly follow their serialisation flags; Innocence appears where Avarius dies, Sin where
   Innocence dies (also on a later visit until `a5q6-QuestReceived`); Bannon appears after Avarius, Utula leaves town.
@@ -46,6 +50,7 @@ yet. What differs from the sections below:
 `Kitava1`, `Kitava2` and `Kitava3` are distinct native actors; their ACT files supply the emerge, beam-hit,
 recovery and destruction actions. The first two have eleven and fourteen granted effects respectively. The last
 uses the `KitavaDestroySign` basic action. The heart is a separate target with guards, not an attackable body overlay.
+The player's `SinPickup` clip reaches contact at 5466 ms on all seven rigs, just before the dock transition.
 AMD contact points are model coordinates, converted with `WorldUnits.PerCell` and the placed actor's rotation.
 
 The `PortalToggleable` in `bossentry.arm` uses Steam portal art: exposing it as a generic telepad draws a blue
