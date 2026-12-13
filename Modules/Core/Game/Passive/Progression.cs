@@ -2453,6 +2453,7 @@ public static partial class Game
             CriticalStrikeChancePct = attackIncrease,
             SpellCriticalStrikeChancePct = spellIncrease,
             AttackSpeedPct = bonus.AttackSpeedPct + aura.AttackSpeedPct + cat.AttackSpeedPct,
+            BlockChance = bonus.BlockChance + ActiveHandStat(Stat.AdditionalBlockChancePctWhenInOffHand, ActiveOffHand),
             SpellBlockChance = bonus.SpellBlockChance + ActiveHandStat(Stat.UniqueSpellBlockPctWhenInOffHand, ActiveOffHand) + (activeWeapon.Shield
                 ? auras.Where(a => a.EffectId == "TempestShield").Select(a => ScaledTempestShieldSpellBlockPct(player, a, sources)).DefaultIfEmpty(0).Max() : 0),
             MovementVelocityPct = bonus.MovementVelocityPct + aura.MovementVelocityPct + ShieldChargeMovementPct(player)
