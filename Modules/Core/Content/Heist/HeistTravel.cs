@@ -24,6 +24,9 @@ sealed partial class HeistTravel(HeistMissionController missions)
         public double NextCheck;
         public readonly SemaphoreSlim Gate = new(1, 1);
         public volatile Passage? Adiyah;
+        // A signature whose portal waits for the retired one's closing; Signing names the latest, so an older wait drops.
+        public int Signing, Signed;
+        public bool Placing => Signing != Signed;
     }
 
     static readonly ConcurrentDictionary<InstanceState, Route> Routes = new();
@@ -92,7 +95,8 @@ sealed partial class HeistTravel(HeistMissionController missions)
     }
 
     // While the owner's Adiyah offers a newly signed contract, none of their earlier ones stand beside it.
-    static bool Replaced(Player p, Harbour view, Route route) => view.Adiyah is { Trip: null } && Same(p, route.Run.Owner);
+    static bool Replaced(Player p, Harbour view, Route route) =>
+        (view.Placing || view.Adiyah is { Trip: null }) && Same(p, route.Run.Owner);
 
     bool Locked(InstanceState instance, HeistContractPlan plan) =>
         HeistExtraction.Taken(instance, plan) || missions.For(instance, plan).LockdownFinished;
@@ -182,7 +186,7 @@ sealed partial class HeistTravel(HeistMissionController missions)
         }
         foreach (var (_, route) in Routes)
         {
-            if (!Available(p, route) || Replaced(p, view, route) || view.Adiyah?.Trip == route
+            if (view.Placing || !Available(p, route) || Replaced(p, view, route) || view.Adiyah?.Trip == route
                 || view.Portals.Values.Any(e => e.Trip == route)) continue;
             if (view.Adiyah is null && await Offer(p, Visit(route), route)) continue;
             // Harbour instances are public. The object, label and click handler belong only to this viewer.

@@ -26,46 +26,79 @@ sealed partial class HeistTravel
         if (p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == MissionPortal) is not { } tile) return false;
         var view = harbours.GetOrCreateValue(p);
         var instance = p.Instance;
+        bool wait;
+        int signing = 0;
         await view.Gate.WaitAsync();
         var previous = Program.ViewOf.Value;
         Program.ViewOf.Value = p;
         try
         {
             if (instance != p.Instance || p.LeavingArea || p.Closed || p.PendingTransfer is not null) return true;
-            if (route is not null && view.Adiyah is not null) return view.Adiyah.Trip == route;
-            // A new signature retires the standing portal: it closes, then the new one is placed and opens.
+            if (route is not null && (view.Adiyah is not null || view.Placing))
+                return view.Adiyah is not null && view.Adiyah.Trip == route;
+            // A new signature retires the standing portal: it closes, then the new one is placed and opens. The harbour
+            // has one MissionEntryPortal (hub_1.arm, globals.mission_portal), so the opening follows the closing
+            // (Estimated: retail's own timing unseen). The wait runs off the player's message loop.
+            wait = view.Placing;
             if (view.Adiyah is not null || instance.ContentState.ContainsKey(PortalKey(p)))
             {
                 await Dismiss(p, view, replacing: true);
-                await AreaDelay(p, CloseSeconds);
-                if (instance != p.Instance || p.LeavingArea || p.Closed || p.PendingTransfer is not null) return true;
+                wait = true;
             }
-
-            // MissionEntryPortal.ot drives the driver's local open_portal state
-            // and the three client-only socket animations on the 0 -> 1 edge. The create sets open = 0 as the server's
-            // (flags 0x02): unset, the client keeps its own value and the update makes no edge (no opening animation).
-            // Only a signature opens it; a paid route offered again (return, relog, new harbour) stands open.
-            bool opening = route is null;
-            var states = new StateMachineData([0], 0, ["open"]).Set("open", opening ? 0 : 1);
-            var obj = new QuestObject(tile.X, tile.Y,
-                ["Positioned", "BaseEvents", "Animated", "StateMachine", "MinimapIcon", "InteractionAction"],
-                tile.Rotation, tile.Z) { StateMachine = states, InteractionFlags = 1 };
-            uint id = p.TakeObjectId();
-            if (!await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id,
-                InstanceEntities.ObjectTypeHash(MissionPortal), obj.Blob()), $"Heist Adiyah portal 0x{id:x} at ({tile.X}, {tile.Y})",
-                wake: true, awaitBirth: false)) return false;
-            instance.ContentState[PortalKey(p)] = id.ToString();
-            view.Adiyah = new(id, tile.X, tile.Y, transfer, route, slot, item, payload);
-            await SendPlayerQuestFlags(p, "Heist mission portal enabled");
-            if (opening) await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, 3, states.Set("open", 1)),
-                $"Heist Adiyah opens portal 0x{id:x}");
-            return true;
+            if (!wait) return await Place(p, view, instance, tile, transfer, route, slot, item, payload);
+            signing = ++view.Signing;
         }
         finally
         {
             Program.ViewOf.Value = previous;
             view.Gate.Release();
         }
+        _ = AreaFrames.Start(async () =>
+        {
+            try { await AreaDelay(p, CloseSeconds); }
+            catch (OperationCanceledException) { }
+            await view.Gate.WaitAsync();
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = p;
+            try
+            {
+                if (view.Signing != signing) return;
+                view.Signed = signing;
+                if (instance == p.Instance && !p.LeavingArea && !p.Closed && p.PendingTransfer is null)
+                    await Place(p, view, instance, tile, transfer, route, slot, item, payload);
+            }
+            finally
+            {
+                Program.ViewOf.Value = previousView;
+                view.Gate.Release();
+            }
+        });
+        return true;
+    }
+
+    // Under view.Gate and the viewer's ViewOf.
+    static async Task<bool> Place(Player p, Harbour view, InstanceState instance,
+        GameServer.Data.Terrain.Generation.PlacedTileObject tile, PendingTransfer transfer, Route? route, byte slot, uint item, string? payload)
+    {
+        // MissionEntryPortal.ot drives the driver's local open_portal state
+        // and the three client-only socket animations on the 0 -> 1 edge. The create sets open = 0 as the server's
+        // (flags 0x02): unset, the client keeps its own value and the update makes no edge (no opening animation).
+        // Only a signature opens it; a paid route offered again (return, relog, new harbour) stands open.
+        bool opening = route is null;
+        var states = new StateMachineData([0], 0, ["open"]).Set("open", opening ? 0 : 1);
+        var obj = new QuestObject(tile.X, tile.Y,
+            ["Positioned", "BaseEvents", "Animated", "StateMachine", "MinimapIcon", "InteractionAction"],
+            tile.Rotation, tile.Z) { StateMachine = states, InteractionFlags = 1 };
+        uint id = p.TakeObjectId();
+        if (!await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id,
+            InstanceEntities.ObjectTypeHash(MissionPortal), obj.Blob()), $"Heist Adiyah portal 0x{id:x} at ({tile.X}, {tile.Y})",
+            wake: true, awaitBirth: false)) return false;
+        instance.ContentState[PortalKey(p)] = id.ToString();
+        view.Adiyah = new(id, tile.X, tile.Y, transfer, route, slot, item, payload);
+        await SendPlayerQuestFlags(p, "Heist mission portal enabled");
+        if (opening) await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, 3, states.Set("open", 1)),
+            $"Heist Adiyah opens portal 0x{id:x}");
+        return true;
     }
 
     static async Task ClosePortal(Player p, Harbour view, Passage? stale)
