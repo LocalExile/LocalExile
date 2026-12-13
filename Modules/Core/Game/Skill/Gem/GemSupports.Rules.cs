@@ -696,6 +696,7 @@ public static partial class Game
         bool? shocked = LightningCostShock(player, scope, playerStats, costStats);
         MergeSkillStatsInto(playerStats.GetValueOrDefault, (key, value) => playerStats[key] = value,
             costStats, skills.IsChannelled(skill.Effect), SkillCostMore(player, skill.Stats), scope, shocked);
+        ApplyNonVaalDamageDuringSoulPrevention(skills, skill, playerStats);
         return playerStats;
     }
 

@@ -72,10 +72,12 @@ public static partial class Game
         for (int i = 0; i < MinionSocketConversions.Length; i++)
             if (stats.ContainsKey(MinionSocketConversions[i].Source)) { anyMinion = true; break; }
         bool anyDoomsowerFire = stats.ContainsKey(Stat.AttackSkillsPctPhysicalAsExtraFireDamagePerSocketedRedGem);
+        bool hasGreenCdr = stats.GetValueOrDefault(Stat.CooldownSpeedPlusPctPerGreenSkillGem) != 0;
         var index = SocketGemLocalIndexFor(catalog.Mods);
         bool extraModsAny = GameEvents.ItemExtraMods.Any;
-        if (!anyMinion && !anyDoomsowerFire && !extraModsAny && index.ModHashes.Length == 0) return;
+        if (!anyMinion && !anyDoomsowerFire && !hasGreenCdr && !extraModsAny && index.ModHashes.Length == 0) return;
 
+        int totalGreenSkillGems = 0;
         for (int a = 0; a < active.Count; a++)
         {
             var item = active[a];
@@ -84,7 +86,7 @@ public static partial class Game
                 || (index.ModHashes.Length > 0
                     && (index.HasNonUnique || item.Rarity == ItemRarity.Unique)
                     && ItemHasAnyModHash(item, index.ModHashes));
-            if (!mayHaveLocals && !anyMinion && !anyDoomsowerFire) continue;
+            if (!mayHaveLocals && !anyMinion && !anyDoomsowerFire && !hasGreenCdr) continue;
 
             int redGems = 0, greenGems = 0, blueGems = 0, totalGems = 0;
             for (int s = 0; s < item.Sockets.Count; s++)
@@ -94,7 +96,11 @@ public static partial class Game
                     || catalog.ByHash(gem.TypeHash) is not { } type || catalog.Gem(type) is not { } gemInfo) continue;
                 totalGems++;
                 if (gemInfo.Colour == (int)SocketColour.Red) redGems++;
-                else if (gemInfo.Colour == (int)SocketColour.Green) greenGems++;
+                else if (gemInfo.Colour == (int)SocketColour.Green)
+                {
+                    greenGems++;
+                    if (!gemInfo.IsSupport) totalGreenSkillGems++;
+                }
                 else if (gemInfo.Colour == (int)SocketColour.Blue) blueGems++;
             }
 
@@ -135,6 +141,7 @@ public static partial class Game
                     GolemAdd(stats, conversion, ActorScale.Saturate((long)value * count));
             }
         }
+        ApplyGreenSkillGemCooldownSpeed(stats, totalGreenSkillGems);
     }
 
     static int CountRawSocketColour(Item item, SocketColour colour)

@@ -83,6 +83,7 @@ public static partial class Game
                 efficiency = ActorScale.Saturate((long)efficiency + mineEfficiency);
         }
         if (!life && AuraCatalog.IsStance(effect)) efficiency += Get(Stat.StanceSkillsManaReservationEfficiencyPlusPct);
+        efficiency += ExtraBannerReservationEfficiency(effect, Get, life);
         if (curse) efficiency += Get(Stat.CurseAuraSkillsReservationEfficiencyPlusPct);
         return (life, efficiency);
     }

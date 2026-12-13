@@ -434,7 +434,7 @@ public static partial class Game
         if (spellHinder > 0 && RandomRolls.Chance(spellHinder, 100, random))
             ApplyHinderLocked(m, now, regeneration: get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct),
                 chaosTaken: get(Stat.HinderEnemyChaosDamageTakenPlusPct));
-        int graspingVines = get(Stat.AddXGraspingVinesOnHit);
+        int graspingVines = ActorScale.Saturate((long)get(Stat.AddXGraspingVinesOnHit) + AttachVinesOnHitCount(get, random));
         for (int i = 0; i < graspingVines; i++)
             AddMonsterGraspingVineLocked(m, now);
         CoverInAshOnHitLocked(m, get(Stat.CoverInAshOnHitPct), now, random);

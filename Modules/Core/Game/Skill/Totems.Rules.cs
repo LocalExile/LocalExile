@@ -954,6 +954,7 @@ public static partial class Game
         var (keptChaos, left) = TotemState.Redirect(chaos, pct, life);
         totem.Life = left;
         RecoupTotemHitLocked(player, before - left, clock, stats);
+        if (before > left) OnUniqueHitTotemHitLocked(player, totem, stats ?? StatSourceValues(player), clock);
         if (left == 0)
         {
             totem.DiedAt = clock;
@@ -1416,7 +1417,8 @@ public static partial class Game
             if (!attack) ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
             if (canLeech)
             {
-                LeechFromTotemHitLocked(player, m, directDamage, now, ownerStats, crit, totemPhysicalLeech);
+                LeechFromTotemHitLocked(player, m, directDamage, now, ownerStats, crit, totemPhysicalLeech,
+                    SkillsFor(player).EffectId(skill.Effect));
                 if (takenForLeech is { } leechTaken)
                     GrantTotemSelfLeechLocked(player, totem, m, leechTaken, directDamage, lifeBefore, crit, totemLeech, now);
             }

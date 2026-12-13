@@ -685,7 +685,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             ApplyLegTurn(p, turn);
             return true;
         }
-        bool piercesWithoutSpending = p.Phase > 0 && profile.PierceAllOnReturn || targetPierces;
+        bool piercesWithoutSpending = p.Phase > 0 && profile.PierceAllOnReturn
+            || profile.PierceAllAfterChain && p.CompletedChains > 0 || targetPierces;
         if (!profile.CannotPierce && (piercesWithoutSpending || p.Pierce != 0))
         {
             if (!piercesWithoutSpending && p.Pierce > 0) p.Pierce--;

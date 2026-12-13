@@ -1477,7 +1477,8 @@ public static partial class Game
             ApplyFlameWallBurn(contact, target, Player.Area);
             if (shot.FromTotem && !immune)
             {
-                LeechFromTotemHitLocked(Player, target, directDamage, at, player, critical, totemPhysicalLeech);
+                LeechFromTotemHitLocked(Player, target, directDamage, at, player, critical, totemPhysicalLeech,
+                    SkillsFor(Player).EffectId(shot.Effect));
                 if (canTotemLeech && taken is { } totemTaken)
                     GrantTotemSelfLeechLocked(Player, FindTotemById(Player, contact.Projectile.Use.Emitter.Id),
                         target, totemTaken, directDamage, lifeBefore, critical, shot.Leech, at);
@@ -1631,10 +1632,13 @@ public static partial class Game
             bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
             if (!immune && hit.Value.Life > 0 && (physicalBleedHit
                     || !shot.Spell && CanAggravateBleed(shot.Bleed, target, at, attackHit: shot.DirectAttackContact)))
-                BleedOnHitLocked(this, contact.Target.Id, target, shot.Bleed, critical, at,
+                BleedOnHitLocked(this, contact.Target.Id, target,
+                    ApplyPiercingArrowBleedChance(shot.Bleed, player, !shot.Spell && shot.WeaponClass == "Bow", contact.Projectile.EnemiesPierced),
+                    critical, at,
                     BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned,
                     playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
-                    attackHit: shot.DirectAttackContact, ownHit: ownHit, impaleToken: impaleToken);
+                    attackHit: shot.DirectAttackContact, ownHit: ownHit, impaleToken: impaleToken,
+                    weaponLocal: shot.WeaponLocal);
             if (shot.ActualCaster is null)
                 RageOnHitWithWeaponLocked(Player, attack: !shot.Spell, melee: false, critical,
                     shot.FromTrapOrMine || shot.FromTotem ? null : shot.WeaponClass, shot.SkillStats,

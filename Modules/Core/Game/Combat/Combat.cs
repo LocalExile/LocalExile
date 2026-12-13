@@ -326,6 +326,9 @@ public static partial class Game
     {
         if (target.MaxLife == 0) return chance;
         double now = at ?? ProjectileWorldTime(player);
+        if (!CriticalProhibitedBy(playerStats, !spell, skillStats)
+            && AlwaysCritShockedTarget(target, playerStats, skillStats, now))
+            return 10_000;
         if (!TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, melee, includeFullLifeIncrease)
             && extraIncreased == 0 && MaimCriticalChanceMore(target, now) == 0)
             return chance;
@@ -881,9 +884,10 @@ public static partial class Game
                     applyTargetStateFactors: false),
                     playerStats, ownPenetration, spell: false, includeFullLifeIncrease: true, at: contactAt, targetId: targetId, melee: weapon.Melee);
                 critical = CanCritTarget(m, playerStats, contactAt)
-                    && RollCriticalStrike(player, WeaponCriticalChanceOverride(defaultCritChance, weapon.LocalSources),
-                        ownPenetration, skillRoll: criticalRoll)
-                    && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
+                    && ((RollCriticalStrike(player, WeaponCriticalChanceOverride(defaultCritChance, weapon.LocalSources),
+                            ownPenetration, skillRoll: criticalRoll)
+                        && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom))
+                        || ConsumeLashOfRetributionCritLocked(player, attack: true, channelled: false, contactAt));
                 ownRolled = damageRoll.CompleteCriticalMultiplier(ownRolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
                 ownRolled = HitRollModifiers.ApplyStrikeDamage(ownRolled, critical, playerStats);
                 if (exertedMore != 1) ownRolled = ownRolled.Scale(exertedMore);
@@ -1009,6 +1013,9 @@ public static partial class Game
                 RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt);
                 // The "recently" stats (issue #504): hit an enemy, and crit with it when the roll was a critical one.
                 player.RecentEvents.RecordHit(m.PlayerHitAt, critical, attack: true);
+                ClawStealChargeOnHitLocked(player, weapon, playerStats, m);
+                OnUniqueHitPlayerHitMonsterLocked(player, m, playerStats, isAttack: true,
+                    isCrit: critical, inflictedElementalAilment: false, at);
                 if (m.Hostile)
                 {
                     player.RecentEvents.Record(OwnedEnemyHitRecently, m.PlayerHitAt);
@@ -1062,7 +1069,7 @@ public static partial class Game
                     && BleedOnHitLocked(player, targetId, m, prehit.Bleed, critical, at,
                         BleedReflected(playerStats), playerOwned: true, playerStats: playerStats, skillStats: ownPenetration,
                         cursedBeforeHit: preCursed, physicalHit: physicalBleedHit, attackHit: true, exerted: defaultTotalWarcries > 0,
-                        impaleToken: impaled ? m.Impale.LastStoredToken : 0) is { } cut)
+                        impaleToken: impaled ? m.Impale.LastStoredToken : 0, weaponLocal: weapon.LocalSources) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(targetId, m, critical, at));
                 TriggerElementalRelicLocked(player, m, hit: damage > 0, killed: life == 0);
                 if (!isSplash)
@@ -2532,8 +2539,10 @@ public static partial class Game
             bool hasSource = OwnAuraRestriction.IsAura(supported.Stats);
             var (artVariation, hideVisual, sourceVisual, buffVisual) =
                 ReservationCosmeticVisuals(player, skillId, effectId, hasSource);
+            var casterStats = CharacterStatSources(player).Stats;
+            bool bannerFree = BannerReservesNoMana(effectId, casterStats);
             var aura = new AuraCatalog.Aura(skillId, effect, effectId, name, player.NextBuff++,
-                AuraCatalog.BuffRow(effectId, stance), reservation.ManaFlat, reservation.ManaPercent,
+                AuraCatalog.BuffRow(effectId, stance), bannerFree ? 0 : reservation.ManaFlat, bannerFree ? 0 : reservation.ManaPercent,
                 Level: level, Quality: quality, LifeFlat: reservation.LifeFlat, LifePercent: reservation.LifePercent,
                 SourceBuff: hasSource ? player.NextBuff++ : null,
                 WornGrant: supported.WornGrant,
@@ -2542,7 +2551,7 @@ public static partial class Game
                 ReservesLife: context.Life, ReservationEfficiencyPct: context.Efficiency, IsHerald: IsHeraldAura(effectId),
                 ArtVariation: artVariation, HideVisual: hideVisual, SourceVisual: sourceVisual, BuffVisual: buffVisual)
                 { FixedManaReservation = reservation.FixedMana, FixedLifeReservation = reservation.FixedLife };
-            aura = WithCasterAuraStamps(player, aura, CharacterStatSources(player).Stats);
+            aura = WithCasterAuraStamps(player, aura, casterStats);
             bool blessing = IsBlessingAura(aura);
             bool eternal = EternalBlessingAura(aura);
             var proposedAuras = player.Auras.Values.Where(a => (!blessing || !IsBlessingAura(a))
@@ -5181,6 +5190,7 @@ public static partial class Game
             if (OnslaughtOnKill(player, AreaTime(player), m.TauntedAtDeath)) await SendKillOnslaught(player);
             GainChaoticMightOnKill(player, AreaTime(player));
             double killNow = AreaTime(player);
+            if (m.TauntedAtDeath) RecordTauntedKillLocked(player, killNow);
             if (GrantKillBuffsLocked(player, m, meleeKill, killNow, AreaRng(player))) await SendWardBreak(player);
             await ApplyJewelRound5PunishmentOnKillLocked(player, CharacterPlayerStats(player), killNow);
             var killEvent = ChargesOnKillEvent(player, m, skillStats);

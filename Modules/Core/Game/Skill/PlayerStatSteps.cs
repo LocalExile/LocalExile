@@ -212,6 +212,9 @@ public static partial class Game
                 }
             }
             MasteryMechanics.ApplyManaModifiersToShockEffect(stats);
+            ApplyUniqueTriggerPlayerStats(player, stats, now);
+            ApplyUniqueHitPlayerStats(player, stats, now);
+            ApplyExtendedCombatPlayerStats(player, stats, now);
             if (GetIn(stats, Stat.EsRegenerationPerMinutePctWhileStationary) is int stationaryRegen and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, stationaryRegen);
@@ -557,6 +560,7 @@ public static partial class Game
                 AddTo(stats, Stat.SpellDamagePlusPct, (long)spellPerBlock * (block / 5));
             if (GetIn(stats, Stat.CriticalStrikeMultiplierPlusPer1PctBlockChance) is int critPerBlock and not 0)
                 AddTo(stats, Stat.BaseCriticalStrikeMultiplierPlus, (long)critPerBlock * block);
+            ApplyExtendedResistanceAndBlockStats(player, stats, block);
         });
         // The passives' conditional attack speed is already one final value in Pools. main_hand_attack_speed_+% is the
         // total the client swings with, so Unarmed reads only it.

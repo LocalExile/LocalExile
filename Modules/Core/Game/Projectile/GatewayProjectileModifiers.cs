@@ -30,7 +30,7 @@ public static class GatewayProjectileModifiers
             || attack && (get(Stat.ArrowsAlwaysPierce) != 0 || get(Stat.BaseArrowsAlwaysPierce) != 0)) pierce = -1;
         int chains = Math.Max(get(Stat.NumberOfChains), get(Stat.VirtualNumberOfChainsForProjectiles))
             + get(Stat.NumberOfAdditionalChainsForProjectiles)
-            + (attack ? get(Stat.AttacksNumOfAdditionalChains) : 0);
+            + (attack ? get(Stat.AttacksNumOfAdditionalChains) : get(Stat.NumberOfAdditionalChainsForSpellProjectiles));
         if (arrows) chains += get(Stat.ArrowChainsPlus);
         if (get(Stat.VirtualMaximumFrenzyCharges) is > 0 and var maximumFrenzy
             && get(Stat.CurrentFrenzyCharges) >= maximumFrenzy)
@@ -113,6 +113,7 @@ public static class GatewayProjectileModifiers
             ForkAngleRadians = Math.Min(Math.PI, target.ForkAngleRadians * forkAngleFactor),
             StopOnEnemy = target.StopOnEnemy || stopOnEnemy,
             PierceAllAfterFork = target.PierceAllAfterFork || arrows && get(Stat.ArrowsAlwaysPierceAfterForking) != 0,
+            PierceAllAfterChain = target.PierceAllAfterChain || arrows && get(Stat.ArrowsAlwaysPierceAfterChaining) != 0,
             PierceAllNearbyDistance = Math.Max(target.PierceAllNearbyDistance, get(Stat.ProjectilesPierceAllNearbyTargets) != 0 ? 35 : 0),
             SplitOnTerrain = target.SplitOnTerrain || splitOnTerrain,
             SplitAtEndOfRange = target.SplitAtEndOfRange || splitAtEndOfRange,

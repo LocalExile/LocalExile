@@ -1058,7 +1058,8 @@ public static partial class Game
                     && BleedOnHitLocked(player, id, m, profile.Bleed, critical, at,
                         BleedReflected(playerStats), playerOwned: state.OwnerContact, playerStats: playerStats,
                         skillStats: skillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
-                        attackHit: true, exerted: snap.TotalExertWarcries > 0, impaleToken: impaleToken) is { } cut)
+                        attackHit: true, exerted: snap.TotalExertWarcries > 0, impaleToken: impaleToken,
+                        weaponLocal: snap.WeaponLocal) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, at));
                 if (victim == 0 && hex is not null)
                 {

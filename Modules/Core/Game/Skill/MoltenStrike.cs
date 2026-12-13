@@ -563,7 +563,7 @@ public static partial class Game
                         || totalExertWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, skillStats) > 0)
                     && BleedOnHitLocked(player, id, m, bleed, critical, now, BleedReflected(playerStats), playerOwned: true,
                         playerStats: playerStats, skillStats: skillStats, physicalHit: physicalHit, attackHit: true,
-                        exerted: totalExertWarcries > 0, impaleToken: impaleToken) is { } cut)
+                        exerted: totalExertWarcries > 0, impaleToken: impaleToken, weaponLocal: swingWeapon?.LocalSources) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, now));
                 if (hit.StageStarts)
                 {

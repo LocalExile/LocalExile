@@ -341,9 +341,10 @@ public static partial class Game
             var context = ReservationContext(player, aura.SkillId, input.Raw);
             string? stance = StanceCatalog.IsStance(aura.EffectId)
                 ? StanceCatalog.SelectionOf(aura, player.Stance) : null;
+            bool bannerFree = BannerReservesNoMana(aura.EffectId, input.Raw);
             var repriced = aura with
             {
-                ManaFlat = reservation.Value.ManaFlat, ManaPercent = reservation.Value.ManaPercent,
+                ManaFlat = bannerFree ? 0 : reservation.Value.ManaFlat, ManaPercent = bannerFree ? 0 : reservation.Value.ManaPercent,
                 LifeFlat = reservation.Value.LifeFlat, LifePercent = reservation.Value.LifePercent,
                 Level = gem.Level, Quality = gem.Quality,
                 EffectId = stance is null ? aura.EffectId : StanceCatalog.RuntimeEffectId(aura.EffectId, stance),
