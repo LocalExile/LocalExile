@@ -59,7 +59,8 @@ public static partial class MapTorment
         [System.Text.Json.Serialization.JsonIgnore] public (int X, int Y)? SteeredFrom;
         /// <summary>Where it was at the last tick: it touches what its path since passed (it walks ~35 cells a second).</summary>
         [System.Text.Json.Serialization.JsonIgnore] public (int X, int Y)? PreviousAt;
-        [System.Text.Json.Serialization.JsonIgnore] public (int Less, int TouchPct)? Taper;
+        [System.Text.Json.Serialization.JsonIgnore] public int Taper = int.MinValue;
+        internal int? AppliedTouchPct;
     }
 
     /// <summary>A touched or possessed monster: what every client is shown of it, and what its death drops. Kept with
@@ -299,7 +300,8 @@ public static partial class MapTorment
             mods: mods, alone: true, scripted: true, movement: new MonsterMovement { ThroughBodies = true });
         if (id == 0) return;
         s.Monster = id;
-        s.Taper = null;
+        s.Taper = int.MinValue;
+        s.AppliedTouchPct = null;
         lock (area.Marks) area.SpiritMonsters.Add(id);
         if (player.Area.Monsters.TryGetValue(id, out var m)) SetTaper(m, s);
     }
@@ -318,8 +320,9 @@ public static partial class MapTorment
             touchPct = (int)Math.Clamp(Quantities.Of("torment_spirit_touch_damage_taken_pct", touchPct,
                 TormentTouchInputs, [PerTouchPct, s.Touches]), int.MinValue, int.MaxValue);
         }
-        if (s.Taper == (less, touchPct)) return;
-        s.Taper = (less, touchPct);
+        if (s.Taper == less && s.AppliedTouchPct == touchPct) return;
+        s.Taper = less;
+        s.AppliedTouchPct = touchPct;
         m.SetTemporaryStats(TaperKey, new Dictionary<uint, int> { [TaperStat] = less, [Stat.BaseDamageTakenPlusPct] = touchPct });
     }
 
