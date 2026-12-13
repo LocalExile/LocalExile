@@ -511,9 +511,13 @@ public static partial class Game
                 flasksPending = null;
                 flaskFlushQueued = false;
             }
+            // Clear publishes teardown events that remove the visuals. Once invalid, their queued
+            // removals cannot run, so pass live objects to the replacement generation first.
+            foreach (var visual in visuals.Values)
+                if (visual.Created) RetireSkillEffectObject(visual.Id);
+                else Player.UntrackProjectileObject(visual.Id);
             Runtime.Clear();
             vaalCausticTrailStarts?.Clear();
-            foreach (var visual in visuals.Values) Player.UntrackProjectileObject(visual.Id);
             visuals.Clear(); flightRays.Clear(); breakSegmentOrigin.Clear(); later.Clear(); output.Writer.TryComplete();
         }
 
@@ -650,30 +654,13 @@ public static partial class Game
             while (Active)
             {
                 bool completed = false;
-                byte[][]? Project()
+                // The shared create path also retains predictive out-of-frame flights for joining viewers.
+                await SendWorldCreate(Player, id, () =>
                 {
                     if (!Active || Player.Paused) return null;
                     completed = true;
-                    if (create() is not { } bytes) return null;
-                    if (glide() is not { } moves) return [bytes];
-                    return [bytes, .. moves.Where(m => m.Length > 0)];
-                }
-                if (!Player.Connection.LockstepClient && !InAreaFrame(Player))
-                    await Send(Player, [], log, atGate: () => Project() is { } records
-                        ? [.. records.SelectMany(p => p)] : null);
-                else
-                    await SendWorldBatch(Player, [], admission =>
-                    {
-                        if (Project() is not { } records) return null;
-                        var birth = admission.NewObject(id);
-                        var created = records[0].ToArray();
-                        BinaryPrimitives.WriteUInt32BigEndian(created.AsSpan(6), uint.MaxValue);
-                        BinaryPrimitives.WriteUInt16BigEndian(created.AsSpan(10), 0);
-                        List<OutputRecord> batch = [OutputRecord.Create(birth, created, log)];
-                        foreach (var move in records[1..])
-                            batch.Add(OutputRecord.AfterBirth(birth, RecordOrder(move, id), move, log));
-                        return new([.. batch]);
-                    });
+                    return create();
+                }, log, awaitBirth: false, afterCreation: glide);
                 if (completed || Player.Connection.WorldOutput.Closed) return;
                 await AreaDelay(Player, 0.016);
             }
