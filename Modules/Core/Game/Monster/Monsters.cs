@@ -222,6 +222,8 @@ public static partial class Game
     public static MonsterRelease? MonsterReleaseFor(Player player, MonsterCatalog.Variety variety, int effect, int level,
         SkillCatalog.MonsterProjectileInfo projectile, ushort sequence = MonsterActionSequence)
     {
+        if (MonsterNativeCombatCues.BoulderRelease(variety, effect) is { } boulder) return boulder;
+        if (MonsterNativeCombatCues.PurifierRelease(variety, effect) is { } holySpray) return holySpray;
         var catalog = SkillsFor(player);
         var stats = catalog.EffectStats(effect, level);
         bool Has(uint name) => name is var key && stats.Any(s => s.Item1 == key && s.Item2 != 0);
@@ -230,7 +232,8 @@ public static partial class Game
         if (SkillAnimations.IsStanced(variety.Id) && SkillAnimations.Key(catalog, effect, DualWields(variety)) is { } key
             && SkillAnimations.StanceClip(variety.Id, SkillAnimations.StanceName(variety.Weapons), key, sequence) is { ContactFraction: double at } stanced)
             return new(stanced.Animation, at, null, Has(Stat.ActionShouldFaceAwayFromTarget));
-        var clip = catalog.MonsterContact(variety.Id, projectile.AnimationKey ?? "Melee", sequence, projectile.FallbackAnimationKey);
+        var clip = (projectile.Variation == 0 ? MonsterCandidateCues.For(catalog, variety, effect, sequence)?.Clip : null)
+            ?? catalog.MonsterContact(variety.Id, projectile.AnimationKey ?? "Melee", sequence, projectile.FallbackAnimationKey);
         if (clip is null) return null;
         var point = Has(Stat.ProjectileUsesContactPosition) ? clip.Point : null;
         if (point is { } p && Has(Stat.UseScaledContactOffset)) point = p.Scaled(variety.ModelScale);
@@ -883,6 +886,9 @@ public static partial class Game
         double swing = !kingActor && effect >= 0 && (catalog.IsSpell(effect)
             || NativeMonsterStat(nativeStats, Stat.CastTimeOverridesAttackDuration) != 0) && catalog.CastTimeMs(effect) > 0
             ? catalog.CastTimeMs(effect) / 1000.0 : variety.AttackMs / 1000.0;
+        // A retained default attack bypasses BossKits.AttackFor. Scale the same wheel clip before applying mods.
+        bool wheelDefault = MonsterNativeCombatCues.UsesBoulder(variety, effect);
+        if (wheelDefault) swing = MonsterNativeCombatCues.WheelClipSeconds;
         double attackSeconds = summon is { CastSeconds: > 0 } ? summon.CastSeconds
             : kingActor || brine || atlas ? mods.Effects.AttackSeconds(swing, spell)
             : NativeActionSeconds(mods.Effects, swing, spell, nativeStats);
@@ -927,6 +933,7 @@ public static partial class Game
             HitDebuffs = nativeStats is null ? [] : MonsterSkillHitDebuffs(NativeMonsterStatReader(nativeStats)),
             CooldownSeconds = cooldownSeconds,
             Scripted = kingActor || brine || atlas,
+            StationaryAttack = wheelDefault,
             // A weapon/item in the off hand, not a shield (ItemStances 10), quiver (9), or bow's left-hand model (Type 0x68).
             // Check variety.Weapons too: dual-wielding monsters like Overseer Krow equip both hands on the client and alternate hands.
             DualWielding = (ownedLooks ?? variety.Weapons).Any(l => l.Slot == 1 && l.Stance is not (9 or 10 or 0xff))
@@ -937,7 +944,8 @@ public static partial class Game
             Storm = effect >= 0 ? MonsterStormOf(catalog, effect, level) : null,
             LaunchFrames = effect >= 0 ? catalog.LaunchFrames(catalog.EffectId(effect)) : null,
             ReleaseEffect = projectile is null || effect < 0 ? null : effect,
-            Release = projectile is null || effect < 0 ? null : MonsterReleaseFor(player, variety, effect, level, projectile),
+            Release = wheelDefault ? MonsterNativeCombatCues.BoulderRelease(variety, effect)
+                : projectile is null || effect < 0 ? null : MonsterReleaseFor(player, variety, effect, level, projectile),
         };
         if (!attack.Scripted && effect >= 0)
         {
@@ -1053,6 +1061,8 @@ public static partial class Game
                 : variety.StateMachine);
         if (MonsterKitHooks.HasStateProviders)
             states = MonsterKitHooks.ApplyStateTransitions(variety, states);
+        bool carriesBoulder = MonsterNativeCombatCues.IsBoulderCarrier(variety);
+        if (carriesBoulder) states = states?.Set(MonsterNativeCombatCues.BoulderState, 1);
         // MonsterObject.Blob() omits Actor's two dead-on-birth bytes, so a create packet must carry life >= 1;
         // a dead-on-arrival owned spawn is born with life 1 and immediately zeroed by LifeUpdate(id, 0).
         uint initialLife = Math.Min(damagedLife ?? life, life);
@@ -1074,7 +1084,8 @@ public static partial class Game
             Mana = wireLife > 0 ? (uint)(200 + level * 15) : 0u,
             StatsTrailingFloat = 3.0f,
             StatsTrailingFlag = 1,
-            ActorStance = Arakaali.Stance(player, variety),
+            ActorStance = carriesBoulder ? MonsterNativeCombatCues.BoulderStance
+                : MonsterCandidateCues.IsMalice(variety) ? MonsterCandidateCues.MaliceDeathStance : Arakaali.Stance(player, variety),
             AnimationSeed = animationSeed,
             HasDialogue = waitingForBanditChoice,
             Blocking = !nonBlocking && variety.PositionedBlocking,
@@ -1753,6 +1764,9 @@ public static partial class Game
         if (!MonsterPresent(player, id, m) || player.PlayerLife == 0 || m.StageRunning || m.ActionGeneration != action
             || !(m.Hostile || KingInMists.IsFetish(m.Variety) || player.Minions.Owns(id, m))) return false;
         double now = AreaTime(player);
+        // A freeze can land after the last planning pass but before a queued release in the same frame.
+        if (m.SwingGeneration == action && m.Attack is { InPlace: true } && !m.Ailments.Idle
+            && MonsterActionFactor(m, now) == 0) return false;
         return now >= m.FlinchUntil && MonsterSummonMayAct(player, m, now);
     }
 
@@ -2368,6 +2382,10 @@ public static partial class Game
         double? begunAt = null, MonsterAiCadence? cadence = null)
     {
         if ((use ?? m.Attack) is not { } a) return false;
+        if (MonsterCandidateCues.IsPayloadOnly(m.Variety, a.Effect)) return false;
+        if (a is { Effect: MonsterNativeCombatCues.HillockSlam or MonsterNativeCombatCues.BoulderThrow
+                    or MonsterNativeCombatCues.BoulderSlam, Release: null } && m.Variety is { } nativeVariety)
+            a = MonsterNativeCombatCues.ConfigureAttack(nativeVariety, a.Effect!.Value, a);
         // Entry protection: a protected player is not attacked (the planner also skips hostile monsters meanwhile).
         if (!CurrentGameWork || InGracePeriod(player)) return false;
         // A kit skill that is more than a hit: a travel, a buff on itself, a curse (MonsterSkills).
@@ -2455,8 +2473,10 @@ public static partial class Game
         (int X, int Y)? projectileAim = null;
         (int X, int Y) stormAim = default;
         (int X, int Y) areaAim = default;
-        (int X, int Y) summonAim = default;
+        (int X, int Y)? summonAim = null;
         (int X, int Y) beamOrigin = default, beamAim = default;
+        bool hillockSlam = a.Effect == MonsterNativeCombatCues.HillockSlam && MonsterNativeCombatCues.IsHillock(m.Variety);
+        bool wheelAttack = MonsterNativeCombatCues.UsesBoulder(m.Variety, a.Effect);
         bool walkUp = use is null && !area && !a.InPlace;
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
@@ -2501,8 +2521,35 @@ public static partial class Game
                 if (wasMoving)
                     stopTeleport = InstanceProtocol.Teleport(id, from.X, from.Y, worldZ: InstanceProtocol.FollowTerrainZ);
             }
-            byte[] actionBytes = walkUp ? InstanceProtocol.ActionStartedNow(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, 0, aimedObject)
-                : InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, player.MonsterOrderFlags, targetObjectId: aimedObject);
+            if (wheelAttack && a.Effect == MonsterNativeCombatCues.BoulderThrow) projectileAim = playerAt;
+            byte[] actionBytes;
+            if (hillockSlam)
+                actionBytes = MonsterNativeCombatCues.StartAnimation(id, seconds, MonsterNativeCombatCues.HillockSlamAnimation, from, aim);
+            else if (a.ComboSteps is { Count: > 0 } && MonsterCandidateCues.IsDisgustVomit(m.Variety, a.Effect))
+                actionBytes = MonsterNativeCombatCues.StartAnimation(id, seconds, MonsterCandidateCues.DisgustVomitAnimation, from, aim);
+            else if (m.Variety is { } variety && MonsterCandidateCues.ForAttack(SkillsFor(player), variety, a, seq) is { } cue)
+            {
+                if (a.Projectile is null)
+                    a = a with { Release = new(cue.Clip.Animation, cue.Clip.ContactFraction!.Value, null, false), AreaHitsAllPlayers = true };
+                else
+                    projectileAim = aim;
+                actionBytes = MonsterNativeCombatCues.StartAnimation(id, seconds, cue.Animation, from, aim);
+            }
+            else if (a.Projectile is { Variation: 0 } && MonsterNativeCombatCues.IsPurifierSpray(m.Variety, a.Effect))
+            {
+                // This rig clip is in the unarmed stance only. The server owns the spray's flight.
+                projectileAim = aim;
+                actionBytes = MonsterNativeCombatCues.StartRigClip(id, 43, (float)(2.0 / seconds), from, aim);
+            }
+            else if (wheelAttack && player.Instance?.World.MonsterOrigins.TryGetValue(id, out var original) == true
+                && original.Object.ActorStance != MonsterNativeCombatCues.BoulderStance)
+                actionBytes = MonsterNativeCombatCues.StartRigClip(id, a.Effect == MonsterNativeCombatCues.BoulderThrow ? 8u : 1u,
+                    (float)(MonsterNativeCombatCues.WheelClipSeconds / seconds), from, aim);
+            else
+                actionBytes = walkUp ? InstanceProtocol.ActionStartedNow(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, 0, aimedObject)
+                    : InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, player.MonsterOrderFlags, targetObjectId: aimedObject);
+            if (wheelAttack && MonsterStateMachine.TrySet(player, id, m, MonsterNativeCombatCues.BoulderState, 1, out var boulderState)
+                && boulderState is not null) actionBytes = [.. boulderState, .. actionBytes];
             return stopTeleport is null ? actionBytes : [.. stopTeleport, .. actionBytes];
         }, ServerTrace.Combat || ServerTrace.Ai
             ? (a.Summon is not null ? $"0x01d1 monster 0x{id:x} ({m.Label}) summons, cast time {seconds:0.00} s"
@@ -2592,7 +2639,8 @@ public static partial class Game
         // their clip too), half the attack time without rig data. A weapon-stanced monster's skill lands on its stance
         // clip's contact, ahead of the native melee clock.
         double? stanceContact = a.Release is null ? StanceContact(player, m, a, seq) : null;
-        if (AreaSetup.Runs(player) && a.Effect != PietyArcEffect && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
+        // Hillock's contact also starts the triggered geometry. The melee batch only commits hits.
+        if (AreaSetup.Runs(player) && !hillockSlam && a.Effect != PietyArcEffect && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
             && a.Strike is null && a.Storm is null && a.Projectile is null && actionType != VaalGlacialHammerAction
             && !ShouldUseOrdinaryMonsterProjectileFlight(a))
         {
@@ -2645,6 +2693,8 @@ public static partial class Game
             contactDelay = MonsterLaunchDelay(a, contact, seconds);
             if (!await WaitMonsterActionTime(player, id, m, action, startedAt + contactDelay)) return false;
         }
+        if (hillockSlam && !await MonsterNativeCombatCues.TriggerHillockGeometry(player, id, m, action, a, beamAim, seq))
+            return false;
         if (a.Summon is { KeepsAttack: false } summon)
         {
             if (a.Effect == CarrionQueenSpawnEffect && LivingSummonsLocked(player, id, summon) >= summon.Limit)
@@ -2735,6 +2785,11 @@ public static partial class Game
         }
         if (a.Projectile is { } projectile)
         {
+            if (wheelAttack && a.Effect == MonsterNativeCombatCues.BoulderThrow)
+            {
+                await SetMonsterStateAsync(player, id, m, MonsterNativeCombatCues.BoulderState, 0);
+                if (!MonsterActionCurrent(player, id, m, action)) return false;
+            }
             if (a.Effect == IgnaVaalFireball)
             {
                 LaunchMonsterFireballSpiral(player, id, m, a, projectile, action, beamAim, seq);

@@ -121,13 +121,14 @@ public sealed partial class DeliriumModule
     public static List<Item> RollMirrorRewards(Player player, byte level, IReadOnlyList<int> rewards, IReadOnlyList<int> counts, int splinters)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
+        var leagueStats = player.Instance?.AreaStats(() => AreaLeagueStats(player)) ?? AreaLeagueStats(player);
+        if (DeliriumMirrorEncounter.SuppressMirrorRewardTypes(leagueStats)) return [];
         bool hasTileRewards = false;
         for (int i = 0; i < rewards.Count; i++)
         {
             if (i < counts.Count && counts[i] > 0) { hasTileRewards = true; break; }
         }
         var result = new List<Item>();
-        var leagueStats = player.Instance?.AreaStats(() => AreaLeagueStats(player)) ?? AreaLeagueStats(player);
         bool unendingNightmare = leagueStats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
             || leagueStats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0;
         if (hasTileRewards)
@@ -141,7 +142,8 @@ public sealed partial class DeliriumModule
                     if (rolls.Kind(rewards[i], orbChance, allowDeliriumOrbs: !unendingNightmare) is { } earned) result.Add(earned);
             }
         }
-        if (splinters > 0 && !unendingNightmare && ItemsFor(player).Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
+        if (splinters > 0 && !unendingNightmare && leagueStats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmareHardMode) <= 0
+            && ItemsFor(player).Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
         {
             int remaining = splinters;
             while (remaining > 0)

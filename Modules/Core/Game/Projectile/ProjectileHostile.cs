@@ -134,6 +134,38 @@ public static partial class Game
                 .ToArray();
         }
         var profile = MonsterProjectileProfile(projectile, speed, landing, Math.Max(distance, a.Range) * 1.5 + 5);
+        if (MonsterCandidateCues.IsVividComboMortar(m.Variety, a, projectile))
+            profile = profile with { HideVisual = false };
+        if (MonsterCandidateCues.IsDisgustMortar(m.Variety, a.Effect))
+            profile = profile with { HideVisual = false, DirectDamage = false, EndArea = null };
+        if (MonsterCandidateCues.RikerExplosionFor(m, a) is { Projectile: { } burstShot } burst)
+        {
+            // Riker's jump launches harmless carriers. Each landing creates its daemon's four-shot mortar nova.
+            // Use the prepared explosion attack so rarity, level and map modifiers still determine the damage.
+            var burstStats = NativeMonsterSkillStats(SkillsFor(player), MonsterCandidateCues.RikerExplosion, m.Level);
+            int BurstStat(uint stat) => NativeMonsterStat(burstStats, stat);
+            double burstRange = Math.Max(1, BurstStat(Stat.MortarProjectileDistanceOverride));
+            double burstSpeed = Math.Max(.1, ProjectileSpeed.CellsPerSecond(burstShot.Speed, EffectStat,
+                stat => ActorScale.Saturate((long)EffectStat(stat) + BurstStat(stat)),
+                Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED")));
+            var child = MonsterProjectileProfile(burstShot with { Variation = 0 }, burstSpeed, burstRange, burstRange);
+            profile = profile with
+            {
+                DirectDamage = false,
+                EndArea = null,
+                EndEmission = new(child, Radial: true)
+                {
+                    EndReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain },
+                    ChildPayload = payload => payload is HostileProjectileOffense carrier
+                        ? new HostileProjectileOffense(carrier.MonsterId, carrier.Monster, burst, carrier.Action,
+                            $"{m.Label} {burstShot.Metadata}")
+                        {
+                            Sequence = carrier.Sequence,
+                            Presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(burstShot.Metadata), burstRange / burstSpeed),
+                        } : payload,
+                },
+            };
+        }
         profile = profile with
         {
             // Each Greust spear already rolled its speed at the animation release.
@@ -440,12 +472,17 @@ public static partial class Game
     /// monster's hit as any of its shots does.</summary>
     public static void LaunchDetachedMonsterProjectile(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile, (int X, int Y) origin,
-        Func<bool> still, ushort sequence)
+        Func<bool> still, ushort sequence) =>
+        LaunchDetachedMonsterProjectile(player, id, m, a, projectile, origin, still, sequence, 0);
+
+    internal static void LaunchDetachedMonsterProjectile(Player player,
+        uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile, (int X, int Y) origin,
+        Func<bool> still, ushort sequence, double delay)
     {
         var session = ProjectilesFor(player);
         session.Advance();
         int action = m.ActionGeneration;
-        session.Schedule(session.Runtime.Now, () => still() && player.PlayerLife > 0 && !InGracePeriod(player),
+        session.Schedule(session.Runtime.Now + ProjectileRuntime.Time(delay), () => still() && player.PlayerLife > 0 && !InGracePeriod(player),
             () => MonsterProjectileUse(session, id, m, a, projectile, action, sequence: sequence, releasedFrom: origin));
     }
 
