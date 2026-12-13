@@ -2935,6 +2935,11 @@ public static partial class Game
             await RunLioneyeFlare(player, id, m, action, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (ErebixCurtain.Handles(m.Variety, a.Effect) && a.Projectile is { } despairOrb)
+        {
+            ErebixCurtain.Launch(player, id, m, a, despairOrb, action, seq, startedAt, beamAim);
+            return false;
+        }
         if (IsNapuatziRetractingPulse(m.Variety, a.Effect))
         {
             double pulseContact = a.Release?.Fraction ?? StanceContact(player, m, a, seq) ?? .5;

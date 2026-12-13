@@ -202,6 +202,7 @@ public static class BossKits
         if (IsLioneyeFlare(variety, effect)) return true;
         if (IsHarvestCrabFissures(variety, effect)) return true;
         if (IsHarvestChimeralSpikes(variety, effect)) return true;
+        if (ErebixCurtain.Handles(variety, effect)) return true;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
@@ -924,6 +925,18 @@ public static class BossKits
             bool keepsDefault = kit.Count == 0 && defaultAttack is not null && !(unique && built.Summon is not null);
             var attack = (keepsDefault
                 ? defaultAttack! with { SkillId = id } : built) with { Effect = effect };
+            if (ErebixCurtain.Handles(variety, effect) && catalog.Projectile(ErebixCurtain.Projectile) is { } orb)
+            {
+                var payload = AttackFor(player, variety, level, ErebixCurtain.Payload, id);
+                var projectile = new SkillCatalog.MonsterProjectileInfo(orb.Id, orb.Speed, false,
+                    catalog.ProjectileContactCells(orb.Id) ?? 2);
+                kit.Add(new(effect, Scaled(attack with
+                {
+                    Ranged = true, Spell = true, Damage = payload.Damage, Range = 85,
+                    Seconds = catalog.CastTimeMs(effect) / 1000d, Projectile = projectile, AreaRadius = 0,
+                }), Math.Max(cooldown, 9)));
+                continue;
+            }
             var resolvedUse = unique ? MonsterSkills.UseOf(catalog, effect, level) : null;
             if (resolvedUse is null && unique && keepUnshaped && catalog.HasType(effect, "Mark"))
             {
