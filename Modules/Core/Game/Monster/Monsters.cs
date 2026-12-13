@@ -2890,6 +2890,11 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (UsesPitStriderBlades(m.Variety, a.Effect))
+        {
+            await RunPitStriderBlades(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
         if (UsesPitPrimordialLeap(m.Variety, a.Effect))
         {
             await RunPitPrimordialLeap(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);

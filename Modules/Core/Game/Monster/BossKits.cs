@@ -2313,7 +2313,9 @@ public static class BossKits
     static bool IsSkillUsable(Player? player, uint monsterId, SpawnedMonster monster, MonsterAttack attack, double now,
         Func<MonsterAttack, bool>? usable, bool cachedAreaLists) =>
         !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect) && (player is not null
-            ? MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists)
+            ? (!UsesPitStriderBlades(monster.Variety, attack.Effect)
+                    || (attack.Effect == PitStriderDetonate) == PitStriderHasBlades(player, monster))
+                && MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists)
             : MonsterSkills.BramblebackSkillReady(monster, attack.Effect, now)
                 && (!LioneyeRetractArrows.Handles(monster.Variety, attack.Effect) || LioneyeRetractArrows.HasArrows(monster, now))
                 && (usable is null || usable(attack)));

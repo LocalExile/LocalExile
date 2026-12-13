@@ -331,6 +331,20 @@ public static class MonsterKits
                 || variety.Row == 10675 && effect is 7728 or 7729
                 || variety.Row == 10450 && effect == 12732
                 || variety.Row == 10468 && effect is 12779 or 12780) continue;
+            if (variety.Row == 10667 && effect is PitStriderBlade or PitStriderExplosion or PitStriderBladeHit) continue;
+            if (UsesPitStriderBlades(variety, effect))
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                var cast = raw with
+                {
+                    Effect = effect, Seconds = effect == PitStriderStab ? 4.666 : 3.333,
+                    Range = effect == PitStriderStab ? 50 : 60,
+                    Ranged = true, StationaryAttack = true, Damage = DamagePacket.Empty,
+                };
+                primaries.Add((2, new MonsterKitSkill(effect, cast,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
             if (variety.Row == 10665 && effect is FungoidArtillery or FungoidImpact)
             {
                 var attack = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
