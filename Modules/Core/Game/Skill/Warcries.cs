@@ -426,6 +426,18 @@ public static partial class Game
             player.RecentEvents.RecordAmount(StatConditions.UsedWarcry, now);
             TriggerEarthshatterSpikesLocked(player, at, radius, now);
             stats = AreaPlayerStats(player);
+            if (stats.GetValueOrDefault(Stat.WarcriesKnockBackEnemies) != 0 || own?.GetValueOrDefault(Stat.WarcriesKnockBackEnemies) > 0)
+            {
+                // The stat specifies a smaller area without a separate radius. Use the inner half of the scaled cry.
+                int inner = radius / 2;
+                var random = AreaRng(player);
+                foreach (var (_, monster) in player.Area.MonstersNear(at, inner))
+                {
+                    if (monster.WorldHidden || monster.OwnerId is not null || Dist(monster.Walk.Position(now), at) > inner) continue;
+                    KnockbackOnHitLocked(player, monster, stats, own, now, random, origin: at,
+                        guaranteed: true, presentNativeHit: false);
+                }
+            }
             OnWarcryReleasedLocked(player, at, radius, now, effectId, stats);
             GainValourLocked(player, stats, stats.GetValueOrDefault(Stat.BannerGainXResourcesOnWarcry));
             GrantWarcryMasteryRageLocked(player, at, radius, now, effectId, stats);

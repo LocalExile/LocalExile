@@ -203,7 +203,8 @@ static partial class Game
         var at = m.Walk.Position(now);
         var from = origin ?? player.Walk.Position(now);
         bool reversed = Stat(KnockbackReversedStat) != 0;
-        double cells = KnockbackMinimumMetres * CellsPerMetre * Math.Max(0, 1 + Stat(KnockbackDistanceStat) / 100d);
+        int skillDistance = skill?.GetValueOrDefault(global::Stat.ActiveSkill200PctIncreasedKnockbackDistance) > 0 ? 200 : 0;
+        double cells = KnockbackMinimumMetres * CellsPerMetre * Math.Max(0, 1 + (Stat(KnockbackDistanceStat) + (double)skillDistance) / 100d);
         int size = Math.Max(0, LivingCollision.Size(m));
         int effAttackerSize = Math.Max(0, attackerSize);
         int minSeparation = reversed ? Math.Max(1, effAttackerSize + size + 1) : 0;
