@@ -771,6 +771,7 @@ public static class MonsterCombos
             StationaryAttack = MonsterCandidateCues.IsDirectCombo(variety, parentEffect),
             ComboSteps = steps,
             ComboControls = parent.Controls,
+            CannotBeStunnedDuringAction = VaganCleave.IsParent(variety.Row, parentEffect),
         };
     }
 
@@ -822,6 +823,8 @@ public static class MonsterCombos
     {
         var catalog = SkillsFor(player);
         var raw = BossKits.AttackFor(player, variety, level, childEffect, childSkillId) with { Effect = childEffect };
+        if (VaganCleave.Shape(catalog, variety.Row, childEffect, raw) is { } vagan)
+            return vagan;
 
         if (childEffect == RocDeceleratingShot)
             return BuildRocDeceleratingShot(player, variety, level, raw);
@@ -1223,7 +1226,7 @@ public static class MonsterCombos
             }
             if (parent.Effect == ArchitectProjectiles.Ruckus && step.ChildEffect == ChaosUpheaval
                 && idx > 0 && steps[idx - 1].ChildEffect == ChaosCascade) continue;
-            await FireComboStepAsync(player, id, m, parent.Effect ?? -1, action, seq, step, monsterPos, eventOrigin, stepAim);
+            await FireComboStepAsync(player, id, m, parent.Effect ?? -1, action, seq, step, monsterPos, eventOrigin, stepAim, facingAngle);
             if (moltenArrows is not null && step.ChildEffect == ValakoMoltenArrows.Rain
                 && MonsterActionCurrent(player, id, m, action))
                 await moltenArrows.Deploy(player, stepAim);
@@ -1317,7 +1320,8 @@ public static class MonsterCombos
         MonsterComboStep step,
         (int X, int Y) monsterPos,
         (int X, int Y) eventOrigin,
-        (int X, int Y) stepAim)
+        (int X, int Y) stepAim,
+        double facingAngle)
     {
         var child = step.ChildAttack;
         (int X, int Y)? customOrigin = eventOrigin != monsterPos ? eventOrigin : null;
@@ -1409,6 +1413,10 @@ public static class MonsterCombos
                 else if (parentEffect == VaganLeapParent && step.ChildEffect == VaganLeapLanding)
                     await MonsterAreaHit(player, id, m, child with { AreaHitsAllPlayers = true }, action, monsterPos,
                         23 * m.Effects.AreaScaleFactor, seq);
+                else if (VaganCleave.IsParent(m.Variety?.Row, parentEffect))
+                    await StagedAttack.HitPlayers(player.Instance, id, m, child,
+                        at => VaganCleave.InFan(monsterPos, at, facingAngle),
+                        () => MonsterActionCurrent(player, id, m, action));
                 else if (MonsterPulse.Applies(step.ChildEffect))
                     new MonsterPulse(SkillsFor(player), m, step.ChildEffect, hitCenter).Release(player, id, m, child, seq, hitCenter);
                 else if (step.ChildEffect is ArchitectStomps.Fire or ArchitectStomps.Lightning)
@@ -1458,7 +1466,16 @@ public static class MonsterCombos
             {
                 // Authoritative S->C 0x2bb projectile spawn without duplicate 0x1ce.
                 if (child.Projectile is { } proj)
+                {
+                    if (VaganCleave.IsParent(m.Variety?.Row, parentEffect))
+                    {
+                        // The release point moves with the sword, while the arc is rotated from Vagan's facing.
+                        stepAim = (eventOrigin.X + (int)Math.Round(Math.Cos(facingAngle) * 100),
+                            eventOrigin.Y + (int)Math.Round(Math.Sin(facingAngle) * 100));
+                        customOrigin = eventOrigin;
+                    }
                     LaunchMonsterProjectile(player, id, m, child, proj, action, orderedAim: stepAim, sequence: seq, releasedFrom: customOrigin);
+                }
                 else if (child.AreaRadius > 0)
                     await MonsterAreaHit(player, id, m, child, action, customOrigin ?? stepAim, child.AreaRadius * m.Effects.AreaScaleFactor, seq);
                 break;

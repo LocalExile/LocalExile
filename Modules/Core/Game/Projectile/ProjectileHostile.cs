@@ -242,6 +242,13 @@ public static partial class Game
         };
         if (a.Effect == 5572 && a.Summon is not null)
             profile = profile with { DirectDamage = false, EndArea = null };
+        if (VaganCleave.IsSword(m.Variety?.Row, nativeEffect))
+            profile = profile with
+            {
+                Legs = _ => new VaganCleave.SwordFlight(nativeEffect == VaganCleave.FirstSword,
+                    SkillStat(Stat.LunarisGlaiveAngle), SkillStat(Stat.LunarisGlaiveAccelerationX),
+                    SkillStat(Stat.LunarisGlaiveAccelerationY), speed),
+            };
         bool batSpine = UsesBreachBatSpines(m.Variety, grantedEffect);
         if (batSpine)
             profile = profile with { Count = 1, DirectDamage = true, LobbedEnemyContacts = true,
