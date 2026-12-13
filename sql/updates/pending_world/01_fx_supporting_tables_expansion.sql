@@ -1,9 +1,9 @@
--- Audited expansion of fx_aliases, fx_per_attribute, and fx_skill_stats.
--- Every row has zero C# overlap on upstream/main, non-local source stats, and verified active consumers.
+-- Skill rows also cover the other active skills in Stats.BelongsActiveSkillsKey.
+-- Listing each of those skills separately would apply the same modifier more than once.
 
 INSERT OR IGNORE INTO fx_aliases (stat, ord, counts_as, scale, enabled, checked, note) VALUES
-    ('base_fire_damage_%_to_convert_to_chaos_60%_value', 0, 'base_fire_damage_%_to_convert_to_chaos', 0.6, 1, 1, '60% of displayed Fire Damage Converted to Chaos Damage'),
-    ('base_lightning_damage_%_to_convert_to_chaos_60%_value', 0, 'base_lightning_damage_%_to_convert_to_chaos', 0.6, 1, 1, '60% of displayed Lightning Damage Converted to Chaos Damage'),
+    ('base_fire_damage_%_to_convert_to_chaos_60%_value', 0, 'base_fire_damage_%_to_convert_to_chaos', 0.6, 1, 1, '60% of raw Fire Damage Converted to Chaos Damage'),
+    ('base_lightning_damage_%_to_convert_to_chaos_60%_value', 0, 'base_lightning_damage_%_to_convert_to_chaos', 0.6, 1, 1, '60% of raw Lightning Damage Converted to Chaos Damage'),
     ('curse_on_hit_level_10_vulnerability_%', 0, 'curse_on_hit_%_vulnerability', 1, 1, 1, 'Chance to Curse Enemies with Vulnerability on Hit'),
     ('life_degeneration_per_10_seconds_not_in_grace', 0, 'life_degeneration_per_minute_not_in_grace', 6, 1, 1, 'Lose Life per second (deciseconds to per-minute)'),
     ('scorched_earth_ground_scorch_duration_ms', 0, 'boots_implicit_ground_scorched_duration_ms', 1, 1, 1, 'Drops Scorched Ground while moving'),
@@ -70,7 +70,7 @@ INSERT OR IGNORE INTO fx_skill_stats (stat, ord, skill, gives, scale, enabled, c
     ('flamethrower_tower_trap_duration_+%', 0, 'flamethrower_trap', 'skill_effect_duration_+%', 1, 1, 1, NULL),
     ('flamethrower_tower_trap_throwing_speed_+%', 0, 'flamethrower_trap', 'trap_throwing_speed_+%', 1, 1, 1, NULL),
     ('frost_bolt_freeze_chance_%', 0, 'frost_bolt', 'base_chance_to_freeze_%', 1, 1, 1, NULL),
-    ('frost_bomb_buff_duration_+%', 0, 'frost_bomb', 'skill_effect_duration_+%', 1, 1, 1, NULL),
+    ('frost_bomb_buff_duration_+%', 0, 'frost_bomb', 'secondary_skill_effect_duration_+%', 1, 1, 1, NULL),
     ('frost_fury_damage_+%', 0, 'winter_orb', 'damage_+%', 1, 1, 1, NULL),
     ('glacial_cascade_physical_damage_%_to_add_as_cold', 0, 'player_glacial_cascade', 'physical_damage_%_to_add_as_cold', 1, 1, 1, NULL),
     ('glacial_hammer_freeze_chance_%', 0, 'glacial_hammer', 'base_chance_to_freeze_%', 1, 1, 1, NULL),
@@ -88,7 +88,7 @@ INSERT OR IGNORE INTO fx_skill_stats (stat, ord, skill, gives, scale, enabled, c
     ('lightning_explosion_mine_throwing_speed_+%', 0, 'stormblast_mine', 'mine_laying_speed_+%', 1, 1, 1, NULL),
     ('lightning_strike_and_frost_blades_all_damage_can_ignite', 0, 'lightning_strike', 'all_damage_can_ignite', 1, 1, 1, NULL),
     ('lightning_trap_lightning_resistance_penetration_%', 0, 'lightning_trap', 'base_reduce_enemy_lightning_resistance_%', 1, 1, 1, NULL),
-    ('lightning_trap_shock_effect_+%', 0, 'lightning_trap', 'shock_effect_+%', 1, 1, 1, NULL),
+    ('lightning_trap_shock_effect_+%', 0, 'lightning_trap', 'lightning_ailment_effect_+%', 1, 1, 1, NULL),
     ('magma_orb_damage_+%', 0, 'rolling_magma', 'damage_+%', 1, 1, 1, NULL),
     ('magma_orb_num_of_additional_projectiles_in_chain', 0, 'rolling_magma', 'number_of_chains', 1, 1, 1, NULL),
     ('magma_orb_radius_+%', 0, 'rolling_magma', 'base_skill_area_of_effect_+%', 1, 1, 1, NULL),
@@ -142,6 +142,6 @@ INSERT OR IGNORE INTO fx_skill_stats (stat, ord, skill, gives, scale, enabled, c
     ('temporal_chains_duration_+%', 0, 'temporal_chains', 'skill_effect_duration_+%', 1, 1, 1, NULL),
     ('toxic_rain_physical_damage_%_to_add_as_chaos', 0, 'toxic_rain', 'physical_damage_%_to_add_as_chaos', 1, 1, 1, NULL),
     ('toxic_rain_skill_physical_damage_%_to_convert_to_chaos', 0, 'toxic_rain', 'skill_physical_damage_%_to_convert_to_chaos', 1, 1, 1, NULL),
-    ('viper_strike_poison_duration_+%', 0, 'viper_strike', 'skill_effect_duration_+%', 1, 1, 1, NULL),
+    ('viper_strike_poison_duration_+%', 0, 'viper_strike', 'poison_duration_+%', 1, 1, 1, NULL),
     ('water_sphere_damage_+%', 0, 'hydrosphere', 'damage_+%', 1, 1, 1, NULL),
     ('wild_strike_num_of_additional_projectiles_in_chain', 0, 'wild_strike', 'number_of_chains', 1, 1, 1, NULL);
