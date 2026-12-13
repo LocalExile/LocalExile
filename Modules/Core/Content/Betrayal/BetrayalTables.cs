@@ -32,7 +32,7 @@ public static class BetrayalTables
 
     internal static int MoreLife(int level) => lifeScaling.GetValueOrDefault(level);
     static (ushort NpcRow, ushort AudioRow)? junArrivalCart, junArrivalIntervention, junGenericIntro,
-        junChoicesCart, junChoicesIntervention, junInterrogate;
+        junChoicesCart, junChoicesIntervention, junInterrogate, junFailedCart;
     static Dictionary<(int TargetRow, int Cue), DialogueEntry[]> dialogue = [];
 
     /// <summary>The CoreLeagues row of Betrayal, looked up by its Id (a bit of MapDisableLeagues).</summary>
@@ -51,6 +51,7 @@ public static class BetrayalTables
     public static (ushort NpcRow, ushort AudioRow)? JunChoicesCartAudio => junChoicesCart;
     public static (ushort NpcRow, ushort AudioRow)? JunChoicesInterventionAudio => junChoicesIntervention;
     public static (ushort NpcRow, ushort AudioRow)? JunInterrogateAudio => junInterrogate;
+    public static (ushort NpcRow, ushort AudioRow)? JunFailedCartAudio => junFailedCart;
 
     /// <summary>Reads the module's tables; called from the module's <c>Load</c>.</summary>
     public static void LoadGameData()
@@ -66,12 +67,12 @@ public static class BetrayalTables
         lifeScaling = ClientTables.TableOrEmpty("BetrayalTargetLifeScalingPerLevel")
             .Where(row => row.IntOrNull("Level") is > 0)
             .ToDictionary(row => row.Int("Level"), row => row.Int("MoreLife"));
-        junArrivalCart = junArrivalIntervention = junGenericIntro = junChoicesCart = junChoicesIntervention = junInterrogate = null;
+        junArrivalCart = junArrivalIntervention = junGenericIntro = junChoicesCart = junChoicesIntervention = junInterrogate = junFailedCart = null;
         foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
         {
             string? id = r.TextOrNull("Id");
             if (id is not ("JunOrtoiCloseToCart" or "JunOrtoiAssassinationOngoingArrival" or "JunOrtoiGenericMissionIntro"
-                or "JunOrtoiOnCompletionCart" or "JunOrtoiAssassinationOverArrival" or "JunOrtoiIfRelease"))
+                or "JunOrtoiOnCompletionCart" or "JunOrtoiAssassinationOverArrival" or "JunOrtoiIfRelease" or "JunOrtoiOnFailureCart"))
                 continue;
             int[] npcs = r.Ints("NPCs");
             if (npcs.Length == 0 || npcs[0] is < 0 or > ushort.MaxValue || r.Index is < 0 or > ushort.MaxValue) continue;
@@ -82,6 +83,7 @@ public static class BetrayalTables
                 case "JunOrtoiAssassinationOngoingArrival": junArrivalIntervention = entry; break;
                 case "JunOrtoiGenericMissionIntro": junGenericIntro = entry; break;
                 case "JunOrtoiOnCompletionCart": junChoicesCart = entry; break;
+                case "JunOrtoiOnFailureCart": junFailedCart = entry; break;
                 case "JunOrtoiAssassinationOverArrival": junChoicesIntervention = entry; break;
                 case "JunOrtoiIfRelease": junInterrogate = entry; break;
             }

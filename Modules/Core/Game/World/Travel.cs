@@ -1012,9 +1012,21 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} waypoint out of reach from ({stop.X}, {stop.Y})");
             return;
         }
+        bool Current()
+        {
+            if (!PlayerActionCurrent(player, action)) return false;
+            if (use.TargetId == WaypointCatalog.ObjectId)
+                return HideoutCatalog.ByArea(player.Layout.Hash) is null
+                    || player.HideoutEditor.TryGet(use.TargetId, out _);
+            lock (player.HideoutDoodads)
+                return player.HideoutDoodads.TryGetValue(use.TargetId, out var skin)
+                    && HideoutStationSkin(skin.Type) == "waypoint"
+                    && (skin.X, skin.Y) == (waypoint.GridX, waypoint.GridY);
+        }
+        if (!Current()) return;
         await ActivateWaypoint(player, "clicked");
-        await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.WorldPanelUi, WaypointCatalog.ObjectId),
-            "0x007b open the World panel for waypoint travel", still: () => PlayerActionCurrent(player, action));
+        await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.WorldPanelUi, use.TargetId),
+            "0x007b open the World panel for waypoint travel", still: Current);
     }
 
     // Activates this area's waypoint for the character (saved, added to the saved ones) and tells the client: a new 0x4c with

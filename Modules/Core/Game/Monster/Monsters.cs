@@ -1080,8 +1080,10 @@ public static partial class Game
         bool isAlliedMinion = friendly && !instanceOwned && !scripted && owned is not null;
         if (GameEvents.MonsterName.Any) name = GameEvents.NameMonster(player, variety.Id, rarity, level, friendly, name);
         bool asleep = (owned is null || bulk) && FarFromPlayers(player, (x, y));
-        var monster = new MonsterObject(x, y, wireLife, variety.ComponentsOrBase, ao, rarity, name, states, BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits))), team,
-            skills, stats)
+        bool caerBlaiddPack = !friendly && rarity == MonsterRarity.Unique && CaerBlaidd.IsFinalPack(player, variety);
+        byte transitionState = BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits)));
+        var monster = new MonsterObject(x, y, wireLife, variety.ComponentsOrBase, ao, rarity, name, states,
+            CaerBlaidd.StartState(player, caerBlaiddPack, transitionState), team, skills, stats)
         {
             // Awake on creation (0x02) inside any player's 15×15-tile wake zone; asleep (0x00) outside so far monsters
             // stream in cleanly in the outer 21×21-tile ring and wake via StepAreaWake without 1-frame wake lag.
@@ -1226,6 +1228,7 @@ public static partial class Game
                 {
                     if (maximumEnergyShieldValue > 0) InitMonsterEnergyShield(player.Area, added, maximumEnergyShieldValue);
                     RegisterMonsterAuraCarrier(player.Area, added);
+                    if (caerBlaiddPack) CaerBlaidd.Register(player, id, added);
                     if (MapLabyrinthTotems.IsTotem(variety.Row))
                         MapLabyrinthTotems.Register(player.Area, id, added, variety, MapLabyrinthTotems.BaseRow(variety.Row) == MapLabyrinthTotems.EndlessHazard
                             ? NativeMonsterSkillStats(SkillsFor(player), MapLabyrinthTotems.MovementEffect, level) : null);

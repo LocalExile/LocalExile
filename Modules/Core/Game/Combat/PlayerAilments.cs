@@ -500,6 +500,7 @@ public static partial class Game
             effects[Stat.BaseAttacksPoison] != 0 ? 100 : effects[Stat.ChanceToPoisonOnHitWithAttacksPct]);
         poisonChance = ActorScale.Saturate((long)poisonChance + Player(Stat.ChanceToBePoisonedPct));
         if (bleedChance <= 0 && poisonChance <= 0) return;
+        var victim = DamagingAilmentDefencesAt(player, now, Player);
         // Damaging ailments roll their base independently of the hit's roll, before victim mitigation.
         var rolled = hit.Roll(player.IncomingHitRandom);
         double physical = rolled[DamageType.Physical].Min;
@@ -524,7 +525,7 @@ public static partial class Game
             player.IncomingAilments.ApplyBleed(now, physical * 0.70 * more
                 * (critical ? PlayerElementalAilments.MonsterCriticalAilmentMultiplier : 1)
                 * Math.Max(0, 1 + bleedFinal / 100.0), seconds, source,
-                victim: Player, durationFactor: LetheShadeAilmentDuration(Player));
+                victim: victim, durationFactor: LetheShadeAilmentDuration(Player));
         }
         if (poisonChance > 0 && poisonable && Player(Stat.CannotBePoisoned) == 0
             && Player(Stat.ImmuneToPoison) == 0
@@ -540,7 +541,7 @@ public static partial class Game
             player.IncomingAilments.ApplyPoison(now, poisonBase * 0.30 * more
                 * (critical ? PlayerElementalAilments.MonsterCriticalAilmentMultiplier : 1)
                 * Math.Max(0, 1 + poisonFinal / 100.0), seconds, source,
-                victim: Player, durationFactor: LetheShadeAilmentDuration(Player));
+                victim: victim, durationFactor: LetheShadeAilmentDuration(Player));
         }
     }
 

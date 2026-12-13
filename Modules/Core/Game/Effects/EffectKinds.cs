@@ -211,7 +211,10 @@ public static partial class Game
                         PlayerElementalAilments.Kind.Freeze => 100,
                         _ => 1,
                     };
-                    fire.Conn.ElementalAilments.ApplyFixed(k, mag, seconds, now, key => stats.GetValueOrDefault(key), AreaRng(fire.Conn));
+                    Func<uint, int> get = stats.GetValueOrDefault;
+                    if (k == PlayerElementalAilments.Kind.Ignite)
+                        get = DamagingAilmentDefencesAt(fire.Conn, now, get);
+                    fire.Conn.ElementalAilments.ApplyFixed(k, mag, seconds, now, get, AreaRng(fire.Conn));
                 }
                 return;
             }
