@@ -74,6 +74,30 @@ public static partial class Game
 
     /// <summary>Bottled Faith: the increased damage taken a consecrated ground created now applies to enemies on it
     /// (the running flask effects' strongest).</summary>
+    public static int OwnGroundDamagingAilmentDuration(Player player, double now, Func<uint, int> read)
+    {
+        int pct = read(Stat.ConsecratedGroundDamagingAilmentDurationOnSelfPlusPct);
+        if (pct == 0) return 0;
+        var here = player.Walk.Position(now);
+        foreach (var ground in player.FlaskGrounds.Grounds)
+            if (ground.Kind == FlaskGrounds.Kind.ConsecratedGround && now < ground.Ends
+                && ground.Covers(here) && ground.SourceAlive?.Invoke(now) != false)
+                return pct;
+        return 0;
+    }
+
+    static Func<uint, int> DamagingAilmentDefencesAt(Player player, double now, Func<uint, int> read)
+    {
+        int pct = OwnGroundDamagingAilmentDuration(player, now, read);
+        if (pct == 0) return read;
+        return key => key switch
+        {
+            Stat.SelfIgniteDurationMinusPct => ActorScale.Saturate((long)read(key) - pct),
+            Stat.BaseAllAilmentDurationOnSelfPlusPct => ActorScale.Saturate((long)read(key) + pct),
+            _ => read(key)
+        };
+    }
+
     static int ConsecratedEnemyDamageTakenNow(Player player) =>
         UtilityFlaskStat(player, FlaskGrounds.EnemyDamageTakenStat);
 

@@ -244,7 +244,8 @@ public static partial class Game
             var victimStats = playerStats ?? CharacterPlayerStats(player);
             int VictimStat(uint key) => victimStats.GetValueOrDefault(key);
             if (MasteryMechanics.AllowsPlayerDamagingAilment(player, VictimStat, now))
-                player.IncomingAilments.ApplyBleed(now, perSecond, settings.Seconds, reflected: true, victim: VictimStat);
+                player.IncomingAilments.ApplyBleed(now, perSecond, settings.Seconds, reflected: true,
+                    victim: DamagingAilmentDefencesAt(player, now, VictimStat));
         }
         ShowDotBuffLocked(player, id, target.Bleeds, row, now);
         return PresentRupturesLocked(player, id, target, now);

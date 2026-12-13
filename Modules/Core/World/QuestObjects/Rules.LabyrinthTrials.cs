@@ -1459,7 +1459,10 @@ static partial class QuestobjectsRules
     {
         double now = AreaTime(player);
         if (!CannotBleed(player, now))
-            player.IncomingAilments.ApplyBleed(now, hit * share, seconds);
+        {
+            int pct = OwnGroundDamagingAilmentDuration(player, now, CharacterPlayerStats(player).GetValueOrDefault);
+            player.IncomingAilments.ApplyBleed(now, hit * share, seconds, durationFactor: Math.Max(0, 1 + pct / 100d));
+        }
         return Task.CompletedTask;
     }
 
@@ -1631,8 +1634,11 @@ static partial class QuestobjectsRules
         double now = AreaTime(player);
         if (Get(Stat.CannotBePoisoned) == 0 && Get(Stat.ImmuneToPoison) == 0
             && MasteryMechanics.AllowsPlayerDamagingAilment(player, Get, now))
-            player.IncomingAilments.ApplyPoison(now,
-                hit * LabyrinthTrials.ArrowPoisonPerSecond, LabyrinthTrials.ArrowPoisonSeconds);
+        {
+            int pct = OwnGroundDamagingAilmentDuration(player, now, Get);
+            player.IncomingAilments.ApplyPoison(now, hit * LabyrinthTrials.ArrowPoisonPerSecond,
+                LabyrinthTrials.ArrowPoisonSeconds, durationFactor: Math.Max(0, 1 + pct / 100d));
+        }
         return Task.CompletedTask;
     }
 

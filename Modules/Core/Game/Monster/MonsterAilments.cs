@@ -1278,7 +1278,8 @@ public static partial class Game
                 int accepted = m.Poisons.Stacks(now) - poisonStacksBefore;
                 if (Player(Stat.CannotHaveMoreThan1DamagingAilment) != 0) accepted = Math.Min(accepted, 1);
                 for (int i = 0; i < accepted && player.IncomingAilments.PoisonStacks(now) < reflectionCap; i++)
-                    player.IncomingAilments.ApplyPoison(now, poisonDps, poisonSeconds, reflected: true, victim: Player);
+                    player.IncomingAilments.ApplyPoison(now, poisonDps, poisonSeconds, reflected: true,
+                        victim: DamagingAilmentDefencesAt(player, now, Player));
             }
         }
         int fleeChance = MonsterFlee.Chance(spell, Player, Skill);
