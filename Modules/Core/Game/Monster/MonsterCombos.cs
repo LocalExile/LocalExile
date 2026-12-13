@@ -1315,6 +1315,11 @@ public static class MonsterCombos
                     break;
                 }
 
+                if (IsLegionArrowRain(m.Variety, step.ChildEffect))
+                {
+                    ScheduleLegionArrowRain(player, id, m, child, stepAim);
+                    break;
+                }
                 var hitCenter = child.AreaAtSelf ? eventOrigin : (customOrigin ?? stepAim);
                 if (step.ChildEffect == ArchitectStomps.Chaos)
                     await MonsterAreaHit(player, id, m, child, action, eventOrigin,

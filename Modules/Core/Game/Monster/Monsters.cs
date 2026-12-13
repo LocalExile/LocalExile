@@ -2894,6 +2894,13 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (IsLegionArrowRain(m.Variety, a.Effect))
+        {
+            double release = startedAt + seconds * (m.Variety!.Row == 7709 ? 1.28421 / 1.6 : .992994 / 2);
+            if (await WaitMonsterActionTime(player, id, m, action, release))
+                ScheduleLegionArrowRain(player, id, m, a, beamAim);
+            return false;
+        }
         if (IsExpeditionLaser(m.Variety, a.Effect))
         {
             await RunExpeditionLaser(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
