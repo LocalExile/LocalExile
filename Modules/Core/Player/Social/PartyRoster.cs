@@ -418,16 +418,14 @@ public static class PartyRoster
         {
             var key = (party, CharacterName(to));
             if (!Available(to)) return;
-            if (Invites.TryGetValue(key, out var invite) && ReferenceEquals(invite.To, to))
+            if (Invites.TryGetValue(key, out var invite))
             {
+                if (!ReferenceEquals(invite.To, to)) return;
                 Invites.Remove(key);
-                var liveFrom = InGame.Keys.FirstOrDefault(c => Same(c, invite.From) && Available(c));
-                if (liveFrom is not null && Compatible(liveFrom, to) && Find(to) == 0 && Find(liveFrom) == party && Count(party) < Capacity)
+                if (InGame.ContainsKey(invite.From) && Compatible(invite.From, to) && Find(to) == 0
+                    && Humans.TryGetValue(party, out var roster) && roster.Contains(invite.From) && Count(party) < Capacity)
                 {
-                    var members = Humans[party];
-                    int idx = members.FindIndex(m => Same(m, liveFrom));
-                    if (idx >= 0) members[idx] = liveFrom;
-                    members.Add(to);
+                    roster.Add(to);
                 }
                 else
                 {
@@ -474,17 +472,18 @@ public static class PartyRoster
         uint party;
         lock (Gate)
         {
+            if (!Available(actor)) return;
             party = Find(actor);
             if (desc.Length == 0)
             {
-                if (party == 0 || !Same(Humans[party][0], actor)) return;
+                if (party == 0 || !ReferenceEquals(Humans[party][0], actor)) return;
                 PublicDescriptions.Remove(party);
                 Normalize(party);
             }
             else
             {
                 if (party == 0) Humans[party = Allocate()] = [actor];
-                else if (!Same(Humans[party][0], actor)) return;
+                else if (!ReferenceEquals(Humans[party][0], actor)) return;
                 PublicDescriptions[party] = desc;
             }
         }
