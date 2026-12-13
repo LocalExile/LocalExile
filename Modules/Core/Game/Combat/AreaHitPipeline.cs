@@ -599,7 +599,7 @@ public static partial class Game
                     && (context.TriggeredCurrent is not null || state.PaidVaal is not { Executed: true })) return false;
                 var source = CaptureExertedAreaAttack(player, skillId, state.AdmittedGem, state.Hand, state.Weapon, state.OffCritical,
                     state.DamageMore, state.DamageMore, "fissure", state.CryExerted == true, state.OtherWarcries, state.RallyingDamage, state.CriticalRoll);
-                ScheduleSnakingFissureLocked(player, skillId, gem, source, state.From, state.To, now, fissureAction,
+                ScheduleSnakingFissureLocked(player, skillId, gem, source, state.OffCritical, state.OwnSlam, state.From, state.To, now, fissureAction,
                     context.Sequence, context.Repeat, state.RadiusMore * state.ChargeRadius, state.CriticalRoll,
                     state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, state.PaidVaal, state.AreaStats);
                 return false;
