@@ -1383,6 +1383,23 @@ public static class BossKits
                 ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, spear),
             };
+        if (variety.Row == 7969 && effect == 1856
+            && ClientTables.TableOrNull("GeometryProjectiles")?.Row(23) is { } wyvernGeometry
+            && wyvernGeometry.Int("Id") == 25
+            && ClientTables.TableOrNull("Projectiles")?.Row(wyvernGeometry.Int("Projectile")) is { } wyvernIce
+            && wyvernIce.TextOrNull("Id") is { } wyvernIceArt)
+        {
+            var volley = new SkillCatalog.MonsterProjectileInfo(wyvernIceArt, wyvernIce.Int("ProjectileSpeed"), false,
+                wyvernIce.Int("CollisionRadius"))
+            {
+                Count = Math.Max(1, wyvernGeometry.Int("__col3")),
+                SpreadRadians = wyvernGeometry.Int("__col13") * Math.PI / 180,
+            };
+            // Wyvern.act maps SpellProjectileCold to projectile_large_01, with its contact in Wyvern.ao.
+            var wyvernContact = new MonsterRelease("projectile_large_01", 1.91813 / 2.5, new(0, -43.1591f, -231.655f), false);
+            return attack with { Seconds = 2.5, Range = Math.Max(attack.Range, 32), Ranged = true, Projectile = volley,
+                ReleaseEffect = effect, Release = wyvernContact };
+        }
         if (UsesBreachSpikerBarrage(variety, effect))
             return attack with { Seconds = BreachSpikerChannelSeconds, Range = 32, Ranged = true, StationaryAttack = true };
         if (UsesBreachDemonFireballs(variety, effect))
