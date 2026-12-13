@@ -39,7 +39,10 @@ public static partial class AtlasAnomalies
 
         // Resolve every reward before spending. If a required pool is unavailable, keep the item and the bench.
         var rng = AreaRng(p);
-        var troves = PlanTroves(p, fixtures.Length - 1, rng);
+        var spinners = fixtures[1..];
+        int count = Math.Min(spinners.Length, TroveCount(p, unique));
+        if (count < spinners.Length) rng.Shuffle(spinners);
+        var troves = PlanTroves(p, count, rng);
         if (troves is null)
         {
             await PlayerOf(p).Tell("The troves are unavailable. Your item was not sacrificed.");
@@ -51,18 +54,27 @@ public static partial class AtlasAnomalies
             instance.ClearState(BenchKey);
             return true;
         }
-        for (int i = 1; i < fixtures.Length; i++)
-            instance.ContentState[TroveKey + fixtures[i].Id] = troves[i - 1];
+        for (int i = 0; i < count; i++)
+            instance.ContentState[TroveKey + spinners[i].Id] = troves[i];
         await CloseAnomalyBench(p);
         await Send(p, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [item], []), "0x00bf offered to Chaos");
         await UpdateFixture(p, altar, "interacted", 1);
-        foreach (var spinner in fixtures.Skip(1)) await UpdateFixture(p, spinner, "active", 1);
+        foreach (var spinner in spinners.Take(count)) await UpdateFixture(p, spinner, "active", 1);
         await GameEvents.RunInventoryChanged(p, row);
         return true;
     }
 
+    // All six spinners are visible. T0 unlocks six. [ESTIMATE] Step down once per drop tier,
+    // using the minimum for items without a numbered tier. This is independent of chest quality.
+    static int TroveCount(Player p, Item unique)
+    {
+        if (UniquesFor(p).NameOf(unique) is not { } name
+            || !DropDataProvider.Default.Current.UniqueDropLevelsOrEmpty.TryGetValue(name, out var level)) return 1;
+        return level.Tier switch { "T0" => 6, "T1" => 5, "T2" => 4, "T3" => 3, "T4" => 2, _ => 1 };
+    }
+
     // Six paired spinner/marker placements, six standard Chests families and a Ruthless family.
-    // Server tuning is unknown. Estimate one of each in random order and equally likely Low/Mid/High
+    // Server tuning is unknown. Estimate distinct families in random order and equally likely Low/Mid/High
     // tiers of one/two/three rolls, using the league's drop weights within each family.
     static string[]? PlanTroves(Player p, int count, Random rng)
     {
