@@ -89,9 +89,10 @@ internal static class VoidstoneRewards
             || (Temple(run.Area.Id) && roll.Monster.VarietyId == "Metadata/Monsters/LeagueIncursion/VaalSaucerBoss"))
             originator = (run.ContentData?.GetValueOrDefault(OriginatorKey)
                 ?? p.Instance.ContentState.GetValueOrDefault(OriginatorKey)) == "1";
-        else if (roll.Monster.VarietyId == "Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBoss"
-            && run is { Atlas: true, Area.Tier: > 0 } && !ValdoMaps.InValdoMap(p)
-            && run.Area.Id != "MapWorldsUltimatumBossArena")
+        // The Tower and in-map trial share a boss. Consult the reward registry for
+        // its home area. The Tower itself has no map Voidstone bonuses.
+        else if (boss?.AreaId is "MapWorldsUltimatumBossArena" && run.Area.Id != boss.AreaId
+            && run is { Atlas: true, Area.Tier: > 0 } && !ValdoMaps.InValdoMap(p))
             originator = run.Mods.ContentFlags.Contains(MapInfluence.OriginatorVoidstoneRewards);
         else return;
 
