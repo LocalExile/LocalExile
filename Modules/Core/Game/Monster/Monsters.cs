@@ -3402,6 +3402,7 @@ public static partial class Game
             modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.MaximumLifePlusPct, life) };
         }
         int created = 0;
+        bool hurricane = IsIncursionHurricane(variety.Row);
         double angle = summon.PlacementRadiusPercent.HasValue ? AreaRng(player).NextDouble() * Math.Tau : 0;
         var member = variety;
         for (int k = 0; k < summon.Count; k++)
@@ -3443,7 +3444,7 @@ public static partial class Game
                 extraMods: modifiers,
                 ownedSkills: skills,
                 shape: member.Row == EmpireBannerVariety ? body => body with { StateMachine = body.StateMachine?.Set("banner_state", 1) } : null,
-                scripted: healing || member.Row == EmpireBannerVariety,
+                scripted: healing || hurricane || member.Row == EmpireBannerVariety, nonBlocking: hurricane, instanceOwned: hurricane,
                 extraKit: summon.Effect >= 0 || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
                 ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
                 owned: (childId, summoned) =>
@@ -3453,13 +3454,14 @@ public static partial class Game
                     RegisterProtectorTotemLocked(player, m, id, summoned, childId, summon);
                     if (acts is not null) summoned.Attack = acts;
                     spawnedAt = summoned.Walk.Position(now);
-                    if (healing) summonBody = summoned;
+                    if (hurricane || healing) summonBody = summoned;
                 });
             if (spawnedId == 0) continue;
             created++;
             if (summonBody is not null)
             {
-                StartArchitectHealingBeam(player, spawnedId, summonBody, id, m);
+                if (healing) StartArchitectHealingBeam(player, spawnedId, summonBody, id, m);
+                else await StartIncursionHurricane(player, spawnedId, summonBody, variety, spawnedAt, playerAt);
             }
             if (onSpawn is not null) await onSpawn(spawnedId, spawnedAt);
         }
