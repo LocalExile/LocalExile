@@ -3111,10 +3111,11 @@ public static partial class Game
                 LaunchMonsterFireballSpiral(player, id, m, a, projectile, action, beamAim, seq);
                 return false;
             }
-            if (a.Effect is AtlasBosses.BulletHellEffect or >= AtlasBosses.UberBulletHellFirst and <= AtlasBosses.UberBulletHellLast
-                && AtlasBosses.IsShaper(m.Variety))
+            if (a.Effect is AtlasBosses.AcceleratingProjectilesEffect or AtlasBosses.FragmentProjectilesEffect
+                || a.Effect is AtlasBosses.BulletHellEffect or >= AtlasBosses.UberBulletHellFirst and <= AtlasBosses.UberBulletHellLast
+                    && AtlasBosses.IsShaper(m.Variety))
             {
-                ShaperFight.ReleaseRing(player, id, m, a, projectile, action, beamAim, seq);
+                ReleaseSharedVolley(player, id, m, a, projectile, action, beamAim, seq);
                 return false;
             }
             // The shot leaves at the contact and flies; its hit lands when it reaches the player (Program.ProjectileHostile.cs).

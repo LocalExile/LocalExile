@@ -316,7 +316,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Betrayal combos, Hillock's leap and Stitched Brute wheel attacks follow their clip contacts in automated checks.
 - Native ranged actions receive final projectile counts, including `MonsterProjectileSpell` and `rolling_magma`
-  server-published projectiles; other than simulated mortars and spell projectiles, flight damage remains incomplete.
+  server-published projectiles. Shaper volleys and the Bow Lieutenant’s Split Arrow hit on flight contact.
 - Weapon projectile attacks with a `monster_projectile_variation` fly their `MonsterProjectileAttack` projectile through
   kit shaping (`BossKits.ArtShot`, including `ScavengerThrow` variation 0, sibling `ActionType`s, `SkillArtProjectile`
   variant-0 fallback, ahead of the shared-skill borrow); the default attack (`MavenNucleus.Shot`) still has none.

@@ -22,7 +22,7 @@ static class IzaroSkills
         BuffRows = LoadBuffRows();
     }
 
-    enum Shape { Circle, Ahead, Line, Cone, Leap, Charge, Self }
+    enum Shape { Circle, Ahead, Line, Cone, Leap, Charge, Self, Volley }
 
     // Effect: GrantedEffects row. Contact: the clip's contact over its length (LabyrinthBoss's rig.amd). Reach: how far the
     // player may be for him to use it, from at least Near. Size: the radius, or the line's or cone's length; Width: the line's
@@ -85,7 +85,7 @@ static class IzaroSkills
         // a moment later (ours).
         new(1537, "Rain of Arrows", 533.0 / 1166, 0, 60, Shape.Circle, 18, 0, 15, DelaySeconds: 0.5),
         // Lieutenant of the Bow: six arrows (number_of_additional_arrows 5), its Melee attack1_bow (arrow_appear 749 of 1333 ms).
-        new(1548, "Split Arrow", 749.0 / 1333, 0, 60, Shape.Cone, 60, 20, 15),
+        new(1548, "Split Arrow", 749.0 / 1333, 0, 60, Shape.Volley, 60, 20, 15),
     ];
 
     // Off the elevator he uses one at once, and nearly all the fight he goes from skill to skill, with only a couple of plain
@@ -121,7 +121,19 @@ static class IzaroSkills
         var damage = move.MonsterDamage is { } scaled && Monsters.BaseDamage(level) is int baseDamage
             ? DamagePacket.Of(scaled.Type, baseDamage * scaled.Low, baseDamage * scaled.High).Scale(more)
             : spell ? catalog.HitDamage(move.Effect, effectLevel).Scale(more) : plain.Damage.Scale(more);
-        return plain with { SkillId = SkillId(move), Seconds = seconds, Range = move.Reach, Damage = damage, Spell = spell, Scripted = true, Projectile = null, Release = null };
+        var attack = plain with { SkillId = SkillId(move), Seconds = seconds, Range = move.Reach, Damage = damage,
+            Spell = spell, Scripted = true, Projectile = null, Release = null };
+        if (move.Shape != Shape.Volley) return attack;
+        var arrow = catalog.Projectile(OrdinaryRangedAttack.Arrow) ?? (Id: OrdinaryRangedAttack.Arrow, Speed: 750);
+        return attack with
+        {
+            Effect = move.Effect, Ranged = true,
+            Projectile = new(arrow.Id, arrow.Speed, false, catalog.ProjectileContactCells(arrow.Id) ?? 1)
+            {
+                Count = 1 + Value(stats, Stat.NumberOfAdditionalArrows),
+                SpreadRadians = 2 * move.Width * Math.PI / 180,
+            },
+        };
     }
 
     /// <summary>The actor's skill list (Izaro's, a lieutenant's): the plain attack first, then each skill he uses, with the 0x1ab ids it names.</summary>
@@ -260,6 +272,11 @@ static class IzaroSkills
         if (move.Shape is Shape.Leap or Shape.Charge && player.Layout.WalkableFor(aim.X, aim.Y, 0))
             boss.Walk.Teleport(aim.X, aim.Y, AreaTime(player));
         if (move.Art is { } art) await ShowArt(player, id, art);
+        if (use.Projectile is { } volley)
+        {
+            ReleaseSharedVolley(player, id, boss, use, volley, action, aim, sequence);
+            return;
+        }
         if (move.Shape == Shape.Self)
         {
             await SelfBuff(player, id, move);
