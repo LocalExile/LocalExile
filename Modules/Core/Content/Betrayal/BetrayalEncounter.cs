@@ -290,7 +290,7 @@ public sealed partial class BetrayalEncounter
         else if (!BetrayalPlan.Rolled(layout.Id, AreaLeagueStats(player), MapDevices.IsMapArea(layout.Hash), rng,
             LeagueFor(player).HardMode, BetrayalPlan.ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")))) return;
         if (Members.Count == 0) return;
-        var board = BetrayalBoard.ForInstance(player);
+        var board = BetrayalBoard.ForField(player, rng);
         if (board.Roster.Count != BetrayalBoard.Slots) return;
         if ((BetrayalPlan.Pick(board, rng, plannedJob) ?? BetrayalPlan.Pick(board, rng)) is not { } member) return;
         bool Floor(int x, int y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0);

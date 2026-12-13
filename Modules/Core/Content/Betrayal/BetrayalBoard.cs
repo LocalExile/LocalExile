@@ -37,6 +37,7 @@ internal sealed partial class BetrayalBoard
     // can coexist, while reopening the same division invalidates its previous claim.
     public Guid? RaidToken { get; set; }
     public Dictionary<Job, Guid> RaidTokens { get; init; } = [];
+    public Dictionary<Job, int> ActingLeaders { get; init; } = [];
 
     public bool Owns(Safehouses.Raid raid) => RaidTokens.TryGetValue(raid.Job, out var token)
         ? token == raid.Token : RaidToken == raid.Token;
@@ -52,10 +53,40 @@ internal sealed partial class BetrayalBoard
             if (Roster.TryGetValue(m.Row, out var current)) Roster[m.Row] = current with { Known = true };
         // The raid freezes the roster at opening. A second field encounter can move, replace or
         // imprison its leader before entry. Spend only this claim and never demote the successor.
-        if (Free(raid.Leader) && Leaders.GetValueOrDefault(raid.Job) == raid.Leader)
-            Roster[raid.Leader] = new(0, Job.Unassigned, true);
+        bool executed = Free(raid.Leader) && Leaders.GetValueOrDefault(raid.Job) == raid.Leader;
+        if (executed) Roster[raid.Leader] = new(0, Job.Unassigned, true);
         ElectLeaders();
+        // In a two-member safehouse the survivor only leads until the next field encounter.
+        // Record the actual survivor so a changed division cannot inherit this vacancy.
+        if (executed && raid.Members.Length == 2 && Leaders[raid.Job] != 0
+            && raid.Members.Any(m => m.Row == Leaders[raid.Job]) && Roster.Values.Count(m => m.Job == raid.Job) == 1)
+            ActingLeaders[raid.Job] = Leaders[raid.Job];
         return true;
+    }
+
+    public static BetrayalBoard ForField(Player player, Random rng)
+    {
+        var board = ForInstance(player);
+        if (board.ActingLeaders.Count == 0) return board;
+        ChangeForInstance(player, b =>
+        {
+            if (b.ActingLeaders.Count == 0) return false;
+            // Back-to-back raids can exchange leaders. Draw without replacement from the
+            // unassigned members now available. Equal weights are an estimate.
+            foreach (var (job, acting) in b.ActingLeaders)
+            {
+                if (b.Leaders.GetValueOrDefault(job) != acting || !b.Free(acting)
+                    || b.Roster.Values.Count(m => m.Job == job) != 1) continue;
+                var recruits = b.Roster.Keys.Where(r => b.Free(r) && b.Roster[r].Job == Job.Unassigned).ToArray();
+                if (recruits.Length == 0) break;
+                int leader = recruits[rng.Next(recruits.Length)];
+                b.Roster[leader] = b.Roster[leader] with { Job = job, Rank = 1 };
+                b.Leaders[job] = leader;
+            }
+            b.ActingLeaders.Clear();
+            return true;
+        });
+        return ForInstance(player);
     }
 
     // The three reserves have null BetrayalJobsKey. An old save may have one of them in prison as a reinforcement.
