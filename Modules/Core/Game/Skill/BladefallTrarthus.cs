@@ -154,13 +154,13 @@ public static partial class Game
     }
 
     // AreaDelta owns both the broadcast and late-join replay. Keep creation, expiry and
-    // retirement on that same frame instead of racing a separate projectile output queue.
+    // retirement on that same frame. The transfer path takes tracked projectile IDs before
+    // invalidating the session, so these shared objects must stay with their owning state.
     static void PresentBladeEffect(Player player, BladefallTrarthusState state,
         Queue<(uint Id, double Until)> effects, uint type, byte[] blob, double now)
     {
         if (state.Ended || player.Closed || player.LeavingArea) return;
         uint id = player.TakeObjectId();
-        player.TrackProjectileObject(id);
         effects.Enqueue((id, now + ImpactArtSeconds));
         player.Area.Delta.Add(id, InstanceEntities.CreateObject(id, type, blob), null, AreaDelta.Kind.Create);
     }
@@ -176,7 +176,6 @@ public static partial class Game
 
     static void RemoveBladeObject(Player player, uint id)
     {
-        if (!player.UntrackProjectileObject(id)) return;
         var area = player.Area;
         if (area.Owned) area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
         else area.Defer(a => a.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id)));
@@ -505,7 +504,6 @@ public static partial class Game
             uint row = (uint)(worn ? bladeRows[choice] : defaultRow!.Value);
             float rotation = (float)(random.NextDouble() * Math.Tau);
             var blade = new GroundBladeObject(cell.X, cell.Y, rotation, row);
-            player.TrackProjectileObject(id);
             state.Blades.Add((id, cell, now + lands, now + lasts));
             ground.Falling[id] = strikesAt;
             if (worn) ground.Worn.Add(id);
