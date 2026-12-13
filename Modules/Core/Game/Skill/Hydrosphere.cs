@@ -272,12 +272,15 @@ public static partial class Game
         }
 
         internal void HydrospheresInArea(ushort skill, int effect, (int X, int Y) centre, int radius, bool spell,
-            SkillCriticalRoll? criticalRoll)
+            SkillCriticalRoll? criticalRoll, Func<uint, (int X, int Y), bool>? targetFilter,
+            double damageMore, int extraShockChance)
         {
             if (waterSphere is not { } sphere || HydrosphereEffect(SkillsFor(Player).EffectId(effect))) return;
             long at = Runtime.Now;
-            if (at < sphere.HitAgain || !HydroCurrent(sphere, at)
-                || (sphere.Position(at) - Vector(centre)).Length > radius
+            if (at < sphere.HitAgain || !HydroCurrent(sphere, at)) return;
+            var position = sphere.Position(at);
+            if ((position - Vector(centre)).Length > radius
+                || targetFilter?.Invoke(sphere.Id, ((int)Math.Round(position.X), (int)Math.Round(position.Y))) == false
                 || SupportedHitInputsFor(Player, skill, area: true) is not { } inputs) return;
             var supported = SupportedSkill(Player, skill);
             var caster = CharacterPlayerStats(Player);
@@ -286,17 +289,18 @@ public static partial class Game
                 .Hit(SupportedHitFrom(inputs, suppress: false)).Roll(random);
             bool crit = RollCriticalStrike(Player, SupportedCriticalChanceFor(Player, skill, release: false), supported.Stats,
                 attack: !spell, skillRoll: criticalRoll, playerStats: caster);
-            ApplyHydroHit(sphere, packet, crit, caster, supported.Stats, at, random);
+            ApplyHydroHit(sphere, packet.Scale(damageMore), crit, caster, supported.Stats, at, random, extraShockChance);
         }
 
         void ApplyHydroHit(WaterSphere sphere, DamagePacket damage, bool critical,
-            IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> skill, long at, Random random)
+            IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> skill, long at, Random random, int extraShockChance = 0)
         {
             sphere.HitAgain = at + sphere.HitCooldown;
             damage = HitRollModifiers.ApplyStrikeDamage(damage, critical, caster);
             double now = at / (double)ProjectileRuntime.QuantaPerSecond;
             int Get(uint name) => name == Stat.NeverChill ? 1
-                : ActorScale.Add(name, caster.GetValueOrDefault(name), PanelStats.Of(name, skill.GetValueOrDefault));
+                : ActorScale.Saturate((long)ActorScale.Add(name, caster.GetValueOrDefault(name),
+                    PanelStats.Of(name, skill.GetValueOrDefault)) + (name == Stat.ChanceToShockPct ? extraShockChance : 0));
             // WaterSphere.ot applies a 40% freeze threshold multiplier and 1500% for shock, brittle and sap.
             double baseThreshold = sphere.AilmentThreshold;
             var standard = new MonsterElementalAilments().Inflict(damage, critical, baseThreshold * 15, now, Get,
