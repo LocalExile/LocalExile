@@ -13,9 +13,8 @@ public static partial class Game
         double radius = SkillArea.Radius(12, key => stats.GetValueOrDefault(key), spell: true) * hazard.Effects.AreaScaleFactor;
         double ends = AreaTime(player) + duration;
         hazard.ExpiresAt = ends;
-        var attack = BossKits.AttackFor(player, variety, hazard.Level, IncursionHurricane, 0x4000)
-            with { Effect = IncursionHurricane, Spell = true, CannotStun = true };
-        var frames = player.Frames;
+        var attack = BossKits.TriggeredHit(player, hazard, variety, IncursionHurricane, 0x4000) with { Spell = true };
+        var instance = player.Instance;
         var area = player.Area;
         var contacts = new Dictionary<uint, double>();
         int turn = variety.Row == 3274 ? -1 : 1;
@@ -27,23 +26,21 @@ public static partial class Game
         bool presented = await SendWorldCreate(player, visualId, () => InstanceEntities.CreateObject(visualId,
             InstanceEntities.ObjectTypeHash(EffectObject.TypePath), visual.Blob()), wake: true, awaitBirth: false,
             still: () => MonsterPresent(player, id, hazard) && !hazard.Dead && AreaTime(player) < ends);
-        SendAfter(player, .05, Step);
+        var effect = presented ? StagedAttack.Visual(player, visualId) : null;
+        var body = StagedAttack.Body(player, id, hazard);
+        StagedAttack.After(player, .05, Step);
 
         async Task Step()
         {
-            var viewer = frames.Players().FirstOrDefault(peer => ReferenceEquals(peer.Area, area)
-                && !peer.Closed && !peer.LeavingArea);
-            if (viewer is null) return;
-            double now = AreaTime(viewer);
-            bool Current() => AreaTime(viewer) < ends && MonsterPresent(viewer, id, hazard) && !hazard.Dead;
-            if (!Current())
+            if (StagedAttack.Viewer(player, instance, area) is not { } viewer
+                || !MonsterPresent(viewer, id, hazard) || AreaTime(viewer) >= ends)
             {
-                if (presented) await SendWorldRemoval(viewer, visualId);
-                if (now >= ends && MonsterPresent(viewer, id, hazard))
-                    await RetireSummonedMonsters(viewer, [id], "hurricane expires");
+                effect?.Dispose();
+                body.Dispose();
                 return;
             }
-
+            double now = AreaTime(viewer);
+            bool Current() => AreaTime(viewer) < ends && MonsterPresent(viewer, id, hazard);
             var at = hazard.Walk.Position(now);
             const double stride = .5;
             if (now >= nextMove)
@@ -82,19 +79,14 @@ public static partial class Game
                 }
             }
 
-            foreach (var peer in frames.Players())
-            {
-                if (!ReferenceEquals(peer.Area, area) || peer.Closed || peer.LeavingArea) continue;
-                await ArenaHazards.Hit(peer, id, hazard, attack,
-                    point => ArenaHazards.Distance(point, hazard.Walk.Position(AreaTime(peer))) <= radius,
-                    Current, minionFactor: 1, actorSource: true, affectsMinions: true, contact: target =>
-                    {
-                        if (now < contacts.GetValueOrDefault(target)) return false;
-                        contacts[target] = now + .33;
-                        return true;
-                    });
-            }
-            SendAfter(viewer, .05, Step);
+            await StagedAttack.HitPlayers(instance, id, hazard, attack,
+                point => ArenaHazards.Distance(point, at) <= radius, Current, target =>
+                {
+                    if (now < contacts.GetValueOrDefault(target)) return false;
+                    contacts[target] = now + .33;
+                    return true;
+                });
+            StagedAttack.After(viewer, .05, Step);
         }
     }
 }

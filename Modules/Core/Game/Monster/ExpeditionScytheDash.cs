@@ -27,14 +27,12 @@ public static partial class Game
     {
         if (m.Variety is not { } variety || ClientTables.TableOrNull("GeometryAttack")?.Row(765) is not { } geometry)
             return;
-        var raw = BossKits.AttackFor(player, variety, m.Level, ExpeditionScytheDashHit, 0);
-        var hit = raw with { Effect = ExpeditionScytheDashHit,
-            Damage = m.Effects.Hit(raw.Damage, m.Level, raw.SkillPhysicalToCold) };
+        var hit = BossKits.TriggeredHit(player, m, variety, ExpeditionScytheDashHit);
         var alreadyHit = new HashSet<uint>();
         var instance = player.Instance;
         double begins = start + seconds * (.833 / 2), ends = start + seconds * (1.166 / 2);
         bool Current() => ReferenceEquals(player.Instance, instance) && MonsterActionCurrent(player, id, m, action);
-        if (!await WaitMonsterActionTime(player, id, m, action, begins)) return;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, begins))) return;
         using (ProjectileMutation(player))
         {
             if (!Current()) return;
@@ -46,12 +44,9 @@ public static partial class Game
         double radius = geometry.Int("__col7") * m.Effects.AreaScaleFactor / 2;
         for (double at = begins; ; at = Math.Min(at + cadence, ends))
         {
-            if (!await WaitMonsterActionTime(player, id, m, action, at)) return;
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, at))) return;
             var contact = m.Walk.Position(AreaTime(player));
-            foreach (var peer in player.Frames.Players())
-                if (ReferenceEquals(peer.Instance, instance))
-                    await ArenaHazards.Hit(peer, id, m, hit, point => Dist(point, contact) <= radius, Current,
-                        minionFactor: 1, actorSource: true, affectsMinions: true, contact: alreadyHit.Add);
+            await StagedAttack.HitPlayers(instance, id, m, hit, point => Dist(point, contact) <= radius, Current, alreadyHit.Add);
             if (at >= ends) break;
         }
     }

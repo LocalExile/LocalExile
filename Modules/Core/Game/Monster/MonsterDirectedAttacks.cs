@@ -1,5 +1,5 @@
-using GameServer.Core.World;
 using GameServer.Core;
+using GameServer.Core.World;
 using static Game;
 
 internal static class MonsterDirectedAttacks
@@ -41,6 +41,19 @@ internal static class MonsterDirectedAttacks
                 : x * x + y * y <= 15 * scale * (15 * scale);
         }
 
+        // The djinn's three waterjet_01 contact keys, relative to its 3-second base cast.
+        double[] fractions = beam ? [1.495 / 3, 1.795 / 3, 2.108 / 3] : [0.5];
+        foreach (double fraction in fractions)
+        {
+            if (!await WaitMonsterActionTime(player, id, monster, action, startsAt + duration * fraction)) return;
+            var peers = player.Instance.Presence.PlayersExcept(player.Id);
+            await Task.WhenAll(peers.Prepend(player)
+                .Where(target => !target.Closed && !target.LeavingArea && ReferenceEquals(target.Instance, player.Instance))
+                .Select(target => ArenaHazards.Hit(target, id, monster, attack, Inside,
+                    () => MonsterActionCurrent(player, id, monster, action))));
+        }
+    }
+
     static async Task BloodBeam(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
         double startsAt, double duration, (int X, int Y) origin, (int X, int Y) aim)
     {
@@ -67,16 +80,18 @@ internal static class MonsterDirectedAttacks
         var contacts = new Dictionary<uint, double>();
         for (double tick = release; tick < ends; tick += .05)
         {
-            if (!await WaitMonsterActionTime(player, id, monster, action, tick) || AreaTime(player) >= ends) return;
-            foreach (var peer in player.Frames.Players())
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, tick))
+                || AreaTime(player) >= ends) return;
+            foreach (var peer in instance.PlayersSnapshot)
             {
-                if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, instance)) continue;
+                if (!StagedAttack.Eligible(peer, instance)) continue;
                 if (!exposures.TryGetValue(peer.Id, out var exposure))
-                    exposures[peer.Id] = exposure = new() { Last = release };
-                await ArenaHazards.Ground(peer, exposure, AreaTime(peer),
-                    (position, _) => Inside(position) ? dot : DamagePacket.Empty, Current);
+                    exposures[peer.Id] = exposure = new();
+                bool Live() => Current() && StagedAttack.Eligible(peer, instance);
                 double now = AreaTime(peer);
-                await ArenaHazards.Hit(peer, id, monster, attack, Inside, Current, minionFactor: 1, actorSource: true, affectsMinions: true, contact: target =>
+                await ArenaHazards.Ground(peer, exposure, now,
+                    (position, _) => Inside(position) ? dot : DamagePacket.Empty, Live);
+                await ArenaHazards.Hit(peer, id, monster, attack, Inside, Live, 1, true, true, target =>
                 {
                     if (now < contacts.GetValueOrDefault(target)) return false;
                     contacts[target] = now + .33;
@@ -91,25 +106,12 @@ internal static class MonsterDirectedAttacks
     {
         if (ClientTables.TableOrNull("MoveDaemon")?.Row(32) is not { } path
             || path.Int("__col0") != 33 || path.Int("MonsterVarietiesKeys") != 4837
-            || !await WaitMonsterActionTime(player, id, monster, action, startsAt + duration * .6)) return;
+            || !ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, startsAt + duration * .6))) return;
         double heading = Math.Atan2(aim.Y - origin.Y, aim.X - origin.X);
         double step = path.Int("__col9") * Math.PI / 180;
         int count = Math.Clamp(path.Int("__col1"), 1, 16);
         for (int blade = 0; blade < count && MonsterActionCurrent(player, id, monster, action); blade++)
             await NapuatziSoulWaves.Launch(player, id, monster, origin, heading + blade * step, path,
                 trail: (attack, -1));
-    }
-
-        // The djinn's three waterjet_01 contact keys, relative to its 3-second base cast.
-        double[] fractions = beam ? [1.495 / 3, 1.795 / 3, 2.108 / 3] : [0.5];
-        foreach (double fraction in fractions)
-        {
-            if (!await WaitMonsterActionTime(player, id, monster, action, startsAt + duration * fraction)) return;
-            var peers = player.Instance.Presence.PlayersExcept(player.Id);
-            await Task.WhenAll(peers.Prepend(player)
-                .Where(target => !target.Closed && !target.LeavingArea && ReferenceEquals(target.Instance, player.Instance))
-                .Select(target => ArenaHazards.Hit(target, id, monster, attack, Inside,
-                    () => MonsterActionCurrent(player, id, monster, action))));
-        }
     }
 }

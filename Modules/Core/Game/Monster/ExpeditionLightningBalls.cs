@@ -3,7 +3,7 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    const int ExpeditionBallCast = 12091, ExpeditionBallBlast = 12095;
+    internal const int ExpeditionBallCast = 12091, ExpeditionBallBlast = 12095;
 
     internal static bool IsExpeditionBalls(MonsterCatalog.Variety? variety, int? effect) =>
         variety?.Row == 9283 && effect == ExpeditionBallCast;
@@ -28,7 +28,9 @@ public static partial class Game
             || QuestObject.TransitionableIndex(type.Components) is not (>= 0 and var component)) return;
 
         var instance = player.Instance;
+        var area = player.Area;
         var balls = new List<(uint Id, (int X, int Y) At)>();
+        var visuals = new StagedAttack(area, world => ArenaHazards.RetireObjects(world, [.. balls.Select(b => b.Id)]));
         bool Current() => ReferenceEquals(player.Instance, instance) && MonsterActionCurrent(player, id, monster, action);
         bool cleanupScheduled = false;
         try
@@ -40,7 +42,8 @@ public static partial class Game
             double facing = Math.Atan2(aim.Y - origin.Y, aim.X - origin.X);
             for (int i = 0; i < count; i++)
             {
-                if (!await WaitMonsterActionTime(player, id, monster, action, lay + i * scatter.Int("__col4") / 1000d)) return;
+                double atTime = lay + i * scatter.Int("__col4") / 1000d;
+                if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, atTime))) return;
                 double angle = facing + (i / (double)Math.Max(1, count - 1) - .5) * scatter.Int("__col9") * Math.PI / 180;
                 double distance = Dist(origin, target) + (i % 2 == 0 ? -1 : 1) * scatter.Int("__col3");
                 var at = CampaignBossHelpers.WalkableNear(player, (origin.X + (int)Math.Round(Math.Cos(angle) * distance),
@@ -48,57 +51,55 @@ public static partial class Game
                 if (balls.Any(ball => ball.At == at)) continue;
                 uint objectId = player.TakeObjectId();
                 var obj = new QuestObject(at.X, at.Y, type.Components, TransitionState: 1);
-                if (await SendWorldCreate(player, objectId, InstanceEntities.CreateObject(objectId,
-                    InstanceEntities.ObjectTypeHash(path), obj.Blob()), null))
+                if (await SendWorldCreate(player, objectId, () => InstanceEntities.CreateObject(objectId,
+                    InstanceEntities.ObjectTypeHash(path), obj.Blob()), still: Current, wake: true, awaitBirth: false))
                     balls.Add((objectId, at));
             }
 
-            if (!await WaitMonsterActionTime(player, id, monster, action, wave)) return;
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, wave))) return;
             var waveAt = MonsterCombos.ComputeEventOrigin(origin, new(-11.1774f, -31.1503f, -65.2072f), facing);
             var armed = balls.Where(ball => Dist(ball.At, waveAt) <= selector.Int("__col5"))
                 .OrderBy(ball => Dist(ball.At, waveAt)).Take(selector.Int("__col8")).ToArray();
             foreach (var ball in armed)
                 await SendWorldRecord(player, ball.Id, InstanceEntities.TransitionableUpdate(ball.Id, (byte)component, 2), null, Current);
 
-            var raw = BossKits.AttackFor(player, variety, monster.Level, ExpeditionBallBlast, 0);
+            if (!Current()) return;
             var stats = GolemData.Skill(SkillsFor(player), ExpeditionBallBlast, monster.Level).Stats;
-            var hit = raw with
+            var hit = BossKits.TriggeredHit(player, monster, variety, ExpeditionBallBlast) with
             {
-                Effect = ExpeditionBallBlast, Spell = true, Ranged = true,
-                Damage = monster.Effects.Hit(raw.Damage, monster.Level, raw.SkillPhysicalToCold),
-                BlindChance = stats.GetValueOrDefault(Stat.GlobalChanceToBlindOnHitPct),
+                Spell = true, Ranged = true, BlindChance = stats.GetValueOrDefault(Stat.GlobalChanceToBlindOnHitPct),
             };
             double radius = blast.Int("__col6") * monster.Effects.AreaScaleFactor;
-            bool BallsLive() => ReferenceEquals(player.Instance, instance) && MonsterPresent(player, id, monster) && !monster.Dead;
-            // The volatile's pulse clip makes eight contacts, half a second apart, after the transition.
+            // Each armed volatile has eight contacts. Their lifetime is independent of the caster's next swing.
+            bool expired = false;
             for (int pulse = 0; pulse < 8 && armed.Length != 0; pulse++)
-                SendAfter(player, pulse * .5, async () =>
+                StagedAttack.After(player, pulse * .5, async () =>
                 {
-                    if (!BallsLive()) return;
+                    if (expired) return;
+                    if (StagedAttack.Viewer(player, instance, area) is not { } viewer || !MonsterPresent(viewer, id, monster))
+                    {
+                        expired = true;
+                        visuals.Dispose();
+                        return;
+                    }
+                    bool Live() => !expired && MonsterPresent(viewer, id, monster);
                     foreach (var ball in armed)
-                        foreach (var peer in player.Frames.Players())
-                            if (ReferenceEquals(peer.Instance, instance))
-                                await ArenaHazards.Hit(peer, id, monster, hit, p => Dist(p, ball.At) <= radius, BallsLive);
+                        await StagedAttack.HitPlayers(instance, id, monster, hit, p => Dist(p, ball.At) <= radius, Live);
                 });
-            SendAfter(player, armed.Length == 0 ? 0 : 4, async () =>
+            double duration = armed.Length == 0 ? 0 : 4;
+            visuals.ExpireAfter(player, duration + .5);
+            StagedAttack.After(player, duration, async () =>
             {
-                if (!ReferenceEquals(player.Instance, instance)) return;
+                if (expired || StagedAttack.Viewer(player, instance, area) is not { } viewer) return;
+                expired = true;
                 foreach (var ball in balls)
-                    await SendWorldRecord(player, ball.Id, InstanceEntities.TransitionableUpdate(ball.Id, (byte)component, 3), null);
-                SendAfter(player, .5, RemoveBalls);
+                    await SendWorldRecord(viewer, ball.Id, InstanceEntities.TransitionableUpdate(ball.Id, (byte)component, 3), null);
             });
             cleanupScheduled = true;
         }
         finally
         {
-            if (!cleanupScheduled) await RemoveBalls();
-        }
-
-        async Task RemoveBalls()
-        {
-            if (!ReferenceEquals(player.Instance, instance)) return;
-            foreach (var ball in balls)
-                await SendWorldRemoval(player, ball.Id, null);
+            if (!cleanupScheduled) visuals.Dispose();
         }
     }
 }

@@ -22,7 +22,7 @@ public static partial class Game
         var direction = GroundSlamWave.Direction(origin, aim);
         if (direction == default) return;
         double begins = start + seconds * (.510028 / 2), ends = start + seconds * (1.525410 / 2);
-        if (!await WaitMonsterActionTime(player, id, monster, action, begins)) return;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, begins))) return;
 
         var instance = player.Instance;
         double reach = art.Real("__col2") / BeamEffectObject.WorldPerCell;
@@ -33,8 +33,9 @@ public static partial class Game
         var beam = new BeamEffectObject(origin.X, origin.Y, id, end.X * BeamEffectObject.WorldPerCell,
             end.Y * BeamEffectObject.WorldPerCell, 0, (ushort)laser.Int("MiscBeams"), laser.TextOrNull("__col4"));
         uint beamId = player.TakeObjectId();
-        bool shown = await SendWorldCreate(player, beamId, InstanceEntities.CreateObject(beamId,
-            InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()), null);
+        if (!await SendWorldCreate(player, beamId, () => InstanceEntities.CreateObject(beamId,
+            InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()), still: Current, wake: true, awaitBirth: false)) return;
+        using var visual = StagedAttack.Visual(player, beamId);
         bool Current() => ReferenceEquals(player.Instance, instance) && MonsterActionCurrent(player, id, monster, action)
             && AreaTime(player) < ends;
         bool Inside((int X, int Y) point)
@@ -45,28 +46,17 @@ public static partial class Game
         }
 
         var nextHit = new Dictionary<uint, double>();
-        try
+        for (double tick = begins; tick < ends; tick += .05)
         {
-            for (double tick = begins; tick < ends; tick += .05)
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, tick)) || !Current()) return;
+            double now = AreaTime(player);
+            await StagedAttack.HitPlayers(instance, id, monster, attack, Inside, Current, target =>
             {
-                if (!await WaitMonsterActionTime(player, id, monster, action, tick) || !Current()) break;
-                double now = AreaTime(player);
-                foreach (var peer in player.Frames.Players())
-                {
-                    if (!ReferenceEquals(peer.Instance, instance)) continue;
-                    await ArenaHazards.Hit(peer, id, monster, attack, Inside, Current, minionFactor: 1, actorSource: true, affectsMinions: true, contact: target =>
-                    {
-                        if (nextHit.GetValueOrDefault(target) > now) return false;
-                        nextHit[target] = now + .25;
-                        return true;
-                    });
-                }
-            }
-            await WaitMonsterActionTime(player, id, monster, action, ends);
+                if (nextHit.GetValueOrDefault(target) > now) return false;
+                nextHit[target] = now + .25;
+                return true;
+            });
         }
-        finally
-        {
-            if (shown && ReferenceEquals(player.Instance, instance)) await SendWorldRemoval(player, beamId, null);
-        }
+        await WaitSharedMonsterAction(player, id, monster, action, ends);
     }
 }

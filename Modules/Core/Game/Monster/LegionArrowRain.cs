@@ -13,8 +13,8 @@ public static partial class Game
         int count = Math.Clamp(1 + stats.GetValueOrDefault(Stat.NumberOfAdditionalArrows)
             + caster.Effects[Stat.NumberOfAdditionalProjectiles], 1, 64);
         var instance = player.Instance;
-        var targets = instance.Presence.PlayersExcept(player.Id).Prepend(player)
-            .Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && ReferenceEquals(p.Instance, instance))
+        var area = player.Area;
+        var targets = instance.PlayersSnapshot.Where(p => StagedAttack.Eligible(p, instance))
             .Select(p => ProjectileSession.Vector(p.Walk.Position(AreaTime(p)))).ToArray();
         double scale = caster.Effects.AreaScaleFactor;
         double radius = (attack.AreaRadius > 0 ? attack.AreaRadius : 10) * scale;
@@ -26,13 +26,12 @@ public static partial class Game
         {
             var at = ((int)Math.Round(landings[i].X), (int)Math.Round(landings[i].Y));
             if (!player.Layout.WalkableFor(at.Item1, at.Item2, 0) || player.Barrier.Contains(at)) continue;
-            SendAfter(player, .35 + i * .04, async () =>
+            StagedAttack.After(player, .35 + i * .04, async () =>
             {
-                bool Current() => ReferenceEquals(player.Instance, instance) && MonsterPresent(player, id, caster);
-                if (!Current()) return;
-                foreach (var target in instance.Presence.PlayersExcept(player.Id).Prepend(player))
-                    if (ReferenceEquals(target.Instance, instance))
-                        await ArenaHazards.Hit(target, id, caster, attack, point => Dist(point, at) <= radius, Current);
+                if (StagedAttack.Viewer(player, instance, area) is not { } viewer) return;
+                bool Current() => MonsterPresent(viewer, id, caster) && !StagedAttack.HeldGeneral(caster);
+                if (Current())
+                    await StagedAttack.HitPlayers(instance, id, caster, attack, point => Dist(point, at) <= radius, Current);
             });
         }
     }

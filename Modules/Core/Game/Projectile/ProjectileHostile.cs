@@ -472,7 +472,7 @@ public static partial class Game
         if (m.Variety is { } templar && IsLegionDeceleratingShield(templar, nativeEffect))
             profile = LegionShieldFragmentProfile(player, m, templar, a, profile, nativeEffect);
         MonsterAttack? rocBurst = null;
-        if (m.Variety is { Row: 7750 } roc && nativeEffect == RocDeceleratingShot)
+        if (nativeEffect == RocDeceleratingShot && m.Variety is { } roc)
             (profile, rocBurst) = RocDeceleratingProfile(player, m, roc, a, profile);
         MonsterAttack? expeditionOrbBurst = null;
         if (m.Variety?.Row == 9290 && nativeEffect == ExpeditionOrb)
@@ -543,7 +543,8 @@ public static partial class Game
         [ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance, ProjectileEndReason.Lifetime];
 
     static bool StagedMortar(SpawnedMonster monster, MonsterAttack attack) =>
-        (monster.Variety?.Row, attack.Effect) is (8543, 4514) or (8546, 11204) or (7723, 10688)
+        attack.Effect is HayoxiBlast or HayoxiChildBlast or MonsterCombos.AtmohuaFirestorm
+        || (monster.Variety?.Row, attack.Effect) is (9290, ExpeditionOrbBurst) or (8543, 4514) or (8546, 11204) or (7723, 10688)
             or (10665, FungoidImpact) or (10658, PitWalkerDeathImpact)
             or (7696, 4480) or (7699, ValakoMoltenArrows.Rain) or (7750, RocMortarMarker.Mortar)
         || SanctusShatterShield.Handles(monster, attack.Effect);
@@ -553,7 +554,9 @@ public static partial class Game
             || LioneyeRetractArrows.Handles(monster.Variety, attack.Effect))
         || (monster.Variety?.Row, attack.Effect) is (6534, 1689 or 1691 or 1692) or (6588, 1688)
             or (7969, 1856) or (10461, BreachDemonFireball) or (10470, BreachSpikerProjectile)
-            or (10667, PitStriderSpear)
+            or (10667, PitStriderSpear) or (9276, ExpeditionSnipe) or (>= 7750 and <= 7752, RocDeceleratingBurst)
+            or (7780, 8890 or 1838) or (7783, 1839)
+        || attack.Effect == IncursionWaterVortex || DefiledExtractorSawblade.Handles(monster.Variety, attack.Effect)
         || ScoutQuicksand.Handles(monster, attack.Effect)
         || BestiaryFireSpray.Handles(monster.Variety, attack.Effect)
         || SanctusShatterShield.Handles(monster, attack.Effect);
@@ -598,7 +601,12 @@ public static partial class Game
                         Owner = key, Emitter = key,
                         TargetPierce = target => target.Id == peer.Id && PlayerStat(peer, Stat.ProjectilesAlwaysPierceYou) != 0,
                         // The visible flight alone owns ground placement and the spear's shared bolt.
-                        Profile = use.Profile with { HideVisual = true, TravelEmission = null },
+                        Profile = use.Profile with
+                        {
+                            HideVisual = true, TravelEmission = null,
+                            EndEmission = use.Profile.EndEmission is { } emission
+                                ? emission with { Child = emission.Child with { HideVisual = true } } : null,
+                        },
                         Payload = shot with { Presentation = null, OnEnd = null },
                     });
                 });

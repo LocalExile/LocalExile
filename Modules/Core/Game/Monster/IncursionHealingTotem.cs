@@ -13,38 +13,45 @@ public static partial class Game
             .GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct);
         if (rate <= 0) return;
         var area = player.Area;
-        var frames = player.Frames;
-        uint beamId = 0;
+        var instance = player.Instance;
+        StagedAttack? visual = null;
         double carry = 0;
-        SendAfter(player, .2, Tick);
+        StagedAttack.After(player, .2, Tick);
 
         async Task Tick()
         {
-            var viewer = frames.Players().FirstOrDefault(p => ReferenceEquals(p.Area, area) && !p.Closed && !p.LeavingArea);
-            if (viewer is null) return;
-            bool Present() => MonsterPresent(viewer, id, totem) && MonsterSummonerCurrentLocked(viewer, ownerId, owner);
-            double now = AreaTime(viewer);
-            var from = totem.Walk.Position(now);
-            var to = owner.Walk.Position(now);
-            if (!Present() || owner.Life >= owner.MaxLife || ArenaHazards.Distance(from, to) > reach)
+            if (StagedAttack.Viewer(player, instance, area) is not { } viewer)
             {
-                if (beamId != 0) await SendWorldRemoval(viewer, beamId);
-                beamId = 0;
-                if (Present()) SendAfter(viewer, .2, Tick);
+                visual?.Dispose();
                 return;
             }
-            if (beamId == 0)
+            bool Present() => MonsterPresent(viewer, id, totem) && MonsterSummonerCurrentLocked(viewer, ownerId, owner)
+                && AreaTime(viewer) < totem.ExpiresAt;
+            bool CanHeal() => Present() && owner.Life < owner.MaxLife && AreaTime(viewer) >= totem.FlinchUntil
+                && MonsterActionFactor(totem, AreaTime(viewer)) > 0
+                && ArenaHazards.Distance(totem.Walk.Position(AreaTime(viewer)), owner.Walk.Position(AreaTime(viewer))) <= reach;
+            if (!CanHeal())
             {
+                visual?.Dispose();
+                visual = null;
+                if (Present()) StagedAttack.After(viewer, .2, Tick);
+                return;
+            }
+            if (visual is null)
+            {
+                double now = AreaTime(viewer);
+                var from = totem.Walk.Position(now);
+                var to = owner.Walk.Position(now);
                 uint effectId = viewer.TakeObjectId();
                 var beam = new BeamEffectObject(from.X, from.Y, id, to.X * BeamEffectObject.WorldPerCell,
                     to.Y * BeamEffectObject.WorldPerCell, ownerId, beamRow);
                 if (await SendWorldCreate(viewer, effectId, () => InstanceEntities.CreateObject(effectId,
-                    InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()), null, still: Present, awaitBirth: false))
-                    beamId = effectId;
+                    InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()), null, still: CanHeal, wake: true, awaitBirth: false))
+                    visual = StagedAttack.Visual(viewer, effectId);
             }
             await SendWorldRecord(viewer, ownerId, [], null, atGate: () =>
             {
-                if (!Present() || owner.Life >= owner.MaxLife) return null;
+                if (!CanHeal()) return null;
                 carry += owner.MaxLife * (rate / 6000d) * .2;
                 uint restored = (uint)Math.Min(owner.MaxLife - owner.Life, Math.Floor(carry));
                 if (restored == 0) return null;
@@ -52,7 +59,7 @@ public static partial class Game
                 carry -= restored;
                 return InstanceProtocol.LifeUpdate(ownerId, owner.Life);
             });
-            SendAfter(viewer, .2, Tick);
+            StagedAttack.After(viewer, .2, Tick);
         }
     }
 }

@@ -15,7 +15,7 @@ public static partial class Game
         int action, double start, double seconds, (int X, int Y) origin, (int X, int Y) aim)
     {
         // The caster's two attack clips place their distinct slash objects at the initial contact.
-        if (!await WaitMonsterActionTime(player, id, monster, action, start + seconds * (.648 / 1.5))) return;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, start + seconds * (.648 / 1.5)))) return;
         bool left = attack.Effect == ExpeditionReapLeft;
         double facing = Math.Atan2(aim.Y - origin.Y, aim.X - origin.X);
         var center = MonsterCombos.ComputeEventOrigin(origin, left
@@ -31,8 +31,6 @@ public static partial class Game
             return distance >= inner && distance <= outer && x * cos + y * sin >= -.5 * distance;
         }
         bool Current() => MonsterActionCurrent(player, id, monster, action);
-        foreach (var peer in player.Frames.Players())
-            if (ReferenceEquals(peer.Instance, player.Instance))
-                await ArenaHazards.Hit(peer, id, monster, attack, Inside, Current);
+        await StagedAttack.HitPlayers(player.Instance, id, monster, attack, Inside, Current);
     }
 }
