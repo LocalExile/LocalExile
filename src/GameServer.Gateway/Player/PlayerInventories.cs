@@ -301,6 +301,19 @@ public sealed partial class PlayerInventories
     static bool Stackable(Item item) => item.MercenaryContract is null && !HasSocketedGem(item)
         && (item.ContentData is not { Count: > 0 } data || data.Count == 1 && item.Stolen);
 
+    /// <summary>Whether two items satisfy the server's canonical stack-merge rules (matching type hash, stackable
+    /// persistent metadata, matching stolen mark, no socketed gems or mercenary contracts, and compatible notes).</summary>
+    public static bool CanStackTogether(Item target, Item incoming) =>
+        target.TypeHash == incoming.TypeHash
+        && Stackable(target)
+        && Stackable(incoming)
+        && target.Stolen == incoming.Stolen
+        && CanMergeNotes(target.Note, incoming.Note);
+
+    /// <summary>Preserves an existing note when merging an unmarked stack with a noted one.</summary>
+    public static string? CombineStackNotes(string? targetNote, string? incomingNote) =>
+        MergeNotes(targetNote, incomingNote);
+
     /// <summary>The held item went to <see cref="Row"/> as <see cref="Placed"/>; <see cref="Displaced"/> (the one it was
     /// dropped on) is now held, unless it was locked mercenary gear replaced in-place, in which case it is discarded and
     /// its id is recorded in <see cref="DestroyedId"/>. <see cref="Merged"/>: the held stack went onto a stack of its type
