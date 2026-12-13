@@ -1231,24 +1231,35 @@ public static partial class Game
             pending.Force |= force;
             gen = Interlocked.Increment(ref player.SkillBarRestoreGeneration);
         }
-        if (player.Connection.LockstepClient)
+        var area = player.Area;
+        Task Restore()
         {
-            _ = Task.Delay(2 * FrameMs + 16).ContinueWith(_ =>
+            bool forced;
+            lock (pending)
             {
-                bool forced;
-                lock (pending)
-                {
-                    if (player.Closed || player.LeavingArea || player.SkillBarRestoreGeneration != gen) return;
-                    forced = pending.Force;
-                    pending.Force = false;
-                }
-                _ = player.Frames.Run(() => SendSkillBarHoldingGuard(player, forced));
-            });
-            return Task.CompletedTask;
+                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)
+                    || player.SkillBarRestoreGeneration != gen) return Task.CompletedTask;
+                forced = pending.Force;
+                pending.Force = false;
+            }
+            return SendSkillBarHoldingGuard(player, forced);
         }
-        bool immediate;
-        lock (pending) { immediate = pending.Force; pending.Force = false; }
-        return SendSkillBarHoldingGuard(player, immediate);
+        if (player.Connection.LockstepClient)
+            _ = Task.Delay(2 * FrameMs + 16).ContinueWith(_ => player.Frames.Run(Restore));
+        else if (area.Driven && InAreaFrame(player))
+        {
+            // Predictive writes the bar immediately, but the Actor update is still in this frame's AreaDelta.
+            // A restore requested by another deferred callback can be drained in the very same Step.
+            long frame = area.Frame;
+            area.Defer(a =>
+            {
+                if (!ReferenceEquals(player.Area, a)) return;
+                if (a.Frame == frame) a.Timers.After(frame, 1, timer => _ = Restore(), source: CombatLifetime);
+                else _ = Restore();
+            });
+        }
+        else return Restore();
+        return Task.CompletedTask;
     }
 
     // The bar re-creates every slot's cooldown entry, so a held guard's frozen entry goes out again behind it, or its

@@ -360,7 +360,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - A monster's Massive Shrine aura now updates the life pool, retained maximum life and actor size for new
   observers. If a spirit has marked the monster, its saved stat update is refreshed too. Checked with two
   3.29.3d clients joining the same instance after possession and aura removal.
-- Possession and touch rebuild the ordinary and boss AI skills from the same inputs as spawn, retaining
+- Spirits refresh single attacks, boss and Essence kits and Actor skills for current and late viewers, keeping
   skill slots and cooldowns. Live monsters retain the inputs across module reloads. Verified the hit and
   timing of both Massier skills with a T16 Strand boss
   damage/speed modifier and a fresh spawn carrying the same modifiers. Also checked a rare Noxious Crawler.

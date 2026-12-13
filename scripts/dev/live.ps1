@@ -325,6 +325,19 @@ function Start-Recorder([string]$python) {
 }
 
 function Stop-Processes($processes) {
+    # Signal the Gateway before ending its wrapper or the other servers. Older builds have no stop pipe.
+    foreach ($p in $processes) {
+        if ($p.Name -ne 'GameServer.Gateway.exe' -and
+            ($p.Name -ne 'dotnet.exe' -or "$($p.CommandLine)" -notlike '*GameServer.Gateway.dll*')) { continue }
+        $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', "LocalExile.Gateway.Stop.$($p.ProcessId)", [IO.Pipes.PipeDirection]::Out)
+        try {
+            $pipe.Connect(250)
+            $gateway = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
+            if ($gateway -and -not $gateway.WaitForExit(5000)) { Write-Warning 'Gateway save timed out, forcing stop' }
+        }
+        catch { Write-Warning "Gateway stop signal failed: $($_.Exception.Message)" }
+        finally { $pipe.Dispose() }
+    }
     foreach ($p in $processes) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
@@ -673,7 +686,7 @@ foreach ($port in ($servers | ForEach-Object { $ports[$_] })) {
         if (-not $proc -or [int]$c.OwningProcess -eq 0) { continue }
         $parent = Get-CimInstance Win32_Process -Filter "ProcessId = $($proc.ParentProcessId)" -ErrorAction SilentlyContinue
         if ($proc.Name -in 'dotnet.exe', 'GameServer.Gateway.exe' -and (Test-ServerHere $proc $parent)) {
-            Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+            Stop-Processes @($proc)
         }
         else {
             throw ("port $port is used by $($proc.Name) (pid $($proc.ProcessId)) $($proc.ExecutablePath), not this checkout's server: " +

@@ -319,7 +319,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Betrayal combos, Hillock's leap and Stitched Brute wheel attacks follow their clip contacts in automated checks.
 - Native ranged actions receive final projectile counts, including `MonsterProjectileSpell` and `rolling_magma`
-  server-published projectiles; other than simulated mortars and spell projectiles, flight damage remains incomplete.
+  server-published projectiles. Shaper volleys and the Bow Lieutenant’s Split Arrow hit on flight contact.
 - Weapon projectile attacks with a `monster_projectile_variation` fly their `MonsterProjectileAttack` projectile through
   kit shaping (`BossKits.ArtShot`, including `ScavengerThrow` variation 0, sibling `ActionType`s, `SkillArtProjectile`
   variant-0 fallback, ahead of the shared-skill borrow); the default attack (`MavenNucleus.Shot`) still has none.
@@ -394,7 +394,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   `TeleportMarkerSerialized1..4` scene objects for native `ArakaaliHide[6885]` corner travel (with server-hidden fallback).
   Campaign Yugul finishes his native entrance before generic AI, making him targetable on first entry as on reentry;
   his two mirror intervals hide the body until ten images die; pools chill, Fearful orbs chase and four native turrets
-  fire piercing volleys with terminal bursts. Fearful magnitudes, orb escalation and aura radii remain calibrated.
+  fire piercing volleys with terminal bursts. Orbs and turrets ignore players under entry protection.
   Solaris/Lunaris hand off corporeal/celestial forms; celestial fire sweeps/flares and lunar darkness/ice cascades
   have typed contacts. Official cadence, heading distribution and some hazard radii remain calibrated.
   Effects that hit for nothing, summon nothing and fire nothing (a breath's own segments, geometry triggers,
@@ -483,7 +483,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   into ordinary monster creation.
   The combined object-types format retains the stationary collision footprints and models alongside Life data.
   Explicit false, native defaults, missing inheritance and the Player veto have focused extraction and Core tests.
-  The ordinary corpse path requires zero Life; a life-1 boss stage remains alive, with sinking handled independently.
+  Desecrate and itemised corpses start at zero Life in the dead pose. A boss stage at one Life stays alive.
   Six integrated native cases at source `dbfe717`, recorded by `53edc77`, cover ordinary alive/dead, Raised Zombie
   false, Hillock life 1, sinking and an owned Spectral Wolf forced false by that source's separate summon runtime.
   This branch preserves the ordinary flag math and fields; it has no independent native pass or owned-actor runtime.

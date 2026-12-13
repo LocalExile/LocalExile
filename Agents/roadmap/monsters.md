@@ -22,9 +22,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Check Malachai’s two Act 4 cleanses, estimated heart thresholds and recovery against a reference fight.
   Act 5 Kitava has the body/heart and rescue sequence; calibrate phase thresholds and AI weights against a reference.
   Arakaali has the Silk/stance transition and linked turret rails; corner travel and laser/HP calibration remain.
-  Yugul has mirror intervals, pool chill, Fearful orbs and turret volleys; calibrate Fearful magnitudes and orb AI.
+  Yugul still needs calibration of Fearful magnitudes, orb escalation and aura radii.
   Solaris/Lunaris have celestial fire/cold hazards; calibrate original handoff timing, target distribution and radii.
-  Shaper still needs live co-op checks of bubble coverage, portal timing and the Uber ring cadence.
+  Verify Shaper projectile acceleration, bubble coverage, portal timing and Uber ring cadence in live co-op.
   Check late joins during the Caer Blaidd revival and after Renkarr changes stance in Silo.
   Check Tower and Iceberg after party handoff and Distant Memory shields after a game module reload on a live client.
   Check Betrayal combo impacts, wheel state on re-entry and Malice's death spikes in both client networking modes.

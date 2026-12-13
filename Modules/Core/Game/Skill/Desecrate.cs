@@ -127,12 +127,11 @@ public static partial class Game
         if (lifePlusPct != 0)
             corpseMods = corpseMods with { Effects = corpseMods.Effects.Plus(Stat.MaximumLifePlusPct, lifePlusPct) };
         return SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y,
-            damagedLife: 1, mods: corpseMods, unrisen: false,
+            damagedLife: 0, mods: corpseMods, unrisen: false,
             extraStats: spectral ? [(Stat.IsSpectreCorpse, 1)] : null, ownedInitialDeath: true, placement: placement,
             ownedCurrent: current, owned: (id, corpse) =>
             {
                 corpse.CreatedAsCorpse = corpse.Dead = true;
-                corpse.Life = 0;
                 corpse.NoRewards = true;
                 double now = AreaTime(player);
                 NotePlayerSpawnedCorpseLocked(player, id, corpse.Walk.Position(now), now);

@@ -79,9 +79,9 @@ public static partial class Game
         else if (id == InstanceProtocol.LockstepUseOnObjectId)
         {
             var (target, skill, flags, _) = InstanceProtocol.ReadLockstepUseOnObject(bytes);
-            if (skill == 0x266 && (flags & InstanceTransfer.InitialPressFlag) == 0)
-                lock (player.Npcs)
-                    if (player.Npcs.ContainsKey(target)) return;
+            skill = InteractionSkill(player, target, skill);
+            if (skill == 0x266 && (flags & InstanceTransfer.InitialPressFlag) == 0
+                && (player.LockstepUse?.TargetId == target || RepeatedInteraction(player, target))) return;
             player.LockstepInteractionTarget = null;
             player.LockstepHold.Clear();
             player.LockstepSkill.Clear(finishChannel: true);
@@ -144,8 +144,7 @@ public static partial class Game
         if (target == player.StashObject || target == player.GuildStashObject || target == player.CraftingBenchObject) return true;
         if (player.Layout.Waypoint is not null && target == WaypointCatalog.ObjectId) return true;
         if (player.Layout.AreaTransitions.Any(t => t.Id == target)) return true;
-        if (player.QuestChests.ContainsKey(target)) return true;
-        return false;
+        return player.QuestChests.ContainsKey(target) || CampaignChests.Contains(player, target);
     }
 
     static bool LockstepInteractionActive(Player player, uint target)

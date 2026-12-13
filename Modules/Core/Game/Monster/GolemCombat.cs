@@ -183,7 +183,8 @@ public static partial class Game
         follows |= defensive && summon?.Family != "Clone";
         bool whispers = HearsWhispers(g, now);
         if (whispers) (aggressive, defensive, follows) = (true, false, false);
-        if (follows && Dist(here, owner) > 150)
+        const int recallDistance = 150;
+        if (follows && Dist(here, owner) > recallDistance)
         {
             var at = NextToPlayer(player, LivingCollision.Size(m), g.Id);
             m.Walk = player.NewMonsterWalk(g.Id, at.X, at.Y, walkSpeed, LivingCollision.Size(m), false);
@@ -228,7 +229,10 @@ public static partial class Game
             }
         }
         double aggroRange = aggressive ? Math.Max(m.AggroRange, AggressiveMinionMinimumRange) : m.AggroRange;
-        double ownerRange = defensive ? Math.Min(DefensiveMinionMaximumRange, aggroRange) : 100;
+        // A kill can put a Guardian's weapon beyond the ordinary follow radius, right beside its next
+        // target. Let it fight there up to the same distance at which we recall it to its owner.
+        double ownerRange = defensive ? Math.Min(DefensiveMinionMaximumRange, aggroRange)
+            : g.Definition.Id == GuardianWeaponEffect ? recallDistance : 100;
         var target = player.Area.Monsters.Where(p => ValidMinionCombatTarget(player, p.Value)
                 && (g.Definition.Kind != "HolyArmament" || IsHolyArmamentTarget(player, g, p.Key, p.Value)))
             .Select(p => (p.Key, M: p.Value, At: p.Value.Walk.Position(now)))
@@ -258,7 +262,10 @@ public static partial class Game
         bool clearShot = MinionHasClearShot(player, here, target.At, targetRadius);
         static bool CanHitFromHere(GolemState.Ability a, bool clearShot) =>
             clearShot || a.Attack.Ranged && a.Projectile is not { Lobbed: false } || !a.Attack.Ranged && a.Attack.Damage.MaxTotal == 0;
+        // Conversion followed by Brutality can leave a real weapon with no legal damage types.
+        // It still has its basic strike. Do not manufacture physical damage or bypass line of sight.
         var ability = g.Abilities.Where(a => (g.Definition.IsGolem || a.Attack.Damage.MaxTotal > 0
+                || g.Definition.Kind == "AnimatedWeapon" && a.Effect == 406 && clearShot
                 || spectre && SpectreUtilityAction(a.Effect) || AscendedSentinelTrigger(a.Effect))
                 && (!AscendedDominanceTeleport(a.Effect)
                     || distance > GolemStat(a.Stats, Stat.TeleportAdditionalDistanceBetweenSelfAndTarget) + targetRadius)
@@ -377,14 +384,17 @@ public static partial class Game
 
     static byte[][]? GolemActionRecords(Player player, PlayerMinions.Output output)
     {
-        if (InGracePeriod(player)) return null;
         if (output.TargetId is not uint id || OwnedFighter(player, id) is not { } g || !GolemCurrent(player, g)
             || g.Monster.Dead || g.Pending is not { Started: false } pending || pending.Generation != output.Action
             || pending.Generation != g.Monster.ActionGeneration) return null;
         double now = LockstepOrderStart(player, AreaTime(player));
-        if (!MinionPowered(player, g, now)) return null;
         double rate = MonsterActionFactor(g.Monster, now);
-        if (rate == 0 || !MinionEchoCurrent(player, g, pending))
+        // A strike is reserved before the output gate. Another fighter may already have killed or
+        // removed its victim. Never start a targeted action with a stale link or leave it reserved.
+        bool staleTarget = pending.Victim is { } victim && pending.Ability.Effect is 406 or 9638
+            && (victim.Dead || victim.Life == 0 || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(pending.Target), victim)
+                || player.Area.Owned && player.Area.Delta.HasCreateFor(pending.Target, player));
+        if (staleTarget || InGracePeriod(player) || !MinionPowered(player, g, now) || rate == 0 || !MinionEchoCurrent(player, g, pending))
         {
             g.Pending = null;
             g.Monster.BusyUntil = now;

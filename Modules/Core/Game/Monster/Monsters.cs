@@ -1115,7 +1115,10 @@ public static partial class Game
         if (kit.Count == 0 && !scripted && extraKit is { Count: > 0 } && skill is not null)
             kit = [new MonsterKitSkill(effect, attack with { SkillId = (ushort)0x4000 }, 0)];
         // A caller's extra specials (a summon's own usable kit, BossKits.SummonKit) append to the built kit.
-        var combinedKit = BossKits.WithExtra(kit, extraKit);
+        bool refreshKit = !friendly && !scripted && !ownKit && scriptedSkills is null && ownedSkills is null
+            && (kit.Count > 0 || skill is not null || extraKit is { Count: > 0 });
+        var combinedKit = BossKits.WithExtra(kit, refreshKit && extraKit is { Count: > 0 }
+            ? MonsterKits.ApplyMods(extraKit, mods.Effects, level, 1) : extraKit);
         if (!ReferenceEquals(combinedKit, kit)) fromOrdinaryKit = false;
         kit = combinedKit;
         // The kit's first entry is the effect the default attack uses, given its own id in the kit: the actor needs that
@@ -1132,6 +1135,7 @@ public static partial class Game
         if (skills is not null) skills = MonsterCombos.WithChildSkills(player, variety, level, kit, skills, mods.Effects);
         if (skills is not null) skills = Yugul.AddSkills(player, variety, level, skills);
         if (skills is not null) skills = SolarisLunaris.AddSkills(player, variety, level, skills);
+        if (!friendly && mods.Mods.Count > 0) skills = WithTormentGrants(player, mods, skills);
         // The effect behind each actor skill id, so a mod's command can play one of the monster's own skills by the
         // GrantedEffects Id the client shows (AtlasBosses.ActorAction). Derived from the actor's actual skills list so
         // scripted bosses (scriptedSkills), kit skills, stage skills, ownedSkills and added boss skills all match what the
@@ -1167,11 +1171,10 @@ public static partial class Game
             states = MonsterKitHooks.ApplyStateTransitions(variety, states);
         bool carriesBoulder = MonsterNativeCombatCues.IsBoulderCarrier(variety);
         if (carriesBoulder) states = states?.Set(MonsterNativeCombatCues.BoulderState, 1);
-        // MonsterObject.Blob() omits Actor's two dead-on-birth bytes, so a create packet must carry life >= 1;
-        // a dead-on-arrival owned spawn is born with life 1 and immediately zeroed by LifeUpdate(id, 0).
+        // Owned corpses carry Actor's dead pose (first clip) in the create. A living start followed by a
+        // life update would play a fresh death, including for corpses placed from items.
         uint initialLife = Math.Min(damagedLife ?? life, life);
-        bool initialDeath = ownedInitialDeath || (owned is not null && initialLife == 0);
-        uint wireLife = Math.Max(1u, owned is null ? life : initialLife);
+        uint wireLife = owned is null ? Math.Max(1u, life) : ownedInitialDeath ? 0 : initialLife;
         ushort animationSeed = (ushort)(((id * 2654435761u) ^ ((uint)variety.Hash16 << 16)) >> 16);
         if (animationSeed == 0) animationSeed = 1;
         bool isAlliedMinion = friendly && !instanceOwned && !scripted && owned is not null;
@@ -1240,7 +1243,7 @@ public static partial class Game
                     return create;
                 }
             }, createLog, wake: !asleep && (monster.ObjectFlags & 0x02) == 0,
-                awaitBirth: !bulk, afterCreation: initialDeath ? () => [InstanceProtocol.LifeUpdate(id, 0)] : null);
+                awaitBirth: !bulk);
             if (!admitted) return 0;
         }
         else
@@ -1282,7 +1285,6 @@ public static partial class Game
                 if (player.Area.Monsters.TryGetValue(id, out var empowered)) MapWisps.Show(player, id, empowered);
         void AddMonsterLocked()
         {
-            bool refreshKit = !friendly && !scripted && !ownKit && kit.Count > 0 && extraKit is not { Count: > 0 };
             var made = new SpawnedMonster($"{variety.Name}@{level}", player.NewMonsterWalk(id, x, y, walkSpeed, bodySize, rarity == MonsterRarity.Unique, movement.ThroughBodies),
                 ResolveMonsterAggroRange(variety.AggroRange, mods), Math.Max(2, variety.ObjectSize + 1), life)
             {
@@ -1296,7 +1298,7 @@ public static partial class Game
                 // Ordinary kit templates can be shared. Only a private copy may receive a spirit's modifiers.
                 Kit = refreshKit ? kit.ToArray() : kit,
                 KitSource = !refreshKit ? null : fromOrdinaryKit ? new(effect, null, DamagePacket.Empty, 0, null)
-                    : new(effect, attack, baseDamage, swing, nativeStats),
+                    : new(effect, attack, baseDamage, swing, nativeStats) { Extra = extraKit },
                 OwnedSkillEffects = ownKit ? kit.Select(k => k.Effect).ToArray() : null,
                 SkillIds = skillIds, Hostile = !friendly, Level = level, Rarity = rarity, Movement = movement,
                 // The native Transitionable makes this actor collidable once its descent completes.
@@ -3113,10 +3115,11 @@ public static partial class Game
                 LaunchMonsterFireballSpiral(player, id, m, a, projectile, action, beamAim, seq);
                 return false;
             }
-            if (a.Effect is AtlasBosses.BulletHellEffect or >= AtlasBosses.UberBulletHellFirst and <= AtlasBosses.UberBulletHellLast
-                && AtlasBosses.IsShaper(m.Variety))
+            if (a.Effect is AtlasBosses.AcceleratingProjectilesEffect or AtlasBosses.FragmentProjectilesEffect
+                || a.Effect is AtlasBosses.BulletHellEffect or >= AtlasBosses.UberBulletHellFirst and <= AtlasBosses.UberBulletHellLast
+                    && AtlasBosses.IsShaper(m.Variety))
             {
-                ShaperFight.ReleaseRing(player, id, m, a, projectile, action, beamAim, seq);
+                ReleaseSharedVolley(player, id, m, a, projectile, action, beamAim, seq);
                 return false;
             }
             // The shot leaves at the contact and flies; its hit lands when it reaches the player (Program.ProjectileHostile.cs).

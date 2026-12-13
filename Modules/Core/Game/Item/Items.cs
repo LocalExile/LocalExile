@@ -2874,7 +2874,8 @@ public static partial class Game
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, affixError);
             }
             if (type?.Id is CurrencyEffects.OrbOfFusing or CurrencyEffects.JewellersOrb or CurrencyEffects.TaintedJewellersOrb
-                || refusedAction is "reroll_socket_links" or "reroll_socket_numbers")
+                || refusedAction is "reroll_socket_links" or "reroll_socket_numbers"
+                    or "heist_weapon_enchant" or "heist_armour_enchant")
             {
                 if (target.Item.Sockets.Any(s => s.Gem is not null))
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorSocketsNotEmpty);
