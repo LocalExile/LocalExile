@@ -51,8 +51,9 @@ public static partial class Game
             playerIncrease: Player(Stat.CriticalStrikeChancePlusPct));
         int multiplier = CriticalHitMultiplier((long)DamageModel.BaseCriticalStrikeMultiplier
             + Player(Stat.BaseCriticalStrikeMultiplierPlus) + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, supported.Stats);
-        double factor = CriticalStrikePolicy.DamageFactor(CriticalProhibitedBy(playerStats, attack: false, supported.Stats) ? 0 : chance,
-            multiplier, CriticalExtraRollsFor(player, playerStats, supported.Stats));
+        chance = CriticalProhibitedBy(playerStats, attack: false, supported.Stats) ? 0 : DisplayedCriticalChance(player, chance, Player);
+        double factor = CriticalStrikePolicy.DamageFactor(playerStats, chance, multiplier,
+            CriticalExtraRollsFor(player, playerStats, supported.Stats));
         var rows = new List<(uint, int)> { (Stat.DisplaySkillDealsSecondaryDamage, 1) };
         // The skill inherits the default attack's hand rows with the player's stats: clear them, as a spell does.
         foreach (string hand in new[] { "main_hand", "off_hand" })

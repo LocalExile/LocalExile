@@ -3,6 +3,31 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    // Direct item hits skip the regular skill contact pipeline. Keep one crit result for damage and on-hit effects.
+    static MonsterHit? ApplyItemHitLocked(Player player, uint id, SpawnedMonster target, double now,
+        IReadOnlyDictionary<uint, int> stats, SupportedGem gem, bool attack, int chance, int multiplier,
+        SkillCriticalRoll criticalRoll, HitRollModifiers rolls, DamagePacket packet, HitResistances.Mods mods,
+        Penetration.PerType penetration, Random random, out int damage)
+    {
+        bool twice = false;
+        bool critical = CanCritTarget(target, stats, now)
+            && RollCriticalStrike(player, CriticalChanceOn(player, id, chance, null), out twice,
+                gem.Stats, attack, criticalRoll, stats);
+        var rolled = HitRollModifiers.ApplyStrikeDamage(rolls.RollBeforeDamageMultiplier(packet, random), critical, stats);
+        (damage, _, var resisted, var takenRules) = ResolveMonsterHit(target, rolled, critical, attack, now, mods,
+            PenetrationAgainst(player, id, now, penetration), rolls.InvertsResistance(random), random);
+        if (critical)
+            damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(
+                CriticalMultiplierOn(target, multiplier, now, stats, gem.Stats), twice));
+        int chaos = MonsterHitChaosDamage(target, resisted, !attack, now, damage, takenRules);
+        var hit = ApplyTypedMonsterHitLocked(player, target, damage, chaos, playerStats: stats,
+            critical: critical, breakdown: resisted);
+        if (hit is { Life: > 0 })
+            CoverInAshOnHitLocked(target, ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.CoverInAshOnHitPct)
+                + gem.Stats.GetValueOrDefault(Stat.CoverInAshOnHitPct) + BurningAshChance(player, stats, now)), now, random);
+        return hit;
+    }
+
     public const string TriggeredExplosionEffect = "TriggeredExplosion";
     public const string FireBurstOnHitEffect = "FireBurstOnHit";
     public const string IgnitionBlastEffect = "IgnitionBlast";
@@ -358,7 +383,8 @@ public static partial class Game
                 var mods = HitResistMods(playerStats, gem.Stats);
                 var penetration = Penetration.Of(playerStats, Stats, true, gem.Stats);
                 var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
-                int critChance = SkillsFor(player).SpellCritChance(gem.Effect, gem.Level) ?? 0;
+                int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
+                    weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
                 int baseCritMult = SupportedCriticalMultiplier(player, gem, null, playerStats);
 
                 foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
@@ -367,16 +393,8 @@ public static partial class Game
                         || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), centre) > radius
                         || !MonsterPresent(player, id, monster))
                         continue;
-                    bool critical = critChance > 0
-                        && RollCriticalStrike(player, critChance, gem.Stats, attack: false, criticalRoll, playerStats);
-                    var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                        hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: false, now, mods,
-                        PenetrationAgainst(player, id, now, penetration),
-                        hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: true);
-                    if (critical)
-                        damage = DamageModel.CriticalDamage(damage, CriticalMultiplierOn(monster, baseCritMult, now, playerStats, gem.Stats));
-                    int chaos = MonsterHitChaosDamage(monster, resisted, spell: true, now, damage, takenRules);
-                    if (ApplyTypedMonsterHitLocked(player, monster, damage, chaos, playerStats: playerStats) is not { } accepted)
+                    if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
+                        baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
                         continue;
                     if (accepted.StageStarts)
                     {
@@ -444,7 +462,8 @@ public static partial class Game
                 var mods = HitResistMods(playerStats, gem.Stats);
                 var penetration = Penetration.Of(playerStats, Stats, false, gem.Stats);
                 var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
-                int critChance = Math.Max(0, playerStats.GetValueOrDefault(Stat.MainHandCriticalStrikeChance, 500));
+                int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
+                    weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
                 int baseCritMult = SupportedCriticalMultiplier(player, gem, WeaponFor(player), playerStats);
 
                 var nearby = player.Area.MonstersNear(centre, (int)range).ToArray();
@@ -477,15 +496,8 @@ public static partial class Game
                     }
                     if (bestMonster is null) continue;
                     hitSet.Add(bestId);
-                    bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: true, criticalRoll, playerStats);
-                    var (damage, _, resisted, takenRules) = ResolveMonsterHit(bestMonster,
-                        hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: true, now, mods,
-                        PenetrationAgainst(player, bestId, now, penetration),
-                        hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: false);
-                    if (critical)
-                        damage = DamageModel.CriticalDamage(damage, CriticalMultiplierOn(bestMonster, baseCritMult, now, playerStats, gem.Stats));
-                    int chaos = MonsterHitChaosDamage(bestMonster, resisted, spell: false, now, damage, takenRules);
-                    if (ApplyTypedMonsterHitLocked(player, bestMonster, damage, chaos, playerStats: playerStats) is not { } accepted)
+                    if (ApplyItemHitLocked(player, bestId, bestMonster, now, playerStats, gem, true, critChance,
+                        baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
                         continue;
                     if (accepted.StageStarts)
                     {

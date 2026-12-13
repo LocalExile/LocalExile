@@ -215,7 +215,9 @@ public static partial class Game
 
                 var baseDmg = actor.Variety is { } v ? Monsters.BaseDamage(v, actor.Level) ?? (20, 35) : (20, 35);
                 var packet = DamagePacket.Of(DamageType.Physical, baseDmg.Item1, baseDmg.Item2).Scale(minionMult);
-                var (damage, _, resisted, takenRules) = ResolveMonsterHit(target.Value, packet.Roll(rng),
+                var rolled = playerStats.GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0
+                    ? DamagePacket.Empty : packet.Roll(rng);
+                var (damage, _, resisted, takenRules) = ResolveMonsterHit(target.Value, rolled,
                     critical: false, attack: true, now, HitResistMods(playerStats, null), default, false, rng,
                     trapOrMine: false, spell: false);
                 int chaos = MonsterHitChaosDamage(target.Value, resisted, spell: false, now, damage, takenRules);
