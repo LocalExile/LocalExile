@@ -2896,6 +2896,12 @@ public static partial class Game
             await RunSiloGasMortar(player, id, m, a, gas, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (IsCarnagePillarBoneSpire(m.Variety, a.Effect))
+        {
+            double contact = StanceContact(player, m, a, seq) ?? .6;
+            await RunCarnagePillarBoneSpire(player, id, m, a, action, startedAt + seconds * contact, beamOrigin, beamAim);
+            return false;
+        }
         if (IsWickerRighteousFire(m.Variety, a.Effect))
         {
             double contact = StanceContact(player, m, a, seq) ?? .6;

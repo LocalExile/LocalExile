@@ -345,6 +345,15 @@ public static class MonsterKits
                 }, 2.5)));
                 continue;
             }
+            if (IsCarnagePillarBoneSpire(variety, effect))
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                primaries.Add((2, new MonsterKitSkill(effect, raw with
+                {
+                    Range = 32, Ranged = true, StationaryAttack = true, Projectile = null,
+                }, Math.Max(4, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
+                continue;
+            }
             if (KaruiDashSlam.Handles(variety, effect))
             {
                 var dash = KaruiDashSlam.Build(player, variety, level, 0x4000);
