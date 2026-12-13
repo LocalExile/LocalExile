@@ -239,11 +239,12 @@ static class HeistJobs
                 }
                 // The hit's 0x1af is what sets the client's action back, so the
                 // timer loses the same 2 s only for a hit the client is shown:
-                // the attacker must still be an Actor there.
-                else if (order.Acting)
+                // the attacker must still be an Actor there. A rogue without a
+                // job skill shows no action to set back: its hits are dropped.
+                else
                     while (order.Progress.Next(out uint attacker))
                     {
-                        if (!runner.Area.Monsters.TryGetValue(attacker, out var source) || source.Dead) continue;
+                        if (!order.Acting || !runner.Area.Monsters.TryGetValue(attacker, out var source) || source.Dead) continue;
                         order.Progress.Lose(now);
                         var from = source.Walk.Position(now);
                         var to = ally.Walk.Position(now);
