@@ -35,7 +35,7 @@ static class DivinationEquipmentRewards
     }
 
     internal static Item? Apply(Item item, ItemCatalog.BaseType type, DivinationRewards.Reward reward, Rule rule,
-        ItemCatalog items, ItemRolls rolls, Random random)
+        ItemCatalog items, ItemRolls rolls, Random random, bool hardMode)
     {
         var influence = rule.Influences;
         var available = Enum.GetValues<ItemInfluence>().Where(i => i != ItemInfluence.None && !influence.HasFlag(i)).ToList();
@@ -134,7 +134,7 @@ static class DivinationEquipmentRewards
                 delirium.With(ModSection.Implicit, [random.Next(1, int.MaxValue), 0], random),
                 rewards.With(ModSection.Enchant, [5], random)] };
         }
-        if (rule.Special == "blueprint") return DivinationBlueprintRewards.Create(item, type, random);
+        if (rule.Special == "blueprint") return DivinationBlueprintRewards.Create(item, type, random, hardMode);
         return item;
     }
 

@@ -3,15 +3,16 @@ using GameServer.Core.Protocol.Instance;
 
 static class DivinationBlueprintRewards
 {
-    internal static Item? Create(Item item, ItemCatalog.BaseType type, Random random)
+    internal static Item? Create(Item item, ItemCatalog.BaseType type, Random random, bool hardMode)
     {
         var area = ClientTables.Table("HeistAreas").Where(r => r.IntOrNull("Blueprint_BaseItemTypesKey") == type.Row).ToArray();
         if (area.Length != 1) return null;
         var jobs = area[0].Ints("HeistJobsKeys").Where(j => j is >= 0 and < 255).ToArray();
         if (jobs.Length < 3) return null;
         var rewards = ClientTables.Table("HeistChestRewardTypes");
-        var rooms = rewards.Select((r, row) => (Row: row, Min: r.Int("MinLevel"), Max: r.Int("MaxLevel"),
-            Weight: r.Int("Weight"), Jobs: r.Ints("HeistJobsKey").ToHashSet())).ToArray();
+        var rooms = rewards.Where(r => HeistBlueprintRolls.MatchesMode(r, hardMode))
+            .Select(r => (Row: r.Index, Min: r.Int("MinLevel"), Max: r.Int("MaxLevel"),
+                Weight: r.Int("Weight"), Jobs: r.Ints("HeistJobsKey").ToHashSet())).ToArray();
         var tiers = HeistJobTiers.At(83);
         var wings = new List<HeistWing>();
         for (int i = 0, count = random.Next(3, 5); i < count; i++)

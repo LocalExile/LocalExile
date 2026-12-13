@@ -63,12 +63,23 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
 
     // HeistChests.HeistChestTypesKey selects display / reward room / path, independently
     // of the route's HeistChestRewardTypes row. Choose the matching job and faction model.
-    static Display? Resolve(int area, int job, int reward)
+    static Display? Resolve(int area, int job, int reward, bool hardMode, bool blueprint)
     {
         if (!Displays.Value.TryGetValue(area, out var all)) return null;
         if (reward == 0) return all.FirstOrDefault(d => d.Components.Contains("HeistRewardDisplay"));
         var skill = ClientTables.Table("HeistJobs")[job].Text("Id");
-        string? kind = ClientTables.Table("HeistChestRewardTypes")[reward].Text("Id") switch
+        string? family = ClientTables.Table("HeistChestRewardTypes")[reward].Text("Id");
+        if (hardMode)
+        {
+            // Ruthless contracts share one chest per job and faction. Each
+            // Blueprint family has its own model with the family after the faction.
+            if (!blueprint)
+                return all.FirstOrDefault(d => d.Type.Contains($"HardModeHeistChestRewardRoom{skill}", StringComparison.OrdinalIgnoreCase));
+            if (family?.StartsWith("HardMode", StringComparison.Ordinal) == true)
+                return all.FirstOrDefault(d => d.Type.Contains($"HardModeHeistChestBlueprint{skill}", StringComparison.OrdinalIgnoreCase)
+                    && d.Type.EndsWith(family["HardMode".Length..], StringComparison.Ordinal));
+        }
+        string? kind = family switch
         {
             "Weapon" => "Weapons", "DivinationCards" => "Divination", "Fossils" => "Delve",
             "Talismans" => "Talisman", "Prophecies" => "Prophecy", "Metamorphosis" => "Metamorph",
@@ -113,7 +124,8 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
 
     public static bool Supported(Player p, HeistContractPlan plan) =>
         HeistTrip.Rooms(p, plan).Count == plan.Route.Rooms.Count && plan.Route.Rooms.Count > 1 && HeistQuest.Ready(p, plan)
-        && (!HeistQuest.NeedsCase(plan) || Resolve(plan.Biome, plan.Wing.Jobs[0].Row, 0) is not null
+        && (!HeistQuest.NeedsCase(plan)
+            || Resolve(plan.Biome, plan.Wing.Jobs[0].Row, 0, LeagueFor(p).HardMode, plan.Blueprint) is not null
             && (plan.Blueprint || HeistRewards.Objective(p, plan) is { Supported: true }))
         && ItemsFor(p).Find(HeistTables.HeistCoinPath) is { Supported: true };
 
@@ -169,11 +181,11 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         finally { state.Gate.Release(); }
     }
 
-    static Display? PathChest(Player p, int area, Random rng)
+    static Display? PathChest(int area, Random rng, bool hard, bool blueprint)
     {
         if (!Displays.Value.TryGetValue(area, out var all)) return null;
-        bool hard = LeagueFor(p).HardMode;
-        var pool = all.Where(d => d.Kind == 2 && d.Type.Contains("HardMode", StringComparison.Ordinal) == hard).ToArray();
+        var pool = all.Where(d => d.Kind == 2 && d.Type.Contains("HardMode", StringComparison.Ordinal) == hard
+            && (!hard || d.Type.EndsWith("Blueprint", StringComparison.Ordinal) == blueprint)).ToArray();
         int roll = rng.Next(pool.Sum(d => d.Weight));
         return pool.FirstOrDefault(d => (roll -= d.Weight) < 0);
     }
@@ -198,6 +210,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         string seedKey = $"Heist.displays.{plan.WingIndex}";
         int seed = int.Parse(instance.ContentState.GetOrAdd(seedKey, _ => AreaRng(p).Next().ToString()));
         var random = new Random(seed);
+        bool hard = LeagueFor(p).HardMode;
         for (int i = 0; i < rooms.Count; i++)
         {
             var room = rooms[i];
@@ -214,7 +227,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 if (i == goal && HeistQuest.NeedsCase(plan) && (point.Name.EndsWith("/HeistChestMarker", StringComparison.Ordinal)
                     || plan.Blueprint && point.Name == "blueprint_reward_chest"))
                 {
-                    def = Resolve(plan.Biome, job, 0);
+                    def = Resolve(plan.Biome, job, 0, hard, plan.Blueprint);
                     index = choice++;
                     target = plan.Blueprint ? HeistRewards.Curio(p, plan, index, random) : HeistRewards.ContractTarget(p, plan);
                     // Advance the same RNG even on replay so the subsequent chest types stay fixed.
@@ -226,12 +239,12 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 else if (route.Reward > 0 && route.Revealed && (point.Name.EndsWith("/HeistChestMarkerRewardRoom", StringComparison.Ordinal)
                     || point.Name.EndsWith("/HeistChestMarkerRewardRoomBonus", StringComparison.Ordinal)))
                 {
-                    def = Resolve(plan.Biome, job, route.Reward);
+                    def = Resolve(plan.Biome, job, route.Reward, hard, plan.Blueprint);
                     reward = ClientTables.Table("HeistChestRewardTypes")[route.Reward].Text("Id") ?? "Generic";
                 }
                 else if (point.Name.EndsWith("/HeistChestMarkerSecondary", StringComparison.Ordinal))
                 {
-                    def = PathChest(p, plan.Biome, random);
+                    def = PathChest(plan.Biome, random, hard, plan.Blueprint);
                     reward = def is null ? "" : PathKind(def.Type);
                 }
                 else continue;
