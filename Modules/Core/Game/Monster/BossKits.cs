@@ -1657,9 +1657,11 @@ public static class BossKits
                     .Add(DamageType.Lightning, new(minThird, maxThird));
             }
         }
-        double seconds = ((spell || effect == BossMoves.HydraBarrageEffect || MonsterDirectedAttacks.Handles(effect)
+        double baseSeconds = MonsterNativeCombatCues.UsesBoulder(variety, effect) ? MonsterNativeCombatCues.WheelClipSeconds
+            : (spell || effect == BossMoves.HydraBarrageEffect || MonsterDirectedAttacks.Handles(effect)
             || Raw(Stat.CastTimeOverridesAttackDuration) != 0) && catalog.CastTimeMs(effect) > 0
-            ? catalog.CastTimeMs(effect) / 1000d : variety.AttackMs / 1000d)
+            ? catalog.CastTimeMs(effect) / 1000d : variety.AttackMs / 1000d;
+        double seconds = baseSeconds
             / Math.Max(.01, 1 + Raw(spell ? Stat.CastSpeedPlusPct : Stat.AttackSpeedPlusPct) / 100d)
             / Math.Max(.01, 1 + Raw(spell ? Stat.ActiveSkillCastSpeedPlusPctFinal : Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100d);
         if (spell && damage.IsZero)

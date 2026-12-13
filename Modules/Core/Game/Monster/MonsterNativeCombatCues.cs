@@ -9,6 +9,7 @@ internal static class MonsterNativeCombatCues
 
     internal const string BoulderState = "have_boulder";
     internal const byte BoulderStance = 1; // FleshHulk.act's second, wheel-carrying stance.
+    // Both wheel effects set action_attack_or_cast_time_uses_animation_length.
     internal const double WheelClipSeconds = 2.5;
     internal const int BoulderThrow = 1867, BoulderSlam = 7259;
     internal const int HillockSlam = 9207, HillockLeap = 2617, HillockLeapExplosion = 9146;
@@ -25,9 +26,9 @@ internal static class MonsterNativeCombatCues
         effect is BoulderThrow or BoulderSlam && IsBoulderCarrier(variety);
 
     internal static MonsterRelease? BoulderRelease(MonsterCatalog.Variety variety, int effect) =>
-        effect == BoulderThrow && IsBoulderCarrier(variety)
-            ? new("Wheel_throw_01", 1129.0 / 2500.0, new(0, -135, -225), false)
-            : null;
+        !UsesBoulder(variety, effect) ? null
+            : effect == BoulderSlam ? new("Wheel_attack_02", 1248.0 / 2500.0, null, false)
+            : new("Wheel_throw_01", 1129.0 / 2500.0, new(0, -135, -225), false);
 
     internal static bool IsPurifierSpray(MonsterCatalog.Variety? variety, int? effect) =>
         effect == HolySwordSpray && (variety?.Id is PurifierType or PurifierType + "Standalone" or PurifierType + "StandaloneScarab");
@@ -53,15 +54,10 @@ internal static class MonsterNativeCombatCues
             return attack with { AreaHitsAllPlayers = true };
         if (effect == HillockLeap && IsHillock(variety) && attack.AreaRadius <= 0)
             return attack with { AreaRadius = HillockLeapRadius };
-        if (!UsesBoulder(variety, effect)) return attack;
-        // Both effects set action_attack_or_cast_time_uses_animation_length. The two wheel clips are 2.5 s.
-        return attack with
-        {
-            Seconds = WheelClipSeconds,
-            StationaryAttack = true,
-            Release = effect == BoulderSlam ? new("Wheel_attack_02", 1248.0 / 2500.0, null, false)
-                : BoulderRelease(variety, effect),
-        };
+        // A missing release can also be repaired at swing time, after speed modifiers have been applied.
+        return BoulderRelease(variety, effect) is { } release
+            ? attack with { StationaryAttack = true, Release = release }
+            : attack;
     }
 
     internal static byte[] StartAnimation(uint id, double seconds, byte animation, (int X, int Y) from, (int X, int Y) target) =>
