@@ -39,6 +39,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   corruption and random mods. The opener can craft an unvisited entrance and its roll survives re-entry.
   In 3.29.3d a Chance Orb made Bane of Chaos. Atziri's vessel awarded The Adorned.
   Cache contracts, blueprints and Whakano’s stock use the client’s per-job minimum levels.
+  The Dutiful Soldier brings Huck to the first cache even when a guest opens it. Two clients verified the same
+  companion, encounter blockers, Faith in Arms and the map's Memory Influence density in T16 Dunes.
   Regular contracts, story contracts and Grand Heists run through hiring, infiltration, lockdown and extraction.
   Each revealed wing keeps its own crew, rewards and alert. A shared wing paid each player once.
   Two 3.29.3d clients cleared all six story finales. Kurai executed either surviving twin, including after a reload.
@@ -174,8 +176,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - On entry, the map device drops expired runs before showing portals to owners or guests (live check pending).
 
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
-- [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party votes, payouts and the Tower of Ordeals. Offline probes covered all 18
-  reward categories, owner-only Catalysing and Inscription, and Trialmaster stance changes and spear retrieval.
+- [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party voting and personal rewards. Two clients verified
+  Inscribed trials in Utzaal, stake recovery, owner departure and shared rune capture through a reload.
+  Live Tower of Ordeals combat covered both time stops and the shrine phase. Probes covered all 18 reward categories.
 - Ritual favours match retail curve (tier-1 at 0/4, 100% at 3/4), 39–46 offers (cost floor 29), and
   `PlaySoundEffect` 249 (`RitualPurchase`) on purchase (offline verified; live check pending).
 - Map Device scarabs skip the top (map) slot, and go back to the inventory beside a set that opens its area without a

@@ -46,8 +46,8 @@ bench.
   recorded runs. Court of Chaos troves and the Caravan encounter's convoy and reward rooms need scripts.
 - **Open:** Ruthless Unending Nightmare still needs a live check of the Mirror HUD after re-entry and module reload.
 - **Open:** Restore God's Chosen and The Hallowed Husk in the Shaper's Nexus once the Sceptre phase change works.
-- **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick odds, rewards for the
-  content anomalies; Mansion (HeistMansion9) still needs a walkable layout. The Caravan Syndicate Hideout uses the
+- **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick odds and rewards for
+  the content anomalies. Planned Heist uses a generated Mansion wing. The Caravan Syndicate Hideout uses the
   combat-only anomaly path. Its convoy and reward rooms still need scripts.
 - **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;
   the map stash tab's layout (18 A5); unique maps' own mechanics (Grandmaster build fidelity,
@@ -93,8 +93,8 @@ bench.
   The dev `/statue` command creates a stone Monster Statue of any MonsterVarieties row at the player and
   saves it per character/template; C→S 0x0209 replaces a targeted hideout monster the same way. The
   statues play their idle and are recreated on entry. See [21](../docs/protocol/21-hideouts.md), Monster Statue.
-- Ultimatum party votes, disconnects and payouts work with two clients. Compare the Trialmaster
-  rotation, spear pulses, reward category weights and stack sizes against recorded runs.
+- Two clients completed Inscribed Ultimatums and tested wager recovery and forfeiture. Compare the
+  Trialmaster rotation, spear pulses, category weights and stack sizes with recorded encounters.
 - **Start:** live-verify custom decoration placement/reclaim/reset (`0x59`/`0x5a`/`0x5d`/`0x5e`), `/save_hideout`,
   music box (`0x255`), Item Display Case (`0x67`/`0x68`) and Horticrafting `0xf9`, plus default non-station doodads;
   maps: retail calibration of Resplendent Tempest placement/decay and Wildwood Wisp selection/scaling;

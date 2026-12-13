@@ -183,7 +183,9 @@ sequenceDiagram
 **Slots.** Inventories row 13 `Map1` (3 × 2, inventory id 14) is an ordinary grid: items go in and out with the usual
 item messages (13-items.md). The server takes the ItemClasses `Map`, `MapKey` and `MapFragment` there
 (`PlayerInventories.Accepts`). Area-named maps need the item **Map** component (read `0x1423fa9d0`, write
-`0x1423fa920`: u8 +0x19, u8 +0x18, u8 flag, then a u32 HASH32 when the flag is set; the server sends three zeros).
+`0x1423fa920`: u8 +0x19, u8 +0x18, u8 flag, then a u32 HASH32 when the flag is set; the default is three zeros).
+When the base tier is zero, send `01 tier 00` from `MapCreationInformation` if it supplies a tier. Otherwise the
+client can show monster level 1 for a tier 16 legacy map.
 `/item Beach Map` makes one (`MapAtlasBeach`, tier 2). Generic 3.29 maps need the **MapKey** component (read
 `0x1424b5290`: u8 flags, then optional u32/u16/u8; zeros are enough because `MapKeyTierN` names the tier, and the server
 sends one zero byte). `/item Map (Tier 5)` makes a tier-5 map.

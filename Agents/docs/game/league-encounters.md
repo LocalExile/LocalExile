@@ -68,7 +68,7 @@ of 10 to twice the skill's radius from the geyser; it does not aim at anyone. It
 
 The module places one instance-owned trial for `map_area_contains_ultimatum` in a map, or rolls one where random league
 content may spawn. Row 24 is "not rolled", so the chance is Expedition's: WorldAreaLeagueChances +0x74 (8 in a map
-area; the Ruthless row in a HardMode league), the map's league stats, then `map_ultimatum_encounter_additional_chance_%`,
+area; the Ruthless row in a HardMode league), the map's primary content bonus, then `map_ultimatum_encounter_additional_chance_%`,
 `map_ultimatum_encounter_chance_+%` and `map_disable_ultimatum_from_chance`. The trial uses the Vaal kill, survival, altar
 defence or stone-circle row, picked by the four objective chance stats.
 The Trialmaster, altar and runes have scoped connection views; trial progress, spawned actors and banked rewards belong to the instance.
@@ -81,6 +81,8 @@ The client binds the HUD during area entry. Include ruleset 114 in the initial a
 `0x016d` names two manager-1 inventories, next reward first and earned rewards second. An absent inventory
 uses 0xffffffff. In `0x016f`, a selection other than 0xff locks subsequent choices in this area. Only a forced
 choice should set it. Voluntary votes use `0x0170`.
+The objective bar reads the big-endian float sent in `0x0164` kind 3. The handler at `0x142156ce0`
+writes to instance +0xd7d4, read at `0x14069cd3b`. Clear it for spectators and after the fight.
 Removing an inventory before its first create throws in the client's `0x141d65a40` path.
 Modifier vectors carry raw little-endian zero-based `UltimatumModifiers` rows after big-endian counts.
 The client's `0x14232db30` bounds-checks the index and multiplies by the `0xee` row size; HASH16 entries resolve to null
@@ -140,6 +142,10 @@ physical/elemental projectiles, spear pulses, tether and hostile currency. The 7
 gate places the native currency objects. `MiscBeams.TrialmasterTether` supplies the chain art.
 A paused-tick hook advances the frozen sequence independently of simulation time; combat contacts resume on area time.
 The standalone Tower of Ordeals fight uses the same gates. Each shrine can be claimed once.
+That legacy map is drop-disabled and has no Atlas node. The 3.29.3d device rejects its Map component
+(`0x141d53480`, `MapDeviceErrorNotMap`). The Utzaal node below accepts Inscribed Ultimatums.
+Send a new stance at least one simulation tick before the attack. Otherwise the client can select
+`BarrageStart` in the preceding stance as Cyclone begins.
 The tether measures from the heart and resolves the snap before removing the heart and chain.
 `TrialMasterBoss.act` puts spear attacks in stance2. The caster effect alone leaves the actor in the wrong stance.
 The ground spear starts pulsing after impact and stops when the 3666 ms retrieval animation begins.
@@ -153,6 +159,12 @@ where available. Catalysing and Inscription apply to the map owner alone. Guests
 `UltimatumTrial` component 159 (3.29.3d `0x142511d10` -> `0x1428f0110`) contains the area level, encounter/reward
 hashes, modifier hashes and a conditional card hash or two unique-name hashes. Character and stash SQLite saves retain
 the component in `items.ultimatum_trial`.
+
+The Atlas node `0x49e1` opens the Inscribed Ultimatum in Utzaal. Validate the fixed challenge before the
+device consumes the item. Inventory 66 in manager 0 holds the owner's sacrifice. Confirming `0x016b`
+commits it to the single round. An unconfirmed stake stays recoverable even if the bag and cursor are
+full on disconnect. Players already present can help complete objectives. Only the owner receives a prize,
+and the trial ends if the owner leaves. Currency and card payouts use two legal stacks.
 
 The kill population (up to 24 actors), radius (70 cells), survival duration (15 seconds), circles (1–4, five seconds
 each, eight-cell radius), altar life (50 times a normal guard's base life), category weights and stacks, daemon placement
