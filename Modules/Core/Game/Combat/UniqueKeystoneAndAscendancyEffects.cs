@@ -13,6 +13,7 @@ public static partial class Game
         public double BlessingStart;
         public double NextVaalCarnageSoulAt = double.NegativeInfinity;
         public SoulHarvest? Harvest;
+        public SingleUseCooldownState? ToadCooldown;
     }
 
     static readonly Store<Player, UniqueKeystonePlayerState> UniqueKeystoneStates = new();
