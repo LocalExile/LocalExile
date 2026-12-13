@@ -949,9 +949,16 @@ public static partial class Game
     // refused and the guild tabs went out as the personal list.
     public static async Task SetTabAffinities(Player player, InstanceStash.SetAffinities set)
     {
-        if (set.Kind > InstanceStash.Guild || !CanManageStashKind(player, set.Kind)) return;
+        // A league locker's affinity is ticked in the locker's own window (the Sovereign's Chart Storage), with the stash
+        // panel closed: requiring the stash open dropped it silently, so Ctrl + click never routed charts to the locker.
+        bool locker = set.Tab == InstanceStash.LockerTabIndex && set.Kind == InstanceStash.Personal;
+        if (set.Kind > InstanceStash.Guild || !(locker ? !player.Closed && !player.LeavingArea : CanManageStashKind(player, set.Kind)))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00d3 stash {set.Kind} tab {set.Tab} affinities: refused (that stash is not open)");
+            return;
+        }
         var stash = set.Kind == InstanceStash.Guild ? GuildStashOf(player) : PersonalStashOf(player);
-        if (set.Tab == InstanceStash.LockerTabIndex && set.Kind == InstanceStash.Personal)
+        if (locker)
         {
             uint lockerBits = stash.SetLockerAffinities(set.Changes);
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00d3 league locker affinities [{string.Join(", ", set.Changes.Select(c => $"{c.Affinity}={(c.On ? "on" : "off")}"))}]: now 0x{lockerBits:x}");
