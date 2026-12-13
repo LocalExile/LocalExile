@@ -145,7 +145,7 @@ Reference, measurements and live evidence: [timeless-jewels](../docs/game/timele
 - Done: the item data, `/timeless`, the alternate-tree generator, the fixed radius, replacement/addition stats, the
   one-Historic limit, save/load, the live client check, Militant Faith's two random devotion mods on the item, and the
   `DevotionStats` scaling of those mods by `floor(Devotion / 10)`.
-- Remaining: live checks for the implemented keystone effects, the other conqueror keystones, and legacy conquerors.
+- Remaining: check Supreme Grandstanding in co-op, unmapped cluster cells and all five legacy revisions live.
 - Per-Devotion consumers are still missing for curse duration, minions, totems, brands, channelled skills, mana cost
   and shield defences. Future per-node stat overrides are shared with radius unique jewels.
 - Next done point: exercise the conqueror keystones in live combat and retain the existing alternate-tree replacement.

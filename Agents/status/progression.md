@@ -39,8 +39,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Small-passive stats and notable IDs with punctuation are recognized.
   A jewel nested in another cluster jewel keeps its passives on relog.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
-- Timeless jewels: the alternate tree in radius, Militant Faith's Devotion mods, and 17 of 18 conqueror keystones
-  (1 partial). Docs: [timeless jewels](../docs/game/timeless-jewels.md).
+- Timeless jewel items, alternate nodes and Devotion mods. See [timeless jewels](../docs/game/timeless-jewels.md).
 - Radius unique jewels: 42 implemented (including Thread of Hope donut mod, Variable/Massive variants, and legacy save
   migration) and the 33 threshold jewels; skill-specific consumers are partial.
   Docs: [radius jewels](../docs/game/radius-jewels.md), [list](../docs/game/radius-jewel-list.md).
@@ -64,6 +63,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Gambler. Docs: [Gambler](../docs/game/gambler.md).
 
 ## Partly working
+
+- All 23 timeless keystone rows have consumers. Legacy creation and unmapped cluster cells await in-game checks.
 
 - Hidden Potential counts qualified magic gear in offline checks. [Unique jewels](../roadmap/unique-jewels.md)
 - Labyrinth boot enchants (conditional 4 s kill/hit/crit windows) and belt taunt area-damage reduction enchant

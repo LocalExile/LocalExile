@@ -183,11 +183,13 @@ public static class ClusterJewelStats
             int taken = Math.Min(left, Game.ClusterNodeBudget(item.Item));
             int sockets = Game.ClusterSocketCount(item.Item);
             int passives = Math.Max(0, Game.ClusterNodeBudget(item.Item) - sockets);
-            if (taken >= passives)
+            if (taken > 0 && taken >= passives)
             {
                 var entries = Entries(item.Item);
                 int notables = entries.Count(e => Program.Stats.Name(e.Stat).StartsWith(NotablePrefix, StringComparison.Ordinal));
                 int keystones = entries.Count(e => Program.Stats.Name(e.Stat).StartsWith(KeystonePrefix, StringComparison.Ordinal));
+                if (keystones > 0 && Keystone(item.Item, Game.PassivesFor(player)) is { } keystone)
+                    foreach (var stat in keystone.Stats) yield return stat;
                 int smalls = Math.Max(0, passives - notables - keystones);
                 foreach (var stat in Theme(item.Item, smalls, mods, stats)) yield return stat;
                 for (int order = 0; order < notables; order++)
@@ -277,7 +279,7 @@ public static class ClusterJewelStats
                 int taken = Math.Min(left, Game.ClusterNodeBudget(item.Item));
                 int sockets = Game.ClusterSocketCount(item.Item);
                 int passives = Math.Max(0, Game.ClusterNodeBudget(item.Item) - sockets);
-                if (taken >= passives)
+                if (taken > 0 && taken >= passives)
                 {
                     var notables = Notables(item.Item);
                     for (int order = 0; order < notables.Count; order++)
