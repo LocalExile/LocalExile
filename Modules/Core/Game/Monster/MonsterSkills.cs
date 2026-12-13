@@ -51,6 +51,7 @@ public static partial class MonsterSkills
 
     /// <summary>How far a travel skill reaches and the nearest the player must be for it (cells, ours): within the
     /// nearer, the monster walks or swings.</summary>
+    const int MolluscIllusoryWarp = 4008;
     public const double TravelReach = 45, TravelMinRange = 14;
 
     /// <summary>The radius a travel's landing hits within, and where it lands short of the player (cells, ours).</summary>
@@ -95,6 +96,7 @@ public static partial class MonsterSkills
         if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
         if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield)
             return MonsterSkillShape.Self;
+        if (effect == MolluscIllusoryWarp) return MonsterSkillShape.Travel;
         if (effect is HailrakeArcticArmour or DrenchedArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
         if (skills.IsAura(effect)) return null;
         if (skills.EffectId(effect) == "RestoreEnergyShield") return MonsterSkillShape.Self;
@@ -790,6 +792,22 @@ public static partial class MonsterSkills
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags,
                 targetObjectId: targetObject);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4}, {seconds:0.00} s")) return;
+        if (m.Variety?.Row == 5114 && a.Effect == MolluscIllusoryWarp)
+        {
+            if (use.Seconds > 0 && GroundKindOf("Ice", variation: 6) is { } ice)
+            {
+                var own = GolemData.Skill(SkillsFor(player), MolluscIllusoryWarp, m.Level).Stats;
+                int radius = SkillArea.Radius(16, own.GetValueOrDefault, spell: true);
+                var chill = new Dictionary<uint, int>
+                {
+                    [Stat.ActionSpeedMinusPctFromChill] = Math.Max(0, -use.Stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)),
+                };
+                await PlaceHostileGround(player, id, ice, chill, from, radius, use.Seconds);
+                if (target != from)
+                    await PlaceHostileGround(player, id, ice, chill, target, radius, use.Seconds);
+            }
+            return;
+        }
         if (m.Variety?.Row == 5176 && a.Effect == HydraTeleportShot && from != target && player.Layout.Id == "MapWorldsHydra")
         {
             // The movement is committed by ActionStarted. The reflection occupies the departure cell.
