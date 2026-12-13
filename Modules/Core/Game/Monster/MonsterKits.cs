@@ -326,6 +326,15 @@ public static class MonsterKits
                 continue;
             }
             if (IsHayoxiGrenadeContinuation(variety, effect)) continue;
+            if (variety.Row == 9290 && effect == ExpeditionOrbBurst) continue;
+            if (variety.Row == 9290 && effect == ExpeditionOrb)
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                if (BuildExpeditionOrb(player, variety, level, raw) is { } attack)
+                    primaries.Add((1, new MonsterKitSkill(effect, attack,
+                        catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
             if (variety.Row == 9262 && effect == ExpeditionIceQuake)
             {
                 var attack = BuildExpeditionIceQuake(player, variety, level, 0x4000);
