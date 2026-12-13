@@ -850,7 +850,7 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{targetId:x} ({m.Label}) blocked");
                     QueueMonsterTempestShieldLocked(player, m, AreaTime(player));
                     blockedHit = true;
-                    if (!HitReaction.CanStun(m, contactAt, blocked: true)) goto ContactResolved;
+                    if (MonsterBlockedDamagePct(m) == 0 && !HitReaction.CanStun(m, contactAt, blocked: true)) goto ContactResolved;
                 }
                 var pen = Penetration.Of(playerStats, Stats, attack: true, ownPenetration, weapon.LocalSources);
                 var resistanceMods = HitResistMods(playerStats, ownPenetration, weapon.LocalSources);
@@ -886,6 +886,8 @@ public static partial class Game
                     && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
                 ownRolled = damageRoll.CompleteCriticalMultiplier(ownRolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
                 ownRolled = HitRollModifiers.ApplyStrikeDamage(ownRolled, critical, playerStats);
+                double partyScale = m.Hostile ? PartyOutgoingDamageFactor(player) : 1;
+                if (partyScale < 1) ownRolled = ownRolled.Scale(partyScale);
                 if (exertedMore != 1) ownRolled = ownRolled.Scale(exertedMore);
                 long weaponMultiplier = (long)AttackCriticalMultiplier(player, playerStats)
                     + ClawDaggerCriticalBonus(weapon, playerStats, ownPenetration) + criticalRoll.AmbushCritMultiplier
@@ -909,7 +911,11 @@ public static partial class Game
                 if (!monsterBlocked && (damage > 0 || m.Impale.Stacks > 0) && AvoidsMonsterHit(m)) return true;
                 if (!monsterBlocked && !isSplash) splashOrigins?.Add((targetId, m.Walk.Position(contactAt)));
                 if (!monsterBlocked && hallowingFlame is not null) ConsumeHallowingFlameLocked(player, m, hallowingFlame, contactAt);
-                if (!monsterBlocked && m.Hostile && !m.Invulnerable) QueueMonsterColdThornsLocked(player, m, contactAt);
+                if (!monsterBlocked && m.Hostile && !m.Invulnerable)
+                {
+                    QueueMonsterColdThornsLocked(player, m, contactAt);
+                    ApplyCorruptingRetaliationLocked(player, m, contactAt);
+                }
                 hitCode = HitCode(mitigated);
                 if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                 if (splashDamageMore != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashDamageMore));
@@ -917,6 +923,11 @@ public static partial class Game
                 {
                     blockedStun = OwnerStun(player, m, damage, mitigated, weapon.Melee, spell: false, critical, playerStats, ownPenetration,
                         weaponClass: weapon.ItemClass ?? "") with { Blocked = true };
+                    if (MonsterBlockedDamagePct(m) is > 0 and var blockedPct)
+                        ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage,
+                            MonsterHitChaosDamage(m, mitigated, false, at, damage, takenRules), at,
+                            cannotKill: Cull.Of(playerStats, ownPenetration, critical, false).WithWeapon(weapon.LocalSources).CannotKill,
+                            meleeKill: weapon.Melee, partyScaled: true);
                 }
                 else
                 {
@@ -2005,7 +2016,8 @@ public static partial class Game
     // Record only after payment/cooldown/effect admission. The instant-location path calls this after its own
     // final 0x1ce at-gate commit, so a stale or cancelled Frostblink cannot activate a recent event.
     static (int X, int Y)? RecordAcceptedGemUse(Player player, int effect, (int X, int Y) aim, bool activated = true,
-        ushort? manualSkill = null) => RecordAcceptedGemUseAt(player, effect, aim, AreaTime(player), activated, manualSkill);
+        ushort? manualSkill = null, SkillCriticalRoll? criticalRoll = null, bool triggered = false) =>
+        RecordAcceptedGemUseAt(player, effect, aim, AreaTime(player), activated, manualSkill, criticalRoll, triggered);
 
     const string UsedTravelSkillRecently = "used_travel_skill";
 
@@ -2022,7 +2034,7 @@ public static partial class Game
     }
 
     internal static (int X, int Y)? RecordAcceptedGemUseAt(Player player, int effect, (int X, int Y) aim, double acceptedAt,
-        bool activated = true, ushort? manualSkill = null)
+        bool activated = true, ushort? manualSkill = null, SkillCriticalRoll? criticalRoll = null, bool triggered = false)
     {
         RecordUsedSkillLocked(player, acceptedAt, effect, activated, manualSkill);
         bool movement = SkillsFor(player).IsMovement(effect);
@@ -2053,7 +2065,11 @@ public static partial class Game
                 ReleaseDamageTakenTriggers(player, session);
             }
         }
-        if (SkillsFor(player).IsTravel(effect)) player.RecentEvents.Record(UsedTravelSkillRecently, acceptedAt);
+        if (SkillsFor(player).IsTravel(effect))
+        {
+            player.RecentEvents.Record(UsedTravelSkillRecently, acceptedAt);
+            if (activated && !triggered) RecordTravelCriticalUse(player, criticalRoll);
+        }
         if (movement && IsDashEffect(SkillsFor(player).EffectId(effect)))
             player.RecentEvents.Record(StatConditions.UsedDash, acceptedAt);
         if (SkillsFor(player).HasType(effect, "Fire"))
@@ -2254,6 +2270,7 @@ public static partial class Game
         else if (!InstantLocationSkill.TryResolve(player, epoch, aim, InTown(player), CurrentStats(), out from, out to)) return;
         CooldownUseTicket? cooldownUse = null;
         (uint Mana, uint Life)? directPaid = null;
+        SkillCriticalRoll? travelCritical = null;
         bool accepted = false;
         // Keep the raw aim: IceDash resolves it from the client's position when 0x1ce runs. Sending an already rounded
         // endpoint can normalize a short diagonal twice and move another cell. Resolve the server copy at this gate too,
@@ -2331,7 +2348,9 @@ public static partial class Game
                     PhaseRunOnSkillUse(player, skillId);
                     WitheringStepOnSkillUse(player, skillId);
                     accepted = true;
-                    RecordAcceptedGemUseAt(player, gem.Effect, to, acceptedAt, manualSkill: skillId);
+                    var roll = new SkillCriticalRoll(0);
+                    RecordAcceptedGemUseAt(player, gem.Effect, to, acceptedAt, manualSkill: skillId, criticalRoll: roll);
+                    if (roll.Forced) travelCritical = roll;
                     return PlayerInstantAction(player, skillId, rawAim, monsterTarget ? targetObjectId : null);
                 }
             });
@@ -2346,7 +2365,7 @@ public static partial class Game
             if (SkillsFor(player).IsTravel(gem.Effect)) { QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel); LoyaltyTravelSkillTriggered(player); }
             var distiller = await ConsumeMasterDistillerAsync(player, channelled: SkillsFor(player).IsChannelled(gem.Effect));
             using var distillerScope = distiller.Any ? new MasterDistillerScope(new(player, skillId, distiller)) : null;
-            await FrostblinkAreas(player, gem, from, to, cooldownUse);
+            await FrostblinkAreas(player, gem, from, to, cooldownUse, triggeredCurrent: null, criticalRoll: travelCritical);
             await SendNativeCooldownRefresh(player);
         }
     }
@@ -2376,9 +2395,14 @@ public static partial class Game
         }
     }
 
-    public static async Task FrostblinkAreas(Player player,
+    public static Task FrostblinkAreas(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) from, (int X, int Y) to,
-        CooldownUseTicket? use, Func<bool>? triggeredCurrent = null)
+        CooldownUseTicket? use, Func<bool>? triggeredCurrent = null) =>
+        FrostblinkAreas(player, gem, from, to, use, triggeredCurrent, null);
+
+    static async Task FrostblinkAreas(Player player,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) from, (int X, int Y) to,
+        CooldownUseTicket? use, Func<bool>? triggeredCurrent, SkillCriticalRoll? criticalRoll)
     {
         var own = SupportedSkill(player, gem.Id).Stats;
         var playerStats = CharacterPlayerStats(player);
@@ -2390,7 +2414,7 @@ public static partial class Game
             key => key == SkillDurationModifiers.IncreasedDuration
                 ? ActorScale.Saturate((long)Own(key) + Player(Stat.IceDashDurationPlusPct) + Own(Stat.IceDashDurationPlusPct))
                 : Own(key));
-        var crit = CaptureSkillCriticalRoll(player, gem.Id);
+        var crit = criticalRoll ?? CaptureSkillCriticalRoll(player, gem.Id);
         var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggeredCurrent is not null);
         if (use?.Current(player) != true) return;
         if (ChillingAreaIncreasesColdTaken(groundStats))
@@ -4375,7 +4399,18 @@ public static partial class Game
         onAccepted?.Invoke();
         double hitNow = ProjectileWorldTime(player);
         if (!dot && hitContact && damage >= 0 && m.Hostile && !m.Invulnerable && (ownHit ?? (allyAt is null)))
+        {
             QueueMonsterColdThornsLocked(player, m, AreaTime(player));
+            if (!reflected) ApplyCorruptingRetaliationLocked(player, m, hitNow);
+        }
+        double partyScale = playerSource && m.Hostile && !reflected ? PartyOutgoingDamageFactor(player) : 1;
+        if (partyScale < 1)
+        {
+            damage = (int)Math.Round(damage * partyScale);
+            chaosDamage = (int)Math.Round(chaosDamage * partyScale);
+            breakdown = breakdown?.Scale(partyScale);
+            if (impale is { } unscaled) impale = unscaled with { Physical = unscaled.Physical * partyScale };
+        }
         int totalImpaleBonus = impaleBonus;
         if (!dot && impale is { } contact)
         {

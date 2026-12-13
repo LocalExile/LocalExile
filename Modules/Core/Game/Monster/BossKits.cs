@@ -188,6 +188,9 @@ public static class BossKits
     public static bool IsUsable(SkillCatalog catalog, MonsterCatalog.Variety variety, int effect, bool forSummon = false,
         bool auraAttacks = false)
     {
+        if (effect == MapVaultMechanism.DelayedBlastEffect && MapVaultMechanism.HasHidePair(variety)) return false;
+        if (ThornmaulWall(variety, effect) || ErsiVolatileRing.Handles(variety, effect)
+            || variety.Row == 9413 && effect is (BeidatProjectiles.AxeThrow or BeidatProjectiles.Snipe)) return true;
         if (SareshPhase.Continuation(variety, effect)) return true;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
@@ -501,6 +504,8 @@ public static class BossKits
         foreach (int effect in effects)
         {
             // The first entry stays a monster's own attack whatever it is; the other entries must be something.
+            if (variety.Row == 8637 && ErsiVolatileRing.IsChild(effect)) continue;
+            if (variety.Row == 9413 && (BeidatProjectiles.IsAxeChild(effect) || effect == BeidatProjectiles.SnipeImpact)) continue;
             bool kept = kit.Count == 0 && keepFirst;
             bool saresh = SareshPhase.Continuation(variety, effect);
             if (!kept && !saresh && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
@@ -662,6 +667,40 @@ public static class BossKits
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
             ushort id = (ushort)(0x4000 + kit.Count);
+            if (ThornmaulWall(variety, effect))
+            {
+                var wall = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Damage = DamagePacket.Empty,
+                    Range = 55, Spell = true, Projectile = null, Use = null,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(wall), Math.Max(cooldown, 12)));
+                continue;
+            }
+            if (ErsiVolatileRing.Handles(variety, effect))
+            {
+                var cast = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = 3.166, Range = 38, Ranged = true, Damage = DamagePacket.Empty,
+                    Projectile = null, Use = null,
+                };
+                var impact = AttackFor(player, variety, level, ErsiVolatileRing.Impact, (ushort)(id + 1)) with
+                {
+                    Effect = ErsiVolatileRing.Impact, AreaRadius = 28, AreaHitsAllPlayers = true,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(cast), Math.Max(cooldown, 6)));
+                kit.Add(new(ErsiVolatileRing.Impact, ScaleNewNativeAction(impact), 0)
+                    { ContinuationOnly = true });
+                continue;
+            }
+            if (variety.Row == 9413 && effect == BeidatProjectiles.Snipe)
+            {
+                if (BeidatProjectiles.SnipeAttacks(player, variety, level, id) is not { } snipe) continue;
+                kit.Add(new(effect, ScaleNewNativeAction(snipe.Shot), Math.Max(cooldown, 6)));
+                kit.Add(new(BeidatProjectiles.SnipeImpact, ScaleNewNativeAction(snipe.Impact), 0)
+                    { ContinuationOnly = true });
+                continue;
+            }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;
@@ -694,6 +733,20 @@ public static class BossKits
                 kit.Add(new(effect, modifiers is null ? ApplyNativeConversion(doom) : ScaleAttack(doom), cooldown));
                 continue;
             }
+            if (variety.Row == 9413 && effect == BeidatProjectiles.AxeThrow)
+            {
+                var children = BeidatProjectiles.AxeChildren(player, variety, level, (ushort)(id + 1)).ToArray();
+                if (children.Length != 3) continue;
+                var cast = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Damage = DamagePacket.Empty, Projectile = null, Ranged = true, Range = 55,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(cast), Math.Max(cooldown, 5)));
+                foreach (var child in children)
+                    kit.Add(new(child.Effect!.Value, ScaleNewNativeAction(child), 0) { ContinuationOnly = true });
+                continue;
+            }
+
             if (unique && !MonsterSkills.IsFleshrendRaise(effect) && (SkillCatalog.IsEmptyAction(effect) || MonsterCandidateCues.IsDisgustVomit(variety, effect))
                 && MonsterCombos.HasCombo(catalog, variety, effect))
             {
@@ -1761,7 +1814,8 @@ public static class BossKits
         int hits = 1 + Math.Max(0, Raw(Stat.BaseSkillNumberOfAdditionalHits))
             + (Raw(Stat.SkillDoubleHitsWhenDualWielding) != 0 && DualWields(variety) ? 1 : 0);
         bool stationarySummon = summon is not null
-            && effect is BossSummons.DwellerSummonEffect or CarrionQueenSpawnEffect or TriskeriakiTailEffect;
+            && effect is BossSummons.DwellerSummonEffect or CarrionQueenSpawnEffect or TriskeriakiTailEffect or ParasiteTreeSummonEffect;
+        if (effect == ParasiteTreeSummonEffect && summon is not null) reach = Math.Min(variety.AggroRange, 45);
         if (stationarySummon) damage = DamagePacket.Empty;
         if (effect == CarrionQueenSpawnEffect && summon is not null) reach = Math.Max(reach, variety.AggroRange);
         var attack = new MonsterAttack(skillId, summon is { CastSeconds: > 0, KeepsAttack: false } ? summon.CastSeconds : Math.Max(.25, seconds), reach, damage)

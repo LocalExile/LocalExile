@@ -1,6 +1,35 @@
 
 public static partial class Game
 {
+    static readonly RuleTable<Player, TravelCriticalCycle> TravelCriticalCycles = new();
+
+    internal sealed class TravelCriticalCycle
+    {
+        int interval;
+        int used;
+
+        public bool Use(int every)
+        {
+            if (interval != every)
+            {
+                interval = every;
+                used = 0;
+            }
+            if (every <= 0 || ++used < every) return false;
+            used = 0;
+            return true;
+        }
+    }
+
+    static void RecordTravelCriticalUse(Player player, SkillCriticalRoll? roll)
+    {
+        int every = CharacterPlayerStats(player).GetValueOrDefault(Stat.TravelSkillsCritEveryXUses);
+        if (every <= 0 && !TravelCriticalCycles.TryGetValue(player, out _)) return;
+        var cycle = TravelCriticalCycles.GetValue(player, _ => new());
+        lock (cycle)
+            if (cycle.Use(every) && roll is not null) roll.Forced = true;
+    }
+
     static int LowestStrengthOrIntelligenceCriticalIncrease(CharacterStats.Pools pools, int enabled) =>
         enabled != 0 ? Math.Min(pools.Strength, pools.Intelligence) : 0;
 

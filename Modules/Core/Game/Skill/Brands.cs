@@ -1961,7 +1961,7 @@ public static partial class Game
     {
         if (m.Invulnerable) return;
         bool blocked = MonsterBlocks(m, AreaRng(player), spell: true, now, gem.Stats);
-        if (blocked && !HitReaction.CanStun(m, now, blocked: true)) return;
+        if (blocked && MonsterBlockedDamagePct(m) == 0 && !HitReaction.CanStun(m, now, blocked: true)) return;
         bool playerHit = placement is null && totem is null;
         if (SupportedHitInputsFor(player, skillId, capturedGem: gem, totem: totem is not null) is not { } inputs) return;
         if (!playerHit) inputs = inputs with { Caster = TotemCasterStats(inputs.Caster) };
@@ -2030,6 +2030,11 @@ public static partial class Game
         {
             var blockedStun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
             TryBlockedMonsterFlinchLocked(player, monsterId, m, blockedStun, now, AreaRng(player));
+            if (MonsterBlockedDamagePct(m) is > 0 and var pct)
+                ApplyMonsterBlockedDamageLocked(player, m, pct, damage, MonsterHitChaosDamage(m, mitigated, true, now, damage, takenRules),
+                    now, allyAt: totem?.At ?? placement?.Device.At, byMinion: !playerHit, byTotem: totem is not null,
+                    cannotKill: Cull.Of(playerHit ? playerStats : null, gem.Stats, critical, spell: true).CannotKill,
+                    skillStats: gem.Stats);
             return;
         }
 

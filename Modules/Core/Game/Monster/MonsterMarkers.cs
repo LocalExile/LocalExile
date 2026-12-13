@@ -36,7 +36,7 @@ public static partial class Game
         }
     }
 
-    static async Task PlaceMonsterMarker(Player player, uint id, SpawnedMonster m, MonsterAttack a,
+    internal static async Task PlaceMonsterMarker(Player player, uint id, SpawnedMonster m, MonsterAttack a,
         MonsterDelayedStrike strike, (int X, int Y) aim)
     {
         if (a.Effect is not int effect) return;

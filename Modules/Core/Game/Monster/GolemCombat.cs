@@ -1106,7 +1106,7 @@ public static partial class Game
                 };
                 TryBlockedMonsterFlinchLocked(player, id, target, blockStun, now, random);
             }
-            return false;
+            if (MonsterBlockedDamagePct(target) == 0) return false;
         }
         bool targetHadEs = MonsterEnergyShieldOf(target).Current > 0;
         var from = g.Monster.Walk.Position(now);
@@ -1119,6 +1119,12 @@ public static partial class Game
             CannotKill = cull.CannotKill || MinionIgniteKillRule(currentPlayer, target, now).CannotKill,
         };
         int chaosDamage = MonsterHitChaosDamage(target, mitigated, a.Attack.Spell, now, damage, projectileTaken, ignorePhysical);
+        if (blocked)
+        {
+            ApplyMonsterBlockedDamageLocked(player, target, MonsterBlockedDamagePct(target), damage, chaosDamage, now,
+                allyAt: from, cannotKill: cull.CannotKill, byMinion: true);
+            return false;
+        }
         bool physicalAttack = !a.Attack.Spell && !a.Attack.Secondary && !target.Effects.IsImmuneTo(DamageType.Physical) && rolled[DamageType.Physical].Min > 0;
         var settings = physicalAttack ? WeaponImpaleRules(effects.Stats, Stats, attack: true, a.Stats, g.Weapon) : default;
         ImpaleContact? impale = settings.Base.Chance > 0 || target.Impale.Stacks > 0
