@@ -521,7 +521,12 @@ public sealed class InstanceGround
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<Item, Item> preparedItems = new();
     long birthVersion;
     readonly Dictionary<uint, long> births = [];
-    sealed record Observer(long Since);
+    sealed record Observer(long Since)
+    {
+        public uint Next;
+        public (int X, int Y)? Centre;
+        public Dictionary<uint, bool>? Deferred;
+    }
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Observer> observers = new();
 
     // The baseline belongs to an admitted connection, not to the reloadable Game module.
@@ -533,6 +538,86 @@ public sealed class InstanceGround
     public bool IsNewFor(object observer, uint id)
     {
         lock (_items) return births.GetValueOrDefault(id) > observers.GetValue(observer, _ => new(birthVersion)).Since;
+    }
+
+    // A delayed publication or a rules unload can prevent a change from reaching the frame.
+    public void DeferViewChange(object viewer, uint id, bool show)
+    {
+        lock (_items)
+            if (observers.TryGetValue(viewer, out var view))
+                (view.Deferred ??= [])[id] = show;
+    }
+
+    // Ground objects don't move. The first pass sees the entry snapshot, then only fresh ids and the
+    // strips that changed when the viewer moved. The cursor survives rule reloads.
+    public void CollectViewChanges(object viewer, (int X, int Y) centre, int halfSide,
+        List<(uint Id, WorldItemObject Item, bool Show)> changes)
+    {
+        lock (_items)
+        {
+            if (!observers.TryGetValue(viewer, out var view))
+                observers.Add(viewer, view = new(birthVersion));
+            var previous = view.Centre;
+            if (previous == centre && view.Next == _nextId && view.Deferred is not { Count: > 0 }) return;
+
+            bool Inside(WorldItemObject item, (int X, int Y) at) =>
+                Math.Abs(item.GridX - at.X) <= halfSide && Math.Abs(item.GridY - at.Y) <= halfSide;
+            bool Visible(uint id) => !_private.Contains(id) || ReferenceEquals(_by.GetValueOrDefault(id), viewer);
+
+            // Entry and newly published drops start out shown.
+            if (previous is null)
+            {
+                foreach (var (id, item) in _items)
+                    if (Visible(id) && !Inside(item, centre)) changes.Add((id, item, false));
+            }
+            else
+            {
+                for (uint id = view.Next; id < _nextId; id++)
+                    if (_items.TryGetValue(id, out var item) && Visible(id) && !Inside(item, centre))
+                        changes.Add((id, item, false));
+                if (previous.Value != centre && _items.Count != 0)
+                {
+                    Collect(previous.Value, centre, false);
+                    Collect(centre, previous.Value, true);
+                }
+                // A crossing back cancels an undelivered change. A pickup discards it altogether.
+                if (view.Deferred is { Count: > 0 } deferred)
+                {
+                    foreach (var (id, show) in deferred)
+                        if (_items.TryGetValue(id, out var item) && Visible(id) && Inside(item, centre) == show)
+                            changes.Add((id, item, show));
+                    deferred.Clear();
+                }
+            }
+            view.Centre = centre;
+            view.Next = _nextId;
+
+            void Collect((int X, int Y) from, (int X, int Y) to, bool show)
+            {
+                // The part of the first square outside the second: a full-height strip, then
+                // a horizontal strip over the remaining width. A teleport can take the whole square.
+                _nearScratch.Clear();
+                int left = from.X - halfSide, right = from.X + halfSide;
+                int top = from.Y - halfSide, bottom = from.Y + halfSide;
+                if (from.X < to.X)
+                    _cells.InRectangle(left, top, Math.Min(right, to.X - halfSide - 1), bottom, _nearScratch);
+                else if (from.X > to.X)
+                    _cells.InRectangle(Math.Max(left, to.X + halfSide + 1), top, right, bottom, _nearScratch);
+                left = Math.Max(left, to.X - halfSide);
+                right = Math.Min(right, to.X + halfSide);
+                if (from.Y < to.Y)
+                    _cells.InRectangle(left, top, right, Math.Min(bottom, to.Y - halfSide - 1), _nearScratch);
+                else if (from.Y > to.Y)
+                    _cells.InRectangle(left, Math.Max(top, to.Y + halfSide + 1), right, bottom, _nearScratch);
+                foreach (var entity in _nearScratch)
+                {
+                    uint id = entity.Value;
+                    if (id >= view.Next || view.Deferred?.ContainsKey(id) == true
+                        || !Visible(id) || !_items.TryGetValue(id, out var item)) continue;
+                    changes.Add((id, item, show));
+                }
+            }
+        }
     }
 
     public void Restore(uint id, WorldItemObject item) => Restore(id, item, null, true);
@@ -660,7 +745,13 @@ public sealed class InstanceGround
     {
         lock (_items)
             foreach (var (id, by) in _by.ToList())
-                if (!ReferenceEquals(by, owner) && earlier(by)) _by[id] = owner;
+            {
+                if (ReferenceEquals(by, owner) || !earlier(by)) continue;
+                _by[id] = owner;
+                // Entry can finish after the first wake pass skipped this old owner's private item.
+                if (_private.Contains(id) && observers.TryGetValue(owner, out var view) && id < view.Next)
+                    (view.Deferred ??= [])[id] = false;
+            }
     }
 
     /// <summary>Replaces direct references to a departing player in <see cref="_by"/> with their character name so an
