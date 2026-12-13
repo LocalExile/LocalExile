@@ -63,6 +63,7 @@ public sealed class GameModule : IModule, IDisposable
         global::SyntheteMark.CleanupOnUnload();
         global::SyntheteVolatiles.CleanupOnUnload();
         global::ErsiVolatileRing.CleanupOnUnload();
+        global::StagedAttack.CleanupOnUnload();
         global::TrialmasterTether.CleanupOnUnload();
         Rules.RetireSpectreSpecialAuras();
         global::MonsterKitHooks.Clear();
@@ -611,6 +612,11 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
     }
 
     public IModuleLifetime? Lifetime { get; }
+    public int AilmentLimit(PlayerElementalAilments.Kind kind, int limit, Func<uint, int> get) =>
+        kind == PlayerElementalAilments.Kind.Shock
+            ? (int)Math.Clamp((long)limit + get(Stat.ShockMaximumMagnitudePlusPctOnSelf), 0, int.MaxValue)
+            : limit;
+
     public bool WorldAdmissionActive => Lifetime is { IsActive: true } && ReferenceEquals(Lifetime, Rules.CombatLifetime);
     public void AddGeneratedObjects(string area, TerrainCache files, GenerationResult layout,
         List<PlacedExit> exits, List<PlacedTileObject> questObjects)

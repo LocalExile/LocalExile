@@ -427,6 +427,10 @@ public static partial class Game
                 targetSplit = curseTargetSplit ??= SplitFromCurse;
             var seeded = use with { Seed = ++seed, TargetSplit = targetSplit };
             long useId = Runtime.Release(seeded);
+            if (seeded.Payload is HostileProjectileOffense { Monster.Variety.Row: 7723 } lioneye && !seeded.Profile.Lobbed
+                && (LioneyeRetractArrows.IsSnipe(lioneye.Attack.Effect)
+                    || LioneyeRetractArrows.Handles(lioneye.Monster.Variety, lioneye.Attack.Effect)))
+                ShareStagedProjectile(this, seeded, lioneye);
             if (seeded.Payload is ProjectileOffense { ForbiddenRite: { } rite } shot)
                 ReleaseForbiddenRite(seeded, shot, rite);
             if (notifyWisps) SacredWispsOnRelease(seeded);
@@ -1792,6 +1796,9 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile end use={p.UseId} entity={p.Id}"
                     + $" reason={value.Reason} position={value.Position} metadata={p.Profile.Id}"
                     + $" grid={Player.Layout.Id}_seed{Player.Seed} blocked={ProjectileGrid.Blocks(Player.Layout.Id, Player.Seed, x, y)?.ToString() ?? "unknown"}");
+            if (value.Kind == ProjectileEventKind.Area && p.Profile.Lobbed && p.Use.Payload is HostileProjectileOffense mortar
+                && StagedMortar(mortar.Monster, mortar.Attack))
+                ShareStagedProjectile(this, p.Use, mortar, value);
             if (value.Kind == ProjectileEventKind.End && p.Use.Payload is HostileProjectileOffense { OnEnd: { } onEnd }
                 && value.Reason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Distance
                     or ProjectileEndReason.Lifetime or ProjectileEndReason.Landing)

@@ -193,6 +193,9 @@ public static class BossKits
             || variety.Row == 9413 && effect is (BeidatProjectiles.AxeThrow or BeidatProjectiles.Snipe)) return true;
         if (SareshPhase.Continuation(variety, effect)) return true;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
+        if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap
+            || NamharimAttacks.IsAmbush(variety, effect) || NamharimAttacks.IsProwl(variety, effect)) return true;
+        if (JanaarAttacks.IsDash(variety, effect) || JanaarAttacks.IsScreech(variety, effect)) return true;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
@@ -507,6 +510,10 @@ public static class BossKits
             if (variety.Row == 8637 && ErsiVolatileRing.IsChild(effect)) continue;
             if (variety.Row == 9413 && (BeidatProjectiles.IsAxeChild(effect) || effect == BeidatProjectiles.SnipeImpact)) continue;
             bool kept = kit.Count == 0 && keepFirst;
+            if (NamharimAttacks.IsNamharim(variety) && effect is (NamharimAttacks.Entangle or NamharimAttacks.AmbushImpact
+                or NamharimAttacks.ProwlTrigger or NamharimAttacks.ProwlSpike)) continue;
+            if (JanaarAttacks.IsDashChild(variety, effect) || JanaarAttacks.IsScreechChild(variety, effect)) continue;
+
             bool saresh = SareshPhase.Continuation(variety, effect);
             if (!kept && !saresh && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
             int effectLevel = catalog.MaxLevelAt(effect, level);
@@ -667,6 +674,98 @@ public static class BossKits
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
             ushort id = (ushort)(0x4000 + kit.Count);
+            if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap)
+            {
+                var trap = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = .5, Range = 43, Ranged = true, Use = null,
+                    Projectile = null, Damage = DamagePacket.Empty,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(trap), cooldown));
+                continue;
+            }
+            if (NamharimAttacks.IsAmbush(variety, effect))
+            {
+                var ambush = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = effect == NamharimAttacks.FirstAmbush ? 3 : 2, Range = 50,
+                    Ranged = true, Use = null, Damage = DamagePacket.Empty,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(ambush), Math.Max(cooldown, 8)));
+                if (kit.All(entry => entry.Effect != NamharimAttacks.AmbushImpact))
+                {
+                    var hit = AttackFor(player, variety, level, NamharimAttacks.AmbushImpact, (ushort)(id + 1)) with
+                    {
+                        Effect = NamharimAttacks.AmbushImpact, AreaRadius = 18, AreaHitsAllPlayers = true,
+                    };
+                    kit.Add(new(NamharimAttacks.AmbushImpact, ScaleNewNativeAction(hit), 0)
+                        { ContinuationOnly = true });
+                }
+                continue;
+            }
+            if (NamharimAttacks.IsProwl(variety, effect))
+            {
+                var prowl = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = 1.5, Range = 70, Ranged = true,
+                    Use = null, Damage = DamagePacket.Empty,
+                };
+                var spike = AttackFor(player, variety, level, NamharimAttacks.ProwlSpike, (ushort)(id + 1)) with
+                {
+                    Effect = NamharimAttacks.ProwlSpike, AreaRadius = 14, AreaHitsAllPlayers = true,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(prowl), cooldown));
+                kit.Add(new(NamharimAttacks.ProwlSpike, ScaleNewNativeAction(spike), 0)
+                    { ContinuationOnly = true });
+                continue;
+            }
+            if (JanaarAttacks.IsDash(variety, effect))
+            {
+                var dash = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Range = 60, Ranged = true,
+                    Use = null, Damage = DamagePacket.Empty,
+                };
+                var bolt = AttackFor(player, variety, level, JanaarAttacks.DashBolt, (ushort)(id + 1)) with
+                {
+                    Effect = JanaarAttacks.DashBolt, Ranged = true,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(dash), cooldown));
+                kit.Add(new(JanaarAttacks.DashBolt, ScaleNewNativeAction(bolt), 0) { ContinuationOnly = true });
+                continue;
+            }
+            if (JanaarAttacks.IsScreech(variety, effect))
+            {
+                var scream = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Range = 85, Ranged = true,
+                    Use = null, Damage = DamagePacket.Empty,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(scream), cooldown));
+                kit.Add(new(JanaarAttacks.ScreechWave,
+                    AttackFor(player, variety, level, JanaarAttacks.ScreechWave, (ushort)(id + 1)) with
+                    { Effect = JanaarAttacks.ScreechWave, Damage = DamagePacket.Empty }, 0)
+                    { ContinuationOnly = true });
+                continue;
+            }
+            if (LioneyeDelayedBarrage.Handles(variety, effect))
+            {
+                var barrage = LioneyeDelayedBarrage.Build(player, variety, level, id);
+                kit.Add(new(effect, ScaleNewNativeAction(barrage), cooldown));
+                continue;
+            }
+            if (LioneyeRetractArrows.Handles(variety, effect))
+            {
+                var retract = LioneyeRetractArrows.Build(player, variety, level, id);
+                kit.Add(new(effect, ScaleNewNativeAction(retract), cooldown));
+                continue;
+            }
+            if (AukunaFlickerThrust.Handles(variety, effect))
+            {
+                var thrust = AukunaFlickerThrust.Build(player, variety, level, id);
+                kit.Add(new(effect, ScaleNewNativeAction(thrust), cooldown));
+                continue;
+            }
             if (ThornmaulWall(variety, effect))
             {
                 var wall = AttackFor(player, variety, level, effect, id) with
@@ -1961,6 +2060,7 @@ public static class BossKits
     static MonsterAttack? ChooseCore(SpawnedMonster monster, double now, double distance,
         Player? player, uint monsterId, Func<MonsterAttack, bool>? usable, bool cachedAreaLists, bool rangedBlocked = false)
     {
+        if (StagedAttack.HeldGeneral(monster)) return null;
         var kit = monster.Kit;
         int count = kit.Count;
         if (count == 0)
@@ -2036,7 +2136,9 @@ public static class BossKits
         Func<MonsterAttack, bool>? usable, bool cachedAreaLists) =>
         !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect) && (player is not null
             ? MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists)
-            : usable is null || usable(attack));
+            : MonsterSkills.BramblebackSkillReady(monster, attack.Effect, now)
+                && (!LioneyeRetractArrows.Handles(monster.Variety, attack.Effect) || LioneyeRetractArrows.HasArrows(monster, now))
+                && (usable is null || usable(attack)));
 
     // Per-monster kit state: walk-up/fight timers (NaN when unset), default-attack burst count, and pending teleport opener.
     sealed class KitState

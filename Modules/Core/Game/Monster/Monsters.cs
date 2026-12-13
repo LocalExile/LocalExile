@@ -1806,6 +1806,7 @@ public static partial class Game
     public static bool MonsterActionCurrent(Player player, uint id, SpawnedMonster m, int action)
     {
         if (!MonsterPresent(player, id, m) || player.PlayerLife == 0 || m.StageRunning || m.ActionGeneration != action
+            || StagedAttack.HeldGeneral(m)
             || !(m.Hostile || KingInMists.IsFetish(m.Variety) || player.Minions.Owns(id, m))) return false;
         double now = AreaTime(player);
         // A freeze can land after the last planning pass but before a queued release in the same frame.
@@ -2426,7 +2427,7 @@ public static partial class Game
         double? begunAt = null, MonsterAiCadence? cadence = null)
     {
         if ((use ?? m.Attack) is not { } a) return false;
-        if (MonsterCandidateCues.IsPayloadOnly(m.Variety, a.Effect)) return false;
+        if (StagedAttack.HeldGeneral(m) || MonsterCandidateCues.IsPayloadOnly(m.Variety, a.Effect)) return false;
         if (a is { Effect: MonsterNativeCombatCues.HillockSlam or MonsterNativeCombatCues.BoulderThrow
                     or MonsterNativeCombatCues.BoulderSlam, Release: null } && m.Variety is { } nativeVariety)
             a = MonsterNativeCombatCues.ConfigureAttack(nativeVariety, a.Effect!.Value, a);
@@ -2442,6 +2443,11 @@ public static partial class Game
         // A walk-up swing is the chase's melee clip: it hits as the kit's plain attack, not as the skill chosen since.
         if (begunAt is not null && a.Use is not null && m.Kit.Count > 0) a = m.Kit[0].Attack;
         a = MonsterFrenzyAttackDamage(m, a);
+        if (NamharimAttacks.IsAmbush(m.Variety, a.Effect))
+        {
+            await NamharimAttacks.Ambush(player, id, m, a, action);
+            return false;
+        }
         // A swing the client's own chase action began when its walk-up got there (a lockstep client, PlanMonsterAi): no
         // order goes out, the clip is the chase order's, and the contact counts from the start of the frame it began in.
         if (begunAt is { } begun && use is null && !area)
@@ -2560,8 +2566,19 @@ public static partial class Game
                 };
                 return InstanceProtocol.ActorAnimation(id, (float)seconds, anim);
             }
-            var aim = a.AreaAtSelf ? from : playerAt;
-            uint aimedObject = a.AreaAtSelf ? id : player.Id;
+            bool namharimProwl = NamharimAttacks.IsProwl(m.Variety, a.Effect);
+            if (namharimProwl) beamAim = NamharimAttacks.ProwlEnd(player, m, from, playerAt);
+            if (namharimProwl && from != beamAim)
+            {
+                m.ClientActionWalkStop = null;
+                m.Walk.Slide(beamAim.X, beamAim.Y, seconds, startedAt);
+            }
+            bool janaarDash = JanaarAttacks.IsDash(m.Variety, a.Effect);
+            if (janaarDash) beamAim = ArenaHazards.Landing(player, m, from,
+                ArenaHazards.Toward(from, playerAt, Math.Min(60, ArenaHazards.Distance(from, playerAt))));
+            bool groundAim = namharimProwl || janaarDash || LioneyeDelayedBarrage.Handles(m.Variety, a.Effect);
+            var aim = groundAim ? beamAim : a.AreaAtSelf ? from : playerAt;
+            uint? aimedObject = groundAim ? null : a.AreaAtSelf ? id : player.Id;
             byte[]? stopTeleport = null;
             if (a.StationaryAttack)
             {
@@ -2598,7 +2615,7 @@ public static partial class Game
                 actionBytes = MonsterNativeCombatCues.StartRigClip(id, a.Effect == MonsterNativeCombatCues.BoulderThrow ? 8u : 1u,
                     (float)(MonsterNativeCombatCues.WheelClipSeconds / seconds), from, aim);
             else
-                actionBytes = walkUp ? InstanceProtocol.ActionStartedNow(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, 0, aimedObject)
+                actionBytes = walkUp ? InstanceProtocol.ActionStartedNow(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, 0, aimedObject ?? 0)
                     : InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, player.MonsterOrderFlags, targetObjectId: aimedObject);
             if (wheelAttack && MonsterStateMachine.TrySet(player, id, m, MonsterNativeCombatCues.BoulderState, 1, out var boulderState)
                 && boulderState is not null) actionBytes = [.. boulderState, .. actionBytes];
@@ -2663,6 +2680,87 @@ public static partial class Game
                 await Task.WhenAll(peers.Where(other => !other.Closed && !other.LeavingArea && ReferenceEquals(other.Instance, player.Instance))
                     .Select(other => RunPietyBeam(other, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim)).Append(primary));
             else await primary;
+            return false;
+        }
+        if (NamharimAttacks.IsNamharim(m.Variety) && a.Effect == NamharimAttacks.VineTrap)
+        {
+            await NamharimAttacks.PlantVineTrap(player, id, m, action, areaAim, startedAt, seconds);
+            return false;
+        }
+        if (NamharimAttacks.IsProwl(m.Variety, a.Effect))
+        {
+            await NamharimAttacks.Prowl(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (JanaarAttacks.IsDash(m.Variety, a.Effect))
+        {
+            await JanaarAttacks.Dash(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
+        if (JanaarAttacks.IsScreech(m.Variety, a.Effect))
+        {
+            await JanaarAttacks.Screech(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (HarvestChieftainStrike.IsCast(m.Variety, a.Effect))
+        {
+            await HarvestChieftainStrike.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (HarvestSquidBarrage.IsCast(m.Variety, a.Effect))
+        {
+            await HarvestSquidBarrage.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (HarvestHatchlingBurrow.IsCast(m.Variety, a.Effect))
+        {
+            await HarvestHatchlingBurrow.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (HarvestHoundBreath.IsCast(m.Variety, a.Effect))
+        {
+            await HarvestHoundBreath.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
+        if (HarvestSpikebackBarrage.IsCast(m.Variety, a.Effect))
+        {
+            await HarvestSpikebackBarrage.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (m.Variety is { } vulture && a.Effect == HarvestVultureSwarm.Cast
+            && HarvestVultureSwarm.Handles(vulture, HarvestVultureSwarm.Cast))
+        {
+            await HarvestVultureSwarm.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
+        if (HarvestDevourerRing.IsCast(m.Variety, a.Effect))
+        {
+            await HarvestDevourerRing.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (HarvestIguanaBreath.Handles(m.Variety, a.Effect))
+        {
+            await HarvestIguanaBreath.Play(player, id, m, a, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
+        if (HarvestLanternSporeBlast.IsCast(m.Variety, a.Effect))
+        {
+            await HarvestLanternSporeBlast.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (LioneyeDelayedBarrage.Handles(m.Variety, a.Effect))
+        {
+            await LioneyeDelayedBarrage.Play(player, id, m, a, action, beamOrigin, beamAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (LioneyeRetractArrows.Handles(m.Variety, a.Effect))
+        {
+            await LioneyeRetractArrows.Play(player, id, m, a, action, startedAt, seconds, seq);
+            return false;
+        }
+        if (AukunaFlickerThrust.Handles(m.Variety, a.Effect))
+        {
+            await AukunaFlickerThrust.Play(player, id, m, a, action, startedAt, seconds, seq);
             return false;
         }
         if (a.ComboSteps is { Count: > 0 })
@@ -3073,8 +3171,13 @@ public static partial class Game
     // A summoning skill's contact: its monsters (normal, at the summoner's level) where the skill puts them, its offset
     // ahead of the summoner towards the player (summon_specific_monsters_in_front_offset); hostile, as their summoner's,
     // and giving no experience or items when the skill says so.
-    public static async Task MonsterSummon(Player player, uint id,
-        SpawnedMonster m, SkillCatalog.MonsterSummonInfo summon, (int X, int Y)? aim = null)
+    public static Task MonsterSummon(Player player, uint id,
+        SpawnedMonster m, SkillCatalog.MonsterSummonInfo summon, (int X, int Y)? aim = null) =>
+        MonsterSummon(player, id, m, summon, aim, null);
+
+    internal static async Task MonsterSummon(Player player, uint id,
+        SpawnedMonster m, SkillCatalog.MonsterSummonInfo summon, (int X, int Y)? aim,
+        Func<(int X, int Y), Task>? onSpawn)
     {
         summon = ResolveMonsterSummon(player, m, summon);
         if (Monsters.Find(summon.Variety) is not { Supported: true } variety)
@@ -3137,6 +3240,7 @@ public static partial class Game
                 if (player.Layout.WalkableFor(candidate.Item1, candidate.Item2, 0) && !player.Barrier.Contains(candidate))
                     spot = candidate;
             }
+            var spawnedAt = spot;
             if (await SpawnMonster(player, member, m.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: true,
                 placement: summon.Count > 1 && summon.PlacementRadiusPercent.HasValue
                     && player.Layout.WalkableFor(spot.X, spot.Y, 0) && !player.Barrier.Contains(spot)
@@ -3151,7 +3255,10 @@ public static partial class Game
                     summoned.ExpiresAt = expires;
                     RegisterProtectorTotemLocked(player, m, id, summoned, childId, summon);
                     if (acts is not null) summoned.Attack = acts;
-                }) != 0) created++;
+                    spawnedAt = summoned.Walk.Position(now);
+                }) == 0) continue;
+            created++;
+            if (onSpawn is not null) await onSpawn(spawnedAt);
         }
         string label = summon.Groups is null ? variety.Name : "army members";
         Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) summons {created}/{summon.Count} {label} at ({at.X}, {at.Y})");
@@ -3341,7 +3448,7 @@ public static partial class Game
         (int X, int Y) aim, double radius, ushort sequence, (int X, int Y)? pathFrom = null,
         (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null)
     {
-        bool InSameArea() => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area);
+        bool InSameArea() => !peer.Closed && !peer.LeavingArea && peer.PendingTransfer is null && ReferenceEquals(peer.Area, area);
         if (!InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
             return Task.CompletedTask;
         return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, id, monster, attack with { Ground = null },
@@ -4294,7 +4401,8 @@ public static partial class Game
             IncomingImpaleContactLocked(player, id, m, attackHit, rolled[DamageType.Physical].Min, now, here, stats);
         uint life = player.PlayerLife;
         RageWhenHitLocked(player);
-        if (!blocked && player.PlayerLife > 0 && m.Effects[Stat.GlobalChanceToBlindOnHitPct] is > 0 and var blindChance
+        int blindChance = m.Effects[Stat.GlobalChanceToBlindOnHitPct] + a.BlindChance;
+        if (!blocked && player.PlayerLife > 0 && blindChance > 0
             && (blindChance >= 100 || player.IncomingHitRandom.Next(100) < blindChance))
             InflictPlayerBlind(player, 4 * Math.Max(0, 1 + m.Effects[Stat.BlindDurationPlusPct] / 100d),
                 m.Effects[Stat.BlindEffectPlusPct], stats);

@@ -20,6 +20,13 @@ using static Program;
 public static partial class MonsterSkills
 {
     const int HailrakeArcticArmour = 2337;
+    internal const int Brambleback = 8557, BramblebackEnrage = 8153, BramblebackEnragedLeap = 871;
+    const int BramblebackLeap = 870;
+    // Mods[6468] StanceHarvestBrambleHulkRun supplies the final movement multiplier.
+    static readonly IReadOnlyDictionary<uint, int> BramblebackRunning = new Dictionary<uint, int>
+    {
+        [Stat.StanceMovementSpeedPlusPctFinal] = 130,
+    };
     const int FleshrendRaiseZombie = 679, FleshrendMassRaiseWindup = 8067;
     internal const int FleshrendRaisePayload = 9668;
     const double FleshrendMassRaiseRadius = 22;
@@ -83,7 +90,7 @@ public static partial class MonsterSkills
     /// <summary>What the skill does beyond a hit; null for a plain hit or a permanent spawn aura.</summary>
     public static MonsterSkillShape? ShapeOf(SkillCatalog skills, int effect)
     {
-        if (TemporaryExileAura(effect) || effect == ProximityShieldEffect) return MonsterSkillShape.Self;
+        if (TemporaryExileAura(effect) || effect is ProximityShieldEffect or BramblebackEnrage) return MonsterSkillShape.Self;
         if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
         if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield)
             return MonsterSkillShape.Self;
@@ -118,6 +125,10 @@ public static partial class MonsterSkills
         if (effect == TrialmasterTether.Effect) return TrialmasterTether.Use(skills, level);
         if (TargetDebuffOf(skills.EffectId(effect)) is { } targetDebuff) return targetDebuff;
         if (ShapeOf(skills, effect) is not { } shape) return null;
+        // shortcut: use the ordinary self-buff duration until the server-side enrage duration is known.
+        if (effect == BramblebackEnrage)
+            return new(shape, BuffRows.GetValueOrDefault("harvest_hulk_enrage"), SelfSeconds, BramblebackRunning);
+
         if (IsFleshrendRaise(effect))
         {
             var raise = GolemData.Skill(skills, FleshrendRaiseZombie, level).Stats;
@@ -283,8 +294,22 @@ public static partial class MonsterSkills
     public static bool Usable(Player player, uint id, SpawnedMonster m, MonsterAttack a, double now) =>
         Usable(player, id, m, a, now, cachedAreaLists: false);
 
+    internal static bool BramblebackSkillReady(SpawnedMonster monster, int? effect, double now)
+    {
+        if (effect is not (BramblebackLeap or BramblebackEnragedLeap or BramblebackEnrage) || monster.Variety?.Row != Brambleback)
+            return true;
+        return (effect == BramblebackEnragedLeap) == (ActiveSkillBuff(monster, BramblebackEnrage, now) is not null);
+    }
+
+    internal static int BramblebackRunningPct(SpawnedMonster monster, double now) =>
+        monster.Variety?.Row == Brambleback
+            ? ActiveSkillBuff(monster, BramblebackEnrage, now)?.GetValueOrDefault(Stat.StanceMovementSpeedPlusPctFinal) ?? 0
+            : 0;
+
     internal static bool Usable(Player player, uint id, SpawnedMonster m, MonsterAttack a, double now, bool cachedAreaLists) =>
         !ChimeraSmokeOwnsSkill(player, m, a.Effect)
+        && (!LioneyeRetractArrows.Handles(m.Variety, a.Effect) || LioneyeRetractArrows.HasArrows(m, now))
+        && BramblebackSkillReady(m, a.Effect, now)
         && (!a.IsDischarge || HasAnyMonsterCharge(m))
         && (a.Effect is not (6193 or 6824) || BuffRecipient(player, m, a.Effect.Value, now) is not null)
         && (a.Effect is not int volatileEffect || !SyntheteVolatiles.Handles(m.Variety, volatileEffect)

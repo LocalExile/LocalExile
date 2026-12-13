@@ -1,0 +1,86 @@
+using GameServer.Core.Protocol.Instance;
+using static Game;
+
+// AreaDelay continuations may be discarded on unload. Keep the cleanup with the original
+// area so a departing target cannot strand a burrow, an effect or a summoned pod.
+internal sealed class StagedAttack : IDisposable
+{
+    static readonly RuleTable<GameArea, HashSet<StagedAttack>> Active = new();
+    readonly GameArea area;
+    readonly HashSet<StagedAttack> active;
+    readonly Action<GameArea> end;
+
+    internal StagedAttack(GameArea area, Action<GameArea> end)
+    {
+        this.area = area;
+        this.end = end;
+        active = Active.GetOrCreateValue(area);
+        lock (active) active.Add(this);
+        if (!CurrentGameRules) Dispose();
+    }
+
+    public void Dispose()
+    {
+        if (area.Driven && !area.Owned) area.Defer(Finish);
+        else Finish(area);
+    }
+
+    void Finish(GameArea world)
+    {
+        lock (active) if (!active.Remove(this)) return;
+        end(world);
+    }
+
+    internal static void CleanupOnUnload()
+    {
+        foreach (var (area, attacks) in Active)
+        {
+            void Clear(GameArea world)
+            {
+                StagedAttack[] copy;
+                lock (attacks) copy = [.. attacks];
+                foreach (var attack in copy) attack.Finish(world);
+            }
+            if (area.Driven && !area.Owned) area.Defer(Clear);
+            else Clear(area);
+        }
+    }
+
+    // Planted hazards run on the area clock. Their original AI target's update
+    // generation may expire while another player is still in this instance.
+    internal static void After(Player player, double delay, Func<Task> work) =>
+        SendAfter(player, delay, async () =>
+        {
+            AreaUpdateContext.Value = null;
+            Program.ActingPlayer.Value = null;
+            Program.ProjectileOutputGuard.Value = null;
+            if (CurrentGameRules) await work();
+        });
+
+    internal static StagedAttack Visual(Player player, uint id) =>
+        new(player.Area, area => ArenaHazards.RetireObjects(area, [id]));
+
+    internal static StagedAttack Submerge(Player player, uint id, SpawnedMonster monster, bool hidden = false)
+    {
+        bool immune = monster.DamageImmune, nonBlocking = monster.NonBlocking;
+        monster.DamageImmune = monster.NonBlocking = true;
+        return new(player.Area, area =>
+        {
+            monster.DamageImmune = immune;
+            monster.NonBlocking = nonBlocking;
+            if (hidden && ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster)
+                && MonsterStateMachine.TrySet(player, id, monster, "no_render", 0, out var packet) && packet is not null)
+                area.Delta.Add(id, packet);
+        });
+    }
+
+    // A revealed Legion shell can take damage with ScriptHeld cleared. It remains
+    // scripted until breakout replaces it with a new, ordinary actor.
+    internal static bool HeldGeneral(SpawnedMonster monster) =>
+        monster.Variety?.Row is 7723 or 7754 && (monster.Scripted || monster.ScriptHeld || monster.EntranceGrace
+            || monster.WorldHidden || monster.Asleep);
+
+    internal static bool Eligible(Player peer, InstanceState instance) =>
+        ReferenceEquals(peer.Instance, instance) && InstancePresence.IsInGame(peer)
+        && peer.PendingTransfer is null && !peer.Paused && !peer.Immune && peer.PlayerLife > 0 && !InGracePeriod(peer);
+}
