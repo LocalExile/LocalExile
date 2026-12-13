@@ -427,6 +427,7 @@ public static partial class Game
                         from = placed;
                         moved = true;
                         RefreshBlinkOnMove(player);
+                        player.Connection.Performance.LockstepMove(player.Connection.ServerFrame, sequence, from, target);
                         return LockstepActionStart(player, from, target, sequence);
                     }
                 },
