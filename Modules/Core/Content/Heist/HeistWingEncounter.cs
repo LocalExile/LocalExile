@@ -63,7 +63,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
 
     // HeistChests.HeistChestTypesKey selects display / reward room / path, independently
     // of the route's HeistChestRewardTypes row. Choose the matching job and faction model.
-    static Display? Resolve(int area, int job, int reward, bool hardMode, bool blueprint)
+    static Display? Resolve(int area, int job, int reward, bool hardMode, bool blueprint, bool generic = true)
     {
         if (!Displays.Value.TryGetValue(area, out var all)) return null;
         if (reward == 0) return all.FirstOrDefault(d => d.Components.Contains("HeistRewardDisplay"));
@@ -87,7 +87,24 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         };
         Display? Match(string? name) => all.FirstOrDefault(d =>
             d.Type.Contains($"HeistChestRewardRoom{skill}{name}", StringComparison.OrdinalIgnoreCase));
-        return Match(kind) ?? Match("Generic");
+        return Match(kind) ?? (generic ? Match("Generic") : null);
+    }
+
+    // The door and the revealed reward are independent rolls. Prefer the door job
+    // when eligible, then a signed job with an exact model before using a generic.
+    static (Display? Model, int Job) RewardChest(HeistContractPlan plan, int door, int reward, bool hardMode)
+    {
+        var allowed = ClientTables.Table("HeistChestRewardTypes")[reward].Ints("HeistJobsKey");
+        int fallback = -1;
+        foreach (var job in plan.Wing.Jobs.OrderByDescending(j => j.Row == door))
+        {
+            if (!allowed.Contains(job.Row)) continue;
+            if (fallback < 0) fallback = job.Row;
+            if (Resolve(plan.Biome, job.Row, reward, hardMode, plan.Blueprint, generic: false) is { } model)
+                return (model, job.Row);
+        }
+        if (fallback < 0) fallback = door;
+        return (Resolve(plan.Biome, fallback, reward, hardMode, plan.Blueprint), fallback);
     }
 
     public static void Register(IModuleContext module, HeistMissionController missions, byte contractRules)
@@ -215,11 +232,12 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         {
             var room = rooms[i];
             var route = plan.Route.Rooms[i];
-            int job = HeistCrew.Job(plan, i);
-            if (job < 0) job = plan.Wing.Jobs[0].Row;
+            int door = HeistCrew.Job(plan, i);
+            if (door < 0) door = plan.Wing.Jobs[0].Row;
             int n = 0;
             foreach (var point in room.Room.Points)
             {
+                int job = door;
                 Display? def;
                 string reward;
                 Item? target = null;
@@ -239,7 +257,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 else if (route.Reward > 0 && route.Revealed && (point.Name.EndsWith("/HeistChestMarkerRewardRoom", StringComparison.Ordinal)
                     || point.Name.EndsWith("/HeistChestMarkerRewardRoomBonus", StringComparison.Ordinal)))
                 {
-                    def = Resolve(plan.Biome, job, route.Reward, hard, plan.Blueprint);
+                    (def, job) = RewardChest(plan, door, route.Reward, hard);
                     reward = ClientTables.Table("HeistChestRewardTypes")[route.Reward].Text("Id") ?? "Generic";
                 }
                 else if (point.Name.EndsWith("/HeistChestMarkerSecondary", StringComparison.Ordinal))
