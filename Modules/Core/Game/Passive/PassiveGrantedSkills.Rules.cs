@@ -181,7 +181,7 @@ public static partial class Game
     {
         var passives = PassivesFor(player);
         var passiveGrants = (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills)
-            .For([.. EffectiveNodes(player), .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)])
+            .For([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player), .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)])
             .Where(g => passives.Find(g.Node)?.Stats.Any(s => s.Key == key && s.Value != 0) == true);
         return passiveGrants.Concat(TattooTriggeredGrantsLocked(player, key));
     }
@@ -228,7 +228,7 @@ public static partial class Game
     // Only skills with an executor join the skill list (the client would otherwise offer a skill that does nothing).
     static IReadOnlyList<PassiveGrantedSkills.Grant> GrantedSkillsOf(Player player)
     {
-        ushort[] nodes = [.. EffectiveNodes(player), .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
+        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player), .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
         var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
         List<PassiveGrantedSkills.Grant> grants = [.. catalog.For(nodes)
             .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || IsPassiveSpectralCompanion(g.EffectId)
@@ -440,7 +440,7 @@ public static partial class Game
 
     static IEnumerable<PassiveGrantedSkills.Grant> FootstepGrantsOf(Player player)
     {
-        List<ushort> nodes = [.. EffectiveNodes(player), .. ForbiddenPassives.GrantedArrayFor(player)];
+        List<ushort> nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player), .. ForbiddenPassives.GrantedArrayFor(player)];
         foreach (var g in (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes))
             if (PassiveGrantedSkills.IsFootstepSkill(g.EffectId)) yield return g;
         var seenItemEffects = new HashSet<(int Effect, int Level)>();
@@ -555,7 +555,8 @@ public static partial class Game
         (uint, int)[]? supportModifiers = null;
         if (skill.Node != 0)
         {
-            if (!EffectiveNodes(player).Contains(skill.Node) && ForbiddenPassives.GrantedFor(player) != skill.Node) return;
+            if (!player.Character.Passives.Contains(skill.Node) && !player.Character.MainAscendancy.Allocated.Contains(skill.Node)
+                && !JewelAllocatedNodes(player).Contains(skill.Node) && ForbiddenPassives.GrantedFor(player) != skill.Node) return;
             own = SkillsFor(player).EffectStats(skill.Effect, skill.Level).ToDictionary(v => v.Item1, v => v.Item2);
         }
         else

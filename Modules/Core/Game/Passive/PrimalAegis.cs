@@ -199,7 +199,7 @@ public static partial class Game
             state.HardMode = hardMode;
             state.EquipmentSnapshot = equipment ?? ItemsOf(player).EquipmentSnapshot();
 
-            ushort[] nodes = [.. EffectiveNodes(player), .. ForbiddenPassives.GrantedArrayFor(player)];
+            ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player), .. ForbiddenPassives.GrantedArrayFor(player)];
             var grant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
                 .FirstOrDefault(g => g.EffectId == PrimalAegisEffect);
             if (grant.Node == 0 || !LeagueFor(player).Rules.AllowsGemEffect(grant.EffectId))

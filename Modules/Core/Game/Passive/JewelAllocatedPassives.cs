@@ -1,51 +1,88 @@
-/// <summary>
-/// "Allocates X" on a jewel in the passive tree: mod_granted_passive_hash and its _2 to _5, the stats Megalomaniac's
-/// notables use, with the node's PassiveSkillGraphId as the value. While the jewel sits in an allocated jewel socket (or
-/// an open cluster socket) the character has that node: its stats, the skill it grants, its buffs and auras, as if it
-/// were allocated. Any node counts, an ascendancy's from any class or family (a Phrecia node included, whatever the
-/// character's own ascendancy), but a multiple-choice parent grants nothing: its options are nodes of their own. A node
-/// the character has allocated already is not counted twice.
-/// </summary>
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Protocol.Login;
+
 public static partial class Game
 {
-    static readonly uint[] GrantedPassiveStats =
-        [Stat.ModGrantedPassiveHash, Stat.ModGrantedPassiveHash2, Stat.ModGrantedPassiveHash3, Stat.ModGrantedPassiveHash4, Stat.ModGrantedPassiveHash5];
+    static bool SuppressOrdinaryJewels(Player player, PassiveTree tree, AscendancyIdentity? selection)
+    {
+        var selectedDefinition = selection is null ? null : Ascendancies.Find(selection);
+        if (selectedDefinition is not null)
+        {
+            var nodes = player.Character.MainAscendancy.Allocated;
+            for (int i = 0; i < nodes.Count; i++)
+                if (tree.Find(nodes[i]) is { IsAscendancy: true } passive
+                    && AscendancyPolicies.NodeStats(player, selectedDefinition, nodes[i], passive.Stats)
+                        .Any(stat => stat.Key == Stat.SocketedNonClusterJewelsHaveNoEffect && stat.Value != 0))
+                    return true;
+        }
+        foreach (ushort node in player.Character.DescendancyNodes)
+            if (tree.Find(node) is { DescendancyKey: > 0 } passive
+                && passive.Stats.Any(stat => stat.Key == Stat.SocketedNonClusterJewelsHaveNoEffect && stat.Value != 0))
+                return true;
+        return false;
+    }
 
-    /// <summary>The nodes the jewels in the player's passive tree allocate, each once, none the player allocated.</summary>
+    // Inventory mutations change the candidates. Socket allocation and ascendancy rules can change independently.
+    sealed class JewelGrants
+    {
+        public long Mutations = -1;
+        public ModCatalog? Mods;
+        public IReadOnlyList<InventoryItem> Candidates = [];
+    }
+
+    static readonly RuleTable<PlayerInventories, JewelGrants> GrantsByInventory = new();
+
+    static bool HasGrants(IReadOnlyList<InventoryItem> socketed, ModCatalog mods)
+    {
+        for (int i = 0; i < socketed.Count; i++)
+            if (ItemAnoints.Read(socketed[i].Item, mods).Count != 0) return true;
+        return false;
+    }
+
     public static IReadOnlyList<ushort> JewelAllocatedNodes(Player player)
     {
-        var tree = PassivesFor(player);
+        var items = ItemsOf(player);
         var mods = ItemsFor(player).Mods;
-        var allocated = new HashSet<ushort>(player.Character.Passives);
-        allocated.UnionWith(player.Character.MainAscendancy.Allocated);
-        List<ushort>? result = null;
-        foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
+        var memo = GrantsByInventory.GetOrCreateValue(items);
+        long mutations = items.Mutations;
+        IReadOnlyList<InventoryItem>? jewels;
+        lock (memo)
+            jewels = memo.Mutations == mutations && memo.Mods == mods ? memo.Candidates : null;
+        if (jewels is null)
         {
-            if (!(tree.JewelNodeForSlot(jewel.X) is { } socket && allocated.Contains(socket) || ClusterSlotOpen(player, jewel.X))) continue;
-            foreach (var mod in jewel.Item.Mods)
+            var socketed = items.Items(PlayerInventories.PassiveJewels);
+            jewels = HasGrants(socketed, mods) ? socketed : [];
+            lock (memo)
             {
-                if (mods.ByHash(mod.Hash) is not { } def) continue;
-                for (int j = 0; j < def.Stats.Count; j++)
-                {
-                    if (Array.IndexOf(GrantedPassiveStats, def.Stats[j].Id) < 0) continue;
-                    int hash = j < mod.Values.Count ? mod.Values[j] : def.Stats[j].Min;
-                    if (hash is <= 0 or > ushort.MaxValue || tree.Find((ushort)hash) is not { } node) continue;
-                    if (node.IsStart || node.IsJewelSocket || node.RespecMultiplier == 0 && !node.IsExpansion && node.Stats.Count == 0) continue;
-                    if (allocated.Contains(node.GraphId) || result?.Contains(node.GraphId) == true) continue;
-                    (result ??= []).Add(node.GraphId);
-                }
+                memo.Candidates = jewels;
+                memo.Mutations = mutations;
+                memo.Mods = mods;
+            }
+        }
+        if (jewels.Count == 0) return [];
+        var tree = PassivesFor(player);
+        var c = player.Character;
+        HashSet<ushort> allocated = [.. c.Passives, .. c.MainAscendancy.Allocated, .. c.DescendancyNodes];
+        return ReadJewelNodes(player, jewels, tree, mods, allocated, SuppressOrdinaryJewels(player, tree, c.MainAscendancy.Selection));
+    }
+
+    static IReadOnlyList<ushort> ReadJewelNodes(Player player, IReadOnlyList<InventoryItem> jewels,
+        PassiveTree tree, ModCatalog mods, HashSet<ushort> allocated, bool suppressOrdinary)
+    {
+        List<ushort>? result = null;
+        for (int i = 0; i < jewels.Count; i++)
+        {
+            var jewel = jewels[i];
+            if (IsNormalJewel(jewel.Item) ? suppressOrdinary : ClusterSize(jewel.Item) is null) continue;
+            if (!(tree.JewelNodeForSlot(jewel.X) is { } socket && allocated.Contains(socket) || ClusterSlotOpen(player, jewel.X))) continue;
+            foreach (ushort hash in ItemAnoints.Read(jewel.Item, mods))
+            {
+                if (allocated.Contains(hash) || result?.Contains(hash) == true || tree.Find(hash) is not { } node) continue;
+                if (node.IsStart || node.IsJewelSocket || node.RespecMultiplier == 0 && !node.IsExpansion && node.Stats.Count == 0) continue;
+                (result ??= []).Add(hash);
             }
         }
         return result ?? (IReadOnlyList<ushort>)[];
-    }
-
-    /// <summary>Every node whose effect the player has: the tree's, the ascendancy's and those jewels allocate.</summary>
-    public static ushort[] EffectiveNodes(Player player)
-    {
-        var jewels = JewelAllocatedNodes(player);
-        return jewels.Count == 0
-            ? [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated]
-            : [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. jewels];
     }
 
     /// <summary>A jewel-allocated node's stats as the game takes them: its own, without the character's ascendancy policy
