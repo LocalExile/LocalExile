@@ -293,9 +293,9 @@ internal sealed partial class BetrayalBoard
                 foreach (var (id, m) in Roster.ToArray())
                     if (m.Job == division) Roster[id] = m with { Equipment = [] };
                 break;
-            case Choice.EndRivalries or Choice.EndDivisionRivalries:
+            case Choice.EndDivisionRivalries:
                 foreach (var (key, link) in Relationships.ToArray())
-                    if (link == Relationship.Rivals && (choice == Choice.EndRivalries || Roster[key & 255].Job == target.Job
+                    if (link == Relationship.Rivals && (Roster[key & 255].Job == target.Job
                         || Roster[key >> 8].Job == target.Job)) Relationships.Remove(key);
                 break;
             case Choice.ChangeDivisionRanks:

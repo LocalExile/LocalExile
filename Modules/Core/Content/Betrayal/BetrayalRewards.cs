@@ -319,7 +319,7 @@ internal static class BetrayalRewards
         BetrayalRun.Due.Unique => drops.UniqueDrop(level, rng)?.Item,
         BetrayalRun.Due.Currency => drops.CurrencyDrop(level, rng, excludeScrolls: true)?.Item,
         BetrayalRun.Due.Map => drops.MapAtTier(Math.Clamp(level - 67, 1, 16), level, MonsterRarity.Unique, rng, 0, false)?.Item,
-        BetrayalRun.Due.Scarabs => drops.Scarab(rng, Math.Max(68, level))?.Item,
+        BetrayalRun.Due.Scarabs when level >= 68 => drops.Scarab(rng, level)?.Item,
         _ => null,
     };
 

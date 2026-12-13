@@ -1008,7 +1008,7 @@ public sealed partial class BetrayalEncounter
             var offer = run.Plan.Raid is { } raid
                 ? raid.Leader == row
                     ? new BetrayalBoard.Offer(board.Revision, row, raid.Job, Choice.ExecuteSafehouse) : null
-                : board.Propose(row, run.Plan.Job, remaining, new Random(unchecked((int)player.Seed ^ row * 7919)),
+                : board.Propose(row, run.Plan.Job, remaining, new Random(unchecked((int)player.Seed ^ row * 7919)), run.Level,
                     MapModsOf(player)?.Get(Stat.MapBetrayalItemRewardOptionChancePlusPct) ?? 0);
             if (offer == null && run.Plan.Raid == null && !board.Free(row))
             {
@@ -1104,6 +1104,18 @@ public sealed partial class BetrayalEncounter
                     }
                 }
                 await Choose(player, live, departure);
+                // The betrayed member has left the roster and no longer has a choice to make.
+                if (choice == Choice.RemoveOther
+                    && AllOf(player).FirstOrDefault(l => l.Run.Plan.Member.Row == pending.Offer.Other) is { } removed)
+                {
+                    await removed.Gate.WaitAsync();
+                    try
+                    {
+                        if (removed.Run.Choose(Departure.Release, AreaTime(player)))
+                            await Choose(player, removed, Departure.Release);
+                    }
+                    finally { Persist(player, removed); removed.Gate.Release(); }
+                }
                 var board = BetrayalBoard.Load(player);
                 await Investigation.Progress(player, board, safehouseCleared: run.Plan.Raid != null);
                 await Investigation.Show(player, board);
