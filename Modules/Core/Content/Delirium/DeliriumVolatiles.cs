@@ -84,14 +84,12 @@ public static class DeliriumVolatiles
         public double RemoveAt { get; set; }
     }
 
-    public sealed class CoreEntry(uint id, double speed, double armAt, double fuseAt, MonsterAttack attack, double radius)
+    public sealed class CoreEntry(uint id, double speed, double armAt, double fuseAt)
     {
         public uint Id { get; } = id;
         public double Speed { get; } = speed;
         public double ArmAt { get; set; } = armAt;
         public double FuseAt { get; set; } = fuseAt;
-        public MonsterAttack Attack { get; } = attack;
-        public double Radius { get; } = radius;
         public double NextMoveAt { get; set; }
     }
 
@@ -107,15 +105,15 @@ public static class DeliriumVolatiles
 
     public sealed class VolatileState
     {
-        public List<PodEntry> Pods { get; } = [];
-        public List<CoreEntry> Cores { get; } = [];
-        public List<uint> AmbientIds { get; } = [];
-        public List<VanishEntry> Vanishes { get; } = [];
+        public List<PodEntry> Pods { get; init; } = [];
+        public List<CoreEntry> Cores { get; init; } = [];
+        public List<uint> AmbientIds { get; init; } = [];
+        public List<VanishEntry> Vanishes { get; init; } = [];
         public double NextPodSpawnAt { get; set; }
         public int TotalPodsSpawned { get; set; }
         public int TotalAmbientSpawned { get; set; }
         public int TotalVanishesSpawned { get; set; }
-        public bool Spawning { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore] public bool Spawning { get; set; }
     }
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
@@ -433,7 +431,6 @@ public static class DeliriumVolatiles
         if (states is not null && states.IndexOf("invisible") >= 0) states = states.Set("invisible", 0);
         var variety = rawVariety with { StateMachine = states, AggroRange = Math.Max(135, rawVariety.AggroRange) };
         double speed = variety.MovementSpeed > 0 ? variety.MovementSpeed : 24.0;
-        var (attack, blastRadius) = BuildVolatileAttack(player, variety, level);
         uint spawnedId = await SpawnMonster(player, variety, level, MonsterRarity.Normal, x, y,
             unrisen: false, scripted: true, nonBlocking: true, log: false,
             extraStats: InvulnerableClientStats(),
@@ -451,7 +448,7 @@ public static class DeliriumVolatiles
                 lock (state)
                 {
                     if (state.Stage != DeliriumMirrorEncounter.MirrorStage.Active) return;
-                    state.Volatiles.Cores.Add(new(id, speed, now + VolatileArmSeconds, now + VolatileFuseSeconds, attack, blastRadius));
+                    state.Volatiles.Cores.Add(new(id, speed, now + VolatileArmSeconds, now + VolatileFuseSeconds));
                 }
             });
         return spawnedId;
@@ -687,11 +684,14 @@ public static class DeliriumVolatiles
             ],
             $"0x01b1 AfflictionVolatile 0x{core.Id:x} detonates");
 
-        var instance = player.Instance;
-        foreach (var member in AliveClients(player).ToArray())
+        // Only the fuse and movement clocks cross a reload. Resolve the attack from the surviving actor.
+        if (cm.Variety is { } variety)
         {
-            await MonsterDetachedAreaHit(member, core.Id, cm, core.Attack, at, core.Radius, cm.NextSequence(),
-                () => CurrentGameWork && ReferenceEquals(member.Instance, instance) && !member.Closed && !member.LeavingArea);
+            var instance = player.Instance;
+            var (attack, radius) = BuildVolatileAttack(player, variety, cm.Level);
+            foreach (var member in AliveClients(player).ToArray())
+                await MonsterDetachedAreaHit(member, core.Id, cm, attack, at, radius, cm.NextSequence(),
+                    () => CurrentGameWork && ReferenceEquals(member.Instance, instance) && !member.Closed && !member.LeavingArea);
         }
 
         RemoveEntity(player, core.Id);

@@ -27,6 +27,7 @@ public sealed class DeliriumMirrorEncounter
 
     public const string MirrorPath = "Metadata/MiscellaneousObjects/Affliction/AfflictionInitiator";
     const string StateKey = "Delirium.Mirror";
+    const string VolatilesKey = StateKey + ".Volatiles";
     const int ActivationRadius = 12;
     // The mirror stands at least this far from the arrival: the closest mirror in the official recordings is 89
     // cells away (4 maps), and 80 sits just under it.
@@ -139,7 +140,7 @@ public sealed class DeliriumMirrorEncounter
 
         [System.Text.Json.Serialization.JsonIgnore] public MirrorFogWave Wave { get; set; }
 
-        [System.Text.Json.Serialization.JsonIgnore] public DeliriumVolatiles.VolatileState Volatiles { get; } = new();
+        [System.Text.Json.Serialization.JsonIgnore] public DeliriumVolatiles.VolatileState Volatiles { get; internal set; } = new();
 
         public bool IsCellInFog(int x, int y)
         {
@@ -269,9 +270,13 @@ public sealed class DeliriumMirrorEncounter
         foreach (var (instance, state) in _states)
             lock (state)
             {
-                // The fog clock advances between kills without a snapshot on each tick.
-                if (state.Stage == MirrorStage.Active && !state.IsDeliriousMap)
+                // The area keeps the actors across a module reload. Save their triggers and timers
+                // once on unload, outside the per-kill snapshot, including on permanent fog maps.
+                if (state.Stage == MirrorStage.Active)
+                {
                     SaveLocked(instance, state);
+                    instance.ContentState[VolatilesKey] = JsonSerializer.Serialize(state.Volatiles, _json);
+                }
                 if (state.FogArea is { } area)
                 {
                     if (area.Owned) ClearFogDifficulty(state);
@@ -335,6 +340,8 @@ public sealed class DeliriumMirrorEncounter
     {
         var state = instance.ContentState.TryGetValue(StateKey, out var text)
             ? JsonSerializer.Deserialize<MirrorState>(text, _json) ?? new() : new MirrorState();
+        if (state.Stage == MirrorStage.Active && instance.ContentState.TryGetValue(VolatilesKey, out var pods))
+            state.Volatiles = JsonSerializer.Deserialize<DeliriumVolatiles.VolatileState>(pods, _json) ?? new();
         // Older in-memory snapshots used transient world ids for the award guard.
         foreach (uint id in state.RewardedBosses)
             if (state.Bosses.TryGetValue(id, out var variety)) state.RewardedBossVarieties.Add(variety);
@@ -1309,6 +1316,7 @@ public sealed class DeliriumMirrorEncounter
                 if (state.Stage != MirrorStage.Active) return;
                 ApplyMapCompletionRewardsLocked(player, state, checkCurrentMonsters: true);
                 state.Stage = MirrorStage.Ended;
+                player.Instance.ContentState.TryRemove(VolatilesKey, out _);
                 state.FogPaused = false;
                 state.LastTimerSeconds = 0;
                 state.OutOfFogSeconds = 0f;
