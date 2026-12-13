@@ -205,6 +205,7 @@ public static class BossKits
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         if (effect is 4308 or 4316) return true;
         if (variety.Row == 6207 && effect == 5940) return true;
+        if (IsTravelSpin(variety, effect)) return true;
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
         // TowerPair supplies the actual living ally as the beam target before starting the action.
         bool allyBeam = TowerPair.EmpowerSkill(variety, effect);
@@ -947,6 +948,18 @@ public static class BossKits
             bool keepsDefault = kit.Count == 0 && defaultAttack is not null && !(unique && built.Summon is not null);
             var attack = (keepsDefault
                 ? defaultAttack! with { SkillId = id } : built) with { Effect = effect };
+            if (IsTravelSpin(variety, effect))
+            {
+                int durationMs = GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
+                kit.Add(new(effect, Scaled(attack with
+                {
+                    Use = new(MonsterSkillShape.Self, 0, 0, new Dictionary<uint, int>()),
+                    Seconds = durationMs > 0 ? durationMs / 1000d : 2,
+                    Range = Math.Min(45, variety.AggroRange), AreaHitsAllPlayers = true,
+                    AreaRadius = AreaRadius(catalog, effect, level) ?? 12,
+                }), cooldown > 0 ? cooldown : 6));
+                continue;
+            }
             var resolvedUse = unique && !IsStagedCast(variety, effect) ? MonsterSkills.UseOf(catalog, effect, level) : null;
             if (resolvedUse is null && unique && keepUnshaped && catalog.HasType(effect, "Mark"))
             {
