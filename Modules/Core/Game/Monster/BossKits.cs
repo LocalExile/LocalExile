@@ -365,6 +365,7 @@ public static class BossKits
             if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect))) continue;
             if ((IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
                     || effect == MonsterDirectedAttacks.ArchitectSawblades
+                    || effect == IncursionWaterVortex
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
                 && !effects.Contains(effect))
                 effects.Add(effect);
@@ -1475,6 +1476,21 @@ public static class BossKits
             return attack with { Ranged = true, Projectile = offeringShot, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, offeringShot),
                 Ground = SkillGround(kind, groundSpec, ActionClasses.GroundAt.ProjectileEnd, Get, names, null, true) };
+        }
+        if (effect == IncursionWaterVortex
+            && catalog.Projectile("Metadata/Projectiles/IncursionMapDeviceWaterVortex") is { } vortex)
+        {
+            var vortexShot = new SkillCatalog.MonsterProjectileInfo(vortex.Id, vortex.Speed, false,
+                catalog.ProjectileContactCells(vortex.Id) ?? 2);
+            var conversion = new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
+                Get(Stat.SkillPhysicalDamagePctToConvertToLightning));
+            return attack with
+            {
+                Projectile = vortexShot, Spell = true, Ranged = true, Range = 46,
+                Damage = attack.Damage.Convert(conversion),
+                AreaRadius = SkillArea.Radius(12, Get, spell: true),
+                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, vortexShot),
+            };
         }
         if (effect == MonsterDirectedAttacks.ArchitectSawblades)
             return attack with { Seconds = catalog.CastTimeMs(effect) / 1000d, Range = 50, Ranged = true,

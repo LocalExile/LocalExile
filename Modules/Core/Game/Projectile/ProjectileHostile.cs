@@ -8,6 +8,7 @@ public static partial class Game
     internal const int IgnaVaalFireball = 3368;
     internal const int AntalieVaalBurningArrow = 3379;
     internal const int AntalieIceShot = 2275;
+    internal const int IncursionWaterVortex = 4395;
 
     // Development fallback for lobbed skills without a radius stat, in cells. The Sand Spitter's native straight
     // projectile uses direct contact and never this fallback.
@@ -359,6 +360,16 @@ public static partial class Game
             coneDamage = a.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Cold, 100));
             a = a with { Damage = a.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Cold,
                     Own(Stat.SkillPhysicalDamagePctToConvertToCold))) };
+        }
+        if (nativeEffect == IncursionWaterVortex)
+        {
+            profile = profile with
+            {
+                Count = 1, DirectDamage = false, StopOnEnemy = false, Pierce = -1, Chain = 0,
+                HitRule = new(ProjectileHitScope.Projectile, ProjectileRepeat.Interval, ProjectileRuntime.Time(.25)),
+                Pulse = new("incursion water vortex", a.AreaRadius * effects.AreaScaleFactor, ProjectileRuntime.TickQuanta)
+                    { AreaDamage = false },
+            };
         }
         if (ballLightning)
         {
