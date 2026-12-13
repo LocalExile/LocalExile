@@ -35,10 +35,6 @@ public static partial class AtlasAnomalies
         GameEvents.PlayerDied.Add(owner, (p, _) => CloseAnomalyBench(p));
     }
 
-    static bool BenchOwner(Player p) =>
-        RunAnomalyLqf(p) is int flag && FindByLqf(flag)?.AreaId == p.Layout.Id
-        && string.Equals(MapDevice.ForInstance(p)?.Owner, CharacterName(p), StringComparison.OrdinalIgnoreCase);
-
     // Area objects and instance content survive a module reload. A guest may generate the area first.
     static async Task PlaceAnomalyBench(Player p)
     {
@@ -84,7 +80,7 @@ public static partial class AtlasAnomalies
             $"0x02bc {at.Type.Split('/')[^1]} 0x{at.Id:x} {state}={value}");
     }
 
-    static bool CanUseBench(Player p) => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && BenchOwner(p) && GameEvents.AllowsLoot(p);
+    static bool CanUseBench(Player p) => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && OwnsAnomalyRun(p) && GameEvents.AllowsLoot(p);
 
     static bool AtBench(Player p, Fixture at) => p.ModuleWindow == BenchKey && CanUseBench(p)
         && PlayerWalk.InWalkUpRange(p.Walk.Position(AreaTime(p)), (at.X, at.Y), QuestObjectTypes.Find(at.Type)!.Size);

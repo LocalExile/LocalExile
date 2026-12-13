@@ -51,6 +51,18 @@ public static partial class AtlasAnomalies
 
     static string OfferKey(int lqf) => OfferKeyPrefix + lqf;
 
+    static string GiftDiscovery(int flag) => OfferKey(flag) + ".discovery";
+
+    // NPCTalk 3529 and 3530 require IsMapOwner. A later discovery must not revive an old
+    // instance or vendor window. Legacy discoveries and their active runs both lack an id.
+    static bool CurrentGiftOwner(Player player, out int flag)
+    {
+        flag = RunAnomalyLqf(player) ?? 0;
+        if (!OwnsAnomalyRun(player) || !player.Character.LeagueQuestFlags.Contains(flag)) return false;
+        string key = GiftDiscovery(flag);
+        return PersonalStashOf(player).ModuleData(key) == MapDevice.ForInstance(player)?.ContentData?.GetValueOrDefault(key);
+    }
+
     /// <summary>The Anomaly's owner when this encounter may still pay out: the Atlas, the saved selection and the box
     /// progress are the run owner's (as <see cref="ClearInstanceAnomaly"/> consumes it from them), so the owner must be
     /// online and still have the Anomaly. A player without it (a party member, an old instance whose gift was taken
@@ -63,12 +75,21 @@ public static partial class AtlasAnomalies
         return null;
     }
 
+    // AtlasNode 171–173 / MapDeviceRecipes 79–81 are separate offers in one Forgotten Shrine.
+    static bool GiftType(ItemCatalog.BaseType type, string? invitation) => invitation switch
+    {
+        "RandomContentVaalTraderJewellery" => CurrencyEffects.IsJewellery(type),
+        "RandomContentVaalTraderWeapons" => type.Tags.Contains("weapon"),
+        "RandomContentVaalTraderArmour" => type.Tags.Contains("armour"),
+        _ => true,
+    };
+
     /// <summary>Rolls <see cref="OfferSize"/> different uniques: drop-enabled at level <see cref="OfferLevel"/> (the drop
     /// roller's eligibility and weights, with the area's IIQ/IIR not applied: nothing here reads them), each twice
     /// corrupted for Ipaatiki (<see cref="VaalCorruption.CorruptTwice"/>, estimated). Ipaatiki's pool is corruptible
     /// equipment only: unique jewels (ItemClasses CanBeDoubleCorrupted is set for them) are left out as local policy, since
     /// their corruption implicits are another domain; flasks, gems and maps do not take it.</summary>
-    internal static List<Item> RollOffer(Player player, bool twiceCorrupted, Random rng, int count = OfferSize)
+    internal static List<Item> RollOffer(Player player, bool twiceCorrupted, Random rng, int count = OfferSize, string? invitation = null)
     {
         var catalog = ItemsFor(player);
         var uniques = UniquesFor(player);
@@ -77,7 +98,7 @@ public static partial class AtlasAnomalies
         var context = DropContext.Container(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
         var pool = uniques.All.Where(d => drops.IsDropEligibleUnique(d, OfferLevel, context)
             && catalog.Find(d.BaseTypeId) is { Supported: true } type && ItemDrops.Droppable(type)
-            && (!twiceCorrupted || type.CanBeCorrupted && type.CanBeMirrored && type.Class is not ("Jewel" or "AbyssJewel")
+            && (!twiceCorrupted || GiftType(type, invitation) && type.CanBeCorrupted && type.CanBeMirrored && type.Class is not ("Jewel" or "AbyssJewel")
                 && type.Components.Contains("Mods") && !type.Components.Contains("Flask"))).ToList();
         var result = new List<Item>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -114,7 +135,7 @@ public static partial class AtlasAnomalies
             }
             catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException or OverflowException) { }
         }
-        var rolled = RollOffer(player, twiceCorrupted, Random.Shared);
+        var rolled = RollOffer(player, twiceCorrupted, Random.Shared, invitation: FindByLqf(lqf)?.Id);
         if (rolled.Count > 0)
             stash.ChangeModuleData(OfferKey(lqf), _ => JsonSerializer.Serialize(
                 rolled.Select(i => CharacterSaves.ToSaved(i, catalog.Mods)).ToList(), OfferJson));
@@ -172,6 +193,7 @@ public static partial class AtlasAnomalies
         try
         {
             if (!ActiveOffers.TryGetValue(player, out var still) || !ReferenceEquals(still, active) || state.Cleared
+                || !OfferWindowOpen(player) || player.TalkingTo != active.NpcObject || !GameEvents.AllowsLoot(player)
                 || !active.Offers.TryGetValue(offerId, out var offer)) return;
             if (await LiveAnomalyOwner(player, state) is not { } owner) return;
             var items = ItemsOf(player);
@@ -184,7 +206,8 @@ public static partial class AtlasAnomalies
             Saves.Atomically(() =>
             {
                 // Read again under the save lock: a party member or another instance of the Anomaly may have taken it.
-                if (!ownerStash.LeagueQuestFlags.Contains(state.AnomalyLqf)) { taken = true; return; }
+                if (!CurrentGiftOwner(player, out int flag) || flag != state.AnomalyLqf || !ownerStash.LeagueQuestFlags.Contains(flag))
+                { taken = true; return; }
                 var cell = items.FreeCell(row, shape.Width, shape.Height, ShapeOf);
                 if (cell is null && ExpandedInventoryGranted(player))
                 {
