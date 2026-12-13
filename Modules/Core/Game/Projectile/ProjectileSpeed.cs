@@ -6,6 +6,7 @@ public static class ProjectileSpeed
 {
     // Task.Delay(TimeSpan) accepts at most 0xfffffffe milliseconds on .NET 6 and later.
     const double MaximumFlightSeconds = (uint.MaxValue - 1L) / 1000.0;
+    static readonly string[] ProjectileSpeedScaledInputs = ["speed", "increased_pct", "more_factor"];
 
     /// <summary>
     /// The player's virtual projectile_speed_+% already includes base_projectile_speed_+% (PanelStats).
@@ -34,7 +35,10 @@ public static class ProjectileSpeed
     internal static double Scale(double speed, Func<uint, int> playerFinal, Func<uint, int> skillRaw)
     {
         long increased = (long)playerFinal(Stat.ProjectileSpeedPlusPct) + skillRaw(Stat.BaseProjectileSpeedPlusPct);
-        return speed * Math.Max(0, 1 + increased / 100.0) * MoreMultiplier(playerFinal, skillRaw);
+        double more = MoreMultiplier(playerFinal, skillRaw);
+        double code = speed * Math.Max(0, 1 + increased / 100.0) * more;
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("projectile_speed_scaled", code, ProjectileSpeedScaledInputs, [speed, increased, more]);
     }
 
     internal static double FrostboltFinalMultiplier(int frostboltFinalPct) =>

@@ -22,6 +22,7 @@ public static partial class Game
     enum IncomingTriggerKind { DamageTaken, Stunned, WardBreak }
 
     const string DamageTakenTriggerSupport = "SupportCastWhenDamageTaken";
+    static readonly string[] CwdtTriggerThresholdInputs = ["base_threshold", "threshold_mod_pct"];
 
     static readonly Store<Player, DamageTakenTriggers> DamageTriggers = new();
     static readonly Store<Player, DamageTakenTriggers> StunTriggers = new();
@@ -221,10 +222,13 @@ public static partial class Game
             }
             else
             {
-                int threshold = gem.Stats.GetValueOrDefault(Stat.CastOnDamageTakenThreshold);
-                if (threshold <= 0) continue;
-                threshold = (int)Math.Clamp((long)threshold * Math.Max(0L, 100L
-                    + gem.Stats.GetValueOrDefault(Stat.CastWhenDamageTakenTriggerThresholdPlusPct)) / 100, 1, int.MaxValue);
+                int baseThreshold = gem.Stats.GetValueOrDefault(Stat.CastOnDamageTakenThreshold);
+                if (baseThreshold <= 0) continue;
+                int modPct = gem.Stats.GetValueOrDefault(Stat.CastWhenDamageTakenTriggerThresholdPlusPct);
+                int threshold = (int)Math.Clamp((long)baseThreshold * Math.Max(0L, 100L + modPct) / 100, 1, int.MaxValue);
+                if (Quantities.HasOverrides)
+                    threshold = (int)Math.Clamp(Quantities.Of("cwdt_trigger_threshold", threshold,
+                        CwdtTriggerThresholdInputs, [baseThreshold, modPct], LeagueFor(player)), 1, int.MaxValue);
                 counter.Damage += damage;
                 if (counter.Damage < threshold) continue;
             }

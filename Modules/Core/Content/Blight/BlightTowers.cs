@@ -193,6 +193,8 @@ public static class BlightTowers
         return key != 0 && ringStats.GetValueOrDefault(key) > 0;
     }
 
+    static readonly string[] BlightEmpowerBonusInputs = ["base_pct", "extra_pct", "effect_pct"];
+
     /// <summary>Exact 3.29.3c Empowering Tower damage bonus percent (+50/100/150%, scaled by Empowering ring anoints).</summary>
     public static int EmpoweringDamagePct(int empowerTier, IReadOnlyDictionary<uint, int>? ringStats = null)
     {
@@ -200,7 +202,9 @@ public static class BlightTowers
         int basePct = empowerTier switch { 1 => 50, 2 => 100, _ => 150 };
         int extra = ringStats?.GetValueOrDefault(Stat.BlightEmpoweringTowerGrantDamagePlusPct) ?? 0;
         int effect = ringStats?.GetValueOrDefault(Stat.BlightEmpoweringTowerBuffEffectPlusPct) ?? 0;
-        return (int)Math.Round((basePct + extra) * (1.0 + effect / 100.0));
+        int code = (int)Math.Round((basePct + extra) * (1.0 + effect / 100.0));
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("blight_empower_aura_bonus", code, BlightEmpowerBonusInputs, [basePct, extra, effect]), int.MinValue, int.MaxValue);
     }
 
     /// <summary>Exact 3.29.3c Empowering Tower cast speed bonus percent (+20/30/40%, scaled by Empowering ring anoints).</summary>
@@ -210,7 +214,9 @@ public static class BlightTowers
         int basePct = empowerTier switch { 1 => 20, 2 => 30, _ => 40 };
         int extra = ringStats?.GetValueOrDefault(Stat.BlightEmpoweringTowerGrantCastSpeedPlusPct) ?? 0;
         int effect = ringStats?.GetValueOrDefault(Stat.BlightEmpoweringTowerBuffEffectPlusPct) ?? 0;
-        return (int)Math.Round((basePct + extra) * (1.0 + effect / 100.0));
+        int code = (int)Math.Round((basePct + extra) * (1.0 + effect / 100.0));
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("blight_empower_aura_bonus", code, BlightEmpowerBonusInputs, [basePct, extra, effect]), int.MinValue, int.MaxValue);
     }
 
     /// <summary>Computes the highest Empowering Tower tier (0..3) covering a given cell among finished towers (honoring Empowering range anoints).</summary>

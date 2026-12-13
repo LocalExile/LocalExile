@@ -9,6 +9,7 @@ internal sealed partial class BetrayalBoard
 {
     const string SaveKey = "Betrayal.board.v1";
     public const int Slots = 14, PrisonSize = 3;
+    static readonly string[] BetrayalRankInputs = ["rank", "keep_rank"];
     public sealed record Target(int Rank, Job Job, bool Known = false)
     {
         public int[] Equipment { get; init; } = [];
@@ -181,8 +182,12 @@ internal sealed partial class BetrayalBoard
     {
         Prison.Remove(prisoner);
         var target = Roster[prisoner.Row];
-        if (!prisoner.KeepRank && target.Rank > 0)
-            Roster[prisoner.Row] = target with { Rank = target.Rank - 1, Job = target.Rank == 1 ? Job.Unassigned : target.Job };
+        int nextRank = prisoner.KeepRank ? target.Rank : Math.Max(0, target.Rank - 1);
+        if (Quantities.HasOverrides)
+            nextRank = (int)Math.Clamp(Quantities.Of("betrayal_rank_after_release", nextRank,
+                BetrayalRankInputs, [target.Rank, prisoner.KeepRank ? 1 : 0]), 0, 3);
+        if (nextRank != target.Rank)
+            Roster[prisoner.Row] = target with { Rank = nextRank, Job = nextRank == 0 ? Job.Unassigned : target.Job };
     }
 
     // More than one map can be open. A prisoner's row can be released and interrogated
