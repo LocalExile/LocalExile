@@ -13,6 +13,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   areas are populated with their MonsterPacks and unique boss ([14](../docs/protocol/14-monster-packs.md));
   Twilight Strand has a provisional 45-monster calibration cap; complete official population and placement rules
   remain unresolved because the reference capture misses its opening.
+  Verify the weighting of extra members in packs without flagged entries against an official spawn.
   emerge monsters rise near the player ([10](../docs/protocol/10-chat-and-commands.md) §5).
   Act 2's Oversoul uses its native burrow and rise during the campaign encounter. Calibrate its attack weights
   and cooldowns against an official encounter ([status](../status/monsters.md#partly-working)).

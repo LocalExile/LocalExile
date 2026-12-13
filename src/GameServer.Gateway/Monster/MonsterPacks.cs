@@ -1121,8 +1121,9 @@ public static class AreaPopulation
                     members.Add((variety, false));
                     fixedAdded++;
                 }
-        bool rollRandom = pack.FixedEntries.Count == 0 || (pack.RandomEntries.Count > 0 && pack.MaxCount > 0);
-        if (rollRandom)
+        // With no flagged pool, PickVariety draws the extra slots from all entries using their original weights.
+        // Preserve the one-member minimum for purely variable scripted spawners (DoedreUniqueMapSpawner).
+        if (pack.Entries.Count > 0 && (pack.FixedEntries.Count == 0 || pack.MaxCount > 0))
         {
             // MinCount..MaxCount is the variable part only: the client's pack size adds the fixed members (__col1) on
             // top, e.g. Act8-ThugTorch's 2-4 Arsonists + 1 Smuggler + the Firestarter boss shows as 4-6 (#1175).
