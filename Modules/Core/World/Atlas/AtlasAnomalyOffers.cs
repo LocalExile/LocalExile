@@ -172,7 +172,9 @@ public static partial class AtlasAnomalies
     {
         if (!OfferWindowOpen(player)) return false;
         if (InstanceNpcs.BuyLength(bytes) is null) return true;
-        await TakeOfferAsync(player, InstanceNpcs.ReadBuy(bytes).ItemId);
+        var buy = InstanceNpcs.ReadBuy(bytes);
+        if (PlayerInventories.Row(buy.InventoryId) is byte row)
+            await TakeOfferAsync(player, buy.ItemId, row, buy.X, buy.Y);
         return true;
     }
 
@@ -184,9 +186,8 @@ public static partial class AtlasAnomalies
         return true;
     }
 
-    /// <summary>Gives the chosen item (main inventory, else the expanded one), removes the others, ends the dialogue and
-    /// consumes the Anomaly.</summary>
-    static async Task TakeOfferAsync(Player player, uint offerId)
+    // Normal buys name the destination. Only Ctrl-click searches the bags for space.
+    static async Task TakeOfferAsync(Player player, uint offerId, byte? destination = null, byte x = 0, byte y = 0)
     {
         if (!ActiveOffers.TryGetValue(player, out var active)
             || player.Instance is not { } instance || !Instances.TryGetValue(instance, out var state)) return;
@@ -199,45 +200,56 @@ public static partial class AtlasAnomalies
             if (await LiveAnomalyOwner(player, state) is not { } owner) return;
             var items = ItemsOf(player);
             var item = offer.Item with { Price = [] };
-            var shape = ShapeOf(item) ?? new(1, 1, "");
-            byte row = PlayerInventories.MainInventory;
-            InventoryItem? placed = null;
-            bool taken = false;
-            var ownerStash = PersonalStashOf(owner);
-            Saves.Atomically(() =>
+            byte row = destination ?? PlayerInventories.MainInventory;
+            bool expanded = ExpandedInventoryGranted(player);
+            if (destination is null)
             {
-                // Read again under the save lock: a party member or another instance of the Anomaly may have taken it.
-                if (!CurrentGiftOwner(player, out int flag) || flag != state.AnomalyLqf || !ownerStash.LeagueQuestFlags.Contains(flag))
-                { taken = true; return; }
+                if (ShapeOf(item) is not { } shape) return;
                 var cell = items.FreeCell(row, shape.Width, shape.Height, ShapeOf);
-                if (cell is null && ExpandedInventoryGranted(player))
+                if (cell is null && expanded)
                 {
                     row = PlayerInventories.ExpandedInventory;
                     cell = items.FreeCell(row, shape.Width, shape.Height, ShapeOf);
                 }
-                if (cell is not { } at || items.Add(row, at.X, at.Y, item) is not { } added) return;
-                // The item, the saved selection and the Anomaly go together: a crash must not leave a repeatable gift.
-                ownerStash.ChangeModuleData(OfferKey(state.AnomalyLqf), _ => "");
-                ownerStash.ChangeLeagueQuestFlags([state.AnomalyLqf], false);
-                placed = added;
+                if (cell is not { } at)
+                {
+                    await PlayerOf(player).Tell("Not enough room in your inventory for this item.");
+                    return;
+                }
+                (x, y) = at;
+            }
+
+            bool taken = false;
+            var ownerStash = PersonalStashOf(owner);
+            PlayerInventories.Placement? Claim() => Saves.Atomically<PlayerInventories.Placement?>(() =>
+            {
+                if (!CurrentGiftOwner(player, out int flag) || flag != state.AnomalyLqf || !ownerStash.LeagueQuestFlags.Contains(flag))
+                { taken = true; return null; }
+                PlayerInventories.Placement? placement;
+                if (row == PlayerInventories.Cursor)
+                {
+                    if (items.Items(row).Count != 0) return null;
+                    var placed = items.Add(row, 0, 0, item);
+                    placement = new(row, placed, placed, null);
+                }
+                else
+                {
+                    placement = items.PlaceIncoming(row, x, y, item, ShapeOf, out _, expanded,
+                        allowDisplace: row is not (PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory));
+                    if (placement is null) return null;
+                }
+                ownerStash.ChangeModuleData(OfferKey(flag), _ => "");
+                ownerStash.ChangeLeagueQuestFlags([flag], false);
+                return placement;
             });
+            if (!await ClaimNpcItemAt(player, item, row, x, y, Claim) && !taken) return;
+            ActiveOffers.Remove(player);
+            state.Cleared = true;
             if (taken)
             {
-                ActiveOffers.Remove(player);
-                state.Cleared = true;
                 await PlayerOf(player).Tell("This Anomaly is no longer open on its owner's Atlas.");
                 return;
             }
-            if (placed is null)
-            {
-                await Send(player, InstanceChat.ChatLine("Not enough room in your inventory for this item."),
-                    "0x0017 Anomaly offer inventory full");
-                return;
-            }
-            ActiveOffers.Remove(player);
-            state.Cleared = true;
-            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [], [placed]),
-                $"0x00bf Anomaly offer item {placed.Id} into row {row} at ({placed.X}, {placed.Y})");
             await Send(player, InstanceItems.InventoryChange(OfferTabId, ++active.Revision, [.. active.Offers.Keys], [], NpcShops.Manager),
                 "0x00bf Anomaly offer: the other items removed");
             await TransitionAnomalyDealerAsync(player, active.Corrupted ? VaalUniqueDealerPath : NamelessSeerPath);
