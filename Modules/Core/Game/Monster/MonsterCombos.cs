@@ -1044,7 +1044,7 @@ public static class MonsterCombos
         });
 
         bool trackingFace = false;
-        bool shared = steps.Any(s => s.ChildAttack.AreaHitsAllPlayers);
+        bool shared = parent.Effect == BestiaryIguanaBarrage || steps.Any(s => s.ChildAttack.AreaHitsAllPlayers);
         var target = player;
         var aim = initialAim;
         double facingAngle = Math.Atan2(initialAim.Y - initialOrigin.Y, initialAim.X - initialOrigin.X);

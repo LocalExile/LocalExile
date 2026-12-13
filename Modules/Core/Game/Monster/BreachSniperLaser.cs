@@ -13,8 +13,8 @@ public static partial class Game
     {
         var move = ClientTables.TableOrNull("MoveDaemon")?.Row(101);
         if (move is not { } row || row.Int("__col0") != 103
-            || sniper.Variety is not { } variety
-            || !await WaitMonsterActionTime(player, id, sniper, action, started + seconds * (1.12732 / 3.733))) return;
+            || sniper.Variety is not { } variety) return;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, sniper, action, started + seconds * (1.12732 / 3.733)))) return;
         var hit = BossKits.TriggeredHit(player, sniper, variety, BreachSniperLaserHit, 0);
         var heading = Math.Atan2(aim.Y - origin.Y, aim.X - origin.X);
         await NapuatziSoulWaves.Launch(player, id, sniper, origin, heading, row, trail: (hit, 1208));

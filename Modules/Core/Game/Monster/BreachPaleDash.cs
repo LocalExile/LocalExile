@@ -41,24 +41,24 @@ public static partial class Game
         var end = ArenaHazards.Landing(player, monster, origin, ArenaHazards.Toward(origin, aim, reach));
         double dashAt = started + seconds;
         monster.BusyUntil = Math.Max(monster.BusyUntil, dashAt + PaleDashSeconds + player.LockstepActionTail);
-        if (!await WaitMonsterActionTime(player, id, monster, action, dashAt)) return;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, dashAt))) return;
         ushort seq = monster.NextSequence();
         if (!await SendMonsterAction(player, id, monster, action, () => InstanceProtocol.ActionStarted(
             id, origin.X, origin.Y, end.X, end.Y, dash.Attack.SkillId, seq, player.MonsterOrderFlags))) return;
 
         bool Current() => MonsterActionCurrent(player, id, monster, action);
-        if (!await WaitMonsterActionTime(player, id, monster, action, dashAt + .100)) return;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, dashAt + .100))) return;
         using (ProjectileMutation(player))
         {
             if (!Current()) return;
             monster.ClientActionWalkStop = null;
             monster.Walk.Slide(end.X, end.Y, .260, AreaTime(player));
         }
-        if (!await WaitMonsterActionTime(player, id, monster, action, dashAt + .360)) return;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, dashAt + .360))) return;
         double radius = explosion.Int("__col6") * monster.Effects.AreaScaleFactor;
         await Hit(BreachPaleExplosion, point => Dist(point, end) <= radius);
 
-        if (!await WaitMonsterActionTime(player, id, monster, action, dashAt + .387709)) return;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, dashAt + .387709))) return;
         var dir = GroundSlamWave.Direction(origin, end);
         double len = Dist(origin, end);
         double width = swipe.Int("__col6") * monster.Effects.AreaScaleFactor / 2;
@@ -72,10 +72,7 @@ public static partial class Game
         async Task Hit(int effect, Func<(int X, int Y), bool> covered)
         {
             var attack = BossKits.TriggeredHit(player, monster, variety, effect, dash.Attack.SkillId);
-            var instance = player.Instance;
-            foreach (var target in instance.Presence.PlayersExcept(player.Id).Prepend(player))
-                if (ReferenceEquals(target.Instance, instance))
-                    await ArenaHazards.Hit(target, id, monster, attack, covered, Current);
+            await StagedAttack.HitPlayers(player.Instance, id, monster, attack, covered, Current);
         }
     }
 }

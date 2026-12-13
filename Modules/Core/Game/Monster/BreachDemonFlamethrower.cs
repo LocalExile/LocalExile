@@ -32,7 +32,7 @@ public static partial class Game
         var hit = new HashSet<uint>();
         foreach (var (at, offsetX, offsetY) in alt ? BreachDemonFlameAltContacts : BreachDemonFlameContacts)
         {
-            if (!await WaitMonsterActionTime(player, id, demon, action, started + seconds * at / 1.5)) return;
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, demon, action, started + seconds * at / 1.5))) return;
             double x = origin.X + (-offsetY * forward.X + offsetX * forward.Y) / WorldUnits.PerCell;
             double y = origin.Y + (-offsetY * forward.Y - offsetX * forward.X) / WorldUnits.PerCell;
             bool Covered((int X, int Y) point)
@@ -41,9 +41,7 @@ public static partial class Game
                 double distance = Math.Sqrt(dx * dx + dy * dy);
                 return distance <= radius && dx * forward.X + dy * forward.Y >= distance * edge;
             }
-            foreach (var target in instance.Presence.PlayersExcept(player.Id).Prepend(player))
-                if (ReferenceEquals(target.Instance, instance))
-                    await ArenaHazards.Hit(target, id, demon, attack, Covered, Current, minionFactor: 1, actorSource: true, affectsMinions: true, contact: hit.Add);
+            await StagedAttack.HitPlayers(instance, id, demon, attack, Covered, Current, hit.Add);
         }
     }
 }

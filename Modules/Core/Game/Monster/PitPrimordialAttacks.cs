@@ -34,14 +34,14 @@ public static partial class Game
         const int slashEffect = 7729;
         double At(double beat) => start + seconds * beat / PitPrimordialLeapSeconds;
         bool Current() => MonsterActionCurrent(player, id, bat, action);
-        if (!await WaitMonsterActionTime(player, id, bat, action, At(.267536))) return;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, bat, action, At(.267536)))) return;
         using (ProjectileMutation(player))
         {
             if (!Current()) return;
             bat.ClientActionWalkStop = null;
             bat.Walk.Slide(end.X, end.Y, Math.Max(.01, At(.70355) - AreaTime(player)), AreaTime(player));
         }
-        if (!await WaitMonsterActionTime(player, id, bat, action, At(.705839))) return;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, bat, action, At(.705839)))) return;
         var hit = BossKits.TriggeredHit(player, bat, variety, slashEffect, opener.SkillId);
         var dir = GroundSlamWave.Direction(origin, end);
         double length = slash.Int("__col6") * bat.Effects.AreaScaleFactor;
@@ -51,10 +51,7 @@ public static partial class Game
             double x = p.X - end.X, y = p.Y - end.Y;
             return Math.Abs(x * dir.X + y * dir.Y) <= length / 2 && Math.Abs(x * dir.Y - y * dir.X) <= width;
         }
-        var instance = player.Instance;
-        foreach (var peer in instance.Presence.PlayersExcept(player.Id).Prepend(player))
-            if (ReferenceEquals(peer.Instance, instance))
-                await ArenaHazards.Hit(peer, id, bat, hit, Covered, Current);
+        await StagedAttack.HitPlayers(player.Instance, id, bat, hit, Covered, Current);
     }
 
     static async Task RunPitCrystalBreath(Player player, uint id, SpawnedMonster bat, MonsterAttack attack,
@@ -62,12 +59,11 @@ public static partial class Game
     {
         const string crystal = "Metadata/Effects/Spells/monsters_effects/League_AbyssTwo/PrimordialBat/abyss_crystal.ao";
         if (bat.Variety is not { } variety || attack.Effect is not int effect
-            || ClientTables.TableOrNull("GeometryAttack")?.Row(1299) is not { } shape
-            || !await WaitMonsterActionTime(player, id, bat, action, started + seconds * (.8803675 / 2))) return;
+            || ClientTables.TableOrNull("GeometryAttack")?.Row(1299) is not { } shape) return;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, bat, action, started + seconds * (.8803675 / 2)))) return;
 
         var instance = player.Instance;
-        bool Present(Player peer) => ReferenceEquals(peer.Instance, instance) && !peer.Closed && !peer.LeavingArea;
-        bool Current() => Present(player) && MonsterActionCurrent(player, id, bat, action);
+        bool Current() => ReferenceEquals(player.Instance, instance) && MonsterActionCurrent(player, id, bat, action);
         double radius = shape.Int("__col6") * bat.Effects.AreaScaleFactor;
         double baseAngle = Math.Atan2(aim.Y - origin.Y, aim.X - origin.X);
         double facing = baseAngle + (effect - PitCrystalBreathFirst - 1) * shape.Int("__col26") * Math.PI / 180;
@@ -85,25 +81,23 @@ public static partial class Game
         if (points.Count == 0) return;
         double impact = AreaTime(player) + shape.Int("__col3") / 1000d;
         var graphics = new List<TimedEffect>();
-        try
+        using var effects = StagedAttack.Effects(player.Area, graphics);
+        foreach (var at in points)
+            await SpawnTimedEffect(player, graphics, at, crystal, impact, rotation: (float)facing, still: Current);
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, bat, action, impact))) return;
+        var payload = BossKits.TriggeredHit(player, bat, variety, PitCrystalExplosion, attack.SkillId);
+        var artIndex = shape.Ints("Animation").FirstOrDefault();
+        if (ClientTables.TableOrNull("MiscAnimated")?.Row(artIndex)?.TextOrNull("AOFile") is { } art)
+            foreach (var at in points)
+                await SpawnTimedEffect(player, graphics, at, art, impact + .4, rotation: (float)facing, still: Current);
+        await StagedAttack.HitPlayers(instance, id, bat, payload, Covered, Current);
+        await WaitSharedMonsterAction(player, id, bat, action, impact + .4);
+
+        bool Covered((int X, int Y) point)
         {
             foreach (var at in points)
-                await SpawnTimedEffect(player, graphics, at, crystal, impact, rotation: (float)facing);
-            if (!await WaitMonsterActionTime(player, id, bat, action, impact)) return;
-            var payload = BossKits.TriggeredHit(player, bat, variety, PitCrystalExplosion, attack.SkillId);
-            var artIndex = shape.Ints("Animation").FirstOrDefault();
-            var art = ClientTables.TableOrNull("MiscAnimated")?.Row(artIndex)?.TextOrNull("AOFile");
-            foreach (var at in points)
-                if (art is not null)
-                    await SpawnTimedEffect(player, graphics, at, art, impact + .4, rotation: (float)facing);
-            foreach (var target in instance.Presence.PlayersExcept(player.Id).Prepend(player).Where(Present))
-                await ArenaHazards.Hit(target, id, bat, payload, pos => points.Any(at => Dist(at, pos) <= radius), Current);
-            await WaitMonsterActionTime(player, id, bat, action, impact + .4);
-        }
-        finally
-        {
-            var observer = instance.Presence.PlayersExcept(player.Id).Prepend(player).FirstOrDefault(Present);
-            if (observer is not null) await ClearAllEffects(observer, graphics);
+                if (Dist(at, point) <= radius) return true;
+            return false;
         }
     }
 }

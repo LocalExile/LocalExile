@@ -429,8 +429,8 @@ public static partial class Game
                 targetSplit = curseTargetSplit ??= SplitFromCurse;
             var seeded = use with { Seed = ++seed, TargetSplit = targetSplit };
             long useId = Runtime.Release(seeded);
-            if (seeded.Payload is HostileProjectileOffense hostile && !seeded.Profile.Lobbed
-                && StagedShot(hostile.Monster, hostile.Attack))
+            if (seeded.Payload is HostileProjectileOffense hostile && StagedShot(hostile.Monster, hostile.Attack)
+                && (!seeded.Profile.Lobbed || hostile.Attack.Effect == PitStriderSpear))
                 ShareStagedProjectile(this, seeded, hostile);
             if (seeded.Payload is ProjectileOffense { ForbiddenRite: { } rite } shot)
                 ReleaseForbiddenRite(seeded, shot, rite);

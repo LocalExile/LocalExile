@@ -6,13 +6,13 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int FungoidArtillery = 3942, FungoidImpact = 7744;
     internal const int IgnaVaalFireball = 3368;
     internal const int AntalieVaalBurningArrow = 3379;
     internal const int AntalieIceShot = 2275;
 
     // Development fallback for lobbed skills without a radius stat, in cells. The Sand Spitter's native straight
     // projectile uses direct contact and never this fallback.
-    internal const int FungoidArtillery = 3942, FungoidImpact = 7744;
     public const double MonsterMortarRadiusCells = 10;
 
     public static double MonsterMortarRadius() =>
@@ -141,12 +141,14 @@ public static partial class Game
         {
             origin += new ProjectileVector(toward.Y, -toward.X) * (-muzzle.X / WorldUnits.PerCell);
             var sourceOffset = origin - from;
-            var first = session.ActorsNear(from, sourceOffset.Length + projectile.CollisionRadius, session.Runtime.Now)
-                .Where(actor => actor.Team != 2)
-                .Select(actor => (Actor: actor, At: actor.Position(session.Runtime.Now)))
-                .Select(actor => ProjectileGeometry.Contact(from - actor.At, origin - actor.At,
-                    projectile.CollisionRadius + actor.Actor.Radius))
-                .OfType<double>().DefaultIfEmpty(double.PositiveInfinity).Min();
+            double first = double.PositiveInfinity;
+            foreach (var actor in session.ActorsNear(from, sourceOffset.Length + projectile.CollisionRadius, session.Runtime.Now))
+            {
+                if (actor.Team == 2) continue;
+                var position = actor.Position(session.Runtime.Now);
+                if (ProjectileGeometry.Contact(from - position, origin - position, projectile.CollisionRadius + actor.Radius)
+                    is double fraction && fraction < first) first = fraction;
+            }
             if (first != double.PositiveInfinity)
             {
                 origin = from;
@@ -358,7 +360,7 @@ public static partial class Game
         {
             var stats = new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = causticDamage };
             profile = LeaveGroundDuringFlight(profile, causticRadius, at =>
-                CurrentGameWork && session.Active && !player.LeavingArea && player.PendingTransfer is null
+                session.Active && MonsterPresent(player, id, m) && !m.ScriptHeld && !m.EntranceGrace
                     ? PlaceHostileGround(player, id, causticTrail, stats, at, causticRadius, causticMs / 1000d)
                     : Task.CompletedTask);
         }
@@ -499,6 +501,8 @@ public static partial class Game
                             : rocMarker ? at => RocMortarMarker.Land(player, projectileArea, id, m, at)
                             : pitSpear ? at => ReferenceEquals(player.Area, projectileArea)
                                 ? StrikePitStriderBolt(player, id, m, at) : Task.CompletedTask
+                            : pipeSpark ? at => session.Active && MonsterPresent(player, id, m)
+                                ? LeaveSkillGround(player, id, a, at) : Task.CompletedTask
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
                             : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
     }
@@ -508,15 +512,25 @@ public static partial class Game
 
     static bool StagedMortar(SpawnedMonster monster, MonsterAttack attack) =>
         (monster.Variety?.Row, attack.Effect) is (8543, 4514) or (8546, 11204) or (7723, 10688)
+            or (10665, FungoidImpact) or (10658, PitWalkerDeathImpact)
             or (7696, 4480) or (7699, ValakoMoltenArrows.Rain) or (7750, RocMortarMarker.Mortar)
         || SanctusShatterShield.Handles(monster, attack.Effect);
 
     static bool StagedShot(SpawnedMonster monster, MonsterAttack attack) =>
         monster.Variety?.Row == 7723 && (LioneyeRetractArrows.IsSnipe(attack.Effect)
             || LioneyeRetractArrows.Handles(monster.Variety, attack.Effect))
+        || (monster.Variety?.Row, attack.Effect) is (6534, 1689 or 1691 or 1692) or (6588, 1688)
+            or (7969, 1856) or (10461, BreachDemonFireball) or (10470, BreachSpikerProjectile)
+            or (10667, PitStriderSpear)
         || ScoutQuicksand.Handles(monster, attack.Effect)
         || BestiaryFireSpray.Handles(monster.Variety, attack.Effect)
         || SanctusShatterShield.Handles(monster, attack.Effect);
+
+    static bool StagedSourcePresent(Player player, HostileProjectileOffense shot) =>
+        shot.Monster.Variety?.Row == 10658 && shot.Attack.Effect == PitWalkerDeathImpact
+            ? PitWalkerCorpsePresent(player, shot.MonsterId, shot.Monster)
+            : MonsterPresent(player, shot.MonsterId, shot.Monster) && !StagedAttack.HeldGeneral(shot.Monster)
+                && !shot.Monster.ScriptHeld && !shot.Monster.EntranceGrace;
 
     // Each connection simulates its own player. Mirror a piercing arrow without
     // drawing it twice. For mortars use the actual area event, so a late arrival
@@ -533,8 +547,7 @@ public static partial class Game
                 continue;
             InArea(peer, _area => _ = AsPlayer(peer, updates, () =>
             {
-                bool Current() => StagedAttack.Eligible(peer, instance) && MonsterPresent(peer, shot.MonsterId, shot.Monster)
-                    && !StagedAttack.HeldGeneral(shot.Monster);
+                bool Current() => StagedAttack.Eligible(peer, instance) && StagedSourcePresent(peer, shot);
                 if (!Current()) return Task.CompletedTask;
                 var other = ProjectilesFor(peer);
                 other.ScheduleContact(at, Current, () =>
@@ -550,8 +563,10 @@ public static partial class Game
                     var key = other.ActorKey(shot.MonsterId, shot.Monster);
                     other.Runtime.Release(use with
                     {
-                        Owner = key, Emitter = key, TargetPierce = null,
-                        Profile = use.Profile with { HideVisual = true },
+                        Owner = key, Emitter = key,
+                        TargetPierce = target => target.Id == peer.Id && PlayerStat(peer, Stat.ProjectilesAlwaysPierceYou) != 0,
+                        // The visible flight alone owns ground placement and the spear's shared bolt.
+                        Profile = use.Profile with { HideVisual = true, TravelEmission = null },
                         Payload = shot with { Presentation = null, OnEnd = null },
                     });
                 });
@@ -764,8 +779,7 @@ public static partial class Game
         if (UsesBreachBatSpines(shot.Monster.Variety, shot.Attack.Effect))
             return ProjectileHitResult.Blocked; // Stops the flight; only its geometry payload can hit.
         if ((shot.Monster.Variety?.Row == 7723 || StagedMortar(shot.Monster, shot.Attack) || StagedShot(shot.Monster, shot.Attack))
-            && (!MonsterPresent(player, shot.MonsterId, shot.Monster) || StagedAttack.HeldGeneral(shot.Monster)
-                || shot.Monster.ScriptHeld || shot.Monster.EntranceGrace || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
+            && (!StagedSourcePresent(player, shot) || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,

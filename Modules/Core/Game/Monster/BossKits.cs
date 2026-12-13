@@ -2316,7 +2316,7 @@ public static class BossKits
         Func<MonsterAttack, bool>? usable, bool cachedAreaLists) =>
         !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect) && (player is not null
             ? (!UsesPitStriderBlades(monster.Variety, attack.Effect)
-                    || (attack.Effect == PitStriderDetonate) == PitStriderHasBlades(player, monster))
+                    || (attack.Effect == PitStriderDetonate) == PitStriderHasBlades(player, monster, now))
                     && (!UsesPitSerpentCrystals(monster.Variety, attack.Effect)
                         || PitSerpentCanUse(player, monster, attack.Effect, now))
                 && MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists)

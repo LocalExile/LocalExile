@@ -27,16 +27,11 @@ public static partial class Game
         var instance = player.Instance;
         for (int phase = 0; phase < multipliers.Length; phase++)
         {
-            if (!await WaitMonsterActionTime(player, id, monster, action, contact + phase * IceCrashUse.Interval)) return;
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, contact + phase * IceCrashUse.Interval))) return;
             double radius = SkillArea.Radius(IceCrashUse.BaseRadius(phase, stats), stats.GetValueOrDefault, spell: false)
                 * monster.Effects.AreaScaleFactor;
             var hit = attack with { Damage = attack.Damage.Scale(DamageFactor(stats.GetValueOrDefault(multipliers[phase]))) };
-            foreach (var target in instance.Presence.PlayersExcept(player.Id).Prepend(player))
-            {
-                if (target.Closed || target.LeavingArea || !ReferenceEquals(target.Instance, instance)) continue;
-                await ArenaHazards.Hit(target, id, monster, hit, at => Dist(centre, at) <= radius, Current,
-                    minionFactor: 1, actorSource: true, affectsMinions: true, contact: actor => attempted.Add(actor));
-            }
+            await StagedAttack.HitPlayers(instance, id, monster, hit, at => Dist(centre, at) <= radius, Current, attempted.Add);
         }
     }
 

@@ -12,11 +12,13 @@ public static partial class Game
 
     internal static bool PitSerpentCanUse(Player player, SpawnedMonster owner, int? effect, double now)
     {
-        IEnumerable<MonsterPlacedObjects.Marker> crystals = MonsterMarkers.TryGetValue(player.Area, out var placed)
-            ? placed.Markers.Values.Select(p => p.Marker).Where(marker => marker.Effect == PitSerpentCrystal
-                && ReferenceEquals(marker.Monster, owner) && double.IsPositiveInfinity(marker.StrikeAt))
-            : [];
-        return effect == PitSerpentSummon ? !crystals.Any() : crystals.Any(marker => marker.ReadyAt <= now);
+        bool summoning = effect == PitSerpentSummon;
+        if (MonsterMarkers.TryGetValue(player.Area, out var placed))
+            foreach (var pending in placed.Markers.Values)
+                if (pending.Marker is { Effect: PitSerpentCrystal } marker && ReferenceEquals(marker.Monster, owner)
+                    && double.IsPositiveInfinity(marker.StrikeAt) && (summoning || marker.ReadyAt <= now))
+                    return !summoning;
+        return summoning;
     }
 
     static async Task RunPitSerpentCrystals(Player player, uint id, SpawnedMonster owner, MonsterAttack cast,
@@ -28,8 +30,8 @@ public static partial class Game
         if (cast.Effect == PitSerpentSummon)
         {
             if (ClientTables.TableOrNull("GeometryTrigger")?.Row(484) is not { } summon
-                || summon.Int("GrantedEffect") != PitSerpentCrystal
-                || !await WaitMonsterActionTime(player, id, owner, action, start + seconds * (.82948 / 1.5))) return;
+                || summon.Int("GrantedEffect") != PitSerpentCrystal) return;
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, owner, action, start + seconds * (.82948 / 1.5)))) return;
             const string art = "Metadata/Effects/Spells/monsters_effects/League_AbyssTwo/SerpentClanCaster/abyss_crystal.ao";
             const string impact = "Metadata/Effects/Spells/monsters_effects/League_AbyssTwo/SerpentClanCaster/abyss_crystal_explosion.ao";
             var crystal = new MonsterDelayedStrike(double.PositiveInfinity, art, impact, .5, false);
@@ -45,7 +47,7 @@ public static partial class Game
             {
                 var at = RingSpot(player, centre, i * Math.Tau / count, summon.Int("__col8"));
                 if (positions.Add(at))
-                    await PlaceMonsterMarker(player, id, owner, payload, crystal, at, readyAfter: summon.Int("__col4") / 1000d);
+                    await PlaceMonsterMarker(player, id, owner, payload, crystal, at, action, readyAfter: summon.Int("__col4") / 1000d);
             }
             return;
         }
@@ -53,7 +55,7 @@ public static partial class Game
         bool Current() => MonsterActionCurrent(player, id, owner, action);
         await SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 27, (float)(PitSerpentSpinSeconds / seconds)),
             null, Current);
-        if (!await WaitMonsterActionTime(player, id, owner, action, start + seconds * (2.635448 / PitSerpentSpinSeconds))) return;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, owner, action, start + seconds * (2.635448 / PitSerpentSpinSeconds)))) return;
         await SendWorldBatch(player, [], _ =>
         {
             if (!Current() || !MonsterMarkers.TryGetValue(player.Area, out var placed)) return null;

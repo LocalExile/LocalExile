@@ -23,7 +23,7 @@ public static partial class Game
                 Summon = new(6962, count, 0, NoRewards: true, 2.9,
                     catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)
                 {
-                    Limit = count, PlacementRadiusPercent = radius, DiesWithParent = true,
+                    Limit = count, PlacementRadiusPercent = radius, DiesWithParent = true, DiesWhenParentDeleted = true,
                 },
             };
         }

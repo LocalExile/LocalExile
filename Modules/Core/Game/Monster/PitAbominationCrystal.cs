@@ -14,8 +14,7 @@ public static partial class Game
         bool Current() => MonsterActionCurrent(player, id, monster, action);
         await SendWorldRecord(player, id,
             InstanceProtocol.AnimationUpdate(id, 0, 9, (float)(PitAbominationChargeSeconds / seconds)), null, Current);
-        if (!await WaitMonsterActionTime(player, id, monster, action, started + seconds * (1.169150 / PitAbominationChargeSeconds)))
-            return;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, started + seconds * (1.169150 / PitAbominationChargeSeconds)))) return;
 
         const string crystal = "Metadata/Effects/Spells/monsters_effects/League_AbyssTwo/Cocoon/abyss_crystal.ao";
         const string zap = "Metadata/Effects/Spells/monsters_effects/League_AbyssTwo/Cocoon/abyssal_beam_hit.ao";
@@ -26,6 +25,6 @@ public static partial class Game
         };
         var at = ArenaHazards.Landing(player, monster, origin, aim);
         var marker = new MonsterDelayedStrike(charge, crystal, zap, .4, false);
-        await PlaceMonsterMarker(player, id, monster, payload, marker, at, readyAfter: charge);
+        await PlaceMonsterMarker(player, id, monster, payload, marker, at, action);
     }
 }

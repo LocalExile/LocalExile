@@ -48,10 +48,14 @@ public static partial class Game
         int geometryRow = midAir ? 1210 : 1209;
         if (ClientTables.TableOrNull("GeometryAttack")?.Row(geometryRow) is not { } geometry) return;
         var hit = BossKits.TriggeredHit(player, monster, variety, effect, shot.Attack.SkillId);
-        bool Current() => ReferenceEquals(player.Area, area) && MonsterPresent(player, shot.MonsterId, monster);
-        foreach (var target in player.Instance.Presence.PlayersExcept(player.Id).Prepend(player))
-            if (ReferenceEquals(target.Area, area))
-                await MonsterDetachedAreaHit(target, shot.MonsterId, monster, hit, at,
-                    geometry.Int("__col6") * monster.Effects.AreaScaleFactor, shot.Sequence, Current);
+        double radius = geometry.Int("__col6") * monster.Effects.AreaScaleFactor;
+        var instance = player.Instance;
+        foreach (var target in instance.PlayersSnapshot)
+        {
+            bool Current() => StagedAttack.Eligible(target, instance) && ReferenceEquals(target.Area, area)
+                && StagedSourcePresent(target, shot);
+            if (!Current()) continue;
+            await MonsterDetachedAreaHit(target, shot.MonsterId, monster, hit, at, radius, shot.Sequence, Current);
+        }
     }
 }
