@@ -903,7 +903,8 @@ public static partial class Game
                 state.FissureEnd = VolcanicFissureSweep.End(player.Layout, state.From, state.To, state.Radius);
                 ScheduleFissureEruption(player, ProjectilesFor(player), skillId, gem, state.From, state.FissureEnd,
                     now, state.Epoch, state.CriticalRoll, context.Sequence, context.Repeat, state.DamageMore,
-                    state.CryExerted == true, state.SeismicExerted, state.RadiusMore, state.RallyingDamage, overlay.FistArea);
+                    state.CryExerted == true, state.SeismicExerted, state.RadiusMore, state.RallyingDamage, overlay.FistArea,
+                    slam: state.OwnSlam ? state.AdmittedGem : null, hand: state.Hand, weapon: state.Weapon, offCritical: state.OffCritical);
             }
             state.Targets = [.. found.Select(f => (f.Key, f.Value))];
             if (state.VaalSweep && state.OwnerContact && state.SkillStat(global::Stat.VaalSweepAdditionalBaseRadiusForPush) is > 0 and var extraPushRadius)

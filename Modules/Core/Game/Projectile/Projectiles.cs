@@ -1566,6 +1566,8 @@ public static partial class Game
                 onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at),
                 breakdown: taken ?? mitigated, impaleBonus: damage - directDamage);
             if (hit is null) return ProjectileHitResult.Miss;
+            if (ownHit && !immune && target.Hostile && contact is { IsArea: true, Stage: "volcanic-fissure" })
+                shot.CrystalfallContact?.Invoke(target, at);
             ApplyFlameWallBurn(contact, target, Player.Area);
             if (shot.FromTotem && !immune)
             {

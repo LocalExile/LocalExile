@@ -40,6 +40,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal AreaAilments? ConeAilments { get; init; }
     internal AreaAilments? BlindedConeAilments { get; init; }
     internal Game.ForbiddenRiteCast? ForbiddenRite { get; init; }
+    internal Action<SpawnedMonster, double>? CrystalfallContact { get; init; }
     public Penetration.PerType Penetration { get; init; }
     public HitResistances.Mods ResistanceMods { get; init; }
     public int ImpaleChance { get; init; }
