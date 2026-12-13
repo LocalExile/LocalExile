@@ -339,6 +339,7 @@ static class HeistRewards
             foreach (string extra in HeistTrinket.ExtraRewards(p, rng)) Add(extra);
         if (rng.Next(100) < Get(Stat.ChanceForDoubleItemsFromHeistChestsPct)) loot.AddRange(loot);
         if (rewardRoom is int room && SecondaryTarget(p, plan, room, rng) is { } target) loot.Add(target);
+        if (rewardRoom.HasValue && HeistQuest.RewardRoomFinale(p, plan.AreaLevel, rng) is { } finale) loot.Add(finale);
         return loot;
 
         void Add(string category)

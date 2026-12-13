@@ -106,6 +106,31 @@ static partial class HeistQuest
         }
     }
 
+    // Estimated: retail's rate is unpublished. Each open finale is tried at a tenth of its Smuggler's Cache
+    // weight per reward-room chest, since a wing holds several of those chests.
+    const double RewardRoomShare = 0.1;
+
+    /// <summary>A unique finale from a reward-room chest (poewiki, 3.12.4b: "Reward Room Chests in Heists and Grand
+    /// Heists can now contain Unique Contracts", once that client's quest contracts are completed). The chains are
+    /// linear, so the finale's own preceding flag (__col5) covers the whole chain. Finales are repeatable and
+    /// tradeable: holding or having completed one doesn't stop another.</summary>
+    internal static Item? RewardRoomFinale(Player p, int level, Random random)
+    {
+        var flags = p.Character.LeagueQuestFlags;
+        if (!flags.Contains(TutorialComplete)) return null;
+        var items = ItemsFor(p);
+        double roll = random.NextDouble();
+        foreach (var q in ClientTables.Table("HeistQuestContracts"))
+        {
+            if (q.IntOrNull("WorldAreasKey") == null || !flags.Contains(q.Int("__col5"))
+                || items.Row(Contract(q).Int("BaseItemTypesKey")) is not { } type
+                || type.DropLevel > level || !Item.CanSerializeContract(type.Components)) continue;
+            if ((roll -= DropsFor(p).UniqueWeight(Title(q).Text("Text")!) * RewardRoomShare) < 0)
+                return Roll(q, type, level, random);
+        }
+        return null;
+    }
+
     static InventoryItem? Carried(Player p, int baseRow) =>
         ItemsFor(p).Row(baseRow) is { } type ? ItemsOf(p).Items(Bag).FirstOrDefault(i => i.Item.TypeHash == type.Hash) : null;
 

@@ -235,6 +235,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Guild hideouts (`0x7b` `0x22` arg 1, `0x1f2`/`0x1f5` guild bit, `0x254` bit 15, `Hideout2`): offline verified.
 - Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
   and drop fully revealed Blueprints. Open caches stay open on re-entry.
+- Heist quest contracts (not checked live): after the Trial Run each cache drops one open quest contract (not one
+  held or completed, the preceding contract done first); a finished chain adds its unique finale to caches and to
+  reward-room chests in Heists and Grand Heists. Source poewiki; the reward-room rate is ESTIMATED (a tenth of the
+  unique weight per chest), as are equal weights between open chains.
 - Rogue Harbour: NPCs and stashes at the room's cells; Heist screens open (0x34–0x36); a Rogue's Marker opens a portal;
   both Gondoliers are its waypoint (World panel on click; waypoint arrivals land at the north one). Leaving a heist
   through its exit (retail's Heist portal) lands outside the mission portal.
