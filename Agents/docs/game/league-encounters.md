@@ -137,6 +137,9 @@ Ruinous Wager scales the scripted hits and ground damage separately from the wav
 reduction on the mana-cost lightning choice is inferred from the Atlas wording and applies only to that choice.
 Ordinary hazard exposure grants no Ruin. The shade's skills and higher-tier graveyard zombies can apply it on hit.
 
+Stormcaller Runes clear their charge effect at `chargestate=3`. The server sends that state on discharge,
+then resets it when the storm expires. Dwell time and the mapping of discharge to that state are inferred.
+
 The guaranteed Trialmaster round owns its skill rotation, three life gates, frozen sequences, delayed contacts,
 physical/elemental projectiles, spear pulses, tether and hostile currency. The 75% and 25% gates stop time; the 50%
 gate places the native currency objects. `MiscBeams.TrialmasterTether` supplies the chain art.
@@ -148,7 +151,9 @@ Send a new stance at least one simulation tick before the attack. Otherwise the 
 `BarrageStart` in the preceding stance as Cyclone begins.
 The tether measures from the heart and resolves the snap before removing the heart and chain.
 `TrialMasterBoss.act` puts spear attacks in stance2. The caster effect alone leaves the actor in the wrong stance.
-The ground spear starts pulsing after impact and stops when the 3666 ms retrieval animation begins.
+With Escalating Monster Speed, use the accepted swing duration without the lockstep tail for clip events.
+Spear flight time and the grounded spear's 3666 ms retrieval animation run independently of the thrower's speed.
+The ground spear starts pulsing after impact and stops when retrieval begins.
 The spike mortar already launches six projectiles per trigger. Its association with the spike slam, the two melee
 cone timings from the AO damage windows and the spear pulse interval from the nova duration are inferred.
 
@@ -404,7 +409,9 @@ It opens six portals at a free map device in the player's hideout or the Karui S
 Hideout portals appear for the whole party. In Karui Shores they are personal by default.
 An eligible guest with no active town portals can select the owner’s party travel button to see the remaining
 portals at the device. Each entrance spends a portal from the same run.
-Elsewhere and when another map has portals left, Alva takes the player straight in once.
+When the previous map has portals in another area, Alva and Jun can replace it after Auth confirms its
+instance expired. An unopened map or pending first entry still reserves the device.
+Elsewhere and when another map still reserves the device, Alva takes the player straight in once.
 The return portal and checkpoint lead back to the source instance. A Portal Scroll moves this exit
 without granting another entrance. Party travel cannot enter a direct run.
 At the map device, select the Temple of Atzoatl node next to Cage to open a Chronicle.

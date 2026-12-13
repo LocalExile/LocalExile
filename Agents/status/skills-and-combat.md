@@ -973,7 +973,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Dense volleys defer repeat sweeps until a possible contact. In double-Legion Dunes, three holds of
   returning Tornado Shot with 556 actors took at most 18.8 ms per server frame. Scripted runs at 10 and
   20 releases/s took 16.0 and 22.7 ms at p95. Seventy simultaneous releases peaked at 122 ms in that run.
-  Paired offline replays preserved hit order and damage (#2134).
+  Paired offline replays preserved hit order and damage (#2134). With a shared Flame Wall crossing
+  70 volleys, the median worst collision step in Core fell from 80.5 to 14.9 ms over six paired runs.
   Geometry projectiles use the skill variation. All 103 effects matched the client projectile, speed and radius.
   Docs: [framework](../docs/game/projectile-framework.md), [11](../docs/protocol/11-skills.md) Â§6 and Â§10.
 - Combat: server-side damage, monster AI and player hit recovery. Real and synthetic enemy hits share recent-hit,

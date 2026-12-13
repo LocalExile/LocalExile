@@ -202,8 +202,9 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   [registered skills](../docs/game/projectile-skills.md) add special behaviour.
 - **Open:**
   - Held Tornado Shot stayed under 33.33 ms for 595 server frames in double-Legion Dunes. Scripted volleys
-    can still overrun a frame, especially on catch-up or simultaneous releases. Profile hit resolution with
-    the reporter's character and mod set if they become available (#2134).
+    can still overrun a frame, especially on catch-up or simultaneous releases. Shared walls allow deferred
+    sweeps outside their combined bounds. Profile full hit resolution with the reporter's character and
+    mod set if they become available (#2134).
   - Remaining intrinsic attack repeats; per-skill duration before the 150-cell cap and a
     native check of the continuation boundary; the action-speed/Tailwind contract (#246).
   - Combat body geometry: actor positions use integer walk estimates and Gateway actor radii are zero, so area

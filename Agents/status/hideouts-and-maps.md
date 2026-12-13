@@ -180,7 +180,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
 - [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party voting and personal rewards. Two clients verified
   Inscribed trials in Utzaal, stake recovery, owner departure and shared rune capture through a reload.
-  Live Tower of Ordeals combat covered both time stops and the shrine phase. Probes covered all 18 reward categories.
+  Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
+  through a reload. Probes covered all 18 reward categories.
 - Ritual favours match retail curve (tier-1 at 0/4, 100% at 3/4), 39–46 offers (cost floor 29), and
   `PlaySoundEffect` 249 (`RitualPurchase`) on purchase (offline verified; live check pending).
 - Map Device scarabs skip the top (map) slot, and go back to the inventory beside a set that opens its area without a
@@ -232,7 +233,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   and drop fully revealed Blueprints. Open caches stay open on re-entry.
 - Rogue Harbour supports rogue recruitment, equipment, blueprint reveals and crew planning. Adiyah charges
   once on entry. Faustus buys secured targets. The Catch unlocks the trinket slot in a Grand Heist.
-  A 3.29.3d party entered through the same portal, used rogue jobs and extracted with separate XP awards.
+  Two 3.29.3d clients completed contracts and Grand Heists in Standard and Ruthless. Reward rooms matched
+  each mode. After a reload, extracted gear kept its sockets and links and both players received separate XP.
 - Tier 17 Marked for Death follows rare/unique kills; monster impales detonate on the fifth stack (checked offline).
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry

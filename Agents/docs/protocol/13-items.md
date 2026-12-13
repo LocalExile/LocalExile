@@ -81,6 +81,11 @@ The blueprint wing reader `0x1424c1bb0` takes a u8 job count << 1 / revealed bit
 per job, u8 crew count and one HeistNPCs row per crew slot (0xff: unassigned), then u8 room count and one packed
 u8 HeistChestRewardTypes row << 1 / revealed bit0 per room.
 Escape routes are room row 0 and carry the same reveal bit.
+For ordinary contracts, `0x141f430c0` skips reward rows whose mode at +0x50 (`__col11`) is 2 in Standard or
+1 in Ruthless before rolling by weight. Blueprints carry explicit rooms. The server applies that filter when
+rolling new rooms and retains the supplied rows on reveal and reload. Reward models can require a different
+job from the room door. Prefer an exact model on an eligible signed
+job, testing the door job first and then the remaining jobs in wing order. Use a generic model only as fallback.
 The native writer `0x1424c2140` reproduces this layout; each in-memory wing is 0x50 bytes.
 
 Minimal item the server sends: flags 0, Base with only the visual identity, Mods identified and normal with no mods.
