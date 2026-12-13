@@ -114,8 +114,7 @@ public static partial class Game
                 if (chance <= 0) continue;
                 if (r.Kind == ItemEffectRules.BlockRecoveryKind.StartEsRecharge)
                 {
-                    if (RandomRolls.Chance(chance, 100, player.IncomingHitRandom))
-                        player.EnergyShield.StartRecharge(now, Get);
+                    TryStartRecharge(chance);
                 }
                 else if (r.Kind == ItemEffectRules.BlockRecoveryKind.RestoreWard)
                     TryRestoreBrokenWard(player, now, chance, player.IncomingHitRandom);
@@ -155,8 +154,7 @@ public static partial class Game
         }
         else
         {
-            if (RandomRolls.Chance(Get(Stat.EnergyShieldRechargesOnBlockPct), 100, player.IncomingHitRandom))
-                player.EnergyShield.StartRecharge(now, Get);
+            TryStartRecharge(Get(Stat.EnergyShieldRechargesOnBlockPct));
             TryRestoreBrokenWard(player, now, Get(Stat.RestoreWardOnBlockPct), player.IncomingHitRandom);
             int unholyChance = Get(Stat.ChanceToGainUnholyMightOnBlockPct);
             if (unholyChance > 0 && RandomRolls.Chance(unholyChance, 100, player.IncomingHitRandom))
@@ -173,5 +171,12 @@ public static partial class Game
                     Get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), Get);
         }
         TrimLeechLocked(player);
+
+        void TryStartRecharge(int chance)
+        {
+            if (!RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) return;
+            if (Get(Stat.KeystoneEternalYouth) != 0) StartLifeRechargeLocked(player, now, Get);
+            else player.EnergyShield.StartRecharge(now, Get);
+        }
     }
 }
