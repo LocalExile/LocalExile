@@ -47,6 +47,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Filled Coffins serialize the [NecropolisCorpse component](../docs/protocol/13-items.md#2-the-item-data).
 - Retail 3.29 loot parity, checked live (maps, strongboxes, chests, party, Valdo, T17): separate player, area, party
   and monster quantity/rarity buckets, over-level penalty, tiered unique pools, boss pools and future league reward
   pools; party allocation modes (0x99, 0x2bb owner). Non-unique map drops are reserved for the map opener while
