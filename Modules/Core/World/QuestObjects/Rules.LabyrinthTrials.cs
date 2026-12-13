@@ -1040,7 +1040,7 @@ static partial class QuestobjectsRules
         }
         try
         {
-            while (!player.Closed)
+            while (!player.Closed && !player.RageRetired)
             {
                 double now = AreaTime(player);
                 while (due.TryPeek(out var next, out double at) && at <= now)
@@ -1120,7 +1120,7 @@ static partial class QuestobjectsRules
         var impact = blades.Select(_ => double.PositiveInfinity).ToArray();
         try
         {
-            while (!player.Closed)
+            while (!player.Closed && !player.RageRetired)
             {
                 double now = AreaTime(player);
                 for (int i = 0; i < blades.Count; i++)
@@ -1442,10 +1442,11 @@ static partial class QuestobjectsRules
     }
 
     // Under conn.Monsters: a trap's hit of so much physical damage on the player, energy shield first, which may kill them.
-    // The life left, or null when the player is dead already (or a hardcore death holds them).
+    // A departing player may still have a live connection while the destination loads.
     internal static uint? TrapHitLocked(Player player, int damage, double now)
     {
-        if (player.PlayerLife == 0 || HardcoreProgressBlocked(player)) return null;
+        if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0 || HardcoreProgressBlocked(player))
+            return null;
         damage = (int)Math.Round(damage * InfusedChannellingHitFactor(player, now));
         long before = player.PlayerLife, lifeDamage = DamagePlayerHitTyped(player, damage, 0, 0, now, CharacterPlayerStats(player),
             GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, damage, damage));
@@ -1558,7 +1559,7 @@ static partial class QuestobjectsRules
         {
             double start = AreaTime(player) + 1;
             var next = timed.Select(t => start + t.Volley!.Delay).ToArray();
-            while (!player.Closed)
+            while (!player.Closed && !player.RageRetired)
             {
                 double now = AreaTime(player);
                 for (int i = 0; i < timed.Count; i++)
