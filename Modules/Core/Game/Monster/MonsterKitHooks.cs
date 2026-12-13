@@ -17,7 +17,13 @@ public static class MonsterKitHooks
     public sealed record ComboEventBinding(
         string EventName,
         int ChildEffect,
-        MonsterComboDispatch? DispatchOverride = null);
+        MonsterComboDispatch? DispatchOverride = null)
+    {
+        /// <summary>Additional effects fired by this occurrence, in order. Multiple bindings with
+        /// the same name still select successive occurrences of an event.</summary>
+        public IReadOnlyList<int> AlsoTrigger { get; init; } = [];
+        public bool AreaHitsAllPlayers { get; init; }
+    }
 
     /// <summary>Filter deciding whether <paramref name="effect"/> on <paramref name="variety"/> may enter a monster's
     /// top-level AI kit (<c>BossKits</c> or <c>MonsterKits</c>). Return <c>false</c> to suppress.</summary>

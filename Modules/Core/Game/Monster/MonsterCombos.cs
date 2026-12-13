@@ -55,7 +55,10 @@ public static class MonsterCombos
         double Fraction,
         int ChildEffect,
         MonsterComboDispatch Dispatch,
-        ContactPoint? Point);
+        ContactPoint? Point)
+    {
+        public bool AreaHitsAllPlayers { get; init; }
+    }
 
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int VarietyRow, int HookVersion), VarietyCombos>> Cache = new();
 
@@ -442,13 +445,21 @@ public static class MonsterCombos
                         var b = bList.Count == 1 ? bList[0] : bList[Math.Min(occ, bList.Count - 1)];
                         double frac = pi.ClipLengthMs > 0 ? Math.Clamp((double)ev.Ms / pi.ClipLengthMs, 0.0, 1.0) : 0.5;
                         var dispatch = b.DispatchOverride ?? DispatchFor(SkillCatalog.ActionTypeId(b.ChildEffect));
-                        hookEvents.Add(new(en, ev.Ms, frac, b.ChildEffect, dispatch, ev.Point));
+                        hookEvents.Add(new(en, ev.Ms, frac, b.ChildEffect, dispatch, ev.Point)
+                            { AreaHitsAllPlayers = b.AreaHitsAllPlayers });
                         boundChildren.Add(b.ChildEffect);
+                        foreach (int payload in b.AlsoTrigger)
+                        {
+                            hookEvents.Add(new(en, ev.Ms, frac, payload, MonsterComboDispatch.TriggeredAction, ev.Point)
+                                { AreaHitsAllPlayers = b.AreaHitsAllPlayers });
+                            boundChildren.Add(payload);
+                        }
                     }
                     if (hookEvents.Count > 0)
                     {
-                        hookEvents.Sort(static (a, b) => a.Ms.CompareTo(b.Ms));
-                        resolvedParents[pi.Effect] = new(pi.Effect, pi.ClipAnimation, pi.ClipLengthMs, hookEvents, pi.Controls);
+                        // Keep simultaneous effects in binding order after any movement controls.
+                        resolvedParents[pi.Effect] = new(pi.Effect, pi.ClipAnimation, pi.ClipLengthMs,
+                            hookEvents.OrderBy(static e => e.Ms).ToArray(), pi.Controls);
                         continue;
                     }
                 }
@@ -658,6 +669,8 @@ public static class MonsterCombos
                 childCache[ev.ChildEffect] = childAttack;
             }
             if (childAttack is null) continue;
+            if (ev.AreaHitsAllPlayers && childAttack.AreaRadius > 0)
+                childAttack = childAttack with { AreaHitsAllPlayers = true };
             if (childAttack.Range > maxReach) maxReach = childAttack.Range;
             steps.Add(new(ev.EventName, ev.Ms, ev.Fraction, ev.ChildEffect, childAttack, ev.Dispatch, ev.Point));
         }
@@ -754,6 +767,15 @@ public static class MonsterCombos
             if (!subRaw.Damage.IsZero || subRaw.Projectile is not null || subRaw.Summon is not null || subRaw.Ground is not null)
                 return subRaw with { AreaRadius = subRaw.AreaRadius > 0 ? subRaw.AreaRadius : BossKits.AreaRadius(catalog, geoChild, level) ?? 16.0 };
         }
+        // A triggered geometry burst uses the radius at the impact point, even on a bow
+        // variety whose default attack would otherwise be shaped as a ranged contact.
+        if (SkillCatalog.ActionTypeId(childEffect) == "GeometryAttack"
+            && GolemData.Skill(catalog, childEffect, level).Stats is { } stats
+            && stats.GetValueOrDefault(Stat.GenericSkillTriggerId) > 0
+            && ClientTables.TableOrNull("GeometryAttack")?.By("Id")[catalog.BehaviourVariation(childEffect)]
+                .Select(static row => row.IntOrNull("__col6")).FirstOrDefault() is > 0 and int radiusCells)
+            return raw with { AreaRadius = SkillArea.Radius(radiusCells, stats.GetValueOrDefault, raw.Spell) };
+
         var shapedTrig = BossKits.Shaped(player, variety, level, childEffect, raw);
         if (shapedTrig is not null)
         {
@@ -900,7 +922,8 @@ public static class MonsterCombos
             int cmp = a.At.CompareTo(b.At);
             // Process controls before child steps at identical timestamps (so facing/move updates apply first).
             if (cmp != 0) return cmp;
-            return b.IsControl.CompareTo(a.IsControl);
+            int phase = b.IsControl.CompareTo(a.IsControl);
+            return phase != 0 ? phase : a.Index.CompareTo(b.Index);
         });
 
         bool trackingFace = false;
@@ -967,7 +990,11 @@ public static class MonsterCombos
                 }
             }
 
-            await FireComboStepAsync(player, id, m, parent.Effect ?? -1, action, seq, step, monsterPos, eventOrigin, stepAim);
+            // Several child effects can share one clip event. Observe it once.
+            if (MonsterKitHooks.HasClipObservers && (idx == 0 || steps[idx - 1].Ms != step.Ms
+                || steps[idx - 1].EventName != step.EventName || steps[idx - 1].Point != step.Point))
+                MonsterKitHooks.NotifyClipEvent(player, id, m, parent.Effect ?? -1, step.EventName, now);
+            await FireComboStepAsync(player, id, m, action, seq, step, monsterPos, eventOrigin, stepAim);
         }
     }
 
@@ -1026,7 +1053,7 @@ public static class MonsterCombos
             m.Walk.Slide(dest.X, dest.Y, durSec, now);
     }
 
-    static (int X, int Y) ComputeEventOrigin((int X, int Y) monsterPos, ContactPoint? point, double facingAngle)
+    internal static (int X, int Y) ComputeEventOrigin((int X, int Y) monsterPos, ContactPoint? point, double facingAngle)
     {
         if (point is not { } p) return monsterPos;
         // Local rig coordinates in .ao: -Y is forward along facing, X is lateral.
@@ -1043,7 +1070,6 @@ public static class MonsterCombos
         Player player,
         uint id,
         SpawnedMonster m,
-        int parentEffect,
         int action,
         ushort seq,
         MonsterComboStep step,
@@ -1051,9 +1077,6 @@ public static class MonsterCombos
         (int X, int Y) eventOrigin,
         (int X, int Y) stepAim)
     {
-        if (MonsterKitHooks.HasClipObservers)
-            MonsterKitHooks.NotifyClipEvent(player, id, m, parentEffect, step.EventName, AreaTime(player));
-
         var child = step.ChildAttack;
         (int X, int Y)? customOrigin = eventOrigin != monsterPos ? eventOrigin : null;
 

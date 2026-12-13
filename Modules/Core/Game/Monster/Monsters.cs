@@ -2628,6 +2628,9 @@ public static partial class Game
                     ScheduleTempleIncinerate(player, id, m, a, action, beamAim, seq, startedAt, seconds);
             return false;
         }
+        if (a.Projectile is { Metadata: KaruiFireArrow } fireArrow
+            && LaunchFireSpray(player, id, m, a, fireArrow, action, beamOrigin, beamAim, seq, startedAt, seconds))
+            return false;
         if (a.Effect == BossMoves.GreustSpearBarrageEffect && a.Projectile is { } spear)
         {
             int nativeDuration = Math.Max(1, SkillsFor(player).CastTimeMs(BossMoves.GreustSpearBarrageEffect));

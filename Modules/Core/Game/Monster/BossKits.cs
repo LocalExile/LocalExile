@@ -1199,6 +1199,7 @@ public static class BossKits
         string? namedProjectile = effectId switch
         {
             "HydraForkArrow" => "Metadata/Projectiles/HydraSnipeArrow",
+            "LegionKaruiSergeantIceSpear" => KaruiFireArrow,
             "BloodwingThrownShieldProjectileMap" => "Metadata/Projectiles/BloodwingShieldThrow",
             "ChattersThrowShieldProjectile" => "Metadata/Projectiles/ChattersShieldThrow",
             "SpectralShieldThrowAltMercenary" => "Metadata/Projectiles/TrarthanShieldThrow",
@@ -1208,6 +1209,8 @@ public static class BossKits
         if (namedProjectile is not null && catalog.Projectile(namedProjectile) is { } named)
         {
             var shotInfo = new SkillCatalog.MonsterProjectileInfo(named.Id, named.Speed, false, 2);
+            if (named.Id == KaruiFireArrow)
+                shotInfo = shotInfo with { AnimationKey = SkillCatalog.EffectAnimationName(effect) };
             return attack with { Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = shotInfo,
                 ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shotInfo) };
         }
