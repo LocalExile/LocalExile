@@ -68,10 +68,10 @@ public static partial class Game
         bool hitOnly = false, TargetStateEffects? evaluatedEffects = null, Random? random = null,
         DamageType? ailmentSourceType = null)
     {
-        int RawStat(uint key) => source.Stats.GetValueOrDefault(key);
+        Func<uint, int> rawStat = key => source.Stats.GetValueOrDefault(key);
         bool attack = source.Attack && !source.Secondary;
-        int Get(uint name) => TypedTargetDamageStat(RawStat, name, ignited, bleeding, lowLife, attack, blinded);
-        var target = TargetModifiers(RawStat, lowLife, maimed && attack, close && source.Melee && !source.Secondary,
+        int Get(uint name) => TypedTargetDamageStat(rawStat, name, ignited, bleeding, lowLife, attack, blinded);
+        var target = TargetModifiers(rawStat, lowLife, maimed && attack, close && source.Melee && !source.Secondary,
             claw: attack && source.Claw, contact: contact);
         long increased = SpiderDamageIncrease(Get, webs) + (blinded ? Get(PlayerHitDamage.VsBlindedDamageStat) : 0) + source.ExtraIncreased;
         var targetEffects = evaluatedEffects ?? (default(TargetStateEffects) with
