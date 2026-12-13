@@ -250,6 +250,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   Two 3.29.3d clients completed contracts and Grand Heists in Standard and Ruthless. Reward rooms matched
   each mode. After a reload, extracted gear kept its sockets and links and both players received separate XP.
   A cracked case survived a guest-first return and the leader extracted one reward without paying again.
+- Heist wings (not checked live): tile doors stand closed with their state machine and block their model's Hull.
+  A click opens a plain door; a job door needs its hired rogue. Opened doors keep their leaves solid from the open
+  animation's remove_blocking event on, stay open on re-entry, and escape-route security doors close at lockdown.
+  The rogue walks to the job, plays its HeistLockPick-action skill under the client's progress bar, and a hit sets
+  the job back 2 s. Chests raise the alert by HeistChests.Weight as the client previews it.
+  The escape route ladder shows its minimap icon. The harbour mission portal plays its opening and closing animation
+  and can be re-entered; a Rogue's Marker portal closes once used.
 - Tier 17 Marked for Death follows rare/unique kills; monster impales detonate on the fifth stack (checked offline).
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
