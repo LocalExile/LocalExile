@@ -1586,6 +1586,16 @@ public static class BossKits
         bool nativeTrap = Get(Stat.IsTrap) != 0;
         string? effectId = catalog.EffectId(effect);
         var groundSpec = ActionGround(effectId, kind);
+        if (variety.Row == 5993 && effect == 6004)
+        {
+            const string orbArt = "Metadata/Effects/Spells/monsters_effects/essence/necrobolt/heightoffset/necrobolt.ao";
+            return attack with
+            {
+                Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = null, AreaAtSelf = false,
+                Strike = new(5, orbArt, null, 0, false)
+                    { PulseSeconds = .5, PulseRadius = 3, StationaryPulses = true },
+            };
+        }
         if (variety.Row == 6207 && effect == 5940)
             return attack with { Range = Math.Max(attack.Range, 14), Projectile = null, Hits = 2 };
         if (variety.Row == 2018 && effect == 6404 && Get(Stat.BaseSkillEffectDuration) is > 0 and var orbMs)

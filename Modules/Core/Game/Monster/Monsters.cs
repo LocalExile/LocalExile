@@ -3248,6 +3248,16 @@ public static partial class Game
         }
         if (a.Strike is { } strike)
         {
+            if (m.Variety?.Row == 5993 && a.Effect == 6004)
+            {
+                var skills = SkillsFor(player);
+                var stats = GolemData.Skill(skills, 6004, skills.MaxLevelAt(6004, m.Level)).Stats;
+                int count = 1 + Math.Max(0, stats.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles));
+                var spots = BossMoves.StrikeSpots(areaAim, 2 * (count - 1), 12, AreaRng(player), player.Layout, player.Barrier);
+                foreach (var spot in spots.Prepend(areaAim).Distinct().Take(count))
+                    await PlaceMonsterMarker(player, id, m, a, strike, spot);
+                return false;
+            }
             // A hazard that stays (BossMoves.Strikes: Merveil's geysers): several come up, the first under the player and
             // the rest around it, and each strikes again while its art stands.
             if (a.Effect is int strikeEffect && BossMoves.StrikeOf(SkillsFor(player), strikeEffect, m.Level) is { } many)
