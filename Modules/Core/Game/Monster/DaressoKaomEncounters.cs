@@ -292,6 +292,13 @@ public static class DaressoKaomEncounters
 
     // ---- Daresso's Dream Pit Enclosures (1_4_5_1) ----
 
+    const int PitWaves = 3, PitLink = 130;
+
+    /// <summary>Whether a way through a pit gate (PitGateTransition) is shut: its pit's fight is on.</summary>
+    public static bool PitGateLocked(Player player, AreaTransitionObject transition) =>
+        player.Layout.Id == DaressosDream && Pits.TryGetValue(player.Instance, out var pits)
+        && pits.LockedNear((transition.GridX, transition.GridY));
+
     static async Task TickPits(Player player)
     {
         var pits = Pits.GetValue(player.Instance, _ => new DreamPits(player.Seed));
@@ -308,11 +315,19 @@ public static class DaressoKaomEncounters
     sealed class PitEnclosure((int X, int Y) center, List<(int X, int Y)> spawners, List<GlyphQuest.Placement> gatePlacements)
     {
         public readonly (int X, int Y) Center = center;
+        // The pit's floor: the box its corner cages stand at (a pit has a cage of three spawners at each corner).
+        public readonly int MinX = spawners.Min(p => p.X), MaxX = spawners.Max(p => p.X),
+            MinY = spawners.Min(p => p.Y), MaxY = spawners.Max(p => p.Y);
+        /// <summary>Whether a point is inside the box, grown by <paramref name="margin"/> cells.</summary>
+        public bool Holds((int X, int Y) p, int margin = 0) =>
+            p.X >= MinX - margin && p.X <= MaxX + margin && p.Y >= MinY - margin && p.Y <= MaxY + margin;
+        public int Distance((int X, int Y) p) =>
+            Math.Max(Math.Max(MinX - p.X, p.X - MaxX), Math.Max(Math.Max(MinY - p.Y, p.Y - MaxY), 0));
         public readonly List<(int X, int Y)> Spawners = spawners;
         public readonly List<GlyphQuest.Placement> GatePlacements = gatePlacements;
         public readonly List<ArenaGate> Gates = [];
         public readonly HashSet<uint> WaveMonsters = [];
-        public int Wave; // 0 = idle, 1..2 = active waves, 3 = cleared
+        public int Wave; // 0 = idle, 1..PitWaves = active waves, PitWaves + 1 = cleared
     }
 
     sealed class DreamPits
@@ -330,25 +345,34 @@ public static class DaressoKaomEncounters
             var gates = placements.Of(PitGateType);
             if (spawners.Count == 0) return;
 
-            var remaining = new List<GlyphQuest.Placement>(spawners);
-            while (remaining.Count > 0)
+            // A pit's cages stand at its four corners, 80-120 cells apart, and the pits themselves hundreds of cells
+            // apart: spawners closer than PitLink belong to one pit (linked in a chain). Grouping by 55 cells around one
+            // spawner made every corner its own "pit" whose middle was inside a wall, so the pits almost never started.
+            var groups = new List<List<(int X, int Y)>>();
+            foreach (var sp in spawners.Select(p => (p.X, p.Y)))
             {
-                var anchor = remaining[0];
-                remaining.RemoveAt(0);
-                var cluster = new List<(int X, int Y)> { (anchor.X, anchor.Y) };
-                for (int i = remaining.Count - 1; i >= 0; i--)
-                {
-                    if (Distance((remaining[i].X, remaining[i].Y), (anchor.X, anchor.Y)) <= 55)
-                    {
-                        cluster.Add((remaining[i].X, remaining[i].Y));
-                        remaining.RemoveAt(i);
-                    }
-                }
-                var center = ((int)Math.Round(cluster.Average(p => p.X)), (int)Math.Round(cluster.Average(p => p.Y)));
-                var nearbyGates = gates.Where(g => Distance((g.X, g.Y), center) <= 55).ToList();
-                enclosures.Add(new(center, cluster, nearbyGates));
+                var joined = groups.Where(g => g.Any(q => Distance(q, sp) <= PitLink)).ToList();
+                var into = joined.FirstOrDefault() ?? [];
+                if (joined.Count == 0) groups.Add(into);
+                foreach (var other in joined.Skip(1)) { into.AddRange(other); groups.Remove(other); }
+                into.Add(sp);
             }
+            foreach (var cluster in groups)
+            {
+                var center = ((int)Math.Round(cluster.Average(p => p.X)), (int)Math.Round(cluster.Average(p => p.Y)));
+                enclosures.Add(new(center, cluster, []));
+            }
+            // Each gate closes the pit whose floor it borders.
+            foreach (var g in gates)
+                if (enclosures.OrderBy(e => e.Distance((g.X, g.Y))).FirstOrDefault() is { } nearest && nearest.Distance((g.X, g.Y)) <= 45)
+                    nearest.GatePlacements.Add(g);
+            foreach (var e in enclosures)
+                Console.WriteLine($"[gateway] Daresso's Dream pit at {e.Center}: {e.Spawners.Count} spawners, {e.GatePlacements.Count} gate(s), floor ({e.MinX}, {e.MinY})-({e.MaxX}, {e.MaxY})");
         }
+
+        /// <summary>Whether a pit gate near this point is closed (its way through, PitGateTransition, stays shut).</summary>
+        public bool LockedNear((int X, int Y) at) =>
+            enclosures.Any(e => e.Wave is > 0 and <= PitWaves && e.Gates.Any(g => g.Locked && Distance((g.X, g.Y), at) <= 25));
 
         public void Stop() => stopped = true;
 
@@ -370,9 +394,9 @@ public static class DaressoKaomEncounters
 
             foreach (var pit in enclosures)
             {
-                if (pit.Wave == 3) continue;
+                if (pit.Wave > PitWaves) continue;
 
-                bool playerInside = livingPlayers.Any(p => Distance(p.Walk.Position(now), pit.Center) <= 28);
+                bool playerInside = livingPlayers.Any(p => pit.Holds(p.Walk.Position(now), margin: -8));
                 if (pit.Wave == 0)
                 {
                     if (!playerInside) continue;
@@ -383,7 +407,7 @@ public static class DaressoKaomEncounters
                     continue;
                 }
 
-                if (!livingPlayers.Any(p => Distance(p.Walk.Position(now), pit.Center) <= 65))
+                if (!livingPlayers.Any(p => pit.Holds(p.Walk.Position(now), margin: 30)))
                 {
                     foreach (var g in pit.Gates) await SetGateLocked(runner, g, false);
                     continue;
@@ -393,14 +417,15 @@ public static class DaressoKaomEncounters
                 if (anyAlive) continue;
 
                 pit.WaveMonsters.Clear();
-                if (pit.Wave == 1)
+                if (pit.Wave < PitWaves)
                 {
-                    pit.Wave = 2;
-                    await SpawnPitWave(runner, pit, level, wave: 2);
+                    pit.Wave++;
+                    await SpawnPitWave(runner, pit, level, wave: pit.Wave);
+                    Console.WriteLine($"[gateway] Daresso's Dream pit at {pit.Center}: wave {pit.Wave} spawned");
                 }
                 else
                 {
-                    pit.Wave = 3;
+                    pit.Wave = PitWaves + 1;
                     foreach (var g in pit.Gates) await SetGateLocked(runner, g, false);
                     Console.WriteLine($"[gateway] Daresso's Dream pit at {pit.Center}: cleared, gates unlocked");
                 }
@@ -410,7 +435,8 @@ public static class DaressoKaomEncounters
         async Task SpawnPitWave(Player runner, PitEnclosure pit, byte level, int wave)
         {
             var rng = AreaRng(runner);
-            int count = wave == 1 ? 4 : 5;
+            // More fighters each wave (a pit has twelve spawners: three in each corner cage).
+            int count = Math.Clamp(pit.Spawners.Count / 2 + 2 * wave, 4, 14);
             for (int i = 0; i < count; i++)
             {
                 var spot = pit.Spawners[rng.Next(pit.Spawners.Count)];
