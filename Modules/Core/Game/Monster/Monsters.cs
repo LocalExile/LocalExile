@@ -2894,6 +2894,11 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (IsExpeditionReap(m.Variety, a.Effect))
+        {
+            await RunExpeditionReap(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
         if (m.Variety?.Row == 9299 && a.Effect == ExpeditionScytheDash)
         {
             await RunExpeditionScytheDash(player, id, m, action, startedAt, seconds, beamAim);

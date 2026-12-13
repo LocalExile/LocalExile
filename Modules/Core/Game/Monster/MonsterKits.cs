@@ -326,6 +326,13 @@ public static class MonsterKits
                 continue;
             }
             if (IsHayoxiGrenadeContinuation(variety, effect)) continue;
+            if (IsExpeditionReap(variety, effect))
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                primaries.Add((2, new MonsterKitSkill(effect, BuildExpeditionReap(catalog, raw, effect),
+                    Math.Max(3, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
+                continue;
+            }
             if (variety.Row == 9299 && effect == ExpeditionScytheDashHit) continue;
             if (variety.Row == 9299 && effect == ExpeditionScytheDash)
             {

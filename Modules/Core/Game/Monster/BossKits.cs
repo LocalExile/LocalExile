@@ -380,6 +380,7 @@ public static class BossKits
                     || variety.Row == 9290 && effect == ExpeditionEgg
                     || variety.Row == 9276 && effect == ExpeditionSnipe
                     || variety.Row == 9276 && effect == ExpeditionRain
+                    || IsExpeditionReap(variety, effect)
                     || variety.Row == 9299 && effect == ExpeditionScytheDash
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
                 && !effects.Contains(effect))
@@ -1403,6 +1404,8 @@ public static class BossKits
             return BuildExpeditionSnipe(player, attack);
         if (variety.Row == 9276 && effect == ExpeditionRain)
             return BuildExpeditionRain(catalog, attack);
+        if (IsExpeditionReap(variety, effect))
+            return BuildExpeditionReap(catalog, attack, effect);
         if (variety.Row == 9299 && effect == ExpeditionScytheDash)
             return BuildExpeditionScytheDash(catalog, attack);
         if (effect == BossMoves.GreustSpearBarrageEffect && ArtShot(catalog, effect, level) is { } spear)
