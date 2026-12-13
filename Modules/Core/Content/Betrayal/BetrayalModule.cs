@@ -49,7 +49,7 @@ public sealed class BetrayalModule : IModule
             if (!result.Ok) encounter.BindFort(player);
             return Task.CompletedTask;
         });
-        GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.CancelOffer(player));
+        GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.CancelInteractions(player));
         GameEvents.PlayerDied.Add(id, (player, _) => encounter.Died(player));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
         GameEvents.PlayerEntered.Add(id, Safehouses.EnterField);

@@ -100,6 +100,47 @@ public sealed partial class BetrayalEncounter
         Persist(player, live);
     }
 
+    // Pillar daemon 7358 uses GrantedEffects 9649, ExecuteGEAL id 16:
+    // triggerer.AddBuff(catarina_blackflame_ignite, infinity, 1000). The buff's stat
+    // is damage per minute. The separate ritual aura requires this mark at the rune.
+    const ushort Blackflame = 1257, Ritual = 1260;
+    static readonly object FlameHolder = new(), RitualHolder = new();
+    static readonly Dictionary<uint, int> FlameStats = new() { [Stat.BaseFireDamageTakenPerMinute] = 1000 };
+    static readonly Dictionary<uint, int> RitualStats = [];
+
+    static Task ClearRitual(Player player)
+    {
+        if (!HasPlayerDebuff(player, Blackflame) && !HasPlayerDebuff(player, Ritual)) return Task.CompletedTask;
+        return Task.WhenAll(ReleasePlayerDebuff(player, RitualHolder), ReleasePlayerDebuff(player, FlameHolder));
+    }
+
+    static async Task<bool> UpdateRitual(Player p, BetrayalRun run, GardenFight garden, Corner corner)
+    {
+        double now = AreaTime(p);
+        bool charging = false;
+        foreach (var player in Clients(p))
+        {
+            if (player.PlayerLife == 0 || InGracePeriod(player))
+            {
+                await ClearRitual(player);
+                continue;
+            }
+            var at = player.Walk.Position(now);
+            // GEAL gives the pillar's radius. Targeting every eligible entrant is local tuning.
+            if (!HasPlayerDebuff(player, Blackflame) && Distance(at, (garden.OriginX, garden.OriginY)) <= 200)
+                await HoldPlayerDebuff(player, FlameHolder, Blackflame, run.Member, FlameStats);
+            if (HasPlayerDebuff(player, Blackflame) && Distance(at, (corner.X, corner.Y)) <= 18)
+            {
+                if (!HasPlayerDebuff(player, Ritual))
+                    await HoldPlayerDebuff(player, RitualHolder, Ritual, corner.Rune, RitualStats);
+                charging |= HasPlayerDebuff(player, Ritual);
+            }
+            else if (HasPlayerDebuff(player, Ritual))
+                await ReleasePlayerDebuff(player, RitualHolder);
+        }
+        return charging;
+    }
+
     // BetrayalCatarinaFinal.act: root idle, stance2 flying, stance3 channel_totem,
     // stance4 idle_interrogate_01. The wire and the joiner's actor use zero-based indices.
     const byte GroundStance = 0, ChannelStance = 2, KneelStance = 3;
@@ -118,20 +159,21 @@ public sealed partial class BetrayalEncounter
             $"0x02bc charge rune {wave + 1} at ({corner.X}, {corner.Y})");
         await SendWorldRecord(p, corner.Rune, InstanceEntities.StateMachineUpdate(corner.Rune, 6, Runes.Set("bbq_active", 1)),
             "0x02bc rune active");
+        await UpdateRitual(p, run, garden, corner);
     }
 
     static async Task AdvanceChannel(Player p, BetrayalRun run, SpawnedMonster body, LifePhaseGate phases, GardenFight garden, double seconds)
     {
         var corner = garden.Corners[garden.Active];
-        double now = AreaTime(p);
         // The area runner owns the timer. A second player on the rune cannot double its charge rate.
-        if (!Clients(p).Any(c => c.PlayerLife > 0 && !InGracePeriod(c) && Distance(c.Walk.Position(now), (corner.X, corner.Y)) <= 18)) return;
+        if (!await UpdateRitual(p, run, garden, corner)) return;
         garden.Charge += seconds;
         if (garden.Charge < 1.5)
         {
             garden.Save(p);
             return;
         }
+        foreach (var player in Clients(p)) await ClearRitual(player);
         await SendWorldRecord(p, corner.Totem, InstanceEntities.StateMachineUpdate(corner.Totem, 5, Totem.Set("fire_engaged", 1)),
             $"0x02bc Graveyard totem {garden.Active + 1} destroyed");
         await SetMonsterStateAsync(p, run.Member, body, "totem_channel", 0);
@@ -301,6 +343,8 @@ public sealed partial class BetrayalEncounter
 
     static async Task EndGarden(Player p, BetrayalRun run, SpawnedMonster body, GardenFight garden)
     {
+        foreach (var player in Clients(p)) await ClearRitual(player);
+        garden.Active = -1;
         await EndWarning(p, garden);
         foreach (var c in garden.Corners)
             await SendWorldRecord(p, c.Rune, InstanceEntities.StateMachineUpdate(c.Rune, 6, Runes.Set("fight_end", 1)),

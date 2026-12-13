@@ -93,7 +93,16 @@ public sealed partial class BetrayalEncounter
     readonly ConditionalWeakTable<InstanceState, List<Live>> lives = new();
 
     /// <summary>Drops the module's state (module unload); the instance's monsters stay as the area's own.</summary>
-    public void Clear() => lives.Clear();
+    public void Clear()
+    {
+        // A held debuff belongs to Game and would outlive this module. A restored
+        // active rune reapplies both effects as appropriate on its next frame.
+        foreach (var instance in lives.Select(pair => pair.Key))
+            if (instance.ContentState.ContainsKey(GardenKey))
+                foreach (var player in instance.PlayersSnapshot)
+                    if (ReferenceEquals(player.Instance, instance)) _ = ClearRitual(player);
+        lives.Clear();
+    }
 
     Live[] AllOf(Player player)
     {
@@ -320,7 +329,7 @@ public sealed partial class BetrayalEncounter
     /// Jun, the carts, the member and its MakeChoice come with the area's objects and monsters.</summary>
     public async Task Entered(Player player)
     {
-        await CancelOffer(player);
+        await CancelInteractions(player);
         var all = AllOf(player);
         // SendPlayer runs before the first population. Register here on every entry,
         // immediately before that client's first data, including a guest arriving first.
@@ -904,10 +913,10 @@ public sealed partial class BetrayalEncounter
     sealed record Pending(uint ChoiceId, BetrayalBoard.Offer Offer);
     static string OfferKey(Player player) => "Betrayal.choice." + player.Id;
 
-    internal Task CancelOffer(Player player)
+    internal Task CancelInteractions(Player player)
     {
         player.Instance?.ContentState.TryRemove(OfferKey(player), out _);
-        return Task.CompletedTask;
+        return player.Layout.Id == MastermindArea ? ClearRitual(player) : Task.CompletedTask;
     }
 
     /// <summary>Walk up to the MakeChoice. Only the owner's reply, never the walk, commits a choice.</summary>

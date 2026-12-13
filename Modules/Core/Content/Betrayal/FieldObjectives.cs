@@ -15,7 +15,7 @@ public sealed partial class BetrayalEncounter
         if (all.Length > 0 && all[0].Run.Plan is { Job: Job.Intervention, Raid: null, MastermindStage: 0 }
             && all.Any(l => l.Run.Current == BetrayalRun.Stage.Fight) && Owner(player) == player)
             player.Instance.ContentState.TryAdd(FailedKey, "1");
-        return CancelOffer(player);
+        return CancelInteractions(player);
     }
 
     // QuestStates 408, 416, 425 and 434 use FailedAll for the last active mission.
@@ -79,7 +79,7 @@ public sealed partial class BetrayalEncounter
         var owner = Owner(player);
         foreach (var client in Clients(player))
         {
-            await CancelOffer(client);
+            await CancelInteractions(client);
             await FailureFlags(client, job, client == owner);
         }
         Console.WriteLine($"[betrayal] {job} failed");
