@@ -1948,6 +1948,10 @@ public static class BossKits
         }
         // A trap's skill with neither a projectile nor an area hits whoever set it off (MonsterTraps: Bear Trap).
         if (setOff) return attack with { AreaAtSelf = true };
+        if (catalog.HasType(effect, "Chains")
+            && Get(Stat.ArcToMinionMonsterVarietyHash) is > 0 and <= ushort.MaxValue and var minion
+            && Get(Stat.ArcChainDistance) is > 0 and var chainRange)
+            return attack with { ArcMinionVarietyHash = (ushort)minion, ArcMinionChainRange = chainRange };
         return catalog.HasType(effect, "Chains") || !attack.Ranged || (body && !attack.Damage.IsZero) ? attack : null;
     }
 

@@ -2605,6 +2605,7 @@ public static partial class Game
             || IsOrdinaryRollingMagma(m.Variety, a.Effect)
             || a.Effect is HayoxiGrenade or IncursionWaterVortex or ArchitectTotems
             || a.Summon is { Variety: 3274 or 3275 } || DefiledExtractorSawblade.Handles(m.Variety, a.Effect);
+        uint? arcMinion = null;
         bool viperSnakes = a.Effect == BossSummons.ViperSnakes && m.Variety?.Row == 7816;
         bool hillockSlam = a.Effect == MonsterNativeCombatCues.HillockSlam && MonsterNativeCombatCues.IsHillock(m.Variety);
         bool wheelAttack = MonsterNativeCombatCues.UsesBoulder(m.Variety, a.Effect);
@@ -2681,6 +2682,19 @@ public static partial class Game
             {
                 aim = beamAim = ExpeditionScytheLanding(player, m, from, playerAt);
                 aimedObject = null;
+            }
+            if (!area && a.ArcMinionVarietyHash != 0)
+            {
+                arcMinion = player.Area.MonstersNear(from, a.Range)
+                    .Where(entry => IsArcMinion(entry.Value, id, a.ArcMinionVarietyHash))
+                    .Select(entry => (Id: (uint?)entry.Key, Distance: Dist(entry.Value.Walk.Position(startedAt), from)))
+                    .Where(entry => entry.Distance <= a.Range)
+                    .OrderBy(entry => entry.Distance).ThenBy(entry => entry.Id).Select(entry => entry.Id).FirstOrDefault();
+                if (arcMinion is uint target && player.Area.Monsters.TryGetValue(target, out var minion))
+                {
+                    aimedObject = target;
+                    aim = minion.Walk.Position(startedAt);
+                }
             }
             byte[]? stopTeleport = null;
             if (a.StationaryAttack)
@@ -3135,7 +3149,7 @@ public static partial class Game
             && SkillAnimations.Key(SkillsFor(player), rain, DualWields(archer)) is { } shotKey)
             stanceContact = SkillsFor(player).MonsterContact(archer.Id, shotKey, seq)?.ContactFraction;
         // Hillock's contact also starts the triggered geometry. The melee batch only commits hits.
-        if (AreaSetup.Runs(player) && !hillockSlam && a.Effect != PietyArcEffect && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
+        if (AreaSetup.Runs(player) && arcMinion is null && !hillockSlam && a.Effect != PietyArcEffect && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
             && a.Strike is null && a.Storm is null && a.Projectile is null && actionType != VaalGlacialHammerAction
             && !ShouldUseOrdinaryMonsterProjectileFlight(a))
         {
@@ -3373,6 +3387,20 @@ public static partial class Game
                 projectileAim, sequence: seq, hideVisual: true);
             return false;
         }
+        if (arcMinion is uint arcTarget)
+        {
+            bool reachedMinion = await SendMonsterAction(player, id, m, action, () =>
+            {
+                if (!player.Area.Monsters.TryGetValue(arcTarget, out var minion)
+                    || !IsArcMinion(minion, id, a.ArcMinionVarietyHash)) return null;
+                double now = AreaTime(player);
+                if (Dist(m.Walk.Position(now), minion.Walk.Position(now)) > a.Range) return null;
+                return InstanceProtocol.ActionHit(id, seq, arcTarget, kind: 0);
+            }, null);
+            if (reachedMinion)
+                await MonsterContact(player, id, m, action, seq, a, hammerAim: null, arcMinion: arcTarget);
+            return false;
+        }
         if (a.IsDischarge)
         {
             if (MonsterKits.PrepareDischargeContactLocked(player, id, m, a) is not { } charged) return false;
@@ -3449,8 +3477,12 @@ public static partial class Game
         ShouldUseOrdinaryMonsterProjectileFlight(attack) || attack.Projectile is { Lobbed: false } shot
         && (shot.Variation > 0 || OrdinaryRangedAttack.IsWeaponShot(catalog, attack, shot));
 
+    static bool IsArcMinion(SpawnedMonster minion, uint summoner, ushort varietyHash) =>
+        minion is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }
+        && minion.SummonerId == summoner && minion.Variety?.Hash16 == varietyHash;
+
     static bool ShouldUseOrdinaryMonsterProjectileFlight(MonsterAttack attack) =>
-        attack.Ranged && attack.Effect != PietyArcEffect && attack.Projectile is null && attack.AreaRadius <= 0 && attack.Hits <= 1
+        attack.Ranged && attack.ArcMinionVarietyHash == 0 && attack.Effect != PietyArcEffect && attack.Projectile is null && attack.AreaRadius <= 0 && attack.Hits <= 1
         && attack.Summon is null && attack.Trap is null && attack.Strike is null && attack.Storm is null
         && !attack.NoContact;
 
@@ -4356,7 +4388,7 @@ public static partial class Game
         MonsterContact(player, id, m, action, sequence, use, hammerAim: null);
 
     static async Task MonsterContact(Player player, uint id, SpawnedMonster m, int action, ushort sequence,
-        MonsterAttack? use, (int X, int Y)? hammerAim)
+        MonsterAttack? use, (int X, int Y)? hammerAim, uint? arcMinion = null)
     {
         if ((use ?? m.Attack) is not { } a) return;
         MonsterHitOutcome? outcome = null;
@@ -4382,7 +4414,16 @@ public static partial class Game
                 SpawnVaalGlacialHammerRing(player, id, m, hammer, centre);
             contact = player.Walk.Position(now);
             if (a.Effect == PietyArcEffect) release = unchecked(action - m.RecipientDeathInvalidations);
-            outcome = CommitMonsterHitLocked(player, id, m, a, now, contact, m.Walk.Position(now), checkRange: true, sequence: sequence);
+            var here = contact;
+            var from = m.Walk.Position(now);
+            if (arcMinion is uint relay)
+            {
+                if (!player.Area.Monsters.TryGetValue(relay, out var minion)
+                    || !IsArcMinion(minion, id, a.ArcMinionVarietyHash)) return null;
+                from = minion.Walk.Position(now);
+                if (Dist(here, from) > a.ArcMinionChainRange) return null;
+            }
+            outcome = CommitMonsterHitLocked(player, id, m, a, now, here, from, checkRange: arcMinion is null, sequence: sequence);
             return outcome?.HitPacket;
         }, ServerTrace.Combat ? $"0x01af monster 0x{id:x} hit on the player (kind 3, sequence 0x{sequence:x4})" : null)) return;
         if (outcome is null) return;
