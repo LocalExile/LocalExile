@@ -37,7 +37,7 @@ public static partial class Game
         {
             int artVariation = SkillArtVariation(player, worn.Gem);
             Console.WriteLine($"[gateway] {player.Connection.Remote} Bladefall of Trarthus art variation {artVariation}: "
-                + $"ground blade {(Art.AnimatedRow(BladefallVolleys.GroundBladeArtTable, artVariation) ?? Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt))?.ToString() ?? "none"}, "
+                + $"ground blade {(Art.AnimatedRow(BladefallVolleys.GroundBladeArt, artVariation) ?? Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt))?.ToString() ?? "none"}, "
                 + $"burst {Art.Animated(ImpactArtTable, artVariation) ?? ImpactArt}");
         }
         state = new(player.NextBuff++, player.NextBuff++, skillId)
@@ -101,9 +101,6 @@ public static partial class Game
     {
         public readonly Dictionary<uint, double> Falling = [];
         public readonly Queue<uint> Lingering = new();
-        // The MiscAnimated row each blade was drawn with: a worn effect's art stays after it lands, the default's goes
-        // back to the object type's own (Landed).
-        public readonly Dictionary<uint, uint> Art = [];
         public int Most = int.MaxValue;
     }
 
@@ -240,7 +237,6 @@ public static partial class Game
         BladefallTrarthusState state)
     {
         const double Lands = 1.0;
-        uint defaultBladeRow = Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt) is int audioRow ? (uint)audioRow : 0;
         var random = AreaRng(player);
         var ground = new GroundBlades();
         var landed = new List<uint>();
@@ -266,7 +262,6 @@ public static partial class Game
                         gone.Add(blade.Id);
                         state.Blades.RemoveAt(i);
                         ground.Falling.Remove(blade.Id);
-                        ground.Art.Remove(blade.Id);
                     }
                     else
                     {
@@ -296,7 +291,6 @@ public static partial class Game
                     if (!live.Remove(oldest)) continue;
                     int at = IndexOfBlade(state.Blades, oldest);
                     if (at >= 0) state.Blades.RemoveAt(at);
-                    ground.Art.Remove(oldest);
                     gone.Add(oldest);
                     liveLingering--;
                 }
@@ -313,7 +307,7 @@ public static partial class Game
                 }
                 foreach (uint id in landed)
                     await Send(player, [], null, atGate: () =>
-                        IndexOfBlade(state.Blades, id) >= 0 && ground.Art.GetValueOrDefault(id) == defaultBladeRow
+                        IndexOfBlade(state.Blades, id) >= 0
                             ? InstanceEntities.ComponentUpdate(id, GroundBladeObject.AnimatedIndex, GroundBladeObject.Landed()) : null);
                 foreach (uint id in gone) await Send(player, InstanceProtocol.RemoveObject(id), null);
                 if (state.Ended || !ReferenceEquals(player.BladefallTrarthus, state))
@@ -384,13 +378,8 @@ public static partial class Game
         // change made while the skill runs shows on the blades still to fall.
         int variation = SkillArtVariation(player, gem.Gem);
         if (variation == 0) variation = Own(Stat.SkillArtVariation);
-        // With an effect worn, the blade is drawn with the effect's own sound object (MiscAnimatedArtVariations
-        // bladefall_ground_blade_audio: 7781 default, 7776 Gold, 7775 Red, 7777-7780 Sawblade, 7782 Illusionist,
-        // 7783 VoidEmperor). Its twin rows in bladefall_ground_blade (3999, 3992, 3991, 3993-3996, 4042, 5721) draw
-        // the same blades without their sound, so reading those left a worn effect silent. Without one the blade is
-        // the default sound object, as the original server sends it, over the object type's own blade.
-        int? wornBladeRow = variation != 0 ? Art.AnimatedRow(BladefallVolleys.GroundBladeArtTable, variation) : null;
-        uint? bladeRow = (wornBladeRow ?? Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt)) is int bladeArt ? (uint)bladeArt : null;
+        uint? bladeRow = (Art.AnimatedRow(BladefallVolleys.GroundBladeArt, variation)
+            ?? Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt)) is int groundRow ? (uint)groundRow : null;
         string impactArt = Art.Animated(ImpactArtTable, variation) ?? ImpactArt;
         var at = player.Walk.Position(now);
         int count = Math.Max(0, Own(Stat.BladefallCreateXLingeringBladesPerVolley));
@@ -463,7 +452,6 @@ public static partial class Game
             created.Add((id, new GroundBladeObject(cell.X, cell.Y, (float)(random.NextDouble() * Math.Tau), row)));
             state.Blades.Add((id, cell, now + lands, now + lasts));
             ground.Falling[id] = strikesAt;
-            ground.Art[id] = row;
         }
         foreach (var (id, blade) in created)
             await Send(player, [], null, atGate: () =>
