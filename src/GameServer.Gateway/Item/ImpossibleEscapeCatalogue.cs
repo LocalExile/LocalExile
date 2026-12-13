@@ -5,7 +5,7 @@ using GameServer.Core;
 /// <summary>
 /// Impossible Escape (Viridian Jewel, Small, limited to 1): a generated unique whose variant is one of the client's
 /// keystones. The client's <c>MavenJewelRadiusKeystones</c> table lists the PassiveSkills.dat rows, and the item's
-/// <c>JewelUniqueAllocateDisconnectedPassivesAroundKeystone</c> mod stores the chosen row and the 800 radius.
+/// <c>JewelUniqueAllocateDisconnectedPassivesAroundKeystone</c> mod stores the keystone's graph ID and base radius of 800.
 /// The server uses that value for the allocation bypass around the keystone.
 /// </summary>
 public static class ImpossibleEscapeCatalogue
@@ -53,13 +53,9 @@ public static class ImpossibleEscapeCatalogue
     {
         if (Find(query) is not { } keystone) return null;
         if (items.Find("Viridian Jewel") is not { } baseType) return null;
-        if (items.Mods.ById(ModId) is not { Stats.Count: > 0 } mod) return null;
+        if (KeystoneMod(items, keystone) is not { } mod) return null;
         if (UniqueJewelVisuals.Of("Impossible Escape") is not ushort visual) return null;
         if (RadiusJewelCatalogue.WordHash("Impossible Escape", "data") is not uint word) return null;
-        var values = mod.MaxValues().ToArray();
-        // The client stat is a keystone hash, not the MavenJewelRadiusKeystones row: the graph id resolves to the
-        // keystone name in the item tooltip and moves the ring from the socket to the keystone.
-        values[0] = keystone.GraphId;
         return ItemCatalog.Create(baseType) with
         {
             Rarity = ItemRarity.Unique,
@@ -68,8 +64,18 @@ public static class ImpossibleEscapeCatalogue
             ItemLevel = 1,
             VisualIdentity = visual,
             NameWords = [word],
-            Mods = [new ItemMod(ModSection.Explicit, mod.Hash, values)],
+            Mods = [mod],
         };
+    }
+
+    internal static ItemMod? KeystoneMod(ItemCatalog items, Keystone keystone)
+    {
+        if (items.Mods.ById(ModId) is not { Stats.Count: > 0 } mod) return null;
+        var values = mod.MaxValues().ToArray();
+        // The client stat is a keystone hash, not the MavenJewelRadiusKeystones row: the graph id resolves to the
+        // keystone name in the item tooltip and moves the ring from the socket to the keystone.
+        values[0] = keystone.GraphId;
+        return new ItemMod(ModSection.Explicit, mod.Hash, values);
     }
 
     /// <summary>Legacy items made before the keystone hash fix stored the MavenJewelRadiusKeystones row; rewrite that

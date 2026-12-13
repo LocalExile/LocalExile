@@ -137,6 +137,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Every client unique has a definition (from Path of Building, or the PoE wiki for those it lacks); Impossible
   Escape is built in code as an Atlas foil reward and `/item` cannot create it; `/item` creates any Heist contract with
   its data. Docs: [13](../docs/protocol/13-items.md) §2e, §8a.
+  watchstones and the six unique Heist contracts. Uber Maven can drop Impossible Escape with a random keystone.
+  The four Primordial Fragments drop from Uber Exarch, Uber Eater, Uber Maven and Uber Uber Elder.
+  Docs: [13](../docs/protocol/13-items.md) §2e, §8a.
 - Ruthless items, flasks, drops and vendors. Docs: [league modes](../docs/game/league-modes.md).
 - Essence crafting. Docs: [13](../docs/protocol/13-items.md), "Essence crafting".
 - Essence stash tab Upgrade (`C→S 0x01d8`): 3 essences to 1 of the next tier. Only upgrades that fit are charged
@@ -228,11 +231,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Refracting Fog** (Delirium module; live 2026-12-10: usage can keep the current item's theme): rerolls a cluster
   jewel's small-passive theme among its size's themes, keeping its mods and passive count.
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
-- **Veiled Chaos/Exalted Orb and Jun's Unveiling** (live 2026-12-04): the orbs add a Veiled prefix or suffix to rare
+- **Veiled Chaos/Exalted Orb and Jun's Unveiling** (live 2026-12-12): the orbs add a Veiled prefix or suffix to rare
   items of classes with ItemClasses `CanHaveVeiledMods` (the Exalted one refuses an item that has one), only where
   Betrayal is loaded (`VeiledOrbs`); Jun's "Unveil Items" opens her window (0x7b kind 0x21), where Unveil (C→S 0x243 →
   S→C 0x244, choice in C→S 0x245, shared with the Divine Font) offers three domain-28 mods drawn from the veiled mod's
   seed and teaches their Jun bench crafts (`Unveiling` in the Betrayal module).
+  Right-clicking a veiled item also opens the window and puts the item in the slot. Offers survive module reload.
   Corrupted and mirrored items are refused.
 - **Orb of Dominance** (live 2026-11-29): on influenced armour one influenced mod leaves and another goes a tier up,
   the top tier to its Elevated mod, by the client's InfluenceModUpgrades table (`OrbOfDominance` in the Core Game

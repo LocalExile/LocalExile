@@ -14,6 +14,17 @@ namespace GameServer.Modules.Delirium;
 /// </summary>
 public sealed class DeliriumMirrorEncounter
 {
+    static readonly string[] DeliriumSplinterGainInputs = ["tier_delta", "depth"];
+
+    static int ComputeDeliriumSplinterGain(int tierDelta, int depth)
+    {
+        int code = (int)Math.Clamp((long)tierDelta * (1 + depth / 35), 1, int.MaxValue);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.Of("wave18_delirium_splinter_gain_live", code, DeliriumSplinterGainInputs,
+            [tierDelta, depth]);
+        return (int)Math.Clamp(value, 0, int.MaxValue);
+    }
+
     public const string MirrorPath = "Metadata/MiscellaneousObjects/Affliction/AfflictionInitiator";
     const string StateKey = "Delirium.Mirror";
     const int ActivationRadius = 12;
@@ -112,6 +123,7 @@ public sealed class DeliriumMirrorEncounter
         [System.Text.Json.Serialization.JsonIgnore] public object? ShownArea;
         [System.Text.Json.Serialization.JsonIgnore] public byte[]? LastTiles;
         [System.Text.Json.Serialization.JsonIgnore] public bool TilesDirty;
+        [System.Text.Json.Serialization.JsonIgnore] public bool SuppressRewardTypes;
         [System.Text.Json.Serialization.JsonIgnore] public bool Spawning;
         [System.Text.Json.Serialization.JsonIgnore] internal GameArea? FogArea;
         [System.Text.Json.Serialization.JsonIgnore] internal readonly Dictionary<SpawnedMonster, int> FogMonsters = [];
@@ -157,6 +169,7 @@ public sealed class DeliriumMirrorEncounter
 
         public bool AddReward(Random rng)
         {
+            if (SuppressRewardTypes) return false;
             var pool = MirrorRewardPool.Where(p => !Rewards.Contains(p)).ToArray();
             if (pool.Length == 0) return false;
             Rewards = [.. Rewards, pool[rng.Next(pool.Length)]];
@@ -192,6 +205,7 @@ public sealed class DeliriumMirrorEncounter
             int points = (int)Math.Clamp(basePoints * (long)depthBonus * Math.Max(0L, 100L + counterBonusPct) / 10000, 1, int.MaxValue / 100);
             Kills++;
             KillPoints += points;
+            if (SuppressRewardTypes) return;
             EnsureRewardArrays();
             int prevTotal = RewardCounts.Sum();
             for (int i = 0; i < Rewards.Length; i++)
@@ -207,7 +221,7 @@ public sealed class DeliriumMirrorEncounter
                 RewardPoints[i] = total;
             }
             int nextTotal = RewardCounts.Sum();
-            int earned = nextTotal > prevTotal ? Math.Max(1, (nextTotal - prevTotal) * (1 + depth / 35))
+            int earned = nextTotal > prevTotal ? ComputeDeliriumSplinterGain(nextTotal - prevTotal, depth)
                 : rarity == MonsterRarity.Unique ? 3 : rarity == MonsterRarity.Rare ? 1 : 0;
             Splinters = (int)Math.Min(int.MaxValue, (long)Splinters + earned);
 
@@ -221,6 +235,7 @@ public sealed class DeliriumMirrorEncounter
 
         public void UnlockRewardTiles(int desiredTiles, int initialCount = 0)
         {
+            if (SuppressRewardTypes) return;
             desiredTiles = Math.Min(MaxRewardTiles, desiredTiles);
             if (desiredTiles > Rewards.Length)
             {
@@ -251,13 +266,18 @@ public sealed class DeliriumMirrorEncounter
 
     public void Clear()
     {
-        foreach (var (_, state) in _states)
+        foreach (var (instance, state) in _states)
             lock (state)
+            {
+                // The fog clock advances between kills without a snapshot on each tick.
+                if (state.Stage == MirrorStage.Active && !state.IsDeliriousMap)
+                    SaveLocked(instance, state);
                 if (state.FogArea is { } area)
                 {
                     if (area.Owned) ClearFogDifficulty(state);
                     else area.Defer(_ => { lock (state) ClearFogDifficulty(state); });
                 }
+            }
         _states.Clear();
         _spawnedByMirror.Clear();
     }
@@ -269,6 +289,9 @@ public sealed class DeliriumMirrorEncounter
             if (stats.GetValueOrDefault(EndgameRewardStats[i]) > 0) return true;
         return false;
     }
+
+    internal static bool SuppressMirrorRewardTypes(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmareHardMode) > 0 && !IsDeliriousMapStats(stats);
 
     public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request)
     {
@@ -296,7 +319,7 @@ public sealed class DeliriumMirrorEncounter
             var rng = new Random(AreaPopulation.PopulationSeed(request.Area, request.Seed) ^ 0x44656c69);
             if (LeagueChances.Current.Count(id, LeagueChances.Delirium, rng, alternate: request.HardMode,
                 increased: S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? -100 : S(Stat.MapLeagueBaseChancePlusPctFinal),
-                added: S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapAfflictionEncounterAdditionalChancePct),
+                added: AdditionalLeagueChance(id, LeagueChances.Delirium, stats, S(Stat.MapAfflictionEncounterAdditionalChancePct)),
                 encounterIncrease: S(Stat.MapAfflictionEncounterChancePlusPct)) <= 0) return null;
         }
         return [(plugin, [0])];
@@ -320,6 +343,20 @@ public sealed class DeliriumMirrorEncounter
         if (state.MapTier == 0 && MapRunOf(player) is { } tierRun) state.MapTier = tierRun.Area.Tier;
         var stats = instance.AreaStats(() => AreaLeagueStats(player));
         state.DoubleDistanceScaling = stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0;
+        state.SuppressRewardTypes = !state.IsDeliriousMap && SuppressMirrorRewardTypes(stats);
+        if (state.SuppressRewardTypes)
+        {
+            state.OutOfFogSeconds = 0f;
+            state.Rewards = [];
+            state.EnsureRewardArrays();
+            state.InitialRewards = state.MapCompletionRewardTypes = 0;
+            state.TilesDirty = true;
+        }
+        if (stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmareHardMode) > 0)
+        {
+            state.Splinters = 0;
+            state.SplinterRemainder = 0;
+        }
         state.Wave = MirrorFogWave.For(state.Level, stats);
         if (state.IsDeliriousMap || IsDeliriousMapStats(stats))
             state.Wave = state.Wave with { NeverDissipates = true };
@@ -339,8 +376,10 @@ public sealed class DeliriumMirrorEncounter
     static bool IsActive(MirrorState state) { lock (state) return state.Stage == MirrorStage.Active; }
 
     // Must be called while holding lock (state).
-    void SaveLocked(Player player, MirrorState state) =>
-        player.Instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
+    void SaveLocked(Player player, MirrorState state) => SaveLocked(player.Instance, state);
+
+    void SaveLocked(InstanceState instance, MirrorState state) =>
+        instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
@@ -406,7 +445,7 @@ public sealed class DeliriumMirrorEncounter
                         extra += 1;
                     if (rng.Next(100) < stats.GetValueOrDefault(Stat.MapDelirium3AdditionalRewardTypesChancePct))
                         extra += 3;
-                    int count = Math.Clamp(1 + Math.Max(0, extra), 1, MaxRewardTiles);
+                    int count = state.SuppressRewardTypes ? 0 : Math.Clamp(1 + Math.Max(0, extra), 1, MaxRewardTiles);
                     var rewards = new List<int>(count);
                     while (rewards.Count < count)
                     {
@@ -462,7 +501,7 @@ public sealed class DeliriumMirrorEncounter
             lock (state)
             {
                 stage = state.Stage;
-                timerSeconds = state.LastTimerSeconds;
+                timerSeconds = state.SuppressRewardTypes ? 0 : state.LastTimerSeconds;
                 fogPaused = state.FogPaused;
                 pauseTimer = state.PauseTimer;
                 isDelirious = state.IsDeliriousMap;
@@ -640,7 +679,7 @@ public sealed class DeliriumMirrorEncounter
     static byte[]? BuildRewardTilesPacketLocked(MirrorState state)
     {
         var tiles = BuildTilesLocked(state);
-        if (tiles.Length == 0) return null;
+        if (tiles.Length == 0 && !(state.Stage == MirrorStage.Active && state.SuppressRewardTypes)) return null;
         return state.IsDeliriousMap
             ? AfflictionRuleset.RewardTiles(tiles)
             : AfflictionRuleset.EncounterRewardTiles(tiles);
@@ -899,6 +938,12 @@ public sealed class DeliriumMirrorEncounter
                             shouldSpawn = true;
                         }
                     }
+                    else if (state.SuppressRewardTypes && state.LastTimerSeconds != 0)
+                    {
+                        state.OutOfFogSeconds = 0f;
+                        state.LastTimerSeconds = 0;
+                        timerChange = 0;
+                    }
                     else if (!state.IsDeliriousMap && !state.Wave.NeverDissipates && !state.FogPaused && state.OuterElapsed > 0)
                     {
                         state.OutOfFogSeconds += step;
@@ -984,7 +1029,11 @@ public sealed class DeliriumMirrorEncounter
 
         double radius = state.Wave.OuterRadius(state.OuterElapsed);
         if (radius <= 0) return;
-        foreach (var (_, monster) in player.Area.MonstersNear((state.MirrorX, state.MirrorY), radius))
+        // Permanent fog keeps expanding. Beyond the map diagonal a grid query only adds empty cells.
+        var candidates = radius >= double.Hypot(player.Layout.GridW, player.Layout.GridH)
+            ? player.Area.Monsters
+            : player.Area.MonstersNear((state.MirrorX, state.MirrorY), radius);
+        foreach (var (_, monster) in candidates)
         {
             if (monster is not { Hostile: true, Dead: false, Life: > 0 } || _spawnedByMirror.TryGetValue(monster, out _)
                 || monster.Variety?.Id.StartsWith("Metadata/Monsters/LeagueAffliction/", StringComparison.Ordinal) == true) continue;
@@ -1006,7 +1055,7 @@ public sealed class DeliriumMirrorEncounter
 
     static void ApplyMapCompletionRewardsLocked(Player player, MirrorState state, bool checkCurrentMonsters = false)
     {
-        if (state.MapCompletionRewardHandled) return;
+        if (state.MapCompletionRewardHandled || state.SuppressRewardTypes) return;
         int extra = player.Instance.AreaStats(() => AreaLeagueStats(player))
             .GetValueOrDefault(Stat.MapAfflictionAdditionalRewardOnMapComplete);
         if (extra <= 0 || !global::Game.CurrentMapBossesKilled(player, checkCurrentMonsters)) return;
@@ -1143,7 +1192,9 @@ public sealed class DeliriumMirrorEncounter
                 prevCounts = [.. state.RewardCounts];
             }
             state.RecordKill(kill.Monster.Rarity, bonusPct, stats.GetValueOrDefault(Stat.MapAfflictionRewardKillsPlusPct), kill.At);
-            if (stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0 || stats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0
+            if (stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
+                || stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmareHardMode) > 0
+                || stats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0
                 || !MapDevices.IsMapArea(kill.Player.Layout.Hash))
             {
                 state.Splinters = 0;
@@ -1158,7 +1209,7 @@ public sealed class DeliriumMirrorEncounter
                 state.Splinters = (int)Math.Min(int.MaxValue, prevSplinters + scaled / 100);
                 state.SplinterRemainder = (int)(scaled % 100);
             }
-            if (boss is not null
+            if (boss is not null && !state.SuppressRewardTypes
                 && RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapAfflictionPctChanceAdditionalRewardOnAfflictionUniqueMonsterKilled), 100, AreaRng(kill.Player)))
                 state.AddReward(AreaRng(kill.Player));
             if (deliriousMap && prevCounts is not null)
@@ -1215,7 +1266,7 @@ public sealed class DeliriumMirrorEncounter
     {
         if (!Current(player) || player.PlayerLife == 0 || !IsEligibleMap(player)) return false;
         if (Existing(player) is not { } state || !IsActive(state)) return false;
-        if (state.IsDeliriousMap) return true;
+        if (state.IsDeliriousMap || state.SuppressRewardTypes) return true;
         await EndEncounter(player, state, byPlayer: true);
         return true;
     }

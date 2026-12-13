@@ -282,7 +282,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
         // walk) and gets no order until it is back. A lockstep client's monster takes no order before the frame after the
         // one its hit recovery ends in (TakeHitPacket).
         if (m.Dead || m.Life == 0 || (m.OwnerId is uint ownerId && (ownerId != player.Id || !player.Minions.Owns(id, m)))
-            || m.StageRunning || m.LifePhases?.Active == true || m.WorldHidden || SolarisLunaris.Held(player, m) || m.Scripted || m.Asleep || OwnedFighter(player, id) is not null
+            || m.StageRunning || m.LifePhases?.Active == true || m.WorldHidden || SolarisLunaris.Held(player, m) || CaerBlaidd.Held(player, m) || m.Scripted || m.Asleep || OwnedFighter(player, id) is not null
             || !MonsterAiCadence.Due(double.IsNaN(plan.FrameStart) ? now : plan.FrameStart, m.FlinchUntil)) return false;
         // Asleep for this client (its own wake zone, KeepWakeZone): no order and no boss bar about an object the client
         // has put to sleep; the boss life bar for one crashed the client (live 2026-11-05).
@@ -453,8 +453,10 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             double seconds = repeats?.Seconds ?? ma.Seconds;
             m.BusyUntil = begins + seconds;
             m.LastTarget = null;
-            // Einhar rotates his kit: the skill he swings with goes on cooldown (other allies keep their old choice).
-            if (m.Variety?.Id == Game.EinharMonsterType) BossKits.Consume(m, ma, begins);
+            // Instance allies rotate their combat kits. Player summons and
+            // temporarily allied enemies keep their existing cooldown rules.
+            if (m.Variety?.Id == Game.EinharMonsterType || m.Kit.Count > 1 && AllyNpc(player, id, m))
+                BossKits.Consume(m, ma, begins);
             var attack = new PlayerMinions.Attack(id, m, (mx, my), target.Id, target.Monster, target.At,
                 begins + seconds * (ma.Release?.Fraction ?? .5))
                 { TemporaryAllyUntil = m.TemporarilyAllied ? m.TemporaryAllyUntil : null, Repeats = repeats };
@@ -578,6 +580,12 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
                     m.KnockbackPending = (mx, my);
                 }
                 else plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, (mx, my), now), (mx, my), "is frozen"));
+                CancelMonsterAction(player.Area, m, cadence);
+            }
+            else if (m.SwingGeneration == m.ActionGeneration && m.Attack is { InPlace: true })
+            {
+                // No walk to stop. Invalidate the pending contacts even if the monster thaws before the next cue.
+                NextPlannedAction(m);
                 CancelMonsterAction(player.Area, m, cadence);
             }
             m.ClientSwingAt = null;

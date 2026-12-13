@@ -43,8 +43,12 @@ public static class MapStatMonsters
     /// and no other content adds (the Valdo modifiers'); each adds its value in packs.</summary>
     static readonly string[] PackStats =
     [
+        "incursion_map_contains_additional_packs_of_fire_monsters",
+        "incursion_map_contains_additional_packs_of_lightning_monsters",
+        "incursion_map_contains_additional_packs_of_minion_monsters",
         "map_contains_additional_reviving_packs", "map_contains_frogs", "map_contains_x_additional_sulphite_golem_packs",
         "map_contains_X_additional_untainted_packs", "map_supporter_all_influence_packs",
+        "map_contains_additional_packs_of_vaal_monsters",
     ];
 
     public static void LoadGameData()
@@ -137,8 +141,13 @@ public static class MapStatMonsters
     /// <summary>One or two totems with each of the area's ordinary packs, at its rarity and in its pack.</summary>
     public static void AddTotems(List<AreaPopulation.Spawn> spawns, MapMods? mods, uint seed, Func<int, int, bool> walkable)
     {
-        if (mods?.Get(Stat.MapPacksAreTotems) is not > 0) return;
-        var totems = MapTotems.Select(Monsters.Find).OfType<MonsterCatalog.Variety>().Where(v => v.Supported).ToArray();
+        bool mechanical = mods?.Get(Stat.MapPacksAreMechanicalTotems) > 0;
+        if (!mechanical && mods?.Get(Stat.MapPacksAreTotems) is not > 0) return;
+        // Workshop tiers I–III name the Incursion mechanical family. No count accompanies
+        // the flag, so use the same one or two attendants per pack as the general totem mod.
+        var totems = mechanical
+            ? Monsters.All.Where(v => v.Supported && v.Id.StartsWith("Metadata/Monsters/Totems/IncursionMechanicalTotem", StringComparison.Ordinal)).ToArray()
+            : MapTotems.Select(Monsters.Find).OfType<MonsterCatalog.Variety>().Where(v => v.Supported).ToArray();
         if (totems.Length == 0) return;
 
         var rng = new Random(unchecked((int)(seed ^ 0x544f544d)));

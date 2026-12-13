@@ -18,6 +18,8 @@ public static partial class Game
 
     /// <summary>The wiki's Bleeding: a moving enemy takes 200% more damage from it (the trial spike traps' bleed too).</summary>
     public const double BleedMovingMore = 3;
+    static double MovingBleedMultiplier => !Quantities.HasOverrides ? BleedMovingMore
+        : Math.Max(1, Quantities.Constant("bleed_moving_multiplier", BleedMovingMore));
 
     /// <summary>Crimson Dance: "You can inflict Bleeding on an Enemy up to 8 times" (ReminderTextKeystoneCrimsonDance).</summary>
     public const int CrimsonDanceStacks = 8;
@@ -244,7 +246,8 @@ public static partial class Game
             var victimStats = playerStats ?? CharacterPlayerStats(player);
             int VictimStat(uint key) => victimStats.GetValueOrDefault(key);
             if (MasteryMechanics.AllowsPlayerDamagingAilment(player, VictimStat, now))
-                player.IncomingAilments.ApplyBleed(now, perSecond, settings.Seconds, reflected: true, victim: VictimStat);
+                player.IncomingAilments.ApplyBleed(now, perSecond, settings.Seconds, reflected: true,
+                    victim: DamagingAilmentDefencesAt(player, now, VictimStat));
         }
         ShowDotBuffLocked(player, id, target.Bleeds, row, now);
         return PresentRupturesLocked(player, id, target, now);
@@ -279,10 +282,13 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool? ownHit = null,
-        ulong impaleToken = 0) =>
-        QueueDotBuff(session, BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned,
-            playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit, ownHit: ownHit, impaleToken: impaleToken),
-            BleedingLog(id, target, critical, now));
+        ulong impaleToken = 0)
+    {
+        if (BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned,
+            playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit, ownHit: ownHit, impaleToken: impaleToken)
+            is { Count: > 0 } packets)
+            QueueDotBuff(session, packets, BleedingLog(id, target, critical, now));
+    }
 
     /// <summary>A bleeding monster's mitigation: its physical damage over time taken (resistance, damage taken, Pride;
     /// armour stops hits only), times <see cref="BleedMovingMore"/> while it moves, but not for Crimson Dance's
@@ -291,12 +297,13 @@ public static partial class Game
 
     static double BleedTaken(SpawnedMonster m, double now, bool preventsMovingBonus) =>
         MonsterDotTaken(m, DamageType.Physical, now) * m.Ruptures.More(now)
-        * (!preventsMovingBonus && m.Bleeds.Stacks == 1 && BleedCountsAsMoving(m, now) ? BleedMovingMore : 1);
+        * (!preventsMovingBonus && m.Bleeds.Stacks == 1 && BleedCountsAsMoving(m, now) ? MovingBleedMultiplier : 1);
 
     /// <summary>Extra damage factor for an aggravated bleed on a standing, non-ensnared monster (total 3x base,
     /// competing as a single strongest bleed); moving or ensnared already deals 3x and does not stack (wiki Bleeding, Aggravate).</summary>
     public static double AggravatedExtra(SpawnedMonster m, double now) =>
-        m.Bleeds.Stacks == 1 && !BleedCountsAsMoving(m, now) ? BleedMovingMore - 1 : 0;
+        m.Bleeds.Stacks == 1 && !BleedCountsAsMoving(m, now)
+            ? MovingBleedMultiplier - 1 : 0;
 
     static bool HasAlternateElementalAilment(RuleAilments ailments, double now) =>
         ailments.Magnitude((int)AlternateKind.Scorch, now) > 0
@@ -404,8 +411,9 @@ public static partial class Game
             bool movementBonus = target.Bleeds.Stacks == 1;
             bool moving = movementBonus && BleedCountsAsMoving(target, before);
             double taken = MonsterDotTaken(target, DamageType.Physical, before) * target.Ruptures.More(before);
-            target.Bleeds.Accrue(end, moving ? taken * BleedMovingMore : taken,
-                movementBonus && !moving ? BleedMovingMore - 1 : 0);
+            double movingMult = MovingBleedMultiplier;
+            target.Bleeds.Accrue(end, moving ? taken * movingMult : taken,
+                movementBonus && !moving ? movingMult - 1 : 0);
         }
     }
 

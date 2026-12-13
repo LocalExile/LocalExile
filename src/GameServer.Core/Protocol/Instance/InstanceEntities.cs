@@ -383,6 +383,15 @@ public static class InstanceEntities
         return ComponentUpdate(entityId, componentIndex, w.ToArray());
     }
 
+    /// <summary>S→C 0x2bc to an Item Display Case's ItemDisplayCase component: its update reader is its creation reader,
+    /// so the update carries the creation layout (<see cref="ItemDisplayCaseData.Write"/>), and the case shows the item.</summary>
+    public static byte[] ItemDisplayCaseUpdate(uint entityId, byte componentIndex, ItemDisplayCaseData display)
+    {
+        var w = new BlobWriter();
+        display.Write(w);
+        return ComponentUpdate(entityId, componentIndex, w.ToArray());
+    }
+
     /// <summary>S→C 0x2bc to a Pointer component: slot 17 (0x1415daf60) jumps to slot 20 (0x141e2fa00), so updates
     /// carry the creation layout (<see cref="PointerData.Write"/>).</summary>
     public static byte[] PointerUpdate(uint entityId, byte componentIndex, PointerData pointer)
@@ -971,7 +980,7 @@ public static partial class InstanceInventories
         if (subTabKey is ulong key) w.RawU64(key);
         if (blockedRect is var (left, top, right, bottom)) w.U32(left).U32(top).U32(right).U32(bottom);
         InstanceProtocol.CompactUInt(w, (uint)(items?.Count ?? 0));
-        foreach (var it in items ?? []) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(it.Item.Wire());
+        foreach (var it in items ?? []) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(InstanceItems.InInventory(it.Item, inventoryId, manager).Wire());
         return w.U8(0).U8(0).ToArray();
     }
 
@@ -1053,6 +1062,9 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
     /// resolved by 0x1424fe990): a gate's "teleportN-&lt;key&gt;", e.g. BrutusAreaName "The Warden's Quarters".</summary>
     public uint? Label { get; init; }
 
+    /// <summary>For explicitly created exits whose object type ends in Transitionable.</summary>
+    public byte? TransitionState { get; init; }
+
     /// <summary>Optional trailing StateMachine component (reader 0x141e42430; 00 00 for zero shared states and timers).</summary>
     public StateMachineData? StateMachine { get; init; }
 
@@ -1118,6 +1130,7 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                 case "InteractionAction": w.U8(0); break;
             }
         }
+        if (TransitionState is byte state) w.U8((byte)(state & 0x7f));
         StateMachine?.Write(w);
         w.U8(0);            // tasks
         return w.ToArray();
@@ -1198,6 +1211,9 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     public float Rotation { get; init; }
     public float Scale { get; init; } = 1;
 
+    /// <summary>Activate the model's TriggerableBlockage hull while the actor is alive.</summary>
+    public bool TerrainBlocked { get; init; }
+
     /// <summary>The action the client creates the monster running (Actor f0 0x04, <see cref="ActorAction"/>), from its first
     /// frame; null: none. Kept on the instance's record, so a client that joins later is created with it too.</summary>
     public ActorAction? CurrentAction { get; init; }
@@ -1241,6 +1257,9 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     public static IReadOnlyList<string> AnomalyComponents { get; } = Array.AsReadOnly(
         new[] { "Positioned", "Stats", "Buffs", "Life", "BaseEvents", "Animated", "Pathfinding", "StateMachine", "Actor" });
 
+    // Stationary terrain can have life and buffs without an Actor or a monster variety.
+    static readonly string[] StationaryLifeComponents = ["Positioned", "BaseEvents", "Animated", "StateMachine", "Stats", "Buffs", "Life"];
+
     /// <summary>Components a type may add after the base list that this blob can write. StateMachine (per-type state
     /// lists from the .ot) needs <see cref="StateMachineData"/>; DiesAfterTime's primary vtable 0x1435a7888 and Timer's
     /// only vtable 0x1435ab790 (Solaris and Lunaris, The Harbour Bridge) have a bare `ret` slot 17, so they read nothing;
@@ -1276,7 +1295,7 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     /// <param name="chain">The type's .ot chain (object-types.json). A lineage-gated extra is allowed only when
     /// the chain includes its base type; null or empty allows none.</param>
     public static bool CanSerialize(IReadOnlyList<string> components, bool haveStateMachine = false, IReadOnlyList<string>? chain = null) =>
-        haveStateMachine && components.SequenceEqual(AnomalyComponents)
+        haveStateMachine && (components.SequenceEqual(AnomalyComponents) || components.SequenceEqual(StationaryLifeComponents))
         || components.Count == GrandmasterComponents.Length && components[^1] == "PlayerClass" && components.SequenceEqual(GrandmasterComponents)
         || components.Count >= BaseComponents.Length && components.Take(BaseComponents.Length).SequenceEqual(BaseComponents)
         && components.Skip(BaseComponents.Length).All(c => (Extras.Contains(c) || c == "ControlZone" || IsLineageExtra(c, chain))
@@ -1361,9 +1380,11 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
                 // type); per define_shared_state a compact int value + u8 flags (0x02 keeps the sent value), per
                 // define_shared_timer a u32 + u8. The .ot defaults are sent.
                 case "StateMachine": StateMachine!.Write(w); break;
-                // 0x141e47880: u8 blocked (then, only while blocked, a u8 count of sections). A monster is created
-                // unblocked: its own body is what stands in the way.
-                case "TriggerableBlockage": w.U8(0); break;
+                // 0x141e47880: u8 blocked, then only while blocked a u8 count of sections.
+                case "TriggerableBlockage":
+                    if (TerrainBlocked && Life > 0) w.U8(1).U8(0);
+                    else w.U8(0);
+                    break;
                 // ControlZone (slot 17 at 0x1400f1180: ret 0 in 3.29.3c) and BaseEvents, Pathfinding, Monster, Preload,
                 // Functions, PlayerClass, DiesAfterTime, Timer, LimitedLifespan, BlightTower, SectorEvents: no data.
             }

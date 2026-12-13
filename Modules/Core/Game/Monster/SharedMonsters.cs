@@ -453,6 +453,9 @@ public static partial class Game
         foreach (var peer in player.Instance.PlayersExcept(player.Id))
             if (peer is { } other && other.Connection.PlayerSent && !other.Closed && !other.LeavingArea && other.PeerTemplate is not null)
             {
+                // A peer joining this same frame broadcasts its own create below. A later join will
+                // do so in its first frame. Replay only established peers in this shared area.
+                if (ReferenceEquals(other.Area, area) && player.Frames.WaitingFirstFrame(other)) continue;
                 var otherAt = other.Walk.Position(now);
                 foreach (var (bytes, kind) in PlayerCreate(other, player, now))
                     area.Delta.Add(other.Id, bytes,

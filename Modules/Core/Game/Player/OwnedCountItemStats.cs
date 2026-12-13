@@ -12,6 +12,7 @@ public static class OwnedCountItemStats
         (Stat.AdditionalAttackBlockPctPerSummonedSkeleton, Skeletons, [Stat.AdditionalBlockPct]),
         (Stat.AttackAndCastSpeedPlusPctPerSummonedRagingSpirit, RagingSpirits, [Stat.AttackSpeedPlusPct, Stat.BaseCastSpeedPlusPct]),
         (Stat.LifeRegenerationRatePerMinutePctPerRaisedZombie, Zombies, [Stat.LifeRegenerationRatePerMinutePct]),
+        (Stat.ElementalDamageTakenPlusPctFinalPerRaisedZombie, Zombies, [Stat.ElementalDamageTakenPlusPctFinal]),
         (Stat.ManaRegenerationRatePlusPctPerRaisedSpectre, Spectres, [Stat.ManaRegenerationRatePlusPct]),
         (Stat.SpellDamagePlusPctPerSummonedSkeleton, Skeletons, [Stat.SpellDamagePlusPct]),
         (Stat.AttackDamagePlusPctPerRaisedZombie, Zombies, [Stat.AttackDamagePlusPct]),

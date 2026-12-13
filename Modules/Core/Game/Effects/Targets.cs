@@ -325,7 +325,11 @@ public static partial class Game
 
     /// <summary>Places one ground patch from a rule's <c>ground</c> action at <paramref name="at"/>.</summary>
     public static void PlaceRuleGroundLocked(Player player, string kindName, (int X, int Y) at, int radius,
-        double seconds, double now)
+        double seconds, double now) =>
+        PlaceRuleGroundLocked(player, kindName, at, radius, seconds, now, 0);
+
+    static void PlaceRuleGroundLocked(Player player, string kindName, (int X, int Y) at, int radius,
+        double seconds, double now, uint sourceStat)
     {
         if (seconds <= 0 || radius <= 0 || player.Closed || player.LeavingArea) return;
         FlaskGrounds.Kind? kind = kindName switch
@@ -339,9 +343,24 @@ public static partial class Game
         };
         if (kind is not { } resolved) return;
         var playerStats = CharacterPlayerStats(player);
-        player.FlaskGrounds.Add(resolved == FlaskGrounds.Kind.ConsecratedGround
-            ? CreateOwnConsecratedGroundLocked(player, at, radius, now + seconds, playerStats)
-            : new(resolved, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, resolved, at, radius), 0));
+        FlaskGrounds.Ground ground;
+        if (resolved == FlaskGrounds.Kind.ConsecratedGround)
+        {
+            int regeneration = 0;
+            if (sourceStat == Stat.ConsecrateOnBlockPctChanceToCreate)
+            {
+                if (playerStats.GetValueOrDefault(Stat.ConsecrateOnBlockBaseRadius) is > 0 and var itemRadius)
+                    radius = itemRadius;
+                if (playerStats.GetValueOrDefault(Stat.ConsecrateOnBlockDurationMs) is > 0 and var duration)
+                    seconds = duration / 1000d;
+                regeneration = playerStats.GetValueOrDefault(Stat.ConsecrateOnBlockPctLifeRegenPerMinute);
+            }
+            ground = CreateOwnConsecratedGroundLocked(player, at, radius, now + seconds, playerStats);
+            if (regeneration > 0) ground = ground with { LifeRegenerationPerMinutePct = regeneration };
+        }
+        else
+            ground = new(resolved, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, resolved, at, radius), 0);
+        player.FlaskGrounds.Add(ground);
         PresentNearby(player);
     }
 }

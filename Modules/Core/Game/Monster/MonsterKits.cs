@@ -16,6 +16,8 @@ public static class MonsterKits
     public const int MaxOrdinaryKitSkills = 16;
     const double KinDeathChargeRadiusCells = 60.0;
     const string ParasiteSwarmEffect = "SummonParasitesOnDeath";
+    const string Collector = "Metadata/Monsters/AbyssTwoLeague/Collector";
+    const int CollectorDeathTrigger = 7742, CollectorLivingBlood = 5783;
     const int IcebearerDeathTrigger = 11918, IcebearerDeathCloud = 5722;
 
     /// <summary>Cached un-modded template for one <c>(Variety.Row, Level)</c>, including pre-built base
@@ -60,8 +62,12 @@ public static class MonsterKits
         bool comboParent = false)
     {
         if (effect < 0 || string.IsNullOrEmpty(id)) return true;
+        // AbyssTwoCollector.act has Melee and OffMelee, no SpellAreaOfEffect for an active ground cast.
+        if (effect == CollectorLivingBlood && variety.Id == Collector) return true;
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id))
             return true;
+        if (MonsterCandidateCues.IsInternalPayload(variety, effect)) return true;
+        if (comboParent && MonsterCandidateCues.IsDisgustVomit(variety, effect)) return false;
         if (effect == BossKits.GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
             || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
             || BossKits.IsUnsafeGenericTarget(effect) && MonsterSkills.AllyThornsRow(effect) == 0 || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
@@ -247,7 +253,7 @@ public static class MonsterKits
 
         // Single-effect plain attacks stay on the fast single-attack path; utility/corpse/combo single-effect monsters still build a kit.
         if (effects.Count == 1 && MonsterSkills.UseOf(catalog, effects[0], level) is null
-            && !(SkillCatalog.IsEmptyAction(effects[0]) && MonsterCombos.HasCombo(catalog, variety, effects[0])))
+            && !MonsterCombos.HasCombo(catalog, variety, effects[0]))
             return new([], deathSkills, auraStats, auraRows, false);
 
         // Classify usable effects into priority buckets:
@@ -264,7 +270,7 @@ public static class MonsterKits
         {
             if (!seen.Add(effect)) continue;
             string? id = catalog.EffectId(effect);
-            bool comboParent = SkillCatalog.IsEmptyAction(effect) && MonsterCombos.HasCombo(catalog, variety, effect);
+            bool comboParent = MonsterCombos.HasCombo(catalog, variety, effect);
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))
@@ -527,6 +533,25 @@ public static class MonsterKits
         List<DeathSkillSpec>? list = null;
         foreach (int effect in effects)
         {
+            if (effect == CollectorDeathTrigger && variety.Id == Collector && effects.Contains(CollectorLivingBlood))
+            {
+                // Infer the ground trigger from the paired GSCollectorAbyssExplodeOnDeath and
+                // CGECollectorAbyssGround grants and the pop on Collector.ao's death_01.
+                // Only Living Blood has a radius source (GroundEffects 140). No separate hit.
+                var blood = GolemData.Skill(catalog, CollectorLivingBlood, level).Stats;
+                int variation = blood.GetValueOrDefault(Stat.GroundBloodArtVariation);
+                int physical = blood.GetValueOrDefault(Stat.BasePhysicalDamageToDealPerMinute);
+                int duration = blood.GetValueOrDefault(Stat.BaseSkillEffectDuration);
+                if (physical > 0 && duration > 0 && GroundKindOf("Blood", variation) is { ArtCells: > 0 } kind)
+                {
+                    int cells = SkillArea.Radius((int)Math.Round(kind.ArtCells), blood.GetValueOrDefault, spell: true);
+                    var pool = new MonsterGroundSpec(kind.Type, variation,
+                        new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = physical }, cells, duration / 1000d);
+                    var payload = new MonsterAttack(SkillCatalog.FirstSkillId, 0, 0, DamagePacket.Empty) { Ground = pool };
+                    (list ??= []).Add(new DeathSkillSpec(effect, payload, null, cells, pool, null, false));
+                }
+                continue;
+            }
             if (effect == IcebearerDeathTrigger)
             {
                 // basiczombie.ao's death cloudspawn calls GeometryTrigger 285, then CGEExpeditionZombie.
@@ -547,7 +572,8 @@ public static class MonsterKits
             if (effect < 0) continue;
             string? id = catalog.EffectId(effect);
             bool daemon = daemonEffects.Contains(effect);
-            bool castsOnDeath = daemon || catalog.CastsOnDeath(effect);
+            bool maliceDeath = MonsterCandidateCues.IsMaliceDeathPayload(variety, effect);
+            bool castsOnDeath = daemon || maliceDeath || catalog.CastsOnDeath(effect);
             bool kamikaze = !castsOnDeath && IsKamikazeSuicideEffect(id);
             if (!castsOnDeath && !kamikaze) continue;
             if (id is null || id.Contains("Beacon", StringComparison.Ordinal)
@@ -594,7 +620,7 @@ public static class MonsterKits
                 (list ??= []).Add(new DeathSkillSpec(effect, attack, null, kRadius, null, null, false, 100));
                 continue;
             }
-            int chancePct = daemon ? 100 : Math.Clamp(Math.Max(Get(Stat.CastOnDeathPct), Get(Stat.AttackOnDeathPct)), 1, 100);
+            int chancePct = daemon || maliceDeath ? 100 : Math.Clamp(Math.Max(Get(Stat.CastOnDeathPct), Get(Stat.AttackOnDeathPct)), 1, 100);
             if (deathSummon)
             {
                 var summon = id == ParasiteSwarmEffect
@@ -625,6 +651,7 @@ public static class MonsterKits
                     Count = Math.Clamp(Math.Max(proj.Count, count), 1, 16),
                     SpreadRadians = isNova ? Math.Tau : (proj.SpreadRadians > 0 ? proj.SpreadRadians : Math.PI / 4),
                     Variation = 0, // Detached server-created projectiles must be drawn by the server (HideVisual = false).
+                    SpellMortarRow = 0,
                 };
                 if (attack.Damage.IsZero)
                 {
@@ -731,8 +758,10 @@ public static class MonsterKits
                 }
                 continue;
             }
+            bool maliceDeath = MonsterCandidateCues.IsMaliceDeathPayload(variety, spec.Effect);
             if (!attack.Damage.IsZero)
-                attack = attack with { Damage = m.Mods.Effects.Hit(attack.Damage, m.Level) };
+                attack = attack with { Damage = m.Mods.Effects.Hit(attack.Damage, m.Level,
+                    maliceDeath ? attack.SkillPhysicalToCold : 0) };
             ushort seq = m.NextSequence();
 
             if (spec.CurseUse is { } curse)
@@ -753,13 +782,22 @@ public static class MonsterKits
             {
                 if (m.Mods.Effects.AdditionalProjectiles > 0)
                     proj = proj with { Count = Math.Min(16, proj.Count + m.Mods.Effects.AdditionalProjectiles) };
-                LaunchDetachedMonsterProjectile(player, id, m, attack with { Projectile = proj }, proj, at, Still, seq);
+                LaunchDetachedMonsterProjectile(player, id, m, attack with { Projectile = proj }, proj, at, Still, seq,
+                    maliceDeath ? MonsterCandidateCues.MaliceDeathContactSeconds : 0);
                 continue;
             }
 
             if (spec.AreaRadius > 0 && (!attack.Damage.IsZero || spec.Ground is not null))
             {
                 double scaledRadius = spec.AreaRadius * m.Effects.AreaScaleFactor;
+                if (spec.Effect == CollectorDeathTrigger && spec.Ground is { } pool)
+                {
+                    // One shared patch per corpse, including replay for players returning to the area.
+                    if (GroundKindOf(pool.Type, pool.ArtVariation) is { } blood)
+                        await PlaceHostileGroundBatch(player, [(blood, MonsterDamageSuppressed(m, AreaTime(player))
+                            ? EmptyStats : pool.Stats, at, scaledRadius)], pool.Seconds);
+                    continue;
+                }
                 if (spec.Effect == IcebearerDeathTrigger && spec.Ground is { } cloud)
                 {
                     foreach (var peer in player.Frames.Players())

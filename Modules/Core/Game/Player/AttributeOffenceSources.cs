@@ -31,7 +31,7 @@ public static class AttributeOffenceSources
 
     sealed record Table(object Rows, (uint Input, uint Output, int Attribute, int Group, double Scale)[] Rules);
     static Table _table = new(new object(), []);
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, Table> _leagueTables = new();
+    static readonly RuleTable<LeagueRuntime, Table> _leagueTables = new();
 
     static (uint Input, uint Output, int Attribute, int Group, double Scale)[] FromTable(LeagueRuntime? league)
     {

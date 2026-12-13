@@ -119,16 +119,7 @@ public static partial class Game
             : town is not null && StashCatalog.FromArrival(player.Layout.Hash)
                 ? town with { X = player.Layout.SpawnX + town.X, Y = player.Layout.SpawnY + town.Y } : town;
         if (at is null || Environment.GetEnvironmentVariable("Game_STASH") == "0") return;
-        uint id = player.TakeObjectId();
-        var stash = new StashObject(at.X, at.Y, at.Rotation);
-        await SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(StashObject.MetadataPath), stash.Blob()),
-            $"0x02bb create stash 0x{id:x} at ({at.X}, {at.Y})");
-        await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 stash 0x{id:x} enters wake zone");
-        player.StashObject = id;
-        player.StashAt = (at.X, at.Y);
-        SetAreaStash(player, id, (at.X, at.Y));
-        await RegisterStationaryCollision(player, id, StashObject.MetadataPath, at.X, at.Y, at.Rotation,
-            scene is not null ? "stash" : null);
+        await SpawnStash(player, at.X, at.Y, at.Rotation, guild: false, hideout: scene is not null);
         // The supplied towns and hideouts also get a guild stash, except in SSF.
         if (additional is null && HideoutCatalog.ByArea(player.Layout.Hash) is null
             && player.Layout.Hash is not (StashCatalog.DelveHub or StashCatalog.MenagerieHub or StashCatalog.SanctumHub or StashCatalog.Kingsmarch or StashCatalog.HeistHub or StashCatalog.ChayulaHub or StashCatalog.DeepwaterHub or AreaLayouts.LioneyesWatch
@@ -140,20 +131,33 @@ public static partial class Game
         var (gx, gy) = scene?.Guild ?? (townGuild is { } tg ? (tg.X, tg.Y) : player.Layout.Near((at.X, at.Y)));
         float guildRotation = SavedHideoutPlacements(player)?.GetValueOrDefault("guild-stash")?.Rotation ?? townGuild?.Rotation ?? at.Rotation;
         if (!player.Character.Ssf && (scene is null || GameEvents.ResolveGuildStorageKey(player) is not null))
-        {
-            uint guild = player.TakeObjectId();
-            await SendWorldCreate(player, guild, () => InstanceEntities.CreateObject(guild, InstanceEntities.ObjectTypeHash(StashObject.GuildMetadataPath),
-                new StashObject(gx, gy, guildRotation).Blob()),
-                    $"0x02bb create guild stash 0x{guild:x} at ({gx}, {gy})", wake: true, awaitBirth: false);
-            player.GuildStashObject = guild;
-            player.GuildStashAt = (gx, gy);
-            SetAreaGuildStash(player, guild, (gx, gy));
-            await RegisterStationaryCollision(player, guild, StashObject.GuildMetadataPath, gx, gy, guildRotation,
-                scene is not null ? "guild-stash" : null);
-        }
+            await SpawnStash(player, gx, gy, guildRotation, guild: true, hideout: scene is not null);
         // The stations of the modules this league uses. One taken away is simply not placed: its spot stays free.
         player.CurrentHideoutScene = scene;
         if (scene is not null) await GameEvents.RunHideoutReady(player);
+    }
+
+    // Shared by generation and the last skin's removal. A restored chest gets one area id for every viewer.
+    internal static async Task SpawnStash(Player player, int x, int y, float rotation, bool guild, bool hideout)
+    {
+        string type = guild ? StashObject.GuildMetadataPath : StashObject.MetadataPath;
+        string key = guild ? "guild-stash" : "stash";
+        uint id = player.TakeObjectId();
+        if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
+            InstanceEntities.ObjectTypeHash(type), new StashObject(x, y, rotation).Blob()),
+            $"0x02bb create {key} 0x{id:x} at ({x}, {y})", wake: guild, awaitBirth: !guild)) return;
+        if (!guild) await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), "wake personal stash");
+        if (guild)
+        {
+            (player.GuildStashObject, player.GuildStashAt) = (id, (x, y));
+            SetAreaGuildStash(player, id, (x, y));
+        }
+        else
+        {
+            (player.StashObject, player.StashAt) = (id, (x, y));
+            SetAreaStash(player, id, (x, y));
+        }
+        await RegisterStationaryCollision(player, id, type, x, y, rotation, hideout ? key : null);
     }
 
     // A click on the Stash (C→S 0x24): walk there, then S→C 0x7b kind 1 opens the stash panel. Its affinity argument selects
@@ -165,13 +169,16 @@ public static partial class Game
         player.BenchOpen = false;
         player.ModuleWindow = null;
         player.ModuleWindowAnchor = null;
-        if (player.StashObject == 0) return;
+        if (player.StashObject == 0 || player.StashObject != use.TargetId) return;
         var at = player.StashAt;
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, Player.StashBlockerSize, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 stash ({use}) from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (!PlayerActionCurrent(player, action)) return;
+        bool Current() => PlayerActionCurrent(player, action) && player.StashObject == use.TargetId
+            && player.StashAt == at
+            && GameServer.Core.World.PlayerWalk.InWalkUpRange(stop, at, Player.StashBlockerSize);
+        if (!Current()) return;
         player.Shop = null;
         player.StashOpen = true;
         player.GuildStashOpen = false;
@@ -184,9 +191,13 @@ public static partial class Game
             player.StashOpened = true;
             player.StashForcedTab = stash.LastTab;
             player.StashForcedUntil = AreaTime(player) + StashForcedWindow;
-            await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, player.StashObject, StashSelectAffinity),
+            await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, use.TargetId, StashSelectAffinity),
                 $"0x007b open the stash on tab {stash.LastTab} \"{stash.NameOf(stash.LastTab)}\" (affinity {StashSelectAffinity})",
-                still: () => PlayerActionCurrent(player, action));
+                still: Current);
+            // Clear the temporary selection affinity once the first open has selected the account's last tab.
+            var tabs = stash.Records(null, SnapshotTabsSent(player, stash), ItemsFor(player));
+            await Send(player, InstanceStash.TabList(tabs, stash.StashKind),
+                "0x0136 stash tab list without the last tab's select bit", still: Current);
         }
         else
         {
@@ -197,8 +208,9 @@ public static partial class Game
                 if (tabs.Any(t => !t.Loaded && sentSnapshot.Contains(t.Index)))
                     await Send(player, InstanceStash.TabList(tabs), "0x0136 stash pages before reopen");
             }
-            await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, player.StashObject, InstanceStash.NoAffinity),
-                "0x007b open the stash on the panel's own tab", still: () => PlayerActionCurrent(player, action));
+            await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, use.TargetId,
+                InstanceStash.NoAffinity),
+                "0x007b open the stash on the panel's own tab", still: Current);
         }
     }
 
@@ -907,7 +919,8 @@ public static partial class Game
     static async Task QuickMoveHeistNpcEquipmentCore(Player player, byte slot, uint itemId, bool intoTarget, bool fromExpanded, string opcode)
     {
         var items = ItemsOf(player);
-        if (ItemMoves.MoveHeistNpcEquipment(items, slot, itemId, intoTarget, fromExpanded, ShapeOf) is not { } moved)
+        if (ItemMoves.MoveHeistNpcEquipment(items, slot, itemId, intoTarget, fromExpanded, ShapeOf,
+            canEquip: (row, item, x) => GameEvents.FirstInventoryRefusal(player, row, item, null, x, 0) is null) is not { } moved)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= {opcode} Heist NPC slot {slot} item {itemId} ({(intoTarget ? "into" : "out")}): refused");
             return;

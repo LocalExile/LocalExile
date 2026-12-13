@@ -16,9 +16,20 @@ public static partial class Game
             return;
         }
         uint id = player.TakeObjectId();
-        // "active" 1: the map device stands open and idle (its .ot: per-player quest flag MapDeviceActive).
+        // During Kirac's tutorial the first activation is still pending.
+        bool active = ClientHasQuestFlag(player, "MapDeviceActive");
         var obj = new HideoutObject(d.X, d.Y, d.Rotation, components, new HideoutDoodad(d.Hash, (byte)d.Variation),
-            [.. states.Select(s => s == "active" ? 1 : 0)]) { SharedTimers = HideoutCatalog.SharedTimers(d.Type!) };
+            [.. states.Select(s => s switch
+            {
+                "active" => active ? 1 : 0,
+                "variation" => d.Variation,
+                "max_open_portals" => MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber)?.PortalsLeft ?? 0,
+                _ => 0,
+            })])
+        {
+            SharedTimers = HideoutCatalog.SharedTimers(d.Type!),
+            Variables = MapDeviceAnimations(d.Type!),
+        };
         await SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(d.Type!), obj.Blob()),
             $"0x02bb create hideout doodad 0x{id:x} {d.Name} ({d.Type}) at ({d.X}, {d.Y}), components {string.Join(", ", components)}");
         await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 hideout doodad 0x{id:x} enters wake zone");
@@ -37,6 +48,40 @@ public static partial class Game
             player.HideoutEditor.Register(id, MapDeviceKey, d.X, d.Y, d.Rotation, size, capped);
         }
         await SpawnMapDeviceButton(player, id, d);
+    }
+
+    // StrDexIntMappingDevice.ot reads these variables in create_state_active and
+    // on_animated_object_added. The indices are the variation AO's rig.amd order.
+    // Both template sizes use end, idle, start. Custom devices with their own
+    // animation scripts opt out of the inherited default via the OT's switch.
+    static IReadOnlyList<EntityVariable> MapDeviceAnimations(string type)
+    {
+        static EntityVariable[] Clips(int open, int idle, int close) =>
+        [
+            EntityVariable.Int("open_animation_index", open),
+            EntityVariable.Int("idle_animation_index", idle),
+            EntityVariable.Int("close_animation_index", close),
+        ];
+        return type[(type.LastIndexOf('/') + 1)..] switch
+        {
+            "StrDexIntMappingDevice" or "MiracleMapDevice" or "MiracleMapDevice1" or "MiracleMapDevice2"
+                or "MiracleMapDevice3" or "SyntheticMapDevice" or "DemonicMapDevice" or "PauaMapDevice"
+                or "SunMapDevice" or "BellTowerMapDevice" or "PetBlenderMapDevice" or "CauldronMapDevice" => Clips(2, 1, 0),
+            "AstrolabeMapDevice" => Clips(6, 5, 1),
+            "StopwatchMapDevice" or "StopwatchMapDeviceSilver" or "StopwatchMapDeviceGold" => Clips(4, 1, 0),
+            "MarakethSlaveDriverMapDevice" => Clips(7, 0, 8), // walk_into, idle, walk_stop
+            "VaalSerpentGodMapDevice" or "ZodiacDragonMapDevice" or "DjinnMapDevice01" or "DjinnMapDevice02"
+                or "DjinnMapDevice03" or "DiseaseVectorMapDevice" => Clips(0, 2, 1),
+            "EldritchMapDevice" => Clips(4, 2, 1),
+            "HallowedLibraryMapDevice" or "PrecursorMapDevice" or "ExpeditionMapDevice" or "EdictRebirthMapDevice" => Clips(0, 3, 1),
+            "FountainHallwayMapDevice" => Clips(2, 0, 1),
+            "MonarchOfTrarthusMapDevice" => Clips(3, 2, 0),
+            "DeliriumMapDevice" => Clips(0, 1, 3),
+            "DivinityMapDevice" => Clips(5, 3, 2),
+            "SchemersHandMapDevice" => Clips(0, 4, 2),
+            "TreeMapDevice" or "TorGulMapDevice" => [], // CraftingBenchBase, no index lookups
+            _ => [EntityVariable.Bool("suppress_default_animations", true)],
+        };
     }
 
     const double ReachClearance = 4;
@@ -97,6 +142,20 @@ public static partial class Game
     /// <summary>For a device that opens one portal at a time (HideoutCatalog.MapDeviceNextPortalMs), the delay in ms
     /// before the next stands after one is taken; null for a device that opens all of them at once.</summary>
     public static int? HideoutNextPortalMs(HideoutCatalog.Doodad d) => HideoutCatalog.MapDeviceNextPortalMs(d.Hash, d.Variation);
+
+    static IReadOnlyList<(int X, int Y)> DeviceOffsets(HideoutCatalog.Doodad device)
+    {
+        var cells = new List<(int X, int Y)>(MapDevice.PortalCount + 1);
+        var origin = device with { X = 0, Y = 0 };
+        for (int i = 0; i < MapDevice.PortalCount; i++)
+        {
+            var (x, y, _) = HideoutPortalPlace(origin, i);
+            cells.Add((x, y));
+        }
+        if (HideoutCatalog.MapDeviceButton(device.Hash, device.Variation) is var (_, dx, dy))
+            cells.Add(DeviceCell(origin, dx, dy));
+        return cells;
+    }
 
     static (int X, int Y) DeviceCell(HideoutCatalog.Doodad d, int dx, int dy)
     {

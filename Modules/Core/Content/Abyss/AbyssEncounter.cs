@@ -20,8 +20,19 @@ namespace GameServer.Modules.Abyss;
 /// </summary>
 public sealed partial class AbyssEncounter
 {
+    static readonly string[] AbyssSpawnChanceInputs = ["base_chance", "increased", "add_league", "add_abyss"];
+
+    static int ComputeAbyssSpawnChance(long baseChance, long increased, long addLeague, long addAbyss)
+    {
+        decimal scaled = decimal.Truncate((decimal)baseChance * Math.Max(0, 100L + increased) / 100);
+        int code = (int)Math.Clamp(scaled + addLeague + addAbyss, 0, 10000);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.Of("wave18_abyss_spawn_chance_live", code, AbyssSpawnChanceInputs,
+            [baseChance, increased, addLeague, addAbyss]);
+        return (int)Math.Clamp(value, 0, 10000);
+    }
+
     static readonly LootConstant TroveJewelRareChance = new("abyss.trove.jewel_rare_chance_pct", 65);
-    static readonly LootConstant LichBiasChance = new("abyss.trove.lich_bias_chance_pct", 75);
     static readonly LootConstant EliteQuantity = new("abyss.elite.item_quantity_pct", 50);
     static readonly LootConstant EliteExperience = new("abyss.elite.experience_pct", 50);
 
@@ -306,10 +317,8 @@ public sealed partial class AbyssEncounter
     /// <summary>
     /// Whether the area has an Abyss, from CoreLeagues row 9 as the client reads it: the area's WorldAreaLeagueChances chance
     /// (campaign areas have one too, as the two captures' Acts 6 and 9 areas show; the area is not required to be a map),
-    /// raised as the map's stats say (<c>map_league_base_chance_+%_final</c> and the row's own BaseLeagueChanceStat
-    /// <c>map_abyss_encounter_chance_+%</c> as increases, <c>map_league_content_additional_chance_%</c> and the row's
-    /// LeagueChanceStat <c>map_abyss_chance_%</c> as additions: chance × (100 + increased) / 100 + added [ESTIMATE for the
-    /// row's two own stats; the formula is the client's for the general ones]). Off where the map disables the row (its
+    /// scaled by the league base chance, then combined with the flat bonuses before applying the encounter multiplier
+    /// (CoreLeagues row 9 in ExtraTerrainFeatures.LeagueStruct). Off where the map disables the row (its
     /// DisableStat <c>map_disable_breach_abyss</c>, its bit of <c>map_disable_leagues</c>, <c>map_disable_abyss_from_chance</c>
     /// for the roll) or has no extra content; <c>map_spawn_abysses</c> forces one, <c>map_extra_content_has_no_base_chance_
     /// to_spawn</c> takes the base chance away. The row allows ten per area; one is made [ESTIMATE: no capture has two].
@@ -324,9 +333,11 @@ public sealed partial class AbyssEncounter
         if (S(Stat.MapSpawnAbysses) > 0) return true;
         if (S(Stat.MapDisableAbyssFromChance) > 0) return false;
         long baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? 0 : forced ?? LeagueChances.Current.ChanceOf(areaId, LeagueChances.Abyss, hardMode).Chance;
-        long increased = S(Stat.MapLeagueBaseChancePlusPctFinal) + S(Stat.MapAbyssEncounterChancePlusPct);
+        long added = AdditionalLeagueChance(areaId, LeagueChances.Abyss, stats, 0);
         long packBonus = Math.Max(0, S(Stat.MapPackSizePlusPct)) / 2 * (long)S(Stat.MapAbyssChancePctPerPlus2PctPackSize);
-        long chance = Math.Clamp(packBonus + baseChance * Math.Max(0, 100 + increased) / 100 + S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapAbyssChancePct), 0, 100);
+        long chance = ComputeAbyssSpawnChance(baseChance, S(Stat.MapLeagueBaseChancePlusPctFinal), added,
+            S(Stat.MapAbyssChancePct) + packBonus);
+        chance = chance * Math.Clamp(100L + S(Stat.MapAbyssEncounterChancePlusPct), 0, 10000) / 100;
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
     }
 
@@ -384,9 +395,8 @@ public sealed partial class AbyssEncounter
             final.Consort = stats.GetValueOrDefault(Stat.MapFinalAbyssPitSpawnAbyssMiniboss) > 0;
             final.Spire = stats.GetValueOrDefault(Stat.MapAbyssLeadsToStygianSpire) > 0;
             if (final.Plan.Chest is not null && AbyssTables.HasScarabChest
-                && stats.GetValueOrDefault(Stat.AbyssEnableBonusChests) > 0
                 && stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0
-                && RandomRolls.Chance(AbyssTables.ScarabChestChancePct, 100, rng))
+                && RollSkitterlock(stats, rng))
                 final.Plan = final.Plan with { Chest = AbyssTables.ScarabChest };
         }
         Save(player);
@@ -646,7 +656,7 @@ public sealed partial class AbyssEncounter
 
     static QuestObjectTypes.Info? ChestInfo(State state) =>
         QuestObjectTypes.Find(state.Plan.Chest ?? AbyssTables.RewardChest)
-        ?? QuestObjectTypes.Find(state.Plan.Chest == AbyssTables.ScarabChest
+        ?? QuestObjectTypes.Find(AbyssTables.IsScarabChest(state.Plan.Chest)
             ? AbyssTables.ScarabChestParentType : AbyssTables.ChestParentType);
 
     /// <summary>The index of a component in an object type's list (the update messages name it), or the fallback.</summary>
@@ -1048,6 +1058,11 @@ public sealed partial class AbyssEncounter
         }
     }
 
+    static bool RollSkitterlock(IReadOnlyDictionary<uint, int> stats, Random rng) =>
+        stats.GetValueOrDefault(Stat.AbyssEnableBonusChests) > 0
+        && stats.GetValueOrDefault(Stat.MapDisableScarabDrops) <= 0
+        && RandomRolls.Chance(AbyssTables.ScarabChestChancePct, 100, rng);
+
     static void PlanPitReward(State state, IReadOnlyDictionary<uint, int> stats)
     {
         if (state.Final || state.Plan.Chest is null) return;
@@ -1055,14 +1070,22 @@ public sealed partial class AbyssEncounter
         // to have Rewards". These agree for 2/3 empty pits. Keep this draw separate from placement,
         // the Depths and scarab rolls, and persist the resulting chest in the instance's plan.
         long chance = Math.Clamp(100L - 2L * stats.GetValueOrDefault(Stat.MapAbyssNoRewardChancePlusPct), 0, 300);
-        bool trove = AbyssTables.HasLesserChest && stats.GetValueOrDefault(Stat.MapAbyssesCanSpawnCrystals) <= 0
-            && new Random(state.Seed ^ 0x54726f76).Next(300) < chance;
-        state.Plan = state.Plan with { Chest = trove ? AbyssTables.LesserChestFor(state.Plan.Family) : null };
+        var rng = new Random(state.Seed ^ 0x54726f76);
+        string? chest = null;
+        if (AbyssTables.HasLesserChest && stats.GetValueOrDefault(Stat.MapAbyssesCanSpawnCrystals) <= 0
+            && rng.Next(300) < chance)
+        {
+            // Skittering Darkness replaces a trove. It cannot create rewards on empty pits.
+            chest = AbyssTables.HasLesserScarabChest && RollSkitterlock(stats, rng)
+                ? AbyssTables.LesserScarabChest : AbyssTables.LesserChestFor(state.Plan.Family);
+        }
+        state.Plan = state.Plan with { Chest = chest };
     }
 
     // Older plans have a greater chest on every pit, but only their final pit rewarded one.
     static bool HasTrove(State state) => state.Plan.Chest is not null
-        && (state.Final || state.Plan.Chest == AbyssTables.LesserChestFor(state.Plan.Family));
+        && (state.Final || state.Plan.Chest == AbyssTables.LesserScarabChest
+            || state.Plan.Chest == AbyssTables.LesserChestFor(state.Plan.Family));
 
     static async Task Success(Player player, State state)
     {
@@ -1187,9 +1210,13 @@ public sealed partial class AbyssEncounter
         var mods = MapModsOf(player);
         double areaQty = mods?.QuantityFactor ?? 1.0;
         double leagueQty = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
-        bool scarabs = state.Plan.Chest == AbyssTables.ScarabChest;
-        int quantity = scarabs ? AbyssTables.ScarabChestQuantityPct
-            : state.Final ? AbyssTables.ChestQuantityPct : AbyssTables.LesserChestQuantityPct;
+        bool scarabs = AbyssTables.IsScarabChest(state.Plan.Chest);
+        int quantity = state.Plan.Chest switch
+        {
+            AbyssTables.ScarabChest => AbyssTables.ScarabChestQuantityPct,
+            AbyssTables.LesserScarabChest => AbyssTables.LesserScarabChestQuantityPct,
+            _ => state.Final ? AbyssTables.ChestQuantityPct : AbyssTables.LesserChestQuantityPct,
+        };
         int count = Math.Max(1, (int)Math.Round((100 + quantity) / 100.0 * areaQty * leagueQty));
         var drops = scarabs ? ScarabChestDrops(player, state, count) : TroveDrops(player, state, count, mods?.Rarity ?? 0);
         var layout = player.Layout;
@@ -1228,7 +1255,7 @@ public sealed partial class AbyssEncounter
         return result;
     }
 
-    static readonly HashSet<string> JewelleryClasses = ["Ring", "Amulet", "Belt", "Jewel", "AbyssJewel"];
+    static readonly HashSet<string> JewelleryClasses = ["Ring", "Amulet", "Belt"];
     static readonly HashSet<string> ArmourClasses = ["Body Armour", "Helmet", "Gloves", "Boots", "Shield"];
 
     static List<ItemDrops.Drop> TroveDrops(Player player, State state, int want, int areaIir)
@@ -1240,15 +1267,16 @@ public sealed partial class AbyssEncounter
         var catalog = ItemsFor(player);
         var rolls = RollsFor(player);
         var stats = AreaLeagueStats(player);
-        var abyssJewels = catalog.All.Where(t => t.Supported && t.Class == "AbyssJewel" && t.DropLevel <= state.Level).ToArray();
-        // KeywordPopups AbyssFaction* gives the family pools. LichBiasChance estimates their weight.
-        string[] lichJewels = state.Plan.Family switch
+        // KeywordPopups AbyssFaction* lists the Eye Jewels for each family. Assembled Eye is a
+        // special base (abyss_jewel_special) without ordinary family affixes.
+        bool FamilyJewel(ItemCatalog.BaseType type) => state.Plan.Family switch
         {
-            "Lightless" => ["JewelAbyssSummoner"],
-            "Blackblooded" => ["JewelAbyssCaster"],
-            _ => ["JewelAbyssMelee", "JewelAbyssRanged"],
+            "Lightless" => type.Tags.Contains("abyss_jewel_summoner"),
+            "Blackblooded" => type.Tags.Contains("abyss_jewel_caster"),
+            _ => type.Tags.Contains("abyss_jewel_melee") || type.Tags.Contains("abyss_jewel_ranged"),
         };
-        var aligned = abyssJewels.Where(t => lichJewels.Any(id => t.Id.EndsWith("/" + id, StringComparison.Ordinal))).ToArray();
+        var abyssJewels = catalog.All.Where(t => t.Supported && t.Class == "AbyssJewel"
+            && t.DropLevel <= state.Level && FamilyJewel(t)).ToArray();
         bool Filler(ItemCatalog.BaseType type) => state.Plan.Family switch
         {
             "Lightless" => ArmourClasses.Contains(type.Class),
@@ -1268,8 +1296,7 @@ public sealed partial class AbyssEncounter
             byte ilvl = (byte)Math.Clamp((int)state.Level, 1, 100);
             for (int j = 0; j < jewelCount; j++)
             {
-                var pool = aligned.Length > 0 && state.Random.Next(100) < LichBiasChance.Value ? aligned : abyssJewels;
-                var jt = pool[state.Random.Next(pool.Length)];
+                var jt = abyssJewels[state.Random.Next(abyssJewels.Length)];
                 var jItem = ItemCatalog.Create(jt, random: state.Random) with { ItemLevel = ilvl };
                 var rarity = state.Random.Next(100) < TroveJewelRareChance.Value ? ItemRarity.Rare : ItemRarity.Magic;
                 jItem = rolls.Roll(jItem, rarity, state.Random) with { Identified = false };

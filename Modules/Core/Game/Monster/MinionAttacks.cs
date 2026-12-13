@@ -31,9 +31,41 @@ public static partial class Game
         return (brined ? attacker.Effects : source.Mods).Hit(raw, source.Level, 0, 0, 0, applyConversionScaling: false);
     }
 
+    // Instance companions with their own equipment use the same ally hit path
+    // for melee and projectile contacts. Their kit already includes flat damage.
+    public const string AllyEquipment = "Game.AllyEquipment";
+
+    static DamagePacket EquippedAllyHit(Player player, SpawnedMonster source, MonsterAttack attack,
+        IReadOnlyDictionary<uint, int> gear, DamagePacket hit, SpawnedMonster target, double now, Random random, out bool critical)
+    {
+        int increased = gear.GetValueOrDefault(Stat.DamagePlusPct);
+        if (!attack.Secondary)
+            increased += gear.GetValueOrDefault(attack.Spell ? Stat.SpellDamagePlusPct
+                : attack.Projectile is not null || attack.Ranged ? Stat.ProjectileAttackDamagePlusPct : Stat.MeleeDamagePlusPct);
+        if (target.MaxLife > 0 && target.Life >= target.MaxLife)
+            increased += gear.GetValueOrDefault(Stat.DamageVsEnemiesOnFullLifePlusPct);
+        if (increased != 0) hit = hit.Scale(Math.Max(0, 1 + increased / 100d));
+        if (target.Rarity == MonsterRarity.Unique && gear.TryGetValue(Stat.MasterDamagePlusPctFinalVsUniqueMonsters, out int final))
+            hit = hit.Scale(Math.Max(0, 1 + final / 100d));
+        return MonsterModHit(source, hit.Roll(random), target.Life, target.MaxLife, random, out critical,
+            () => target.Effects.NoExtraCriticalDamage ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
+            now, cannotCrit: target.Effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack),
+            baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack));
+    }
+
     // A fighting minion reaches a monster's edge: its attack's distance (MaximumAttackDistance, as a monster's reach of the
     // player) plus the target's body.
     static double MinionReach(MonsterAttack a, SpawnedMonster target) => a.Range + Math.Max(0, LivingCollision.Size(target));
+
+    // An instance ally can be escorting a different party member from the
+    // one stepping its AI. Do not retain a departed connection in the area.
+    static readonly RuleTable<SpawnedMonster, WeakReference<Player>> AllyLeaders = new();
+
+    public static void SetAllyLeader(SpawnedMonster ally, Player leader)
+    {
+        if (!AllyLeaders.TryGetValue(ally, out var current)) AllyLeaders.Add(ally, new(leader));
+        else if (!current.TryGetTarget(out var previous) || previous != leader) current.SetTarget(leader);
+    }
 
     /// <summary>
     /// The monster a fighting minion goes for this AI step: the living hostile one nearest it within its aggro range, of it
@@ -43,7 +75,14 @@ public static partial class Game
     public static MinionTarget? MinionTargetLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at,
         (int X, int Y) playerAt, double now)
     {
-        if (m.Attack is not { } a || player.PlayerLife == 0) return null;
+        if (m.Attack is not { } a) return null;
+        if (m.AlliedFighter && AllyLeaders.TryGetValue(m, out var escort))
+        {
+            if (!escort.TryGetTarget(out var leader) || leader.Closed || leader.LeavingArea
+                || leader.Instance != player.Instance || leader.PlayerLife == 0) return null;
+            playerAt = leader.Walk.Position(now);
+        }
+        else if (player.PlayerLife == 0) return null;
         MinionTarget? best = null;
         var beast = player.Beasts.Active;
         var stats = beast?.Id == id && ReferenceEquals(beast.Monster, m) ? beast.SkillStats : null;
@@ -95,6 +134,15 @@ public static partial class Game
 
     internal readonly record struct MinionContact(MonsterHit Hit, int Damage, byte HitCode, bool Critical, bool KnockedBack,
         StunHit? Stun = null);
+
+    static DamagePacket ColdOnlyMinionHit(DamagePacket rolled)
+    {
+        var cold = rolled[DamageType.Cold];
+        if (cold.IsZero) return DamagePacket.Empty;
+        return rolled[DamageType.Physical].IsZero && rolled[DamageType.Fire].IsZero
+            && rolled[DamageType.Lightning].IsZero && rolled[DamageType.Chaos].IsZero
+            ? rolled : DamagePacket.Of(DamageType.Cold, cold);
+    }
 
     internal static MinionContact? MinionHitTargetLocked(Player player, uint id, SpawnedMonster m,
         uint targetId, SpawnedMonster targetMonster, double now, Random random, bool checkReach,
@@ -151,7 +199,7 @@ public static partial class Game
                 chilled: t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
                 lowLife: FlaskRecovery.LowLife(t.Life, t.MaxLife), fullLife: m.Life >= m.MaxLife, lifetap: false,
                 poisonStacks: t.Poisons.Stacks(now), powerCharges: powerCharges, enduranceCharges: 0);
-            critical = !t.Effects.CannotBeCrit && GolemCriticalStrike(supported, m.Mods, random.Next(10_000),
+            critical = CanCritTarget(t, effects.Stats, now) && GolemCriticalStrike(supported, m.Mods, random.Next(10_000),
                 additionalIncrease: MinionPowerChargeCritIncrease * powerCharges + IcicleMineCriticalChance(t, now),
                 additionalChance: t.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(t, now));
             double crit = critical && !t.Effects.NoExtraCriticalDamage ? 1.3
@@ -164,9 +212,15 @@ public static partial class Game
             if (t.Effects[Stat.IsBlightChaosMonster] > 0) towerMore *= 0.01;
             if (towerMore != 1) offense = offense.Scale(towerMore);
         }
-        var rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(offense.Roll(random), random);
+        var rolled = m.AlliedFighter && m.TemporaryStats.TryGetValue(AllyEquipment, out var gear)
+            ? EquippedAllyHit(player, m, a, gear, offense, t, now, random, out critical)
+            : offense.Roll(random);
+        rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(rolled, random);
         if (!blocked && !a.Spell && !a.Secondary)
             TryConsumeHallowingFlameLocked(player, t, ref rolled, now, isMinion: true);
+        bool coldOnly = (beast is not null || player.Minions.Owns(id, m))
+            && CharacterPlayerStats(player).GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0;
+        if (coldOnly) rolled = ColdOnlyMinionHit(rolled);
         var mitigated = MitigateMonsterHit(t, rolled, now, profile?.Penetration ?? default,
             cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random);
         bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, random, supported?.Stats);
@@ -230,9 +284,12 @@ public static partial class Game
                     targetWasFullLife: false, minionAttack: !a.Spell && !a.Secondary);
                 WitherOnHitLocked(t, Get, now, random);
                 InflictMonsterBlind(player, targetId, t, now, BlindHitInput.Capture(Get), a.Spell, critical, random, ownerStats: null);
-                MinionAilmentsLocked(player, beast, supported, beast.Own, targetId, t, critical, now, ailmentFactor,
-                    controlledBlaze: false, recentIgnites: 0);
-                ApplyMinionDecayLocked(player, beast, supported, targetId, t, now, beastCompanion: true);
+                if (!coldOnly)
+                {
+                    MinionAilmentsLocked(player, beast, supported, beast.Own, targetId, t, critical, now, ailmentFactor,
+                        controlledBlaze: false, recentIgnites: 0);
+                    ApplyMinionDecayLocked(player, beast, supported, targetId, t, now, beastCompanion: true);
+                }
                 if (damage > 0)
                 {
                     int flee = Get(Stat.GlobalHitCausesMonsterFleePct);

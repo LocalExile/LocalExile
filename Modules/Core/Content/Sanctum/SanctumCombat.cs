@@ -13,27 +13,149 @@ namespace GameServer.Modules.Sanctum;
 /// </summary>
 public static class SanctumCombat
 {
-    /// <summary>Logarithmic Armour -> Resolve Mitigation %, capping at 40% (~3M Armour, PoE 3.29 wiki).</summary>
-    public static double ArmourResolveMitigationPct(int armour, int bonusPct = 0)
+    static readonly string[] SanctumInspirationAbsorbInputs = ["resolve_loss", "inspiration"];
+
+    static int ComputeSanctumInspirationAbsorb(int resolveLoss, int inspiration)
     {
-        double baseMit = armour <= 0 ? 0.0 : Math.Min(40.0, 40.0 * Math.Log10(1.0 + armour / 250.0) / Math.Log10(1.0 + 3_000_000.0 / 250.0));
-        return Math.Clamp(baseMit + bonusPct, 0.0, 75.0);
+        int code = Math.Min(Math.Max(0, resolveLoss), Math.Max(0, inspiration));
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.Of("wave16_sanctum_inspiration_absorb", code, SanctumInspirationAbsorbInputs,
+            [resolveLoss, inspiration]);
+        return (int)Math.Clamp(value, 0, Math.Min(inspiration, resolveLoss));
     }
+
+    static readonly string[] SanctumRoomsVisibleInputs = ["relic_rooms", "boon_add", "affliction_sub"];
+
+    static int ComputeSanctumRoomsVisible(int relicRooms, int boonAdd, int afflictionSub)
+    {
+        int code = (int)Math.Clamp(1L + relicRooms + boonAdd - afflictionSub, 0, int.MaxValue);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.Of("wave18_sanctum_rooms_visible", code, SanctumRoomsVisibleInputs,
+            [relicRooms, boonAdd, afflictionSub]);
+        return (int)Math.Clamp(value, 0, int.MaxValue);
+    }
+
+    static readonly string[] SanctumScaledMerchantPriceInputs = ["base_cost", "mult"];
+
+    static int ComputeSanctumScaledMerchantPrice(int baseCost, double mult)
+    {
+        int code = Math.Max(5, (int)Math.Round(baseCost * mult));
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_sanctum_scaled_merchant", code, SanctumScaledMerchantPriceInputs,
+            [baseCost, mult]);
+        return (int)Math.Clamp(value, 5, int.MaxValue);
+    }
+
+    static readonly string[] SanctumScaledAureusInputs = ["base_amount", "mult"];
+
+    static int ComputeSanctumScaledAureus(int baseAmount, double mult)
+    {
+        int code = Math.Max(1, (int)Math.Round(baseAmount * mult));
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_sanctum_scaled_aureus", code, SanctumScaledAureusInputs,
+            [baseAmount, mult]);
+        return (int)Math.Clamp(value, 0, int.MaxValue);
+    }
+
+    static readonly string[] SanctumRestoreAmountInputs = ["amount", "inc_pct", "pact_double"];
+
+    static int ComputeSanctumRestoreAmount(int amount, double incPct, int pactDouble)
+    {
+        int code = (int)Math.Round(amount * Math.Max(0d, 1d + incPct / 100d) * (pactDouble != 0 ? 2d : 1d));
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_sanctum_restore_amount", code, SanctumRestoreAmountInputs,
+            [amount, incPct, pactDouble]);
+        return (int)Math.Clamp(value, 0, int.MaxValue);
+    }
+
+    static readonly string[] SanctumFlatResolveLossInputs = ["amount", "loss_mult"];
+
+    static int ComputeSanctumFlatResolveLoss(double amount, double lossMult)
+    {
+        int code = Math.Max(0, (int)Math.Round(amount * lossMult));
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_sanctum_flat_loss", code, SanctumFlatResolveLossInputs,
+            [amount, lossMult]);
+        return (int)Math.Clamp(value, 0, int.MaxValue);
+    }
+
+    static readonly string[] SanctumTrapResolveLossInputs = ["base_trap", "pct", "loss_mult"];
+
+    static int ComputeSanctumTrapResolveLoss(double baseTrap, double pct, double lossMult)
+    {
+        int code = Math.Max(0, (int)Math.Round(baseTrap * pct / 100d * lossMult));
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_sanctum_trap_loss", code, SanctumTrapResolveLossInputs,
+            [baseTrap, pct, lossMult]);
+        return (int)Math.Clamp(value, 0, int.MaxValue);
+    }
+
+    static readonly string[] SanctumAegisAbsorbInputs = ["current_aegis", "resolve_loss"];
+
+    static int ComputeSanctumAegisAbsorb(int currentAegis, int resolveLoss)
+    {
+        int code = Math.Min(Math.Max(0, currentAegis), (int)Math.Floor(Math.Max(0, resolveLoss) * 0.5d));
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_sanctum_aegis_absorb", code, SanctumAegisAbsorbInputs,
+            [currentAegis, resolveLoss]);
+        return (int)Math.Clamp(value, 0, Math.Min(currentAegis, resolveLoss));
+    }
+
+    static readonly string[] SanctumHitResolveLossInputs = ["base_dmg", "mit_pct"];
+
+    static int ComputeSanctumHitResolveLoss(double baseDmg, double mitPct)
+    {
+        int code = Math.Max(1, (int)Math.Round(baseDmg * (1d - mitPct / 100d)));
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_sanctum_hit_resolve_loss", code, SanctumHitResolveLossInputs,
+            [baseDmg, mitPct]);
+        return (int)Math.Clamp(value, 0, int.MaxValue);
+    }
+
+    static readonly string[] SanctumEsResolveAegisInputs = ["max_es"];
+
+    static int ComputeSanctumEsResolveAegis(int maxEs)
+    {
+        int code = maxEs <= 0 ? 0 : Math.Max(1, (int)Math.Round(65d * Math.Log10(1d + maxEs / 80d) / Math.Log10(1d + 160_000d / 80d)));
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_sanctum_es_aegis", code, SanctumEsResolveAegisInputs,
+            [maxEs]);
+        return (int)Math.Clamp(value, 0, int.MaxValue);
+    }
+
+    static readonly string[] SanctumEvasionAvoidPctInputs = ["evasion"];
+
+    static double ComputeSanctumEvasionAvoidPct(int evasion)
+    {
+        double code = evasion <= 0 ? 0d : Math.Clamp(40d * Math.Log10(1d + evasion / 250d) / Math.Log10(1d + 3_000_000d / 250d), 0d, 40d);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_sanctum_evasion_avoid_pct", code, SanctumEvasionAvoidPctInputs,
+            [evasion]);
+        return Math.Clamp(value, 0, 40);
+    }
+
+    static readonly string[] SanctumArmourMitPctInputs = ["armour", "bonus_pct"];
+
+    static double ComputeSanctumArmourMitPct(int armour, int bonusPct)
+    {
+        double code = Math.Clamp((armour <= 0 ? 0d : Math.Min(40d, 40d * Math.Log10(1d + armour / 250d) / Math.Log10(1d + 3_000_000d / 250d))) + bonusPct, 0d, 75d);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_sanctum_armour_mit_pct", code, SanctumArmourMitPctInputs,
+            [armour, bonusPct]);
+        return Math.Clamp(value, 0, 75);
+    }
+
+    /// <summary>Logarithmic Armour -> Resolve Mitigation %, capping at 40% (~3M Armour, PoE 3.29 wiki).</summary>
+    public static double ArmourResolveMitigationPct(int armour, int bonusPct = 0) =>
+        ComputeSanctumArmourMitPct(armour, bonusPct);
 
     /// <summary>Logarithmic Evasion -> Resolve Avoidance %, capping at 40% (~3M Evasion, PoE 3.29 wiki).</summary>
-    public static double EvasionResolveAvoidancePct(int evasion)
-    {
-        if (evasion <= 0) return 0.0;
-        return Math.Clamp(40.0 * Math.Log10(1.0 + evasion / 250.0) / Math.Log10(1.0 + 3_000_000.0 / 250.0), 0.0, 40.0);
-    }
+    public static double EvasionResolveAvoidancePct(int evasion) =>
+        ComputeSanctumEvasionAvoidPct(evasion);
 
     /// <summary>Logarithmic Maximum Energy Shield -> Resolve Aegis pool (~65 at 160k ES, PoE 3.29 wiki).</summary>
-    public static int EnergyShieldResolveAegis(int maxEs)
-    {
-        if (maxEs <= 0) return 0;
-        double aegis = 65.0 * Math.Log10(1.0 + maxEs / 80.0) / Math.Log10(1.0 + 160_000.0 / 80.0);
-        return Math.Max(1, (int)Math.Round(aegis));
-    }
+    public static int EnergyShieldResolveAegis(int maxEs) =>
+        ComputeSanctumEsResolveAegis(maxEs);
 
     /// <summary>Recomputes the player's Resolve Aegis cap from current max Energy Shield and handles 4s Aegis recharge.</summary>
     public static void TickAegis(Player player, SanctumRun run, double now)
@@ -101,7 +223,7 @@ public static class SanctumCombat
         double mitPct = noDefences || run.HasEffect("AfflictionNoResolveReduction")
             ? 0.0
             : Math.Min(75.0, ArmourResolveMitigationPct(armour, run.Relics.ResolveMitigationBonusPct) * defences);
-        int resolveLoss = Math.Max(1, (int)Math.Round(baseResolveDamage * (1.0 - mitPct / 100.0)));
+        int resolveLoss = ComputeSanctumHitResolveLoss(baseResolveDamage, mitPct);
 
         // Ivory Charm ignores the first Resolve lost from Hits in each room; Dimensional Shard (1s) after any Hit loss.
         if (run.HasEffect("BoonBlockXHitsEachRoom") && !run.IgnoredHitThisRoom)
@@ -116,8 +238,7 @@ public static class SanctumCombat
         int aegisAbsorbed = 0;
         if (!noDefences && !run.HasEffect("AfflictionNoResolveAegis") && !run.AegisBroken && run.CurrentAegis > 0)
         {
-            int maxAbsorb = (int)Math.Floor(resolveLoss * 0.5);
-            aegisAbsorbed = Math.Min(run.CurrentAegis, maxAbsorb);
+            aegisAbsorbed = ComputeSanctumAegisAbsorb(run.CurrentAegis, resolveLoss);
             run.CurrentAegis -= aegisAbsorbed;
             resolveLoss -= aegisAbsorbed;
         }
@@ -162,7 +283,7 @@ public static class SanctumCombat
             double pct = 100;
             if (run.HasEffect("AfflictionTrapSanctumDamage")) pct += 200;
             if (run.HasEffect("BoonTrapsImpactReducedResolve")) pct -= 50;
-            damage = Math.Max(0, (int)Math.Round(baseTrapDamage * pct / 100.0 * ResolveLostMultiplier(run)));
+            damage = ComputeSanctumTrapResolveLoss(baseTrapDamage, pct, ResolveLostMultiplier(run));
         }
 
         int inspAbsorbed = AbsorbWithInspiration(run, ref damage, now);
@@ -183,7 +304,7 @@ public static class SanctumCombat
     public static bool ApplyFlatResolveLoss(SanctumRun run, double amount, double now)
     {
         if (!run.Active || run.Failed || run.Completed || run.IsInBeyond || amount <= 0) return false;
-        int loss = Math.Max(0, (int)Math.Round(amount * ResolveLostMultiplier(run)));
+        int loss = ComputeSanctumFlatResolveLoss(amount, ResolveLostMultiplier(run));
         int inspAbsorbed = AbsorbWithInspiration(run, ref loss, now);
         if (run.HasEffect("BoonCannotLoseResolve")) loss = 0;
         if (loss > 0) run.LastResolveLossAt = now;
@@ -203,12 +324,11 @@ public static class SanctumCombat
         if (run.HasEffect("AfflictionSanctumRecovery")) increased -= 50;
         if (run.HasEffect("BoonSanctumRecovery")) increased += 50;
         if (run.HasEffect("BoonResolveRecoveryOnLowResolve") && IsLowResolve(run)) increased += 100;
-        double scaled = amount * Math.Max(0.0, 1.0 + increased / 100.0);
         bool pact = run.HasEffect("PactRecoveryFromMaxResolve");
-        if (pact) scaled *= 2;
+        int delta = ComputeSanctumRestoreAmount(amount, increased, pact ? 1 : 0);
 
         int before = run.Resolve;
-        run.Resolve = Math.Min(run.MaxResolve, run.Resolve + (int)Math.Round(scaled));
+        run.Resolve = (int)Math.Min(run.MaxResolve, (long)run.Resolve + delta);
         int recovered = run.Resolve - before;
         if (pact && recovered > 0) run.AdjustMaxResolve(-(recovered / 2));
         return run.Resolve - before;
@@ -243,7 +363,7 @@ public static class SanctumCombat
             if (run.HasEffect("BoonDoubleGold")) mult *= 2;
             if (run.HasEffect("BoonDoubleGoldThisFloor")) mult *= 2;
         }
-        return Math.Max(1, (int)Math.Round(baseAmount * mult));
+        return ComputeSanctumScaledAureus(baseAmount, mult);
     }
 
     /// <summary>Modifies Merchant Aureus prices by active Boons, Afflictions, Pacts, and Relics.</summary>
@@ -254,7 +374,7 @@ public static class SanctumCombat
         if (run.HasEffect("AfflictionMerchantCost")) increased += 50;
         double mult = Math.Max(0.0, 1.0 + increased / 100.0);
         if (run.HasEffect("PactNoGoldGainReducedPrices")) mult *= 0.50;
-        return Math.Max(5, (int)Math.Round(baseCost * mult));
+        return ComputeSanctumScaledMerchantPrice(baseCost, mult);
     }
 
     /// <summary>Start of a newly chosen room: resets per-room Boon state and applies room-entry effects.</summary>
@@ -287,10 +407,10 @@ public static class SanctumCombat
     {
         if (run.HasHideRoomAll || run.HasEffect("AfflictionHideRoomAll")) return 0;
         if (run.HasEffect("BoonRevealWholeFloor")) return SanctumRun.StagesPerFloor;   // All-Seeing Eye
-        int depth = 1 + run.Relics.AdditionalRoomsRevealed;
-        if (run.HasEffect("BoonViewRoomsAhead")) depth++;
-        if (run.HasEffect("AfflictionViewRoomsAhead")) depth--;
-        return Math.Max(0, depth);
+        return ComputeSanctumRoomsVisible(
+            run.Relics.AdditionalRoomsRevealed,
+            run.HasEffect("BoonViewRoomsAhead") ? 1 : 0,
+            run.HasEffect("AfflictionViewRoomsAhead") ? 1 : 0);
     }
 
     /// <summary>
@@ -410,7 +530,7 @@ public static class SanctumCombat
     {
         if (now < run.ArcaneBufferUntil) { loss = 0; return 0; }
         if (loss <= 0 || run.Inspiration <= 0 || run.HasNoInspiration) return 0;
-        int absorbed = Math.Min(run.Inspiration, loss);
+        int absorbed = ComputeSanctumInspirationAbsorb(loss, run.Inspiration);
         run.Inspiration -= absorbed;
         loss -= absorbed;
         // Arcane Aegis: "Trigger Arcane Buffer when your Inspiration reaches 0" (it takes the rest of this loss too).

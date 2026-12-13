@@ -441,6 +441,17 @@ public static class MercenaryEquipment
     public static IReadOnlyDictionary<uint, int> MapStatsOf(Player player) =>
         player.Instance is { Map: not null, KeptAreaStats: { } kept } ? kept : AreaLeagueStats(player);
 
+    // Faith in Arms uses a stable roll per encounter actor. The camp, duel and temporary
+    // hire share slot 0. Wilds keep their own slot in the saved run even when an escort changes bodies.
+    internal static MonsterModSet EncounterShrine(Player player, IReadOnlyDictionary<uint, int> area, int slot, MonsterModSet mods)
+    {
+        if (mods.ShrineBuffRows is not null || area.GetValueOrDefault(Stat.MapMercenaryHasRandomShrineEffect) <= 0
+            || !MapDevices.IsMapArea(player.Layout.Hash))
+            return mods;
+        int seed = unchecked(AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed) ^ 0x53485249 ^ slot * 7919);
+        return RollMonsterShrineBuffs(mods, 1, new Random(seed));
+    }
+
     public static MonsterModSet Effects(IReadOnlyList<Worn> equipment, int difficulty = 0, IReadOnlyDictionary<uint, int>? area = null)
     {
         var stats = ItemModStats.Sum(equipment.Select(e => e.Item), Program.Items.Mods);
@@ -725,7 +736,12 @@ public static class MercenaryEquipment
             clientStats.Add((Stat.IsPermanentMercenary, 0));
         }
 
-        AddMapMercenaryStats(stats, MapStatsOf(player), foundInMap: !isPermanent, allied: true);
+        var area = MapStatsOf(player);
+        AddMapMercenaryStats(stats, area, foundInMap: !isPermanent, allied: true);
+        var shrine = isPermanent ? MonsterModSet.None : EncounterShrine(player, area, 0, MonsterModSet.None);
+        foreach (var (key, value) in shrine.Effects.Ids)
+            stats[key] = key == Stat.HasShrineEffect ? Math.Max(stats.GetValueOrDefault(key), value)
+                : ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);
 
         // Compute effective Life, Mana, ES, Armour, Evasion, and Resistances for client Defence tab (0x1405a8620)
         var variety = Monsters.Find(kind.AlliedPath) ?? Monsters.Find(kind.Path);
@@ -811,7 +827,7 @@ public static class MercenaryEquipment
         clientStats.Add((Stat.UncappedLightningDamageResistancePct, uncappedLight));
         clientStats.Add((Stat.UncappedChaosDamageResistancePct, uncappedChaos));
 
-        return new ComputedStats(new([], [], modEffects), stats, maxLife, maxEs, uniqueCount, clientStats)
+        return new ComputedStats(new([], [], modEffects) { ShrineBuffRows = shrine.ShrineBuffRows }, stats, maxLife, maxEs, uniqueCount, clientStats)
         {
             Weapons = weapons,
             HasActionSpeedFloorAura = hasActionSpeedFloorAura,

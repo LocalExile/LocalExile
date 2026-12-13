@@ -73,6 +73,8 @@ static class AtlasBosses
     internal const int AcceleratingProjectilesEffect = 6106;
     internal const int FlickerSlamEffect = 6091;
     internal const int RetreatEffect = 6089;
+    internal const int BanishPlayerEffect = 6092, PortalEffect = 6090, VortexEffect = 3429;
+    internal const int UberBulletHellFirst = 6112, UberBulletHellLast = 6114;
     internal const int BulletHellEffect = 6111;
     internal const int ElderMeleeEffect = 406;
     internal const int SiphonEffect = 9058;
@@ -443,11 +445,12 @@ static class AtlasBosses
             ? MonsterStates.DefaultVisibleStates(variety, variety.StateMachine)
             : null;
 
-    internal static LifePhaseGate? Phases(MonsterCatalog.Variety variety) =>
+    internal static LifePhaseGate? Phases(MonsterCatalog.Variety variety, int level = 84) =>
         // The Incarnation of Fear fights without a shielded phase (poewiki's moves; two live videos): a 75/50/25 gate kept
         // it standing at the arena centre for most of a fast kill.
         // Dread: its rose phases at 75/50/25% life, the uber's at 90/60/30% (poewiki); DreadFight runs them.
         IsFear(variety) ? null
+        : variety.Id == Shaper && level < 85 ? new([50, 25])
         : IsDread(variety) ? new(IsDreadUber(variety) ? [90, 60, 30] : [75, 50, 25])
         : IsInfiniteHunger(variety) || IsBlackStar(variety) ? new([66, 33])
         : IsMavenBrain(variety) || IsFragmentOfNeglect(variety) || IsFragmentOfFear(variety) || IsFragmentOfDread(variety) ? new([50])
@@ -468,7 +471,10 @@ static class AtlasBosses
 
     // Disjoint 0x4000+ skill ID ranges per boss family.
     internal static readonly int[] ShaperEffects = [ShaperMeleeEffect, CelestialBeamEffect, AcceleratingProjectilesEffect,
-        FlickerSlamEffect, RetreatEffect, BulletHellEffect];
+        RetreatEffect, BanishPlayerEffect, FlickerSlamEffect, PortalEffect, BulletHellEffect, VortexEffect,
+        UberBulletHellFirst, 6113, UberBulletHellLast];
+    static readonly int[] UberElderShaperEffects = [ShaperMeleeEffect, CelestialBeamEffect, AcceleratingProjectilesEffect,
+        FlickerSlamEffect, PortalEffect, BulletHellEffect];
     internal static readonly int[] ElderEffects = [ElderMeleeEffect, SiphonEffect, SuperSiphonEffect, SlammingTentaclesEffect,
         ExpandingNovaEffect, DoomProjectileEffect, ProjectileSpellcastEffect];
     /// <summary>The client's `MonsterVarieties` 8376 `GrantedEffectsKeys`, in order. The wire skill id is
@@ -560,6 +566,7 @@ static class AtlasBosses
     internal static int[] EffectsFor(MonsterCatalog.Variety variety) =>
         IsSirus(variety) ? SirusKit(variety)
         : IsElder(variety) ? ElderEffects
+        : variety.Id == ShaperUberElder ? UberElderShaperEffects
         : IsShaper(variety) ? ShaperEffects
         : IsInfiniteHunger(variety) ? HungerEffects
         : IsBlackStar(variety) ? BlackStarEffects
@@ -619,7 +626,8 @@ static class AtlasBosses
         return [.. effects.Select(effect =>
         {
             var use = Attack(player, variety, level, effect, attack);
-            return catalog.FindByRow(Skill(variety, effect), effect, level,
+            int rank = IsShaper(variety) ? catalog.MonsterEffectLevel(effect, level) : level;
+            return catalog.FindByRow(Skill(variety, effect), effect, rank,
                 WithBehaviourVariation(player, effect, use.SkillStats()));
         }).OfType<GrantedSkill>()];
     }
@@ -677,7 +685,8 @@ static class AtlasBosses
         var catalog = Game.SkillsFor(player);
         var (min, max) = Monsters.BaseDamage(variety, (byte)Math.Clamp(level, 1, 100)) ?? (1, 1);
         bool melee = effect == BasicEffect(variety) && MeleeLike(variety);
-        var damage = catalog.HitDamage(effect, level);
+        int rank = IsShaper(variety) || effect is 6094 or 6107 ? catalog.MonsterEffectLevel(effect, level) : level;
+        var damage = catalog.HitDamage(effect, rank);
         if (IsSirus(variety)) damage = SirusDamage(effect, min, max);
         else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or SuperSiphonEffect or FearGigaBeamEffect))
             damage = DamagePacket.Of(DamageType.Physical, min, max);
@@ -688,7 +697,7 @@ static class AtlasBosses
         // The skill's own stats: its physical-to-fire conversion (GAZAngerBurningGroundSlam 60%), its ailments
         // (chance_to_scorch_%, always_ignite) and Crush (GAZAngerStomp's chance_to_crush_on_hit_% 100), as BossKits.AttackFor
         // hands a kit skill's to the incoming-hit path.
-        var stats = catalog.EffectStats(effect, level);
+        var stats = catalog.EffectStats(effect, rank);
         int Get(uint name)
         {
             foreach (var (key, value) in stats) if (key == name) return value;
@@ -707,6 +716,8 @@ static class AtlasBosses
             seconds = pool.Max(clip => clip.LengthMs) / 1000.0;
         if (Get(Stat.BasePhysicalDamagePctToConvertToFire) is > 0 and var toFire)
             damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, toFire));
+        if (effect is BulletHellEffect or >= UberBulletHellFirst and <= UberBulletHellLast)
+            projectile = BulletHellShot with { Count = 1 + Get(Stat.NumberOfAdditionalProjectiles) };
         return new MonsterAttack(Skill(variety, effect), seconds, reach, damage)
         {
             Spell = catalog.IsSpell(effect),
@@ -775,7 +786,9 @@ static class AtlasBosses
 
     internal static DamagePacket DamageOverTime(Player player, int effect, int level)
     {
-        var stats = Game.SkillsFor(player).EffectStats(effect, level);
+        var catalog = Game.SkillsFor(player);
+        int rank = effect is CelestialBeamEffect or 6094 or 5824 ? catalog.MonsterEffectLevel(effect, level) : level;
+        var stats = catalog.EffectStats(effect, rank);
         int Get(uint name)
         {
             foreach (var (id, value) in stats) if (id == name) return value;
@@ -947,6 +960,7 @@ static class AtlasBosses
     internal static void ClearPlayerEffects(Player player)
     {
         if (!PlayerEffects.TryGetValue(player, out var state)) return;
+        if (state.ZanaBubble) MarkPlayerStats(player, PlayerStatStep.Sources);
         state.ZanaBubble = false;
         state.HungerDrowningStacks = 0;
         state.SolarFlareStacks = 0;

@@ -203,8 +203,12 @@ public static class AreaLayouts
         var layout = WithoutWaypoint(hash, id, seed);
         var waypoint = hideout is null ? WaypointCatalog.For(hash, id, seed) : HideoutCatalog.Waypoint(hideout);
         // League hubs whose tiles place no waypoint (the Monastery of the Keepers; the Rogue Harbour when its level was not
-        // generated, else its room's Gondolier): one by the arrival, so the player can travel back (the Waypoint type's own model).
-        if (waypoint is null && id is WaypointCatalog.HeistHub or WaypointCatalog.ChayulaHub) waypoint = new WaypointObject(layout.SpawnX, layout.SpawnY - 12, Active: 1);
+        // generated, else its room's Gondolier): one by the arrival,
+        // so the player can travel back. Waypoint.ot has no default Animated object and plays
+        // "inert" on activation. Use the default waypoint's model (HideoutDoodads row 1383).
+        if (waypoint is null && id is WaypointCatalog.HeistHub or WaypointCatalog.ChayulaHub)
+            waypoint = new WaypointObject(layout.SpawnX, layout.SpawnY - 12,
+                "Metadata/Terrain/Missions/Hideouts/Objects/waypointcore.ao", Active: 1);
         return layout with { Waypoint = waypoint };
     }
 

@@ -80,12 +80,17 @@ public static class LeechLimits
     public static Snapshot Resolve(Func<uint, int> get, uint maximumLife, uint maximumMana,
         uint maximumEnergyShield, Func<uint, int?>? replacement = null, bool onLowLife = false, int reservedLife = 0)
     {
-        decimal Input(uint name, int baseline = 0) => replacement?.Invoke(name) is int set ? set : (decimal)baseline + get(name);
+        decimal Input(uint name, decimal baseline = 0) => replacement?.Invoke(name) is int set ? set : baseline + get(name);
         bool Flag(uint name) => Input(name) != 0;
         bool ReplacedFlag(uint name, bool derived) => replacement?.Invoke(name) is int set ? set != 0 : derived;
         bool all = ReplacedFlag(Stat.CannotLeech, Flag(Stat.BaseCannotLeech) || Flag(Stat.CannotLeech) || Flag(Stat.MapPlayersCannotLeech));
         bool lowLifeLifeMana = onLowLife && Flag(Stat.CannotLeechWhenOnLowLife);
         bool hasOverrides = Quantities.HasOverrides;
+        decimal Default(string id, int value) => !hasOverrides ? value
+            : (decimal)Math.Clamp(Quantities.Constant(id, value), 0, int.MaxValue);
+        decimal instanceDefault = Default("leech_instance_maximum_%", BaseInstancePercent);
+        decimal rateDefault = Default("leech_rate_maximum_%_per_minute", BaseLifeManaRatePercentPerMinute);
+        decimal shieldRateDefault = Default("energy_shield_leech_rate_maximum_%_per_minute", BaseEnergyShieldRatePercentPerMinute);
         var resources = new List<Resource>();
         foreach (var (pool, maximum) in new[] { ("life", maximumLife), ("mana", maximumMana), ("energy_shield", maximumEnergyShield) })
         {
@@ -105,13 +110,14 @@ public static class LeechLimits
                         [reservedLife, maximumLife, per5Pct]);
                 instanceIncrease += reservedInc;
             }
-            decimal baseInstancePct = Input(Stat.Of($"maximum_{pool}_leech_amount_per_leech_%_max_{maximumName}"), BaseInstancePercent);
+            decimal baseInstancePct = Input(Stat.Of($"maximum_{pool}_leech_amount_per_leech_%_max_{maximumName}"),
+                instanceDefault);
             decimal instance = Math.Max(0, baseInstancePct) * Math.Max(0, 100 + instanceIncrease);
             if (hasOverrides)
                 instance = Quantities.Of("leech_instance_permyriad", instance, s_leechInstancePermyriadInputs,
                     [baseInstancePct, instanceIncrease]);
             decimal baseRatePct = Input(Stat.Of($"maximum_{pool}_leech_rate_%_per_minute"),
-                pool == "energy_shield" ? BaseEnergyShieldRatePercentPerMinute : BaseLifeManaRatePercentPerMinute);
+                pool == "energy_shield" ? shieldRateDefault : rateDefault);
             decimal rateIncrease = Input(Stat.Of($"maximum_{pool}_leech_rate_+%")) + Input(Stat.MaximumLeechRatePlusPct)
                 + Input(Stat.MapPlayerMaximumLeechRatePlusPct)
                 // The Elder ring's "#% increased Maximum total Life Recovery per second from Leech" is a twelfth.

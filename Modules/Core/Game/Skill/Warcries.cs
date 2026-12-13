@@ -493,6 +493,23 @@ public static partial class Game
                             GainMinionOnslaughtLocked(owner, fighter, now, nearbyOnslaught);
                 }
             }
+            // Resolve power and nearby debuffs at release positions before displacing their targets.
+            if (stats.GetValueOrDefault(Stat.WarcriesKnockBackEnemies) != 0
+                || own?.GetValueOrDefault(Stat.WarcriesKnockBackEnemies) > 0)
+            {
+                // The stat specifies a smaller area without a separate radius. Use the inner half of the scaled cry.
+                int inner = radius / 2;
+                var random = AreaRng(player);
+                foreach (var (id, monster) in player.Area.MonstersNear(at, inner))
+                {
+                    if (monster.WorldHidden || monster.Invulnerable || monster.OwnerId is not null
+                        || Dist(monster.Walk.Position(now), at) > inner) continue;
+                    // Seismic Cry can move the target farther than the grid's walk slack in this frame.
+                    if (KnockbackOnHitLocked(player, monster, stats, own, now, random, origin: at,
+                            guaranteed: true, presentNativeHit: false))
+                        player.Area.Grid.Set(new(id), monster.Walk.Position(now), monster.StopRange);
+                }
+            }
         }
         if (onslaught is not null)
             foreach (var recipient in onslaught) await SendKillOnslaught(recipient);
@@ -641,9 +658,10 @@ public static partial class Game
                     source ??= new(Get, conversion);
                     var physicalOnTarget = physical.Add(added.Normalized.NonNegative);
                     var contact = added.IsZero ? hit ??= source.Hit(physical) : source.Hit(physicalOnTarget);
-                    bool critical = RollSecondaryCriticalStrike(player, CriticalChanceOn(player, targetId,
+                    bool critical = CanCritTarget(m, stats, now) && RollSecondaryCriticalStrike(player, CriticalChanceOn(player, targetId,
                         Get(Stat.AdditionalBaseCriticalStrikeChance), null), stats);
                     contact = rolls.Against(m, now).ForCriticalStrike(critical, stats, null).RollOutgoingHit(contact, rng);
+                    contact = HitRollModifiers.ApplyStrikeDamage(contact, critical, stats);
                     var resisted = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, targetId, now, penetration),
                         cannotPenetrate, lowestElemental);
                     int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, witherElementalPerStack);

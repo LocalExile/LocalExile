@@ -16,6 +16,7 @@ public sealed class HideoutEditingModule : IModule
             await SpawnMonsterStatues(player);
         });
         GameEvents.PlayerEntered.Add(module.Manifest.Id, SyncAreaDecorations);
+        GameEvents.ObjectUse.Add(module.Manifest.Id, UseStationSkin);
         GameEvents.ObjectUse.Add(module.Manifest.Id, (player, use, at) =>
             UseDisplayCase(player, use, at));
         GameEvents.Command(module.Manifest.Id, "save_hideout", "/save_hideout (save and report the current hideout layout)",
@@ -59,6 +60,11 @@ public sealed class HideoutEditingModule : IModule
         GameEvents.Packet(InstanceHideoutEditing.DisplayCasePlaceId).Add(module.Manifest.Id, async (player, bytes) =>
         {
             await PlaceDisplayCaseItem(player, InstanceHideoutEditing.ReadDisplayCasePlace(bytes));
+            return true;
+        });
+        GameEvents.Packet(InstanceHideoutEditing.DisplayCaseDestroyId).Add(module.Manifest.Id, async (player, bytes) =>
+        {
+            await DestroyDisplayCaseItem(player, InstanceHideoutEditing.ReadDisplayCaseDestroy(bytes));
             return true;
         });
         GameEvents.Packet(InstanceHideoutEditing.DisplayCaseToggleId).Add(module.Manifest.Id, async (player, bytes) =>

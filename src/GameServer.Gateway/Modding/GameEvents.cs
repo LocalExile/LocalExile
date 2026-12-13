@@ -343,6 +343,9 @@ public static class GameEvents
     /// basic sale pricing run.</summary>
     public static readonly GameEvent<Action<VendorRecipeContext>> VendorRecipe = new();
 
+    /// <summary>Fires once the offered items have been exchanged, never for a quote or cancelled trade.</summary>
+    public static readonly GameEvent<Func<Player, IReadOnlyList<InventoryItem>, IReadOnlyList<Item>, Task>> VendorSaleCompleted = new();
+
     /// <summary>The player died in an area, carrying rich context (death kind, count, hardcore flag, XP lost), after death state, XP penalty, and death screen presentation.</summary>
     public static readonly GameEvent<Func<PlayerDiedContext, Task>> PlayerDeath = new();
 
@@ -1000,6 +1003,8 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, int, Item, ItemCatalog.BaseType, Item>> RewardItem = new();
     /// <summary>A league encounter may refuse unrelated travel while its gate is closed.</summary>
     public static readonly GameEvent<Func<Player, PendingTransfer, string?>> TravelRefusal = new();
+    /// <summary>Optional meeting point for a party member's instance. The destination must still pass area access checks.</summary>
+    public static readonly GameEvent<Func<Player, Player, PendingTransfer?>> PartyTravelDestination = new();
     /// <summary>The Auth transfer answer, after failed-transfer recovery and before a successful ticket is sent.</summary>
     public static readonly GameEvent<Func<Player, PendingTransfer, ControlResponse, Task>> TransferResolved = new();
     /// <summary>The player came back at a checkpoint or in town: a league encounter may restart its run.</summary>
@@ -1111,6 +1116,8 @@ public static class GameEvents
     /// attributes: a module turns its own per-attribute stats into the ordinary pool stats they are, on the sources. Only the
     /// pools take the change.</summary>
     public static readonly GameEvent<Action<Player, Dictionary<uint, int>, (int Strength, int Dexterity, int Intelligence)>> PoolSources = new();
+    /// <summary>Adjust the combined defence bonuses after equipment, auras and flasks, before building the player's pools.</summary>
+    public static readonly GameEvent<Func<Player, CharacterStats.Bonus, CharacterStats.Bonus>> PoolBonuses = new();
     /// <summary>The player's stats once the final attributes and the pools are in them, before the offence rows: a module derives
     /// its own stats on the map, from the map alone (a stat rule's view: the rule runs again when what was read changes).</summary>
     public static readonly GameEvent<Action<Player, StatMap>> DerivedStats = new();
@@ -1254,10 +1261,6 @@ public static class GameEvents
     /// <summary>Why this currency (its type HASH32) may not be used on the target item, for the log; null for no
     /// objection. The first objection wins, before anything is spent.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, string?>> CurrencyRefusal = new();
-    /// <summary>Why the player may not use this item at all (C→S 0x58 use, 0x71 currency applied to an item, 0x30/0x2f a
-    /// gem going into or out of an item's socket: the gem and the item), for the log; null for no objection. The first
-    /// objection wins, before anything is spent. The target of a currency is <see cref="CurrencyRefusal"/>'s.</summary>
-    public static readonly GameEvent<Func<Player, Item, string?>> ItemUseRefusal = new();
     /// <summary>Whether an inventory row keeps the items the server put there (a window's server-filled slot): true
     /// refuses the transfers out of it that are not a pick, which the row's own pick hook cannot see (Ctrl+click into
     /// the stash, a vendor sell offer, a trade offer). What may go into a row is <see cref="InventoryRefusal"/>.</summary>
@@ -1749,18 +1752,6 @@ public static class GameEvents
         return null;
     }
 
-    public static string? FirstItemUseRefusal(Player player, Item item)
-    {
-        if (!ItemUseRefusal.Any) return null;
-        foreach (var (owner, run) in ItemUseRefusal.Subscribers(player))
-        {
-            string? answer = null;
-            GameEventOwners.Guard(owner, nameof(ItemUseRefusal), () => answer = run(player, item));
-            if (answer is not null) return answer;
-        }
-        return null;
-    }
-
     public static async Task<Item?> ResolveCurrencyCrafting(Player player, Item target, uint currencyTypeHash, Random random)
     {
         if (!CurrencyCrafting.Any) return null;
@@ -2149,6 +2140,12 @@ public static class GameEvents
         return null;
     }
 
+    public static async Task RunVendorSaleCompleted(Player player, IReadOnlyList<InventoryItem> offered, IReadOnlyList<Item> rewards)
+    {
+        foreach (var (owner, run) in VendorSaleCompleted.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(VendorSaleCompleted), () => run(player, offered, rewards));
+    }
+
     public static void RunVendorRecipes(VendorRecipeContext context)
     {
         if (!VendorRecipe.Any) return;
@@ -2246,6 +2243,18 @@ public static class GameEvents
         {
             PendingTransfer? transfer = null;
             if (GameEventOwners.Guard(owner, nameof(ResurrectDestination), () => transfer = run(player, inTown)) && transfer is not null)
+                return transfer;
+        }
+        return null;
+    }
+
+    public static PendingTransfer? ResolvePartyTravelDestination(Player player, Player member)
+    {
+        if (!PartyTravelDestination.Any) return null;
+        foreach (var (owner, run) in PartyTravelDestination.Subscribers(player))
+        {
+            PendingTransfer? transfer = null;
+            if (GameEventOwners.Guard(owner, nameof(PartyTravelDestination), () => transfer = run(player, member)) && transfer is not null)
                 return transfer;
         }
         return null;

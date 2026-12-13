@@ -6,6 +6,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static readonly string[] CurseLimitInputs = ["extra_curses"];
+
     static readonly HashSet<uint> CurseRecipientStats = [
         Stat.BaseResistAllElementsPct, Stat.BaseFireDamageResistancePct, Stat.BaseColdDamageResistancePct,
         Stat.BaseLightningDamageResistancePct, Stat.BaseChaosDamageResistancePct, Stat.AccuracyRatingPlusPct,
@@ -96,8 +98,11 @@ public static partial class Game
     {
         int Get(uint n) => GolemStat(playerStats, n);
         // Anathema: the maximum Power Charges (Character.ot's 3 with the mods), not the raw +N stat.
-        return Get(Stat.HasCurseLimitEqualToMaximumPowerCharges) != 0 ? ChargeMaxima.Of(ChargeType.Power, Get)
-            : Math.Max(0, 1 + Get(Stat.NumberOfAdditionalCursesAllowed));
+        if (Get(Stat.HasCurseLimitEqualToMaximumPowerCharges) != 0) return ChargeMaxima.Of(ChargeType.Power, Get);
+        int extra = Get(Stat.NumberOfAdditionalCursesAllowed);
+        int code = (int)Math.Clamp(1L + extra, 0, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("wave15_curse_limit", code, CurseLimitInputs, [extra], LeagueFor(player)), 0, int.MaxValue);
     }
 
     public static int CurseRadius(Player player, ushort skill, bool aura, SupportedGem? captured = null, IReadOnlyDictionary<uint, int>? sources = null)
@@ -121,8 +126,15 @@ public static partial class Game
         bool fromPlacement = false, MonsterCurses.EndTrigger? endTrigger = null)
     {
         var gem = captured ?? SupportedSkill(player, skill);
-        return gem.RequirementsMet && ApplyCurseDataLocked(player, monster, skill, SkillsFor(player).EffectId(gem.Effect) ?? "",
-            gem.Stats, now, aura, sources, addedEffect, effectMultiplier, fromPlacement: fromPlacement, endTrigger: endTrigger);
+        string effect = SkillsFor(player).EffectId(gem.Effect) ?? "";
+        if (!gem.RequirementsMet || !ApplyCurseDataLocked(player, monster, skill, effect,
+                gem.Stats, now, aura, sources, addedEffect, effectMultiplier, fromPlacement: fromPlacement, endTrigger: endTrigger))
+            return false;
+        // The item's Decay is separate from the Hex. A non-damaging Hex has base_deal_no_damage.
+        if (!aura && !fromPlacement && !CurseCatalog.All[effect].Mark)
+            ApplySkillDecayLocked(player, monster.ObjectId, monster, sources ?? CharacterPlayerStats(player), null,
+                spell: false, now, new(DecayActor.Player), Stat.DealChaosDamagePerSecondFor8SecondsOnCurse);
+        return true;
     }
 
     static uint HexproofBypass(string effect) => effect switch
@@ -205,6 +217,8 @@ public static partial class Game
         bool pacify = Own(Stat.CursePacifiesAfter60Pct) != 0;
         double rate = pacify ? 1 : RecipientEffectTime.Rate(5, n => recipientEffects[n], temporalChains);
         seconds *= Math.Max(0, 1 + Own(Stat.HextouchSupportCurseDurationPlusPctFinal) / 100d);
+        bool preventsRecharge = transferred?.PreventsEnergyShieldRecharge
+            ?? Get(Stat.EnemiesYouCurseCannotRechargeEnergyShield) != 0;
         bool ownPlayerCaster = casterId is null || casterId == player.Id;
         uint limitOwner = ownPlayerCaster || additionalCapacity > 0
             || casterId is uint cid && IsOwnedPlayerMinionEmitter(player, cid)
@@ -254,6 +268,7 @@ public static partial class Game
             && existing.HinderPct == hinder
             && existing.Unnerves == unnerves
             && existing.PreventsCriticalStrikes == preventsCritical && existing.IgnoresLimit == ignoresLimit
+            && existing.PreventsEnergyShieldRecharge == preventsRecharge
             && existing.PreventsLifeRegeneration == preventsRegeneration
             && existing.LifeRegenerationPct == Get(Stat.EnemiesCursedByYouHaveLifeRegenerationRatePlusPct)
             && existing.EffectMagnitude is { } old && old.Increased == increased && old.More == more
@@ -289,6 +304,7 @@ public static partial class Game
             HinderPct = hinder,
             Unnerves = unnerves,
             PreventsCriticalStrikes = preventsCritical,
+            PreventsEnergyShieldRecharge = preventsRecharge,
             PreventsLifeRegeneration = preventsRegeneration,
             TransferChance = definition.Mark ? Get(Stat.YourMarksTransferToNearbyEnemiesOnDeathPctChance) : 0,
             TrackMarkDamageTimeline = definition.Mark && caster == player.Id

@@ -11,6 +11,7 @@ public static partial class Game
         (Stat.GainOnslaughtWhileNotOnLowMana, "_while_not_on_low_mana"),
         (Stat.GainOnslaughtWhileYouHaveFortify, "_while_you_have_fortify"),
         (Stat.GainOnslaughtDuringLifeFlaskEffect, "_during_life_flask_effect"),
+        (Stat.GainOnslaughtIfYouHaveSwappedStanceRecently, "_if_changed_stance_recently"),
     ];
 
     static IReadOnlyDictionary<string, bool> RequalifyChargeOnslaught(Player player,

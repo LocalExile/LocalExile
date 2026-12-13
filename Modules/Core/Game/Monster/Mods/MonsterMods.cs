@@ -10,6 +10,15 @@ using HitResistances = GameServer.Core.World.HitResistances;
 
 public static partial class Game
 {
+    static readonly string[] NearbyRegenInputs = ["regen_pct"];
+
+    static double NearbyRegenFactor(double pct)
+    {
+        double code = Math.Max(0, 1 + pct / 100d);
+        return !Quantities.HasOverrides ? code
+            : Math.Max(0, Quantities.OfDouble("nearby_enemy_regen_factor", code, NearbyRegenInputs, [pct]));
+    }
+
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadMonsterModsData()
     {
@@ -40,7 +49,11 @@ public static partial class Game
     /// <summary>Overload allowing an area/cell to grant additional modifiers to magic monsters
     /// (<c>map_magic_monster_num_additional_modifiers</c>).</summary>
     public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
-        MonsterModSet? kept, bool alone, int extraMagicMods)
+        MonsterModSet? kept, bool alone, int extraMagicMods) =>
+        MonsterModsFor(player, variety, level, rarity, kept, alone, extraMagicMods, extraRareMods: 0);
+
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+        MonsterModSet? kept, bool alone, int extraMagicMods, int extraRareMods)
     {
         if (kept is { Mods.Count: > 0 } or { ShrineBuffRows: not null }
             || kept is not null && rarity == MonsterRarity.Normal) return kept;
@@ -49,10 +62,14 @@ public static partial class Game
             ? Math.Max(0, extraMagicMods + (MapModsOf(player)?.Get(Stat.MapMagicMonsterNumAdditionalModifiers) ?? 0))
             : 0;
         // map_rare_monster_num_additional_modifiers: rare monsters roll that many more affixes (within their prefix/suffix caps).
-        if (rarity == MonsterRarity.Rare && MapModsOf(player)?.Get(Stat.MapRareMonsterNumAdditionalModifiers) is int rareExtra and > 0)
+        long rareExtra = rarity == MonsterRarity.Rare
+            ? (long)extraRareMods + (MapModsOf(player)?.Get(Stat.MapRareMonsterNumAdditionalModifiers) ?? 0)
+            : 0;
+        if (rareExtra > 0)
         {
             var rng = AreaRng(player);
-            return rolls.Roll(variety, level, rarity, rng, alone, count: MonsterModCatalog.AffixCount(rarity, level, rng) + rareExtra);
+            int count = ActorScale.Saturate(MonsterModCatalog.AffixCount(rarity, level, rng) + rareExtra);
+            return rolls.Roll(variety, level, rarity, rng, alone, count: count);
         }
         if (rarity != MonsterRarity.Magic) return rolls.Roll(variety, level, rarity, AreaRng(player), alone);
         if (magicExtra == 0)
@@ -942,8 +959,8 @@ public static partial class Game
 
             double Integrate(Func<double, double, double> window, Func<long, double>? rate = null)
             {
-                double nearbyFactor = Math.Max(0, 1 + nearbyPct / 100d);
-                double recentFactor = Math.Max(0, 1 + ((double)nearbyPct + onHitPct) / 100d);
+                double nearbyFactor = NearbyRegenFactor(nearbyPct);
+                double recentFactor = onHitPct == 0 ? nearbyFactor : NearbyRegenFactor((double)nearbyPct + onHitPct);
                 double AfterRecentHit(double first, double last) => window(first, last) * nearbyFactor
                     + window(Math.Max(first, m.PlayerHitAt), Math.Min(last, m.PlayerHitAt + RecentlySeconds))
                         * (recentFactor - nearbyFactor);

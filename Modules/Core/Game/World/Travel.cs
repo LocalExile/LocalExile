@@ -1012,9 +1012,21 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} waypoint out of reach from ({stop.X}, {stop.Y})");
             return;
         }
+        bool Current()
+        {
+            if (!PlayerActionCurrent(player, action)) return false;
+            if (use.TargetId == WaypointCatalog.ObjectId)
+                return HideoutCatalog.ByArea(player.Layout.Hash) is null
+                    || player.HideoutEditor.TryGet(use.TargetId, out _);
+            lock (player.HideoutDoodads)
+                return player.HideoutDoodads.TryGetValue(use.TargetId, out var skin)
+                    && HideoutStationSkin(skin.Type) == "waypoint"
+                    && (skin.X, skin.Y) == (waypoint.GridX, waypoint.GridY);
+        }
+        if (!Current()) return;
         await ActivateWaypoint(player, "clicked");
-        await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.WorldPanelUi, WaypointCatalog.ObjectId),
-            "0x007b open the World panel for waypoint travel", still: () => PlayerActionCurrent(player, action));
+        await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.WorldPanelUi, use.TargetId),
+            "0x007b open the World panel for waypoint travel", still: Current);
     }
 
     // Activates this area's waypoint for the character (saved, added to the saved ones) and tells the client: a new 0x4c with
@@ -1324,13 +1336,17 @@ public static partial class Game
 
     public static HideoutScene? HideoutFurniture(Player player) => player.Furniture ??=
         HideoutCatalog.ByArea(player.Layout.Hash) is { } hideout && HideoutCatalog.Default is { } fallback
-            ? WithMapDevice(player, HideoutEditing.Apply(HideoutScene.Build(hideout, fallback, player.Layout.Walkable), SavedHideoutPlacements(player))) : null;
+            ? BuildHideoutFurniture(player, hideout, fallback) : null;
 
-    // The map device variant the owner placed from the Decorations panel, at the device's saved place (one saved before
-    // the server refused its type keeps the template's device).
-    static HideoutScene WithMapDevice(Player player, HideoutScene scene)
+    static HideoutScene BuildHideoutFurniture(Player player, HideoutCatalog.Hideout hideout, HideoutCatalog.Hideout fallback)
     {
-        if (AccountMapDevice(player) is not { } d || HideoutCatalog.DoodadByHash(d.Hash) is not ({ } type, var models)
+        var saved = SavedHideoutPlacements(player);
+        var variant = AccountMapDevice(player);
+        var template = HideoutScene.Build(hideout, fallback, player.Layout.Walkable,
+            variant is null && saved?.ContainsKey(MapDeviceKey) != true ? DeviceOffsets : null);
+        var scene = HideoutEditing.Apply(template, saved);
+        // An older save with an unsupported variant keeps the template's device at the saved position.
+        if (variant is not { } d || HideoutCatalog.DoodadByHash(d.Hash) is not ({ } type, var models)
             || !ServableMapDevice(type)) return scene;
         string? model = models is { Length: > 0 } ? models[Math.Clamp((int)d.Variation, 0, models.Length - 1)] : null;
         return scene with { Device = scene.Device with { Name = "Map Device", Hash = d.Hash, Type = type, Model = model,

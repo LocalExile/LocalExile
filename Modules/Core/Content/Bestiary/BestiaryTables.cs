@@ -235,6 +235,10 @@ public static partial class BestiaryTables
         var reds = new List<RedKind>();
         for (int i = 0; i < redCount && eligible.Count > 0; i++) reds.Add(DrawRed(eligible, rng, stats));
         var pool = YellowPool(areaId);
+        // Natural Selection says "Beasts", including mission yellows. [ESTIMATE] Flatten the area's
+        // pack weights so a less common eligible variety is as likely as a common one.
+        if (stats?.GetValueOrDefault(Stat.MapRareBeastsMoreCommon) > 0)
+            pool = [.. pool.Select(entry => (entry.Row, 1))];
         int yellow = pool.Count == 0 ? 0 : rng.Next(mission.YellowMin, Math.Max(mission.YellowMin, mission.YellowMax) + 1);
         return reds.Count + yellow == 0 ? null : new(mission, reds, yellow, pool);
     }
