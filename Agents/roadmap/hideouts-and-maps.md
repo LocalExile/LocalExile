@@ -32,6 +32,7 @@ bench.
 
 ### Betrayal
 
+Verify Jun's pre-fight marker on split terrain. Its offset can cross a wall while the convoy trigger stays reachable.
 Check both players' loot labels when Game reloads between a shared chest opening and its drops appearing.
 Check leader drop rates by rank and Ruthless area-level rounding against 3.29 observations.
 Compare successor tie breaks, offer rates, dealer prices and stock, trap frequencies and timed

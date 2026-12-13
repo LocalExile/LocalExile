@@ -365,7 +365,7 @@ public sealed class IncursionEncounter
     {
         var player = area.Player;
         var layout = player.Layout;
-        if (!AllowsRandomLeagueEncounters(player) || player.Instance is not { } instance || layout.Walkable is not { } walkable) return Task.CompletedTask;
+        if (!AllowsRandomLeagueEncounters(player) || player.Instance is not { } instance || layout.Walkable is null) return Task.CompletedTask;
         Random rng;
         int maxSpots;
         if (layout.Level is not null)
@@ -384,7 +384,6 @@ public sealed class IncursionEncounter
             if (maxSpots == 0) return Task.CompletedTask;
         }
         var taken = area.Taken.ToList();
-        var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
         var spots = new List<(int X, int Y)>();
         for (int tries = 0; tries < maxSpots * 2 && spots.Count < maxSpots; tries++)
         {
@@ -392,7 +391,7 @@ public sealed class IncursionEncounter
                 is not { } at) break;
             taken.Add(at);
             var portal = (X: at.X + IncursionTables.Portal1Offset.X, Y: at.Y + IncursionTables.Portal1Offset.Y);
-            if (!InMap(layout, portal) || arrival is not null && !arrival[at.Y * layout.GridW + at.X]
+            if (!InMap(layout, portal)
                 || spots.Any(s => Distance(s, at) < IncursionTables.SpotSeparation)) continue;
             spots.Add(at);
         }
