@@ -82,13 +82,7 @@ internal static partial class Safehouses
         lock (player.Npcs)
             if (!player.Npcs.Values.Any(n => n.Npc.Id == "Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout"))
                 return Access.NoJun;
-        // The previous device can be in another town. An expired run there has no visible
-        // portals here to click and clear. Preserve unopened, pending and live runs.
-        string ownerName = CharacterName(player);
-        if (MapDevice.OpenOf(ownerName) is not { PortalsLeft: > 0 } open) return Access.Ready;
-        if (open.EntryPending || open.Instance == 0 || !await AreaInstances.Gone(player, open.Area.Hash16, open.Instance))
-            return Access.Busy;
-        return ReferenceEquals(open, MapDevice.OpenOf(ownerName)) ? Access.Ready : Access.Busy;
+        return await MissionDeviceAvailable(player) ? Access.Ready : Access.Busy;
     }
 
     static bool Eligible(BetrayalBoard board, Job job) => board.Intelligence.GetValueOrDefault(job) >= 100

@@ -106,10 +106,12 @@ static class TempleRun
             var mods = Mods(player, data, MapMods.None);
             await world.NpcClose("Alva opens the Temple of Atzoatl");
             // Use the device's shared portals in a hideout or the Karui Shores. An existing map keeps its portals.
-            if (MapDevice.OpenPortalsFromDevice is { } open && MapDeviceHere(player) is { Campaign: false }
+            bool available = MapDeviceHere(player) is { Campaign: false }
                 && (OwnHideout(player) || player.Layout.Id == MapDevice.EndgameTownArea)
-                && MapDevice.OpenOf(CharacterName(player)) is not { PortalsLeft: > 0 }
-                && MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber) is not { PortalsLeft: > 0 })
+                && await MissionDeviceAvailable(player);
+            if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.PendingTransfer is not null
+                || world.CharacterData.Get(IncursionEncounter.TempleKey) != saved) return;
+            if (available && MapDevice.OpenPortalsFromDevice is { } open)
             {
                 if (await open(player, area, mods, content, MapDevice.PortalCount) is not { } opened)
                 {
