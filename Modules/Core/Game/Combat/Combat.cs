@@ -1393,11 +1393,6 @@ public static partial class Game
             return;
         }
         if (gem.Name is not null && GemSkillInstanceDisabled(player, gem.Effect, use.SkillId) is not null) return;
-        if (gem.Name is not null && ChargeApproach(player, use, gem.Effect, m, requestedAt) is { } chargeWalk)
-        {
-            await StartChargeAtMonster(player, use, m, chargeWalk, requestedAt);
-            return;
-        }
         if (gem.Name is not null && !ProjectilePathAvailable(player, use.SkillId, gem.Effect)) return;
         if (gem.Name is not null && !VaalMinionTargetAvailable(player, use.SkillId, use.TargetId)) return;
         // A movement attack (Flicker Strike, Leap Slam) closes the distance itself, and an attack used with "always attack
@@ -1517,6 +1512,17 @@ public static partial class Game
             ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name} on 0x{use.TargetId:x}: ignored, the previous attack is still running (attack time {immediateAttackSeconds:0.00} s) (t={AreaTime(player):0.000})");
             return;
+        }
+        // A distant target must wait for the previous bash just like a ground aim.
+        // Starting the approach replaces the action token and would cancel the pending hit.
+        if (shieldCharge && (use.Flags & 1) == 0)
+        {
+            double at = WalkUpStart(player, requestedAt);
+            if (ChargeApproach(player, use.SkillId, m.Walk.Position(at), at, m) is { } chargeWalk)
+            {
+                await StartChargeAtMonster(player, use, m, chargeWalk, requestedAt);
+                return;
+            }
         }
         double castAt = AreaTime(player);
         int castAction = 0;

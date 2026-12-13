@@ -177,21 +177,26 @@ public static partial class Game
         if (left <= 0 || left > run.EndAttackSeconds) return false;
         bool pending = run.FollowUp is not null;
         run.FollowUp = (ground, target);
-        if (!pending) _ = ResumeCharge(player, run, left, player.ProjectileEpoch);
+        if (!pending) _ = ResumeCharge(player, run, left, player.ProjectileEpoch, player.ActionInterruptionGeneration);
         return true;
 
-        static async Task ResumeCharge(Player player, ShieldChargeRun run, double left, int epoch)
+        static async Task ResumeCharge(Player player, ShieldChargeRun run, double left, int epoch, int interruption)
         {
             try
             {
                 await AreaDelay(player, left);
                 var next = run.FollowUp;
                 run.FollowUp = null;
-                if (next is not null && player.ProjectileEpoch == epoch && !player.Paused && !player.Connection.LockstepClient
+                if (next is not null && player.ProjectileActive(epoch) && !player.Paused && !player.Connection.LockstepClient
+                    && player.ActionInterruptionGeneration == interruption
                     && PlayerActionCurrent(player, run.ActionToken) && !run.Interrupted
                     && ShieldChargeRuns.TryGetValue(player, out var current) && current == run)
                 {
-                    if (next.Value.Target is { } use) await OnUseObject(player, use, AreaTime(player));
+                    if (next.Value.Target is { } use)
+                    {
+                        if (player.Area.Monsters.GetValueOrDefault(use.TargetId) is { Dead: false, Life: > 0 })
+                            await OnUseObject(player, use, AreaTime(player));
+                    }
                     else if (next.Value.Ground is { } bytes) await OnClientMessages([(InstanceProtocol.UseSkillAtLocationId, bytes)], [], player);
                 }
             }

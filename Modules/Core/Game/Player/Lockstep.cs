@@ -844,8 +844,8 @@ public static partial class Game
         try
         {
             await EndGracePeriod(player, action: true);
-            await SendWorldRecord(player, player.Id, [],
-                $"0x01ab ground spell {gem.Name} 0x{skill:x4} at ({aim.X}, {aim.Y}), walks up to range {reach}", atGate: () =>
+            await SendWalkUp(player,
+                $"0x01ab ground spell {gem.Name} 0x{skill:x4} at ({aim.X}, {aim.Y}), walks up to range {reach}", () =>
                 {
                     using (ProjectileMutation(player, phase: "send"))
                     {
@@ -876,14 +876,6 @@ public static partial class Game
     // A Shield Charge on a monster walks up as at a point (LockstepSpellWalksUp), its tolerance the monster's size
     // (+0x180 0x1419429e0 reads the target's Positioned +0x1e3; live 2026-12-08: 2 for a Shore Crab, which the client
     // walked 15 cells around a corner to before it charged, while the server charged from where the player stood).
-    static LockstepWalkUp? ChargeApproach(Player player, InstanceTransfer.UseSkillOnObject use, int effect,
-        SpawnedMonster monster, double requestedAt)
-    {
-        if ((use.Flags & 1) != 0 || ShieldChargeBonusPct(player, use.SkillId, effect) == 0) return null;
-        double at = WalkUpStart(player, requestedAt);
-        return ChargeApproach(player, use.SkillId, monster.Walk.Position(at), at, monster);
-    }
-
     static LockstepWalkUp? ChargeApproach(Player player, ushort skill, (int X, int Y) aim, double at,
         SpawnedMonster? monster = null)
     {
@@ -915,9 +907,9 @@ public static partial class Game
         try
         {
             await EndGracePeriod(player, action: true);
-            await SendWorldRecord(player, player.Id, [],
+            await SendWalkUp(player,
                 $"0x01ab Shield Charge 0x{use.SkillId:x4} on 0x{use.TargetId:x}, walks up to range {up.Reach} + {up.Tolerance}",
-                atGate: () =>
+                () =>
                 {
                     using (ProjectileMutation(player, phase: "send")) return LockstepAttackAtGate(player, attack, use, requestedAt);
                 });
@@ -930,22 +922,33 @@ public static partial class Game
         finally { LockstepAttackOver(player, attack.Action); }
     }
 
+    // A predicted action needs one acknowledgement even if the path ends short. Publish it
+    // with the start so a rejected or superseded start cannot end a different action.
+    static Task SendWalkUp(Player player, string log, Func<byte[]?> start) =>
+        SendWorldRecords(player, player.Id, () =>
+        {
+            if (start() is not { } record) return null;
+            return player.Connection.LockstepClient ? [record] : [record, InstanceProtocol.ActionEnded(player.Id)];
+        }, log);
+
     // Lockstep decides during StepWalkUp. Predictive advances the ordinary walk on the area clock.
     // Recheck the actual cell and target before releasing, including after a block or a replacement order.
     static async Task<bool> WalkUpSucceeded(Player player, LockstepAttack attack)
     {
         if (!attack.Open) attack.Fails();
         if (player.Connection.LockstepClient) return await attack.Decided is not null;
-        // Release the pending Predictive action once, even if its path ends short.
-        await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), "0x01ac predicted Shield Charge acknowledged");
+        int epoch = player.ProjectileEpoch, interruption = player.ActionInterruptionGeneration;
         while (attack.Open)
         {
             // Resume next frame. TickSeconds (33.33 ms) rounds up to two 33 ms frames, which
             // publishes the charge speed late enough to stop a predicted charge mid-travel.
-            await AreaDelay(player, 0);
+            // Outside running frames a zero delay completes synchronously.
+            await AreaDelay(player, player.Frames.Running ? 0 : TickSeconds);
             using (ProjectileMutation(player))
             {
-                if (player.LockstepAttack != attack || !PlayerActionCurrent(player, attack.Action)
+                if (!CurrentGameWork || !player.ProjectileActive(epoch) || player.Connection.LockstepClient
+                    || player.ActionInterruptionGeneration != interruption
+                    || player.LockstepAttack != attack || !PlayerActionCurrent(player, attack.Action)
                     || attack.Target is { } target && (target.Dead || player.Area.Monsters.GetValueOrDefault(attack.TargetId) != target))
                     return false;
                 double at = ProjectileWorldTime(player);
