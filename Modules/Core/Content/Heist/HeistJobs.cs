@@ -75,25 +75,25 @@ static class HeistJobs
         Orders.Clear();
     }
 
-    internal static double Seconds(int job, int timeMs, bool lockdown, Func<uint, int> get)
+    // The client times the job bar itself (0x141eb0ee0): the job's speed stat,
+    // then the rogue's job level against the HeistJobs row's coefficient, then
+    // the contract's objective completion time, 0.1 s at least. Speeds divide
+    // the time and negative ones multiply it. Lockdown does not slow it. The
+    // client also scales by the target's level with a coefficient that is 0
+    // for every job, and reads the completion stat a second time around the
+    // target, which we have no source for.
+    internal static double Seconds(int job, int level, int timeMs, Func<uint, int> get)
     {
-        // Both the contract and equipment descriptions say job speed. They
-        // modify the rate, including a negative roll on a slower contract.
-        int speed = get(Stat.HeistContractObjectiveCompletionTimePlusPct) + get(Speed[job]);
-        double seconds = timeMs / 1000d * 100 / Math.Max(10, 100 + speed);
-        if (lockdown)
-        {
-            // Only the five timed jobs have an of Aplomb stat. The 0.25
-            // coefficient in their job rows is our estimate of the penalty.
-            var skill = ClientTables.Table("HeistJobs")[job];
-            if (skill.IntOrNull("Alert_StatsKey") is int stat && get((uint)stat + 1) <= 0)
-                seconds *= 1 + skill.Real("__col4");
-        }
-        return Math.Clamp(seconds, 0.1, 30);
+        double seconds = Rate(timeMs / 1000d, get(Speed[job]));
+        seconds /= 1 + (level - 1) * ClientTables.Table("HeistJobs")[job].Real("__col4");
+        seconds = Rate(seconds, get(Stat.HeistContractObjectiveCompletionTimePlusPct));
+        return Math.Max(seconds, 0.1);
     }
 
+    static double Rate(double seconds, int pct) => pct >= 0 ? seconds / (1 + pct / 100d) : seconds * (1 - pct / 100d);
+
     public static async Task Begin(Player p, HeistContractPlan plan, int job, uint target, int x, int y, int timeMs,
-        bool lockdown, Func<Player, Task> complete, byte? specialist = null)
+        Func<Player, Task> complete, byte? specialist = null)
     {
         int slot = specialist is byte npc ? plan.Wing.Crew.ToList().IndexOf(npc) : HeistCrew.Slot(plan, job);
         if (slot < 0 || (uint)job >= Speed.Length) return;
@@ -102,11 +102,11 @@ static class HeistJobs
         uint id = HeistWingGuards.CompanionId(p, plan, hired);
         if (id == 0 || !p.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead) return;
         var orders = Orders.GetOrCreateValue(instance);
-        double seconds = Seconds(job, timeMs, lockdown, key => HeistCrew.Bonus(p, plan, key, hired));
         int tier = HeistTables.TryFindRogueJobSlot(hired, (byte)job, out _, out byte level) ? level : plan.Wing.Jobs[slot].Level;
         int bonus = HeistCrew.Bonus(p, plan, Stat.HeistJobLevelPlus, hired)
             + HeistCrew.Bonus(p, plan, HeistProgress.JobLevelStatFor((byte)job), hired);
         tier = Math.Clamp(tier + Math.Clamp(bonus, 0, 2), 1, 6);
+        double seconds = Seconds(job, tier, timeMs, key => HeistCrew.Bonus(p, plan, key, hired));
         int avoid = HeistCrew.Bonus(p, plan, Stat.HeistInterruptionResistancePct, hired);
         var order = new Order(p, job, tier, target, x, y, new Work(seconds, avoid, AreaRng(p)), complete);
         if (!orders.TryAdd(id, order)) return;

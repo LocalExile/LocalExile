@@ -386,7 +386,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         if (!await WorldOf(p).WalkUpTo(box.X, box.Y, 5, at) || !Current()) return true;
         var job = ChestLock(p, plan, box.Display, Alarm());
         if (job is { } work)
-            await HeistJobs.Begin(p, plan, work.Job, id, box.X, box.Y, work.TimeMs, mission.LockdownFinished, Complete, work.Specialist);
+            await HeistJobs.Begin(p, plan, work.Job, id, box.X, box.Y, work.TimeMs, Complete, work.Specialist);
         else if (!jobRequest) await Complete(p);
         return true;
 
