@@ -14,6 +14,7 @@ Corruption are gone since 3.27: Vaal Orbs corrupt imprisoned monsters instead.)
 
 ### Items: mods, rarity, using flasks and currency
 
+- Verify the Filled Coffin tooltip with a real client after stash and trade transfers.
 - Check map ownership after reconnects in shared map subareas.
 - Future item triggers can reuse the [world rule engine](../docs/dev/combat-effect-rules.md) built for kill/block
   recovery and losses, on-block buffs/debuffs, Onslaught, nearby-enemy kill buffs, granted marks and Svalinn.
