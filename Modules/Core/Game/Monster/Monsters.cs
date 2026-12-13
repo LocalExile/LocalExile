@@ -2902,8 +2902,9 @@ public static partial class Game
                 await DwellerGroundSlam(player, id, m, a, action, seq, beamOrigin, beamAim);
                 return false;
             }
-            await MonsterAreaHit(player, id, m, a, action, areaAim, a.AreaRadius * m.Effects.AreaScaleFactor, seq,
-                reaveFrom: null);
+            // GeometryAttack 38 disables area scaling (+0x45).
+            double radius = a.Effect == BossKits.ThrusterEffect ? a.AreaRadius : a.AreaRadius * m.Effects.AreaScaleFactor;
+            await MonsterAreaHit(player, id, m, a, action, areaAim, radius, seq, reaveFrom: null);
             if (a.Effect == FleshrendDesecrate)
                 await DesecrateMonsterCorpses(player, m, FleshrendDesecrate, areaAim,
                     () => MonsterActionCurrent(player, id, m, action));
@@ -3814,6 +3815,8 @@ public static partial class Game
         // The King's Mystic Fetishes leave Portent Vapors: 10% increased damage taken per stack from his hits only.
         bool damageSuppressed = MonsterDamageSuppressed(m, now);
         var baseDamage = damageSuppressed ? DamagePacket.Empty : MonsterTemporaryHit(m, a, player.IncomingHitRandom);
+        if (a.Effect == BossKits.ThrusterEffect && ThrusterBonus(player, now) is > 0 and int bonus)
+            baseDamage = baseDamage.Scale(DamageFactor(bonus));
         if (a.DamageMoreVsBurning != 0 && (player.OnBurningGround
             || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, AreaTime(player)) > 0
             || player.RighteousFire is { } burn && RighteousFireOwnerCurrentLocked(player, burn)))

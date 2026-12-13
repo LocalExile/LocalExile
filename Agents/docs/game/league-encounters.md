@@ -446,6 +446,10 @@ The Throne of Atziri needs its `ArenaCenter` marker in the client for empowered 
 Storm Call chains at 80 ms or 125 ms. The impact radius inferred from the art, the starting action
 index for marker placement and the Flameblast radius per stage are estimates.
 
+The Omnitect's thruster (6916) hits players within 10 cells of the boss (GeometryAttack 38).
+Each unblocked hit refreshes that player's one-second debuff and adds 50% more damage to
+subsequent thruster hits, up to 100 stacks (BuffDefinitions 1162).
+
 At half life the Omnitect stops attacking while Energised Phantasms approach.
 Each phantasm that arrives begins a 1.5 second sacrifice (7940). Its 1,048 ms contact triggers
 the explosion (6915, GeometryAttack 35, radius 20). A kill before contact prevents both the explosion

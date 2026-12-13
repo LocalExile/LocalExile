@@ -10,6 +10,9 @@ using static Program;
 /// it the rest of its list.</summary>
 public static class BossKits
 {
+    internal const int ThrusterEffect = 6916; // IncursionSaucerFlying
+    internal const ushort ThrusterDebuff = 1162; // omnitect_thrusters
+
     internal const int GlaceIceNovaEffect = 75;
     internal const int VaultHunterFrenzyEffect = 371;
     /// <summary>Brutus, Lord Incarcerator and the values his kit is tuned with: his spiked ground (16 cells of area,
@@ -854,7 +857,8 @@ public static class BossKits
                     action.SkillPhysicalToFire, action.SkillPhysicalToCold, action.SkillPhysicalToLightning),
                 Seconds = modifiers.AttackSeconds(action.Seconds, action.Spell),
                 AreaRadius = action.AreaRadius * (action.Strike is not null || placed ? modifiers.AreaScaleFactor : 1),
-                Range = action.AreaAtSelf && action.AreaRadius > 0 ? action.Range * modifiers.AreaScaleFactor : action.Range,
+                Range = action.AreaAtSelf && action.AreaRadius > 0 && action.Effect != ThrusterEffect
+                    ? action.Range * modifiers.AreaScaleFactor : action.Range,
                 Projectile = action.Projectile is { } shot ? shot with
                 {
                     Count = Math.Max(1, shot.Count + modifiers.AdditionalProjectiles),
@@ -1281,6 +1285,21 @@ public static class BossKits
             };
         }
         string? actionType = SkillCatalog.ActionTypeId(effect);
+        // GeometryThruster reads GeometryAttack 38. Its fixed circle (shape 1) follows the
+        // caster (centre 2), so the Omnitect has to approach before it can hit anyone.
+        if (effect == ThrusterEffect && actionType == "GeometryThruster"
+            && ClientTables.TableOrNull("GeometryAttack")?.By("Id")[catalog.BehaviourVariation(effect)]
+                .Where(static r => r.IntOrNull("__col4") == 1 && r.IntOrNull("__col5") == 2)
+                .Select(static r => r.IntOrNull("__col6")).FirstOrDefault() is > 0 and int reachCells)
+        {
+            const uint key = Stat.SkillGrantedOmnitectThrusterDamagePlusPctFinal;
+            var bonus = new Dictionary<uint, int> { [key] = Get(key) };
+            return attack with
+            {
+                AreaAtSelf = true, AreaHitsAllPlayers = true, AreaRadius = reachCells, Range = reachCells, Projectile = null,
+                HitDebuffs = [.. attack.HitDebuffs, new(ThrusterDebuff, bonus, Get(Stat.BaseSkillEffectDuration) / 1000d)],
+            };
+        }
         if (actionType == "IceCrash_")
         {
             double stage0 = SkillArea.Radius(IceCrashUse.BaseRadius(0, stats), Get, spell: false);
