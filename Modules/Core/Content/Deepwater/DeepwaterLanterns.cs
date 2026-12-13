@@ -37,6 +37,108 @@ internal static class DeepwaterLanterns
         return DeepwaterConstants.BaseLanternCountVoyage + (more ? DeepwaterConstants.VoyagesEnabledExtraLanterns : 0) + extra;
     }
 
+    const string TransferType = "Metadata/Terrain/Leagues/Deepwater/Objects/TransferLanternControlObject";
+
+    // shortcut: offer remaining lanterns when the controller dies or leaves while companions can still explore,
+    // until the native encounter's exact handoff triggers are confirmed.
+    public static async Task<bool> ContinueAfterDeparture(Player player, DeepwaterRun run)
+    {
+        if (!DeepwaterLoot.Members(player).Any(member => member != player && member.PlayerLife > 0)) return false;
+        lock (run.Gate)
+        {
+            if (!run.ControlsLanterns(CharacterName(player))) return true;
+            if (run.Phase != DeepwaterRun.RunPhase.Exploring || run.Placed >= run.Total) return false;
+            var at = player.Layout.Near(player.Walk.Position(AreaTime(player)));
+            run.PendingLanternTransfer = new(player.TakeObjectId(), at.X, at.Y);
+            run.Controller = null;
+        }
+        await SetQuestFlags(player, [DeepwaterConstants.LanternController], on: false);
+        var members = DeepwaterLoot.Members(player).ToArray();
+        SetTransferBlockers(members, run);
+        await global::Game.SendToAreaMembers(members, member => ShowTransfer(member, run));
+        return true;
+    }
+
+    public static async Task ShowTransfer(Player player, DeepwaterRun run)
+    {
+        if (run.PendingLanternTransfer is not { } offer || QuestObjectTypes.Find(TransferType) is not { } info) return;
+        var obj = new QuestObject(offer.X, offer.Y, info.Components, 0, null, info.Model);
+        if (!await global::Game.SendWorldCreate(player, offer.Id,
+            InstanceEntities.CreateObject(offer.Id, InstanceEntities.ObjectTypeHash(TransferType), obj.Blob()),
+            "0x02bb Allflame remaining lanterns", still: () => run.PendingLanternTransfer == offer)) return;
+        await global::Game.SendWorldRecord(player, offer.Id, InstanceProtocol.EnterWakeZone(offer.Id), null);
+    }
+
+    public static async Task<bool> ClaimTransfer(Player player, DeepwaterRun run, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        if (run.PendingLanternTransfer is not { } offer || offer.Id != use.TargetId) return false;
+        int reach = QuestObjectTypes.Find(TransferType)?.Size ?? 1;
+        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea)
+        {
+            await DeepwaterLoot.EndAction(player);
+            return true;
+        }
+        if (!TryBeginObjectWalk(player, requestedAt, offer.X, offer.Y, reach, out var walk)) return true;
+        var (action, start, here, _, arrive) = walk;
+        if (!use.Started)
+            await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionStarted(player.Id, here.X, here.Y,
+                offer.X, offer.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: offer.Id), null);
+        try
+        {
+            if (arrive > start) await AreaDelay(player, arrive - start);
+            double now = AreaTime(player);
+            if (!PlayerActionCurrent(player, action)
+                || !PlayerWalk.InWalkUpRange(player.Walk.Position(now), (offer.X, offer.Y), reach)) return true;
+            lock (run.Gate)
+            {
+                if (run.PendingLanternTransfer != offer || run.Phase != DeepwaterRun.RunPhase.Exploring
+                    || run.Placed >= run.Total || player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
+                run.Controller = CharacterName(player);
+                run.PendingLanternTransfer = null;
+            }
+            await SetQuestFlags(player, [DeepwaterConstants.LanternController]);
+            await SendCount(player, run);
+            await RemoveTransfer(DeepwaterLoot.Members(player).ToArray(), offer.Id);
+        }
+        finally { await DeepwaterLoot.EndAction(player, action); }
+        return true;
+    }
+
+    public static async Task ClearTransfer(DeepwaterRun run, IReadOnlyList<Player> members)
+    {
+        DeepwaterRun.LanternTransfer? offer;
+        lock (run.Gate)
+        {
+            offer = run.PendingLanternTransfer;
+            run.PendingLanternTransfer = null;
+        }
+        if (offer is not null) await RemoveTransfer(members, offer.Id);
+    }
+
+    static Task RemoveTransfer(IReadOnlyList<Player> members, uint id)
+    {
+        RemoveTransferBlockers(members, id);
+        return global::Game.SendToAreaMembers(members,
+            member => global::Game.SendWorldRemoval(member, id, "0x02bd Allflame lantern handoff ends"));
+    }
+
+    // Collision belongs to each member. Only the world records are shared by SendToAreaMembers.
+    public static void SetTransferBlockers(IReadOnlyList<Player> members, DeepwaterRun run)
+    {
+        lock (run.Gate)
+        {
+            if (run.PendingLanternTransfer is not { } offer || QuestObjectTypes.Find(TransferType) is not { Blocking: true } info)
+                return;
+            foreach (var member in members)
+                member.SetObjectBlocker(offer.Id, offer.X, offer.Y, info.Size, info.ActorOrChest);
+        }
+    }
+
+    static void RemoveTransferBlockers(IReadOnlyList<Player> members, uint id)
+    {
+        foreach (var member in members) member.RemoveBlocker(id);
+    }
+
     static readonly ConditionalWeakTable<Player, StrongBox<double>> AutoCooldowns = new();
     const double AutoCooldownSeconds = 0.5;
     const int AutoEdgeMargin = 20;
@@ -56,8 +158,7 @@ internal static class DeepwaterLanterns
         if (run.Phase != DeepwaterRun.RunPhase.Exploring || player.PlayerLife == 0 || player.Closed || player.LeavingArea)
             return null;
         if (!player.Character.LeagueQuestFlags.Contains(DeepwaterConstants.AutoLanternsLeagueFlag)) return null;
-        if (!CharacterName(player).Equals(run.Controller, StringComparison.OrdinalIgnoreCase)
-            || !ClientHasQuestFlag(player, DeepwaterConstants.LanternController))
+        if (!run.ControlsLanterns(CharacterName(player)) || !ClientHasQuestFlag(player, DeepwaterConstants.LanternController))
             return null;
         lock (run.Gate) if (run.Placed >= run.Total) return null;
 
@@ -242,7 +343,8 @@ internal static class DeepwaterLanterns
         bool consume = counts && DeepwaterChartStats.ConsumesLantern(run.CellRules, run.CellIndex(x, y));
         lock (run.Gate)
         {
-            if (counts && (run.Phase != DeepwaterRun.RunPhase.Exploring || run.Placed >= run.Total))
+            if (counts && (run.Phase != DeepwaterRun.RunPhase.Exploring || run.Placed >= run.Total
+                || !run.ControlsLanterns(CharacterName(player)) || player.PlayerLife == 0 || player.Closed || player.LeavingArea))
             {
                 (placed, total) = (run.Placed, run.Total);
                 return null;
@@ -265,7 +367,7 @@ internal static class DeepwaterLanterns
     public static string? Refusal(Player player, DeepwaterRun run, (int X, int Y) cursor, out (int X, int Y) at, out string note)
     {
         (at, note) = (cursor, "");
-        if (!CharacterName(player).Equals(run.Controller, StringComparison.OrdinalIgnoreCase)
+        if (!run.ControlsLanterns(CharacterName(player))
             || !ClientHasQuestFlag(player, DeepwaterConstants.LanternController)) return "not the lantern controller";
         if (run.Phase != DeepwaterRun.RunPhase.Exploring) return $"the run is {run.Phase}";
         lock (run.Gate) if (run.Placed >= run.Total) return $"no lanterns left ({run.Placed}/{run.Total})";

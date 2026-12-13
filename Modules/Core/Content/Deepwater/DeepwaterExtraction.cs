@@ -919,6 +919,7 @@ internal static class DeepwaterExtraction
 
     static async Task CommitMembersAndEnd(IModuleContext module, DeepwaterRun run, IReadOnlyList<Player> members, bool success)
     {
+        await DeepwaterLanterns.ClearTransfer(run, members);
         foreach (var member in members)
             await CommitMember(module, member);
         // Update post-run quest/league flags before deck arrival so the PseudoHub deck spawns Valerie and props in the new quest stage.
@@ -1089,6 +1090,7 @@ internal static class DeepwaterExtraction
             run.OpenCapsule.Clear();
         }
         var members = DeepwaterLoot.Members(player).Append(player).Distinct().ToList();
+        await DeepwaterLanterns.ClearTransfer(run, members);
         module.Log($"{CharacterName(player)}: Allflame {(run.Voyage ? "Voyage" : "Chart")} {run.Outcome}");
         foreach (var member in members)
         {

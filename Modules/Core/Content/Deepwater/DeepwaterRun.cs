@@ -69,8 +69,12 @@ internal sealed class DeepwaterRun
         }
     }
     readonly DeepwaterBoard _board = null!;
-    /// <summary>The character who holds the lanterns (QuestFlags 3550): the one whose entry made the run.</summary>
-    public required string Controller { get; init; }
+    public required string Owner { get; init; }
+    public required string? Controller { get; set; }
+    public sealed record LanternTransfer(uint Id, int X, int Y);
+    public LanternTransfer? PendingLanternTransfer { get; set; }
+
+    public bool ControlsLanterns(string character) => string.Equals(Controller, character, StringComparison.OrdinalIgnoreCase);
     public bool OwnerEntered { get; set; }
     public RunPhase Phase { get; set; } = RunPhase.Exploring;
     public readonly List<Lantern> Lanterns = [];

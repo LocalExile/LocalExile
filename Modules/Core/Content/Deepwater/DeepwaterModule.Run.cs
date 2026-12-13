@@ -100,9 +100,10 @@ public sealed partial class DeepwaterModule
                     : default;
                 var runMods = DeepwaterMonsters.ModsFor(level, null, monsterStats);
                 var (cellRareDucat, cellRareDucatChance) = DeepwaterLoot.RoomRareDucats(board);
+                string owner = planned?.Owner ?? modPlayer.Character;
                 run = new DeepwaterRun
                 {
-                    Voyage = voyage, Board = board, Controller = planned?.Owner ?? modPlayer.Character,
+                    Voyage = voyage, Board = board, Owner = owner, Controller = owner,
                     Total = planned is { LanternTotal: > 0 } ? planned.LanternTotal : DeepwaterLanterns.Total(player, voyage),
                     Level = level, Plan = planned,
                     CellMods = effects.Mods, CellQuantity = effects.Quantity, CellRarity = effects.Rarity,
@@ -148,10 +149,13 @@ public sealed partial class DeepwaterModule
         // Set owner/tracker flags BEFORE sending DeepwaterRules mode 3 / mode 2 / mode 1: the client HUD's "Place Lantern"
         // prompt checks IsDeepwaterLanternController (0x1403fbb40) and ignores mode 1 & mode 2 until mode 3 != 3 sets HUD
         // visibility bit 11 (0x1403fbdb0 / 0x1403fbe20 / 0x1403fbf10).
+        bool active = run.Phase != DeepwaterRun.RunPhase.Ended;
+        bool ownsRun = active && modPlayer.Character.Equals(run.Owner, StringComparison.OrdinalIgnoreCase);
+        await SetQuestFlags(player, [DeepwaterConstants.LanternController], on: active && run.ControlsLanterns(modPlayer.Character));
         bool firstOwnerEntry = false;
-        if (modPlayer.Character.Equals(run.Controller, StringComparison.OrdinalIgnoreCase) && run.Phase != DeepwaterRun.RunPhase.Ended)
+        if (ownsRun)
         {
-            await SetQuestFlags(player, [DeepwaterConstants.LanternController, DeepwaterConstants.MapOwner]);
+            await SetQuestFlags(player, [DeepwaterConstants.MapOwner]);
             lock (run.Gate)
             {
                 firstOwnerEntry = !run.OwnerEntered;
@@ -172,14 +176,9 @@ public sealed partial class DeepwaterModule
         }
         else
         {
-            var clear = new List<string>(2);
-            if (player.Character.HasQuestFlag(DeepwaterConstants.LanternController))
-                clear.Add(DeepwaterConstants.LanternController);
-            bool keepDeckOwner = run.Phase == DeepwaterRun.RunPhase.Ended && HubOwner(player);
+            bool keepDeckOwner = !active && HubOwner(player);
             if (!keepDeckOwner && player.Character.HasQuestFlag(DeepwaterConstants.MapOwner))
-                clear.Add(DeepwaterConstants.MapOwner);
-            if (clear.Count > 0)
-                await SetQuestFlags(player, clear, on: false);
+                await SetQuestFlags(player, [DeepwaterConstants.MapOwner], on: false);
         }
         // Always send mode 3 (including 0 at run start) before mode 2 & mode 1 so the Deepwater HUD shows immediately.
         byte hudState = run.Phase == DeepwaterRun.RunPhase.Ended ? (byte)3 : run.CollapseState;
@@ -187,6 +186,8 @@ public sealed partial class DeepwaterModule
             await modPlayer.Send(collapse, $"0x02c9 ruleset DeepwaterRules mode 3: {hudState} (sync)");
         foreach (var lantern in run.Snapshot()) await DeepwaterLanterns.Show(module, player, run, lantern, dropping: false);
         await DeepwaterLanterns.SendCount(player, run);
+        DeepwaterLanterns.SetTransferBlockers([player], run);
+        await DeepwaterLanterns.ShowTransfer(player, run);
         if (DeepwaterCollapse.RemainingTimerSeconds(run, AreaTime(player)) is uint timerLeft and > 0)
             await modPlayer.Send(InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Deepwater, timerLeft),
                 $"0x0163 mission timer Deepwater: {timerLeft} s (sync)");
@@ -394,9 +395,11 @@ public sealed partial class DeepwaterModule
 
     static DeepwaterExtraction.Device[] DevicesOf(DeepwaterRun run) { lock (run.Gate) return [.. run.Devices]; }
 
-    // A run that failed (a death, drowning, leaving another way) for everyone in it.
-    Task RunFailed(IModuleContext module, Player player, string reason) =>
-        RunOf(player) is { } run ? DeepwaterExtraction.Fail(module, player, run, reason) : Task.CompletedTask;
+    async Task RunFailed(IModuleContext module, Player player, string reason)
+    {
+        if (RunOf(player) is not { } run || await DeepwaterLanterns.ContinueAfterDeparture(player, run)) return;
+        await DeepwaterExtraction.Fail(module, player, run, reason);
+    }
 
     static JsonObject PackState(DeepwaterRun run)
     {
