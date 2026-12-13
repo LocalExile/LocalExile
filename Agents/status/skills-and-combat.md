@@ -215,6 +215,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Chain Hook of Trarthus attaches, grants Rage on attack hits and deals area damage when a chain breaks.
 - Bladefall of Trarthus volleys at its mana frequency; blades strike with their burst; mana cost modifiers apply. Its
   press is answered only after it pays one whole drain step, and its end takes its buffs, blades and bursts with it.
+  A volley breaks the breakable props in its area (crates, pots, urns and barrels) as a hit does.
   A worn skill effect shows on its ground blades and bursts (MiscAnimatedArtVariations `bladefall_ground_blade` for the
   blade, its `bladefall_ground_blade_audio` row sent beside it for the sound, and `bladefall_aoe`; its buff visual is
   the same for every variation). Core 570/570, Data 47/47 and Gateway 50/51

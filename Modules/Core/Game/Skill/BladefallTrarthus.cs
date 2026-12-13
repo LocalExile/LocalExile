@@ -467,6 +467,12 @@ public static partial class Game
         int Area(uint key) => area.GetValueOrDefault(key);
         int volleyRadius = Math.Max(1, SkillArea.Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius), Area, spell: true));
         int bladeRadius = Math.Max(1, SkillArea.Radius(Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Area, spell: true));
+        // The props the volley rains on break: the same set a hit or a landing projectile breaks (GameEvents.BreakablesHit
+        // takes every chest of the breakable tier, crates, pots and urns as well as barrels, and the smashable doors), with
+        // its own line-of-sight check. The area hit's breakables sit at its centre only, and that hit does not run at all
+        // without an enemy within a blade's reach, so a run of volleys broke nothing.
+        if (!state.Ended && !player.Closed && !player.LeavingArea && ReferenceEquals(player.BladefallTrarthus, state))
+            await GameEvents.RunBreakablesHit(player, at, volleyRadius);
 
         bool CanLand((int X, int Y) cell) => player.Layout.WalkableFor(cell.X, cell.Y, 0) && !player.Barrier.Contains(cell);
         var points = player.Area.MonstersNear(at, volleyRadius)
