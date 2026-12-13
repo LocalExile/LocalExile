@@ -430,8 +430,9 @@ public static partial class Game
                     int critChance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
                         SupportedCriticalChanceVsBlinded(player, skillId, release: false, null),
                         SupportedCriticalChanceVsGround(player, skillId, release: false, null));
-                    bool critical = RollCriticalStrike(player, fullLifeStrike.CriticalChance(critChance), skillStats,
-                        attack: true, skillRoll: criticalRoll, playerStats: playerStats)
+                    bool critical = CanCritTarget(m, playerStats, now)
+                        && RollCriticalStrike(player, fullLifeStrike.CriticalChance(critChance), skillStats,
+                            attack: true, skillRoll: criticalRoll, playerStats: playerStats)
                         && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
                     rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
                     rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);

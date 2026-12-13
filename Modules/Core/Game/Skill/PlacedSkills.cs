@@ -1710,14 +1710,15 @@ public static partial class Game
         bool Critical(uint id, SpawnedMonster monster, out bool twiceCritical)
         {
             twiceCritical = false;
-            if (!currentSkill) return false;
+            if (!currentSkill || !CanCritTarget(monster, owner, now)) return false;
             var chances = shockedIncrease != 0 && AilmentOn(monster, AilmentType.Shock, now) ? shockedCritical : normalCritical;
             int chance = TargetStateCriticalChance(player, monster,
                 CriticalChanceOn(player, id, chances.Chance, chances.VsBlinded, chances.VsGround,
                     applyTargetStateFactors: false),
                 owner, placed.Own, spell, includeFullLifeIncrease: true, at: now, targetId: id,
                 melee: !spell && SkillsFor(player).IsMelee(placed.Effect));
-            return RollCriticalStrike(player, chance, out twiceCritical, placed.Own, attack, criticalRoll, owner, forced: !spell);
+            return RollCriticalStrikeCore(player, chance, out twiceCritical, placed.Own, attack, spell,
+                criticalRoll, owner, forced: false, random: null);
         }
         bool hexblast = hexblastTarget.HasValue;
         bool shockConduit = ConsumesConduitShock(effect);

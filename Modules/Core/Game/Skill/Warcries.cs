@@ -641,9 +641,10 @@ public static partial class Game
                     source ??= new(Get, conversion);
                     var physicalOnTarget = physical.Add(added.Normalized.NonNegative);
                     var contact = added.IsZero ? hit ??= source.Hit(physical) : source.Hit(physicalOnTarget);
-                    bool critical = RollSecondaryCriticalStrike(player, CriticalChanceOn(player, targetId,
+                    bool critical = CanCritTarget(m, stats, now) && RollSecondaryCriticalStrike(player, CriticalChanceOn(player, targetId,
                         Get(Stat.AdditionalBaseCriticalStrikeChance), null), stats);
                     contact = rolls.Against(m, now).ForCriticalStrike(critical, stats, null).RollOutgoingHit(contact, rng);
+                    contact = HitRollModifiers.ApplyStrikeDamage(contact, critical, stats);
                     var resisted = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, targetId, now, penetration),
                         cannotPenetrate, lowestElemental);
                     int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, witherElementalPerStack);

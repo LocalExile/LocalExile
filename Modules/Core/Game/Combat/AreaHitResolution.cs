@@ -1150,7 +1150,7 @@ public static partial class Game
     {
         handCrits = null;
         twiceCritical = false;
-        if (m.Effects.CannotBeCrit) return false;
+        if (!CanCritTarget(m, snap.PlayerStats, at)) return false;
         var player = state.Player;
         var overlay = state.Overlay;
         ushort skillId = state.SkillId;
