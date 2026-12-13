@@ -79,7 +79,13 @@ public static class LeceHandshake
                     areaRowsDigest = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : null;
             return true;
         }
-        catch (JsonException) { return false; }
+        // JsonDocument defers decoding escaped property names and strings until they are read.
+        // An unpaired surrogate there throws InvalidOperationException even after parsing succeeded.
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
+        {
+            areaRowsDigest = null;
+            return false;
+        }
     }
 
     static bool Text(ReadOnlySpan<byte> frame, ref int at, int lengthBytes, out string text)
