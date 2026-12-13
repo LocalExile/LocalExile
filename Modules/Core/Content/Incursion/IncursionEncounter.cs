@@ -471,7 +471,7 @@ public sealed class IncursionEncounter
             await live.Gate.WaitAsync();
             try
             {
-                lock (live.Inside) live.Inside.Remove(player);
+                await LeaveRoom(player, live);
                 if (ReferenceEquals(live.Owner, player)) live.Owner = null;
                 // A closed connection cannot publish object removals. A remaining party member's
                 // runner, or the first returning visitor, will abandon the room and remove its stones.
@@ -490,10 +490,20 @@ public sealed class IncursionEncounter
         await live.Gate.WaitAsync();
         try
         {
+            // A checkpoint revive can stay in this area. Keep the owner's plan for the
+            // party, but stop updating or returning the player who died.
+            await LeaveRoom(player, live);
             await DropHeldPassageStones(player, live);
             Persist(player, live);
         }
         finally { live.Gate.Release(); }
+    }
+
+    static async Task LeaveRoom(Player player, Live live)
+    {
+        lock (live.Inside) if (!live.Inside.Remove(player)) return;
+        await ClearRoomUi(player);
+        if (Current(player)) await UpdateTemple([player], live.Temple);
     }
 
     static async Task DropHeldPassageStones(Player player, Live live)
@@ -1238,7 +1248,6 @@ public sealed class IncursionEncounter
     async Task Finish(Player player, Live live)
     {
         var run = live.Run;
-        var inside = InsideClients(player, live);
         if (live.Temple is not { } temple || live.Pick is not { } pick || live.Owner is not { } owner
             || live.InitialPlan is null || !Clients(player).Contains(owner))
         {
@@ -1260,7 +1269,7 @@ public sealed class IncursionEncounter
         }
         bool spotSuccess = killed.Count > 0 || run.Killed > 0;
         if (spotSuccess) live.AnySuccess = true;
-        await Return(player, live, inside);
+        var inside = await Return(player, live);
         IReadOnlyList<uint> leftovers;
         Reward[] rewards;
         lock (live.Rewards)
@@ -1344,8 +1353,7 @@ public sealed class IncursionEncounter
     /// counted and the portal stays open for the next time.</summary>
     async Task Abandon(Player player, Live live)
     {
-        var inside = InsideClients(player, live);
-        await Return(player, live, inside);
+        var inside = await Return(player, live);
         IReadOnlyList<uint> rest;
         lock (live.Rewards)
         {
@@ -1393,17 +1401,31 @@ public sealed class IncursionEncounter
             if (ClientHasQuestFlag(player, flag)) await SetEncounterFlag(player, flag, false);
     }
 
-    async Task Return(Player player, Live live, List<Player> inside)
+    // A transfer sets LeavingArea before the leave hook can take the gate. Clear the
+    // old room on the still-connected stream even if the transfer raced the timer.
+    static async Task ClearRoomUi(Player player)
     {
-        // The timer and Monsters Killed are independent. A final kill can also arrive
-        // after the timer has rounded down to zero. Clear both on completion or abandonment.
-        await SendTimer(inside, 0);
-        await SendRoomUi(inside, IncursionWire.Progress(0), "0x0164 clear Incursion progress");
+        if (!player.HasClient || !player.Connection.PlayerSent || player.Closed) return;
+        // Monsters Killed can change after the timer has rounded down to zero.
+        await Delivered(player, Private(player, async () =>
+        {
+            await Send(player, IncursionWire.Timer(0), "0x0163 Incursion timer 0s");
+            await Send(player, IncursionWire.Progress(0), "0x0164 clear Incursion progress");
+        }));
+    }
+
+    static async Task<List<Player>> Return(Player player, Live live)
+    {
+        List<Player> inside;
+        lock (live.Inside) inside = [.. live.Inside];
+        foreach (var client in inside) await ClearRoomUi(client);
+        inside.RemoveAll(client => !Current(client) || client.PlayerLife == 0);
         var layout = player.Layout;
         var back = (X: live.AlvaCell.X + IncursionTables.ExitOffset.X, Y: live.AlvaCell.Y + IncursionTables.ExitOffset.Y);
         var to = OnFloor(layout, back) ? back : OnFloor(layout, live.AlvaCell) ? live.AlvaCell : ((int X, int Y)?)null;
         if (to is { } cell && inside.Count > 0)
-            await Task.WhenAll(inside.Where(Current).Select(client => Delivered(client, Place(client, cell, "incursion return"))));
+            await Task.WhenAll(inside.Select(client => Delivered(client, Place(client, cell, "incursion return"))));
+        return inside;
     }
 
     /// <summary>Removes the run's monsters that are still alive from the instance and its objects from the client; a monster
