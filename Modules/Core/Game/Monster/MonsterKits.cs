@@ -335,6 +335,14 @@ public static class MonsterKits
                 primaries.Add((2, new MonsterKitSkill(effect, rain, NativeCooldown(player, effect, level))));
                 continue;
             }
+            if (IsLegionDeceleratingShield(variety, effect))
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                if (BuildLegionDeceleratingShield(player, variety, level, raw, effect) is { } shield)
+                    primaries.Add((2, new MonsterKitSkill(effect, shield, Math.Max(4,
+                        catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
+                continue;
+            }
             if (variety.Row == 7750 && effect == RocDeceleratingBurst) continue;
             if (variety.Row == 7750 && effect == RocDeceleratingShot)
             {

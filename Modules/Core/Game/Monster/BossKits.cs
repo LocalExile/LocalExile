@@ -1408,6 +1408,8 @@ public static class BossKits
             return BuildExpeditionSnipe(player, attack);
         if (variety.Row == 9276 && effect == ExpeditionRain)
             return BuildExpeditionRain(catalog, attack);
+        if (IsLegionDeceleratingShield(variety, effect))
+            return BuildLegionDeceleratingShield(player, variety, level, attack, effect);
         if (variety.Row == 7750 && effect == RocDeceleratingShot)
             return BuildRocDeceleratingShot(player, variety, level, attack);
         if (IsExpeditionLaser(variety, effect))

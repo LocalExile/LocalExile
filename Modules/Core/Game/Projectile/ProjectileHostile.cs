@@ -396,6 +396,8 @@ public static partial class Game
                 HitRule = new(ProjectileHitScope.Projectile),
             };
         }
+        if (m.Variety is { } templar && IsLegionDeceleratingShield(templar, nativeEffect))
+            profile = LegionShieldFragmentProfile(player, m, templar, a, profile, nativeEffect);
         MonsterAttack? rocBurst = null;
         if (m.Variety is { Row: 7750 } roc && nativeEffect == RocDeceleratingShot)
             (profile, rocBurst) = RocDeceleratingProfile(player, m, roc, a, profile);
