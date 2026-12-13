@@ -100,8 +100,9 @@ static class PortalsFeature
         var origin = map?.ReturnTo ?? map?.Entrance;
         // A map opened from inside another map can have its own run without owning the hideout
         // device. Route its existing return portal to the parent, including the expiry fallback.
-        if (origin == null && MapDevices.IsMapArea(player.Layout.Hash)
-            && global::Game.MapRunOf(player)?.ReturnTo is { } parent && MapDevices.IsMapArea(parent.Area))
+        // A direct admission has an exit but no device. Its source may be a town or campaign area.
+        if (origin == null && global::Game.MapRunOf(player) is { ReturnTo: { } parent } run
+            && (run.DirectEntry || MapDevices.IsMapArea(player.Layout.Hash) && MapDevices.IsMapArea(parent.Area)))
             origin = parent;
         return IsCampaignVaalSideArea(player, origin) ? null : origin;
     }

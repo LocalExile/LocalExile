@@ -405,6 +405,8 @@ Hideout portals appear for the whole party. In Karui Shores they are personal by
 An eligible guest with no active town portals can select the owner’s party travel button to see the remaining
 portals at the device. Each entrance spends a portal from the same run.
 Elsewhere and when another map has portals left, Alva takes the player straight in once.
+The return portal and checkpoint lead back to the source instance. A Portal Scroll moves this exit
+without granting another entrance. Party travel cannot enter a direct run.
 At the map device, select the Temple of Atzoatl node next to Cage to open a Chronicle.
 The single-item recipe uses Atlas node `0x329b` and grants six portals.
 It uses the same level, room mods and connections.

@@ -131,6 +131,7 @@ static class TempleRun
                 ReturnTo: new(player.Layout.Hash, player.InstanceNumber, at.X, at.Y))
             {
                 Atlas = false,
+                DirectEntry = true,
                 ContentData = content,
             };
             await playOpening();

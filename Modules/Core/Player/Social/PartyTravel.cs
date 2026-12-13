@@ -27,7 +27,7 @@ static class PartyTravel
 
     internal static PendingTransfer? Destination(Player player, Player member)
     {
-        if (member.InstanceNumber == 0) return null;
+        if (member.InstanceNumber == 0 || global::Game.MapRunOf(member)?.DirectEntry == true) return null;
         PendingTransfer destination;
         // Party travel to a map goes outside its device. Direct entry would bypass its six-portal budget.
         var map = MapDevice.ForInstance(member);
