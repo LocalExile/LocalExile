@@ -1052,7 +1052,8 @@ public sealed partial class UltimatumModule : IModule
             return InstanceUltimatum.Choices(stage, 0, 0, 0, (byte)live.Run.Limit, false, byte.MaxValue, [], []);
         byte players = (byte)live.Party.Active.Count();
         bool choosing = live.Run.Current == UltimatumRun.Stage.Choosing;
-        float remaining = choosing && players > 1 ? (float)live.Decision.Remaining : Remaining(live);
+        // ClientUltimatum clears 0x16f's timer (+0x1fc) on combat entry. It is a vote deadline.
+        float remaining = choosing && players > 1 ? (float)live.Decision.Remaining : 0;
         return InstanceUltimatum.Choices(stage, remaining, players,
             (byte)Math.Min(live.Run.Completed, live.Run.Limit - 1), (byte)live.Run.Limit,
             live.Run.BossRound, stage == DecisionStage && live.Run.Offered.Count == 1 ? (byte)0 : byte.MaxValue,

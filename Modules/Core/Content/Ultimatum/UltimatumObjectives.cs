@@ -183,17 +183,17 @@ public sealed partial class UltimatumModule
         }
     }
 
-    static float Remaining(Live live) => live.Run.Current == UltimatumRun.Stage.Fighting
-        && live.Run.Objective?.State is { Kind: UltimatumObjective.Kind.Survival } s ? (float)Math.Max(0, s.Target - s.Elapsed) : 0;
-
     async Task Progress(Player p, Live live)
     {
         if (live.Total == 0) return;
-        var objective = live.Run.Objective;
-        var s = objective?.State;
-        await PlayerOf(p).Send(InstanceUltimatum.RuneArrows(s?.Kind == UltimatumObjective.Kind.Conquer
-            && live.Run.Current == UltimatumRun.Stage.Fighting && Active(p, live)
-                ? [.. s.Circles.Where(c => c.Seconds < s.Target).Select(c => ((uint)c.X, (uint)c.Y))] : []));
+        var channel = PlayerOf(p);
+        var objective = live.Run.Current == UltimatumRun.Stage.Fighting && Active(p, live) && !live.Run.BossRound
+            ? live.Run.Objective : null;
+        // The 0x0164 dispatcher receives instance +8 (0x142150b72). Kind 3 writes
+        // +0xd7cc there (0x142156ce0), the fraction the HUD reads at instance +0xd7d4.
+        await channel.Send(InstanceHeist.HudGauge(BitConverter.SingleToUInt32Bits(objective?.Progress ?? 0), 3));
+        await channel.Send(InstanceUltimatum.RuneArrows(objective?.State is { Kind: UltimatumObjective.Kind.Conquer } s
+            ? [.. s.Circles.Where(c => c.Seconds < s.Target).Select(c => ((uint)c.X, (uint)c.Y))] : []));
     }
 
     async Task PublishProgress(Player p, Live live)
@@ -202,8 +202,6 @@ public sealed partial class UltimatumModule
         {
             await ShowObjectives(peer, live);
             await Progress(peer, live);
-            if (live.Run.Current == UltimatumRun.Stage.Fighting && ObjectiveKind(live) == UltimatumObjective.Kind.Survival)
-                await PlayerOf(peer).Send(Choices(live, Active(peer, live) ? CombatStage : ClosedStage));
         }
     }
 
