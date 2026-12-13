@@ -92,8 +92,13 @@ public static partial class Game
                 foreach (var minion in FlaskMinions(player, raisedOnly: true))
                     ApplyMinionUtilityFlaskLocked(player, minion, flask, type, utility, local, Get, now);
             FlaskToLinkedTargetsLocked(player, flask.Item, local, utility, Get);
+            if (type.Id == "Metadata/Items/Flasks/FlaskUtility6"
+                && Get(Stat.QuicksilverFlasksApplyToNearbyAllies) != 0)
+                ShareQuicksilverFlaskLocked(player, flask, type, utility, local, Get, now);
             QueueMapFlaskMeteor(player, now);
             TriggerTauntingContraptionOnFlaskUseLocked(player, now);
+            if (local.GetValueOrDefault(Stat.LocalFlaskInflictFireColdLightningExposureOnNearbyEnemiesOnUse) != 0)
+                ExposeNearbyFlaskEnemiesLocked(player, now, Get);
             TryRestoreBrokenWard(player, now, Get(Stat.WardPctChanceToRestoreOnFlaskUse), AreaRng(player));
             if (Get(Stat.CannotBeAffectedByFlasks) == 0) ProtectFlaskMovementDebuffsLocked(player, local, now);
             RemoveFlaskMovementDebuffsLocked(player, Get(Stat.RemoveMaimAndHinderOnFlaskUse));
@@ -108,8 +113,10 @@ public static partial class Game
             // The "during effect" suffix buffs this use sends — one buff instance per suffix, on the
             // flask's slot with the flask's duration (UtilityFlasks.ShowBuffs), so the effect carries them and
             // EndBuffs removes exactly those.
-            var suffixBuffs = UtilityFlasks.SuffixBuffRowsFor(local, ItemsFor(player).SuffixBuffRows)
-                .Select(row => (Buff: player.NextBuff++, Row: row)).ToArray();
+            var suffixRows = UtilityFlasks.SuffixBuffRowsFor(local, ItemsFor(player).SuffixBuffRows);
+            bool petrifies = local.GetValueOrDefault(Stat.LocalFlaskIsPetrified) != 0;
+            if (petrifies) suffixRows = [.. suffixRows, BuffRow("flask_petrification", 614)];
+            var suffixBuffs = suffixRows.Select(row => (Buff: player.NextBuff++, Row: row)).ToArray();
             var effect = new UtilityFlasks.Active(flask.Id, (byte)slot, type.Name, utility, player.NextBuff++,
                 utility.Extra is null ? null : player.NextBuff++, stats, now, now + seconds)
                 {
@@ -120,6 +127,13 @@ public static partial class Game
             if (player.UtilityFlaskEffects.Of(flask.Id) is { } previous)
                 QueueUtilityFlaskEnd(player, state, previous, "refreshed");
             UtilityFlasks.Start(player, effect, () => RecomputePoolsAndSpeed(player));
+            if (petrifies && EffectivePlayerActionFactor(player) <= 0)
+            {
+                CancelMeleeRepeats(player, now);
+                Interlocked.Increment(ref player.ActionCount);
+                SetChannelSkill(player, 0, now);
+                player.Walk.Cancel(now);
+            }
             gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, spentCharges, now, effectPower, Get);
             if (local.GetValueOrDefault(Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) != 0)
                 RefreshVaalSouls(player);
@@ -170,6 +184,28 @@ public static partial class Game
             await EnemyDebuffsTick(player, AreaTime(player));
         }
         return true;
+    }
+
+
+    static IEnumerable<SpawnedMonster> NearbyFlaskEnemies(Player player, (int X, int Y) at, int radius, double now)
+    {
+        foreach (var (_, enemy) in player.Area.MonstersNear(at, radius))
+            if (enemy is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, EntranceGrace: false, WorldHidden: false }
+                && Dist(enemy.Walk.Position(now), at) <= radius)
+                yield return enemy;
+    }
+
+    static void ExposeNearbyFlaskEnemiesLocked(Player player, double now, Func<uint, int> get)
+    {
+        var at = player.Walk.Position(now);
+        var magnitudes = ExposureTypes.Select(type => InflictedExposure(get, type, DefaultExposure)).ToArray();
+        foreach (var enemy in NearbyFlaskEnemies(player, at, Slayer.NearbyRadius, now))
+        {
+            if (enemy.Effects[Stat.ImmuneToExposure] != 0) continue;
+            for (int i = 0; i < magnitudes.Length; i++)
+                if (magnitudes[i] < 0)
+                    Expose(enemy, i, magnitudes[i], now);
+        }
     }
 
     /// <summary>What one use of a utility flask applies, from the character's stats <paramref name="get"/>: the effect's
@@ -266,6 +302,9 @@ public static partial class Game
             : [];
     }
 
+    static readonly string[] MapAreaEffectiveIiqInputs = ["mods_iiq", "altar_iiq", "appraiser", "zana_final_pct"];
+    static readonly string[] MapAreaEffectiveIirInputs = ["mods_iir", "altar_iir", "appraiser", "altar_iiq"];
+
     /// <summary>The one area quantity and rarity (percent) rule: map mods, Eldritch altars, Meticulous Appraiser (altar
     /// quantity becomes 3 times as much rarity for maps) and the Zana final quantity multiplier. Loot modifiers, map drops
     /// and strongboxes all use this.</summary>
@@ -275,11 +314,20 @@ public static partial class Game
         int altarIiq = instanceLoot?.AltarIiqPct ?? 0;
         int altarIir = instanceLoot?.AltarIirPct ?? 0;
         bool appraiser = (mods?.Get(Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) ?? 0) != 0;
-        int areaIiq = (mods?.Quantity ?? 0) + (appraiser ? 0 : altarIiq);
-        int areaIir = (mods?.Rarity ?? 0) + altarIir + (appraiser ? 3 * altarIiq : 0);
+        int modsIiq = mods?.Quantity ?? 0, modsIir = mods?.Rarity ?? 0;
+        int areaIiq = modsIiq + (appraiser ? 0 : altarIiq);
+        int areaIir = modsIir + altarIir + (appraiser ? 3 * altarIiq : 0);
         int zanaFinalIiq = mods?.Get(Stat.MapItemDropQuantityPlusPctFinalFromZanaInfluence) ?? 0;
         if (zanaFinalIiq != 0)
             areaIiq = (int)Math.Round(((100.0 + areaIiq) * Math.Max(0, 100 + zanaFinalIiq) / 100.0) - 100.0);
+        if (Quantities.HasOverrides)
+        {
+            int appFlag = appraiser ? 1 : 0;
+            areaIiq = (int)Math.Clamp(Quantities.Of("map_area_effective_iiq", areaIiq,
+                MapAreaEffectiveIiqInputs, [modsIiq, altarIiq, appFlag, zanaFinalIiq]), int.MinValue, int.MaxValue);
+            areaIir = (int)Math.Clamp(Quantities.Of("map_area_effective_iir", areaIir,
+                MapAreaEffectiveIirInputs, [modsIir, altarIir, appFlag, altarIiq]), int.MinValue, int.MaxValue);
+        }
         return (areaIiq, areaIir);
     }
 
@@ -345,6 +393,12 @@ public static partial class Game
                 + monster.Effects[Stat.FromLeagueItemRarityPlusPctPermyriad] / 100.0
                 + extraRareMods * RareAffixIirPct.Value;
             monsterIir = innateIir * Math.Max(0.0, 100.0 + extraMonsterIir) / 100.0;
+            if (monster.Rarity == MonsterRarity.Unique && mapMods is not null)
+            {
+                double packSize = Math.Max(0, mapMods.PackSize) / 10000.0;
+                monsterIiq *= Math.Max(0, 1 + mapMods.Get(Stat.MapUniqueMonsterItemQuantityPlusPctPermyriadPerPackSize) * packSize);
+                monsterIir *= Math.Max(0, 1 + mapMods.Get(Stat.MapUniqueMonsterItemRarityPlusPctPermyriadPerPackSize) * packSize);
+            }
         }
 
         int resolvedAreaLevel = areaLevel ?? (LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed) is > 0 and var al ? al : monster?.Level ?? 0);
@@ -442,6 +496,29 @@ public static partial class Game
         active.PeriodicThrough = clock.Through = last + elapsed;
         int count = ActorScale.Saturate((long)elapsed * active.LocalStats!.GetValueOrDefault(stat));
         ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Endurance, count, "utility flask periodic effect"));
+    }
+
+    static void ShareQuicksilverFlaskLocked(Player player, InventoryItem flask, ItemCatalog.BaseType type,
+        UtilityFlasks.Utility utility, IReadOnlyDictionary<uint, int> local, Func<uint, int> character, double now)
+    {
+        var origin = player.Walk.Position(now);
+        var (stats, seconds) = ItemUtilityFlaskFor(utility, flask.Item, local,
+            key => key is Stat.FlaskEffectPlusPct or Stat.MagicUtilityFlaskEffectPlusPct ? 0 : character(key),
+            finalMultiplier: MapFlaskEffectMultiplier(player));
+        foreach (var ally in AreaPlayers(player))
+        {
+            if (ally != player && (!LinkPeerPresent(player, ally) || ally.PlayerLife == 0)) continue;
+            if (ally != player && Dist(ally.Walk.Position(now), origin) <= AuraCatalog.BaseRadius
+                && PlayerStat(ally, Stat.CannotBeAffectedByFlasks) == 0)
+                ApplyLinkedPeerFlaskLocked(player, ally, utility, stats, seconds, now);
+            // Item ids are local to each inventory and start at one. Keep shared Quicksilver in a separate
+            // slot so a visitor's flask cannot replace an unrelated effect from the minion's owner.
+            var shared = ally == player ? flask : flask with { Id = 0 };
+            foreach (var minion in FlaskMinions(ally, raisedOnly: false))
+                if (Dist(minion.Monster.Walk.Position(now), origin) <= AuraCatalog.BaseRadius
+                    && minion.Monster.Effects[Stat.CannotBeAffectedByFlasks] == 0)
+                    ApplyMinionUtilityFlaskLocked(ally, minion, shared, type, utility, local, character, now);
+        }
     }
 
     static bool IsProtectedMagicUtilityEffect(UtilityFlasks.Active effect, IReadOnlyList<InventoryItem> bar, ItemCatalog catalog)

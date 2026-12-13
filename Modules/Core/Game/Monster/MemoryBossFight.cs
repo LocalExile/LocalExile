@@ -11,6 +11,7 @@ abstract class MemoryBossFight(uint id, SpawnedMonster boss, Player player) : At
     /// <summary>The boss's intro stance in its ACT (whose Idle is the pre-emerge pose and whose ChangeToStance1 is its
     /// cinematic).</summary>
     protected abstract byte CineStance { get; }
+    protected readonly InstanceWorld fightWorld = player.Instance.World;
     /// <summary>The client functions of the boss's .ot that show it (S→C 0x285, as the server script calls them).</summary>
     protected abstract string[] RevealFunctions { get; }
 

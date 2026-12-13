@@ -50,6 +50,8 @@ public sealed partial class DelveModule : IModule
     /// <summary>The Azurite Mine Encampment (<c>WorldAreas</c> Delve_Hub).</summary>
     public const ushort Hub = 0x8b9b;
     const string HubId = "Delve_Hub";
+    static readonly string[] DelveFlareDurationInputs = ["base_sec", "inc_pct"];
+    static readonly string[] DelveDynamiteDamageInputs = ["inc_pct"];
     const string MineId = "Delve_Main";
     const string NikoNpc = "Metadata/NPC/League/Delve/DelveMiner";
     static readonly TownNpcs.Town HighgateAct4 = TownWith(0xb63e, new TownNpcs.Line(NikoNpc, 139, 361, 1.11794f));
@@ -113,6 +115,7 @@ public sealed partial class DelveModule : IModule
         public readonly Dictionary<uint, (int X, int Y)> FlareLights = [];
         public (int CrawlerRadius, int FlareRadius, int DarknessResistancePct)? LightStats;
         public int? LightDepth;
+        public int LightVersion;
         public readonly Dictionary<uint, uint> LitMonsters = [];
         public readonly HashSet<uint> DarkImmuneMonsters = [];
         public uint PlayerLightSource;
@@ -206,8 +209,14 @@ public sealed partial class DelveModule : IModule
     public static async Task GrantBonusSulphite(Player player, int amount, string reason)
     {
         if (amount <= 0) return;
-        var modPlayer = PlayerOf(player);
-        var world = WorldOf(modPlayer);
+        var (before, after) = CreditBonusSulphite(player, amount);
+        if (after > before)
+            await PlayerOf(player).Send(InstanceDelve.SulphiteChanged(before, after), $"{reason}: {before} -> {after}");
+    }
+
+    static (ushort Before, ushort After) CreditBonusSulphite(Player player, int amount)
+    {
+        var world = WorldOf(player);
         ushort before = 0, after = 0;
         Saves.Atomically(() =>
         {
@@ -219,8 +228,7 @@ public sealed partial class DelveModule : IModule
             });
             return true;
         });
-        if (after > before)
-            await modPlayer.Send(InstanceDelve.SulphiteChanged(before, after), $"{reason}: {before} -> {after}");
+        return (before, after);
     }
 
     static async Task GrantSulphiteInfusionOnMapCompleted(Player player)
@@ -398,6 +406,7 @@ public sealed partial class DelveModule : IModule
             {
                 await SpawnCrawler(module, modPlayer);
                 await SpawnGenerator(module, modPlayer);
+                await CreateWalls(player);
             }
             finally { Program.ViewOf.Value = null; }
             await StartPendingTrip(module, modPlayer);
@@ -721,8 +730,12 @@ public sealed partial class DelveModule : IModule
                 new DelveTrailLightObject(spot.X, spot.Y).Blob()), $"Delve flare 0x{flareId:x} at {spot}", valid);
             await global::Game.SendWorldRecord(player, flareId, InstanceProtocol.EnterWakeZone(flareId), null, valid);
             RegisterFlareLight(player, state, flareId, spot);
+            int incPct = stats.GetValueOrDefault(Stat.DelveFlareDurationPlusPct);
             double baseSec = 10.0 + stats.GetValueOrDefault(Stat.DelveFlareDurationMsPlus) / 1000.0;
-            double durationSec = Math.Clamp(baseSec * (100 + stats.GetValueOrDefault(Stat.DelveFlareDurationPlusPct)) / 100.0, 4.0, 35.0);
+            double durationSec = Math.Clamp(baseSec * (100 + incPct) / 100.0, 4.0, 35.0);
+            if (Quantities.HasOverrides)
+                durationSec = Math.Clamp(Quantities.OfDouble("delve_flare_duration_sec", durationSec,
+                    DelveFlareDurationInputs, [baseSec, incPct], LeagueFor(player)), 4.0, 35.0);
             _ = ExpireFlareAsync(player, modPlayer, state, flareId, durationSec, valid);
         }
         else
@@ -734,7 +747,11 @@ public sealed partial class DelveModule : IModule
                 InstanceEntities.ObjectTypeHash(DelveDynamiteObject.MetadataPath),
                 new DelveDynamiteObject(spot.X, spot.Y, rot).Blob()), $"Delve dynamite 0x{dynId:x} at {spot}", valid);
             int radius = (int)Math.Clamp(25.0 * (100 + stats.GetValueOrDefault(Stat.DelveDynamiteRadiusPlusPct)) / 100.0, 15.0, 60.0);
-            int dmgPct = Math.Max(100, 100 + stats.GetValueOrDefault(Stat.DelveDynamiteDamagePlusPct));
+            int dynDmgInc = stats.GetValueOrDefault(Stat.DelveDynamiteDamagePlusPct);
+            int dmgPct = Math.Max(100, 100 + dynDmgInc);
+            if (Quantities.HasOverrides)
+                dmgPct = (int)Math.Clamp(Quantities.Of("delve_dynamite_damage_pct", dmgPct,
+                    DelveDynamiteDamageInputs, [dynDmgInc], LeagueFor(player)), 100, int.MaxValue);
             _ = DetonateDynamiteAsync(player, modPlayer, dynId, spot, radius, dmgPct, valid);
         }
     }
@@ -760,6 +777,7 @@ public sealed partial class DelveModule : IModule
             if (!valid()) return;
             await RemoveSceneObject(modPlayer, dynId);
             if (player.Area is null) return;
+            await BreakWalls(player, spot, radius);
             KeyValuePair<uint, SpawnedMonster>[] targets;
             using (global::Game.ProjectileMutation(player, advance: false, phase: "delve dynamite"))
                 targets = [.. player.Area.MonstersNear(spot, radius)];

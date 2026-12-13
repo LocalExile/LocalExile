@@ -552,7 +552,7 @@ public static partial class Game
 
     static async Task<bool> PlaceSkill(Player player,
         (int X, int Y) from, (int X, int Y) aim, PlacedCastAdmission admission, int recovery, Func<bool> current,
-        VaalUseReservation? vaalUse)
+        VaalUseReservation? vaalUse, uint manaCost, bool triggered)
     {
         double seconds;
         int randomExtra;
@@ -775,7 +775,7 @@ public static partial class Game
                 player.RecentEvents.Record(StatConditions.PlacedTrapOrMine, now);
                 PhaseRunOnSkillUse(player, admission.Skill);
                 WitheringStepOnSkillUse(player, admission.Skill);
-                RecordAcceptedGemUse(player, gem.Effect, clamped);
+                RecordAcceptedGemUse(player, gem.Effect, clamped, triggered: triggered, manaCost: manaCost);
                 player.Placed.Dirty = true;
                 player.Minions.StatRevision++;
                 ClampReservedResources(player);
@@ -882,6 +882,8 @@ public static partial class Game
     // it in the sequence (Detonate Mines' display_mine_deontation_mechanics_detonation_speed_+%_final_per_sequence_mine).
     static bool IsMineDetonation(string? effect) => effect is "DetonateMines" or "GemDetonateMines" or "TriggeredDetonateMines";
 
+    static readonly string[] MineSequenceDetonationDelayInputs = ["base_ms", "prior", "speed_pct"];
+
     public static double MineSequenceGap(int milliseconds, int prior) =>
         (milliseconds > 0 ? milliseconds : 250) / 1000d / (1 + .1 * Math.Max(0, prior));
 
@@ -984,6 +986,9 @@ public static partial class Game
             long speed = (long)stats.GetValueOrDefault(Stat.MineDetonationSpeedPlusPct)
                 + GolemStat(next.Own, Stat.MineDetonationSpeedPlusPct);
             delay = MineSequenceGap(time, next.Chain) / Math.Max(.01, 1 + speed / 100d);
+            if (Quantities.HasOverrides)
+                delay = Math.Max(0, Quantities.OfDouble("mine_sequence_detonation_delay", delay, MineSequenceDetonationDelayInputs,
+                    [time, next.Chain, speed], LeagueFor(player)));
         }
         next.DetonateAt = now + delay;
         player.Placed.NextChain = next.DetonateAt;
@@ -1076,10 +1081,10 @@ public static partial class Game
     }
 
     static void LeechPlacedMineHitLocked(Player player, SpawnedMonster target, DamagePacket mitigated, bool spell,
-        int damage, double now, IReadOnlyDictionary<uint, int> owner, uint targetId = 0, HitTakenRules rules = default)
+        int damage, double now, IReadOnlyDictionary<uint, int> owner, bool critical, uint targetId = 0, HitTakenRules rules = default)
     {
         int coefficient = GolemStat(owner, Stat.MineDamageLeechedAsLifeToYouPermyriad);
-        if (coefficient <= 0) return;
+        if (coefficient <= 0 || critical && GolemStat(owner, Stat.CannotLeechLifeFromCriticalStrikes) != 0) return;
         var life = DamagePacket.Empty.Select((_, _) => new(coefficient, coefficient));
         LeechOnHitTargetLocked(player, target, MonsterTakenComponents(target, mitigated, spell, now, rules), damage,
             new(life, DamagePacket.Empty, DamagePacket.Empty), targetId);
@@ -1710,14 +1715,15 @@ public static partial class Game
         bool Critical(uint id, SpawnedMonster monster, out bool twiceCritical)
         {
             twiceCritical = false;
-            if (!currentSkill) return false;
+            if (!currentSkill || !CanCritTarget(monster, owner, now)) return false;
             var chances = shockedIncrease != 0 && AilmentOn(monster, AilmentType.Shock, now) ? shockedCritical : normalCritical;
             int chance = TargetStateCriticalChance(player, monster,
                 CriticalChanceOn(player, id, chances.Chance, chances.VsBlinded, chances.VsGround,
                     applyTargetStateFactors: false),
                 owner, placed.Own, spell, includeFullLifeIncrease: true, at: now, targetId: id,
                 melee: !spell && SkillsFor(player).IsMelee(placed.Effect));
-            return RollCriticalStrike(player, chance, out twiceCritical, placed.Own, attack, criticalRoll, owner, forced: !spell);
+            return RollCriticalStrikeCore(player, chance, out twiceCritical, placed.Own, attack, spell,
+                criticalRoll, owner, forced: false, random: null);
         }
         bool hexblast = hexblastTarget.HasValue;
         bool shockConduit = ConsumesConduitShock(effect);
@@ -1749,16 +1755,19 @@ public static partial class Game
                 || bearTarget is uint bear && bear != id || MonsterAsleep(player, id)
                 || Dist(m.Walk.Position(now), centre) > radius + (includeTargetSize ? LivingCollision.Size(m) : 0)
                 || hexblast && (m.WorldHidden || !hexblastSplash && id != hexblastTarget!.Value.Key)
-                || arcSplit is not null && (!arcSplit.Targets.Contains(id) || MonsterBlocks(m, AreaRng(player), spell: true, now, placed.Own, owner, player.Id))
-                || shockNova is { } release && (m.WorldHidden || !release.Pulse.OutsideInnerRadius(m.Walk.Position(now))
-                    || MonsterBlocks(m, AreaRng(player), spell: true, now, placed.Own, owner, player.Id))
-                || (cascade is not null || ruinSession is not null) && (m.WorldHidden || MonsterBlocks(m, AreaRng(player), spell: true, now, placed.Own, owner, player.Id))
+                || arcSplit is not null && !arcSplit.Targets.Contains(id)
+                || shockNova is { } release && (m.WorldHidden || !release.Pulse.OutsideInnerRadius(m.Walk.Position(now)))
+                || (cascade is not null || ruinSession is not null) && m.WorldHidden
                 || targetFilter is not null && (m.WorldHidden || !targetFilter(id, m.Walk.Position(now)))
                 || (spatialSpell || fireTrap) && m.WorldHidden
                 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) continue;
             double conduitShock = shockConduit ? m.Ailments.Magnitude(ConduitShock, now) : 0;
             if (shockConduit && (conduitShock <= 0 || !ConduitTarget(player, id, m))) continue;
-            if ((spatialSpell || fireTrap) && MonsterBlocks(m, AreaRng(player), spell: true, now, placed.Own, owner, player.Id)) continue;
+            bool checksBlock = arcSplit is not null || shockNova is not null || cascade is not null
+                || ruinSession is not null || spatialSpell || fireTrap;
+            int blockedPct = checksBlock && MonsterBlocks(m, AreaRng(player), spell: true, now, placed.Own, owner, player.Id)
+                ? MonsterBlockedDamagePct(m) : -1;
+            if (blockedPct == 0) continue;
             bool blinded = Blinded(player, id, now);
             var profile = offenseSnapshot is { } captured
                 ? blinded ? captured.Blinded : captured.Normal
@@ -1791,9 +1800,7 @@ public static partial class Game
             if (targetMore != 1) rolled = rolled.Scale(targetMore);
             if (morePerCurse != 0 && m.HasCurses)
             {
-                int curses = 0;
-                foreach (var activeCurse in m.Curses.All.Values)
-                    if (now < activeCurse.Until) curses++;
+                int curses = TargetStateSnapshot.CountActiveCurses(m, now);
                 if (curses > 0) rolled = rolled.Scale(Math.Max(0, 1 + morePerCurse * (long)curses / 100d));
             }
             if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
@@ -1804,6 +1811,7 @@ public static partial class Game
             int damage;
             bool critical = Critical(id, m, out bool twiceCritical);
             rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, owner, placed.Own).ApplyDamageMultiplier(rolled, AreaRng(player));
+            rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, owner);
             HitTakenRules takenRules;
             if (resolveHit)
             {
@@ -1831,8 +1839,14 @@ public static partial class Game
             int criticalDamageMultiplier = BifurcatedCriticalMultiplier(hitMultiplier, twiceCritical);
             if (critical) damage = DamageModel.CriticalDamage(damage, criticalDamageMultiplier);
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
+            if (blockedPct > 0)
+            {
+                ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, allyAt: centre,
+                    cannotKill: fireTrap && Cull.Of(null, placed.Own, critical, spell).CannotKill, byMinion: true, skillStats: placed.Own);
+                continue;
+            }
             if (placed.Mine && placed.Own.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
-                LeechPlacedMineHitLocked(player, m, mitigated, spell, damage, now, owner, rules: takenRules);
+                LeechPlacedMineHitLocked(player, m, mitigated, spell, damage, now, owner, critical, rules: takenRules);
             int directDamage = damage;
             if (spellImpale || killingBlowImpale > 0 || m.Impale.Stacks > 0)
             {
@@ -1890,7 +1904,7 @@ public static partial class Game
             if (hex is not null && id == hexblastTarget!.Value.Key)
             {
                 hexblastSplash = true;
-                TryConsumeHexblastHex(player, id, m, hex, GolemStat(placed.Own, Stat.HexblastPctChanceToNotConsumeHex));
+                TryConsumeHexblastHex(player, id, m, hex, playerStats, placed.Own, now);
             }
             if (arcSplit is not null)
                 WriteSpellProxyHit(arcSplit.Session, placed.Id, 0xffff, id, m,
@@ -2103,10 +2117,15 @@ public static partial class Game
                     }
                     var ownerStats = placed.Mine ? null : PlayerStatValues(player);
                     bool triggeredByEnemy = nearby && !skitter && !chainTriggered && !expired;
-                    if (triggeredByEnemy && ownerStats is not null
-                        && ownerStats.GetValueOrDefault(Stat.ApplyHexOnEnemyThatTriggersTraps) > 0
-                        && (trigger.Value ?? PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now).Value) is { } enemy)
-                        ApplyTrapTriggerHexesLocked(player, enemy, now, ownerStats);
+                    if (triggeredByEnemy && ownerStats is not null)
+                    {
+                        if (ownerStats.GetValueOrDefault(Stat.ApplyHexOnEnemyThatTriggersTraps) > 0
+                            && (trigger.Value ?? PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now).Value) is { } enemy)
+                            ApplyTrapTriggerHexesLocked(player, enemy, now, ownerStats);
+                        if (ownerStats.GetValueOrDefault(Stat.PctChanceToGainRandomChargeOnTrapTriggeredByAnEnemy) is > 0 and var chance
+                            && ChargeGains.Rolls(chance, AreaRng(player)))
+                            ChargesOf(player).Enqueue(new ChargeEvent.Grant((ChargeType)AreaRng(player).Next(3), 1, "Slavedriver's Hand"));
+                    }
                     if (placed.Mine && effect == SmokeMineEffect)
                         TriggerSmokeMine(player, PrepareInventionRelease(releasePlaced, now, bytes, out _, out _), now, bytes);
                     else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);

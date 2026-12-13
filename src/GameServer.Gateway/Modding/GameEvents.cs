@@ -343,6 +343,9 @@ public static class GameEvents
     /// basic sale pricing run.</summary>
     public static readonly GameEvent<Action<VendorRecipeContext>> VendorRecipe = new();
 
+    /// <summary>Fires once the offered items have been exchanged, never for a quote or cancelled trade.</summary>
+    public static readonly GameEvent<Func<Player, IReadOnlyList<InventoryItem>, IReadOnlyList<Item>, Task>> VendorSaleCompleted = new();
+
     /// <summary>The player died in an area, carrying rich context (death kind, count, hardcore flag, XP lost), after death state, XP penalty, and death screen presentation.</summary>
     public static readonly GameEvent<Func<PlayerDiedContext, Task>> PlayerDeath = new();
 
@@ -396,6 +399,26 @@ public static class GameEvents
     /// <summary>A new instance's monsters are placed (not a kept instance's, whose monsters come back as they were): place
     /// a league encounter's monsters and objects here (<see cref="LeagueChances"/> rolls how many).</summary>
     public static readonly GameEvent<Func<AreaPopulated, Task>> AreaPopulated = new();
+
+    /// <summary>A new instance's packs, before its share of the shared map pool is drawn: return them changed (another
+    /// Scattered list, an empty Pool, <see cref="PackCatalog.AreaPacks.MapRarity"/>) or as they came. Everything that
+    /// picks from the instance's packs (the population, strongbox guards) sees the answer.</summary>
+    public static readonly GameEvent<Func<Player, PackCatalog.AreaPacks, PackCatalog.AreaPacks>> InstancePacks = new();
+
+    public static PackCatalog.AreaPacks RunInstancePacks(Player player, PackCatalog.AreaPacks area)
+    {
+        if (!InstancePacks.Any) return area;
+        foreach (var (owner, run) in InstancePacks.Subscribers(player))
+        {
+            GameEventOwners.Guard(owner, nameof(InstancePacks), () =>
+            {
+                var next = run(player, area);
+                if (next is { Scattered: not null, Named: not null, Bosses: not null, Pool: not null,
+                    Absent: not null, AllWorldBosses: not null }) area = next;
+            });
+        }
+        return area;
+    }
 
     /// <summary>The player has used an area transition to another room of this instance.</summary>
     public static readonly GameEvent<Func<Player, Task>> LocalGateUsed = new();
@@ -980,6 +1003,8 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, int, Item, ItemCatalog.BaseType, Item>> RewardItem = new();
     /// <summary>A league encounter may refuse unrelated travel while its gate is closed.</summary>
     public static readonly GameEvent<Func<Player, PendingTransfer, string?>> TravelRefusal = new();
+    /// <summary>Optional meeting point for a party member's instance. The destination must still pass area access checks.</summary>
+    public static readonly GameEvent<Func<Player, Player, PendingTransfer?>> PartyTravelDestination = new();
     /// <summary>The Auth transfer answer, after failed-transfer recovery and before a successful ticket is sent.</summary>
     public static readonly GameEvent<Func<Player, PendingTransfer, ControlResponse, Task>> TransferResolved = new();
     /// <summary>The player came back at a checkpoint or in town: a league encounter may restart its run.</summary>
@@ -1091,6 +1116,8 @@ public static class GameEvents
     /// attributes: a module turns its own per-attribute stats into the ordinary pool stats they are, on the sources. Only the
     /// pools take the change.</summary>
     public static readonly GameEvent<Action<Player, Dictionary<uint, int>, (int Strength, int Dexterity, int Intelligence)>> PoolSources = new();
+    /// <summary>Adjust the combined defence bonuses after equipment, auras and flasks, before building the player's pools.</summary>
+    public static readonly GameEvent<Func<Player, CharacterStats.Bonus, CharacterStats.Bonus>> PoolBonuses = new();
     /// <summary>The player's stats once the final attributes and the pools are in them, before the offence rows: a module derives
     /// its own stats on the map, from the map alone (a stat rule's view: the rule runs again when what was read changes).</summary>
     public static readonly GameEvent<Action<Player, StatMap>> DerivedStats = new();
@@ -1216,6 +1243,10 @@ public static class GameEvents
     /// <summary>A currency orb is about to craft a target item: return a replacement crafted item to override the default roll,
     /// or null to leave the default crafting roll unchanged.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, Random, Task<Item?>>> CurrencyCrafting = new();
+    /// <summary>A replacement craft that also costs one item from a carried stack. The optional instance key
+    /// limits its use to once per instance. Send notifications only after the inventory transaction commits.</summary>
+    public sealed record PaidCurrencyCraft(Item Result, byte Row, InventoryItem Cost, string? InstanceKey, Func<Task> AfterCommit);
+    public static readonly GameEvent<Func<Player, Item, uint, Random, PaidCurrencyCraft?>> CurrencyCraftingWithCost = new();
     /// <summary>Finds a module's item currency effect. The returned calculation must be free of side effects so preview and use agree.</summary>
     public static readonly GameEvent<Func<Player, ItemCatalog.BaseType, Func<Item, Random, Item?>?>> ItemCurrencyEffect = new();
     /// <summary>A currency item applied to (or previewed via Hinekora's Lock on) a target item, carrying the full
@@ -2109,6 +2140,12 @@ public static class GameEvents
         return null;
     }
 
+    public static async Task RunVendorSaleCompleted(Player player, IReadOnlyList<InventoryItem> offered, IReadOnlyList<Item> rewards)
+    {
+        foreach (var (owner, run) in VendorSaleCompleted.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(VendorSaleCompleted), () => run(player, offered, rewards));
+    }
+
     public static void RunVendorRecipes(VendorRecipeContext context)
     {
         if (!VendorRecipe.Any) return;
@@ -2206,6 +2243,18 @@ public static class GameEvents
         {
             PendingTransfer? transfer = null;
             if (GameEventOwners.Guard(owner, nameof(ResurrectDestination), () => transfer = run(player, inTown)) && transfer is not null)
+                return transfer;
+        }
+        return null;
+    }
+
+    public static PendingTransfer? ResolvePartyTravelDestination(Player player, Player member)
+    {
+        if (!PartyTravelDestination.Any) return null;
+        foreach (var (owner, run) in PartyTravelDestination.Subscribers(player))
+        {
+            PendingTransfer? transfer = null;
+            if (GameEventOwners.Guard(owner, nameof(PartyTravelDestination), () => transfer = run(player, member)) && transfer is not null)
                 return transfer;
         }
         return null;

@@ -221,6 +221,8 @@ public sealed class AtlasModule : IModule
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyScry);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);
         GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
+        // After VoidstoneRewards: the Orb of Intention's extra strands go on its strand drops too.
+        GameEvents.Drops.Add(module.Manifest.Id, OriginatorStrandDrops.Equipment);
         GameEvents.AreaPopulated.Add(module.Manifest.Id, EldritchInfluence.OnAreaPopulated);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, EldritchInfluence.OnPlayerEntered);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, EldritchInfluence.AreaQuestFlags);
@@ -1137,7 +1139,7 @@ public static class AtlasFeature
         var random = Random.Shared;
         if (chance <= 0 || !player.Instance.ContentState.TryAdd("Atlas.HigherTierMapRolled", "1")
             || random.Next(10_000) >= chance
-            || DropsFor(player).MapAtTier(run.Area.Tier + 1, monster.Level, monster.Rarity, random,
+            || DropsFor(player).MapAtTier(mods, global::Game.RollMapInfluence, run.Area.Tier + 1, monster.Level, monster.Rarity, random,
                 // A map drop takes the map-drop rarity only (Atlas map_dropped_maps_rarity), never the area's or the player's (as RollMapDropForKill).
                 mods.Get(Stat.MapDroppedMapsRarityPlusPct), mods.Get(Stat.MapDroppedMapsAreCorruptedWith8Mods) > 0) is not { } drop) return;
         var at = player.Layout.Near((monster.X, monster.Y));

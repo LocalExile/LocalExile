@@ -263,6 +263,7 @@ public sealed partial class MercenaryModule
             id = resume.Id;
             if (!player.Area.Monsters.TryGetValue(id, out monster!) || !monster.IsAlliedCompanion
                 || monster.Dead || monster.Life == 0) return;
+            monster.IsPermanentCompanion = merc.IsPermanent;
         }
         else
         {
@@ -272,7 +273,11 @@ public sealed partial class MercenaryModule
             id = await SpawnMonster(player, allied, merc.Level, MonsterRarity.Unique, at.X, at.Y,
                 friendly: true, instanceOwned: false, scripted: true, ownedLooks: looks,
                 mods: computed.Mods, extraStats: computed.ClientStats,
-                owned: (_, _) => { },
+                owned: (_, m) =>
+                {
+                    m.IsAlliedCompanion = true;
+                    m.IsPermanentCompanion = merc.IsPermanent;
+                },
                 ownedSkills: actorSkills,
                 ownedBaseData: self => [(MonsterObject.OwnerKey, 0, player.Id), (MonsterObject.SelfKey, 1, self)],
                 ownedMaximumLife: computed.MaxLife, ownedMaximumEnergyShield: computed.MaxEnergyShield,
@@ -281,6 +286,7 @@ public sealed partial class MercenaryModule
                 {
                     Name = displayName,
                     Team = MercenaryWire.AlliedTeam,
+                    IsMinion = true,
                     StateMachine = hired,
                     MercenaryBuild = build.Hash16,
                     NpcFlags = 0,
@@ -290,8 +296,6 @@ public sealed partial class MercenaryModule
 
         monster.States = hired;
         monster.Mods = computed.Mods;
-        monster.IsAlliedCompanion = true;
-        monster.IsPermanentCompanion = merc.IsPermanent;
         monster.Aggro = true;
         RecordEntitySync(player, id, looks, computed.ClientStats, monster.Life);
         RecordPlayerSnapshot(player);
@@ -472,8 +476,9 @@ public sealed partial class MercenaryModule
         return ids;
     }
 
-    static void ClearCompanionSelfBuffs(Player player, CompanionRuntime comp)
+    static void ClearCompanionSelfBuffs(Player player, CompanionRuntime comp, bool bodyRemains = false)
     {
+        if (!bodyRemains) ClearEncounterShrines(player, comp.Monster);
         foreach (var b in comp.ActiveSelfBuffs)
             if (b.BuffRow > 0)
                 player.Area.Buffs.Clear(comp.EntityId, b.BuffRow, comp.EntityId, tag: b.Tag);
@@ -1386,6 +1391,8 @@ public sealed partial class MercenaryModule
             double now = AreaTime(player);
             if (Dist(comp.Monster.Walk.Position(now), player.Walk.Position(now)) > CompanionShrineShareRange)
                 return;
+            // Sharing the same shrine cannot stack a second copy on a temporary recruit.
+            if (comp.Computed.Mods.ShrineBuffRows?.Contains(buffRow) == true) return;
             int key = ShrineBuffKey(buffRow);
             for (int i = comp.ActiveSelfBuffs.Count - 1; i >= 0; i--)
             {
@@ -2167,10 +2174,12 @@ public sealed partial class MercenaryModule
         // 3. Travel skill landing impact
         if (attack.Use is { Shape: MonsterSkillShape.Travel })
         {
+            var landAt = pending.TravelLanding ?? m.Walk.Position(now);
+            double radius = attack.AreaRadius > 0 ? attack.AreaRadius : 14.0;
+            if (pending.TravelLanding.HasValue && IsLeapSlam(player, effect))
+                LeapSlamDisplaceOccupants(player, landAt, radius, now, pending.From, LivingCollision.Size(m));
             if (!attack.Damage.IsZero)
             {
-                var landAt = pending.TravelLanding ?? m.Walk.Position(now);
-                double radius = attack.AreaRadius > 0 ? attack.AreaRadius : 14.0;
                 ApplyCompanionAreaDamageLocked(player, comp, effect, attack with { Use = null }, landAt, radius, now, pending.UseOffHand,
                     sequence: pending.Sequence);
             }

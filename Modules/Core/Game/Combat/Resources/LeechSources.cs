@@ -15,6 +15,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     public int ChanceToGain200LifeOnAttackHit { get; init; }
     public int LifeLeechVsBleeding { get; init; }
     public int LifeLeechOnAttackCritical { get; init; }
+    public bool NoLifeLeechOnCritical { get; init; }
     public int LifeLeechOnCritical { get; init; }
     public int LifeAndManaLeechAfterKill { get; init; }
     public int LifeLeechVsShocked { get; init; }
@@ -89,17 +90,20 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
 
     public static LeechSources From(Func<uint, int> get, bool attack, Func<uint, int>? local = null, bool secondary = false)
     {
-        bool spell = !attack && !secondary;
+        // Secondary damage belongs to neither scope, even when the skill that delivered it is a spell.
+        bool? damageScope = secondary ? null : attack;
+        attack = damageScope == true;
+        bool spell = damageScope == false;
         int Local(uint name) => local?.Invoke(name) ?? 0;
         long lifeOnHit = attack ? (long)get(Stat.BaseLifeGainPerTarget) + Local(Stat.LocalLifeGainPerTarget)
-            + Local(Stat.LocalLifeAndManaGainPerTarget) : get(Stat.BaseLifeGainedOnSpellHit);
+            + Local(Stat.LocalLifeAndManaGainPerTarget) : spell ? get(Stat.BaseLifeGainedOnSpellHit) : 0;
         long manaOnHit = attack ? (long)get(Stat.ManaGainPerTarget) + Local(Stat.LocalManaGainPerTarget)
-            + Local(Stat.LocalLifeAndManaGainPerTarget) : get(Stat.ManaGainedOnSpellHit);
-        long shieldOnHit = get(attack ? Stat.EnergyShieldGainPerTarget : Stat.EnergyShieldGainedOnSpellHit);
+            + Local(Stat.LocalLifeAndManaGainPerTarget) : spell ? get(Stat.ManaGainedOnSpellHit) : 0;
+        long shieldOnHit = attack ? get(Stat.EnergyShieldGainPerTarget) : spell ? get(Stat.EnergyShieldGainedOnSpellHit) : 0;
         var gain = (Positive(lifeOnHit + get(Stat.LifeGainPerTargetHitWhileAffectedByVitality)), Positive(manaOnHit),
             Positive(shieldOnHit + get(Stat.EnergyShieldGainPerTargetHitWhileAffectedByDiscipline)));
-        return new(Coefficients("life", get, attack, local), Coefficients("mana", get, attack, local),
-            Coefficients("energy_shield", get, attack, local))
+        return new(Coefficients("life", get, damageScope, local), Coefficients("mana", get, damageScope, local),
+            Coefficients("energy_shield", get, damageScope, local))
         {
             Attack = attack, Spell = spell, GainOnHit = gain, OverkillLifePct = Math.Max(0, get(Stat.LifeLeechOnOverkillDamagePct)),
             WeaponLifeLeechInstant = attack && Local(Stat.LocalLifeLeechIsInstant) != 0,
@@ -108,6 +112,8 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             LifeOnBlindedHit = attack ? Math.Max(0, Local(Stat.LocalLifeGainPerTargetVsBlindedEnemies)) : 0,
             LifeLeechVsBleeding = attack ? Math.Max(0, get(Stat.LifeLeechFromAttackDamagePermyriadVsBleedingEnemies)) : 0,
             LifeLeechOnAttackCritical = attack ? Math.Max(0, get(Stat.AttackCriticalStrikeDamageLifeLeechPermyriad)) : 0,
+            NoLifeLeechOnCritical = get(Stat.CannotLeechLifeFromCriticalStrikes) != 0
+                || attack && Local(Stat.CannotLeechLifeFromCriticalStrikes) != 0,
             LifeLeechOnCritical = Math.Max(0, get(Stat.LifeLeechPermyriadOnCrit)),
             LifeAndManaLeechAfterKill = attack ? Math.Max(0, get(Stat.LifeAndManaLeechFromAttackDamagePermyriadIfKilledRecently)) : 0,
             LifeLeechVsShocked = Math.Max(0, get(Stat.BaseLifeLeechPermyriadVsShockedEnemies)),

@@ -65,6 +65,7 @@ Item component vtables (slot 4 write / slot 5 read). The ones with a bare `ret` 
 | Base | `0x1435eabe0` | `0x1421ed330` | u16 ItemVisualIdentity **HASH16** (unknown → "Attempt to set visual identity to NULL"), u8 +0xc0, u8 +0xc7 flags, u16 flags (low bit0 → u8, bit1 flavour text u16, bit2 wide string, bit3 u32, bit4 wide string, bit5 u8 n × (u32, i32), bit6 nested item, bit7 u8 n × (u32 item type, compact); high bits 0-2 → +0xc4, bit4 → 2 × u32), u8 +0xc6 the influences (§2f) |
 | Mods | `0x1435ea350` | `0x1421e6050` | u8 +0x2b8 (item level), u8 +0x2bc (the level requirement, kept as sent: §2d), u16 flags (§2f: bit1 mirrored, bit2 split, bit4 relic, bit5 synthesised, bit6 incubator u16 u16 u8 and then bit4's u8, bit7 → 0x1c8 record `0x1424bdb90`), base magic properties `0x142208700` (rarity, identified, mod lists: §2a), u8, u8 |
 | Quality | `0x143645898` | `0x1424b5720` | u8 |
+| NecropolisCorpse | `0x143647a60` | `0x1424fed20` | u16 MonsterVarieties HASH16, u8 level, u8 crafting mod key |
 | CocoonedItem | `0x143645e80` | `0x1424c9ce0` | Enshrouded items (3.29 Legion), component type 0xae. u8 +0x18, u8 +0x19, u32 +0x1c, u32 +0x20, u32 a Words key (looked up in Words.dat's u32 map at +0x78; the row kept at +0x28 is the "Original Unique" name, ClientStrings `CocoonedItemOriginalUnique`), u32 +0x24, u16 an ItemVisualIdentity key (map at +0x60; kept at +0x38). Write `0x1424c9bd0` sends the same order. Read off the tooltip with probe values (robot, 2026-12-08): u8 +0x19 the Variant Rarity ("{0}/3 Variant Rarity"), u32 +0x1c the Variants Tested needed, u32 +0x20 the Variants Tested in hundredths (100000000 shows "1,000,000/9" and a full bar); u8 +0x18 and u32 +0x24 change nothing shown. The server sends it from the item's ContentData `CocoonedItem` |
 | DeepwaterChart | | `0x1424bbe90` | u8 +0x30 the Area Level (tooltip, icon "L"), u8 +0x31 the rotation (quarter turns of the room's connection mask, the DeepwaterPlugin cell orientation `0x141fbeda0`; the component copy does not copy it), u8 +0x20 a DeepwaterRooms row, the chart's room (its name in the tooltip); a row past the end (`0xff`) crashes the client when it draws the chart |
 | Charges | `0x1436445f8` | `0x1424a3f80` | signed compact (`0x141e4c7e0`) |
@@ -844,6 +845,10 @@ tables; it changes nothing itself, the server's 0xbf does.
 - **Full stacks become their item:** CurrencyItems `FullStack_BaseItemTypesKey` (28 types: 5 Scroll Fragments → a
   Scroll of Wisdom, 20 shards → their orb, 100 splinters → their Breachstone or Emblem …). A stack that reaches its max
   by a merge or an add turns into one of that item in the same cell, with the same id (`PlayerInventories.Completed`).
+  When items go in (`StackInto`: pickup, `/item`, sell and trade rewards, Ctrl+click out of the stash, Stacked Deck and
+  Ritual/Bestiary/Blight returns), that one goes onto the fullest stack of its item with room instead and the filled
+  stack's id is removed (`Stacking.Gone`, `FoldFull`); with no such stack it stays in the cell. A manual cursor merge
+  still completes in place.
 - **Adding** (`PlayerInventories.AddStacked`): items picked up from the ground into the main inventory, `/item <type>
   <count>` (count = how many, up to a full main inventory: 60 stacks; the rest is reported as no room) and the sell window's reward go onto the stacks of their type first
   (fullest first), then as new stacks of at most the max in free cells. A ground stack is picked up only when all of it
@@ -1186,10 +1191,14 @@ per name (of same-name twins the row the vendor sells, `ItemCatalog.IsLegacyGemT
 Graft, Vaal, Awakened or exceptional gem) is refused. Quality is kept and so is the level, capped at the new gem's
 maximum (a level 7 Fireball can become Brand Recall level 6); the experience is kept when it gives that level in the
 new gem, otherwise it becomes that level's threshold. Anything else is refused and nothing is spent. A Transfigured
-gem is taken as its base gem (the result is a normal variant). Unknown: the server's real output pool (the client only
-checks the input); what the next Lens does after a cap (here the capped level is kept: that Brand Recall turned into
-another blue gem stays level 6); league gem limits (`LeagueRules.AllowsGemBase`, e.g. Ruthless) are not applied to the
-result; the Lens has no natural source yet.
+gem is taken as its base gem (the result is a normal variant). The result follows the character's league like its gem
+drops: a gem `LeagueRules.AllowsGemBase` refuses (Ruthless: the movement gems such as Dash and Phase Run, Venom Gyre,
+Item Rarity Support) is never rolled, and the Lens is refused when no gem is left. In the real game Ruthless has no
+Lens source (poewiki: the Lens only comes from Tora's Research crafting bench; Ruthless disables the bench and Tora's
+Research reward there is a chest of Domination Scarabs), so this keeps a Lens brought in another way from making a gem
+the league does not allow. Unknown: the server's real output pool (the client only checks the input); what the next
+Lens does after a cap (here the capped level is kept: that Brand Recall turned into another blue gem stays level 6);
+the Lens has no natural source yet.
 
 ### Veiled Scarab (2026-12-07)
 
@@ -1201,8 +1210,8 @@ stash use): one item per click, the result onto the cursor (or the inventory whe
 0x58, no flag), so Ctrl or Shift + right-click opens it like a plain right-click. The scarab is one draw from the
 player's league scarab drop pool (`ItemDrops.Scarab`, see [drop data](../dev/drop-data-schema.md)), stack size 1. The
 "drew a card" chat line (ClientString 8009) names divination cards, so a revealed scarab sends none. Sold to a vendor,
-each Veiled Scarab is one random scarab too (poewiki; [vendor recipes](24-vendor-recipes.md)), drawn from the main
-scarab drop pool as the three-scarab recipe; the offer shows "A random Scarab" and the scarab is drawn on accept.
+each Veiled Scarab is one random scarab too (poewiki; [vendor recipes](24-vendor-recipes.md)), drawn from the same
+league pool, as the three-scarab recipe is; the offer shows "A random Scarab" and the scarab is drawn on accept.
 Unknown: the real reveal weights (the scarab drop weights stand in).
 
 ### Fracturing Orb (2026-10-21, verified live; rules rechecked 2026-10-30)
@@ -1347,7 +1356,7 @@ brick's "much lower" chance and the chance to keep the base's implicit have no p
   fizzles to no-change when none exist, giving socketless gear an effective 50% no-change rate); a weighted
   `GenerationType = 5` (`Domain = 1`, `Level <= ilvl <= MaxLevel`) corrupted implicit (replacing one random existing
   implicit when Eldritch implicits are present, otherwise replacing implicits); or bricking into a 6-affix corrupted
-  rare (respecting base affix caps, preserving fractured mods, restoring base artwork and clearing unique hidden mods,
+  rare (respecting base affix caps, preserving fractured mods, keeping a unique's artwork (saved: `CharacterSaves.ToSaved` keeps the art of corrupted items) and clearing its hidden mods,
   with freshly rolled sockets/links and a 1/36 chance for maximum sockets fully linked when no gems are socketed).
 - **Maps and MapKeys** (normal, magic, rare and unique): non-unique maps roll four equal outcomes (poewiki Vaal Orb) —
   corrupted only; one added map corruption implicit (domain 5, `GenerationType = 5`, weighted by the map's own implicit

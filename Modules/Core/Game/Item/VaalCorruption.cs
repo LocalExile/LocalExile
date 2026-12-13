@@ -354,7 +354,7 @@ public static class VaalCorruption
 
     // Two corrupted implicits of different families in place of the item's implicits (Craft of Exile's
     // corrupted_add_modifier with 2); a jewel's from its own corrupted domain.
-    static Item TwoCorruptedImplicits(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
+    internal static Item TwoCorruptedImplicits(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
     {
         int? domain = type.Class switch { "AbyssJewel" => AbyssJewelDomain, "Jewel" => JewelDomain, _ => null };
         var pool = rolls.CorruptedImplicitPool(type, item.ItemLevel, domain).ToList();
@@ -397,7 +397,7 @@ public static class VaalCorruption
     // socket numbers, colours … and links" (the same announcement). A unique cluster jewel gets its base's enchants back.
     static Item InfluencedRare(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
     {
-        var baseItem = PrepareForRareBrick(type, item);
+        var baseItem = PrepareForRareBrick(item);
         if (type.Cluster is { } cluster && !baseItem.Mods.Any(m => m.Section == ModSection.Enchant))
             baseItem = baseItem with { Mods = [.. cluster.Roll(random), .. baseItem.Mods] };
         if (baseItem.Influences == ItemInfluence.None && baseItem.FracturedCount == 0 && !rolls.HasEldritchImplicit(baseItem))
@@ -483,7 +483,7 @@ public static class VaalCorruption
         return item with { Sockets = sockets, Corrupted = true };
     }
 
-    static Item CorruptEquipmentImplicit(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
+    internal static Item CorruptEquipmentImplicit(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
     {
         if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random) is not { } chosen)
             return item with { Corrupted = true };
@@ -521,7 +521,7 @@ public static class VaalCorruption
 
     static Item BrickEquipmentToRare(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
     {
-        var baseItem = PrepareForRareBrick(type, item);
+        var baseItem = PrepareForRareBrick(item);
         if (rolls.Pool(type, baseItem).Count == 0) return item with { Corrupted = true };
 
         // The rare outcome respects metamods: "Prefixes/Suffixes Cannot Be Changed" keep their side (poewiki "Vaal Orb";
@@ -614,7 +614,7 @@ public static class VaalCorruption
                     return item with { Corrupted = true, Identified = false };
                 case 2:
                 {
-                    var baseItem = PrepareForRareBrick(type, item);
+                    var baseItem = PrepareForRareBrick(item);
                     if (rolls.Pool(type, baseItem).Count == 0) return item with { Corrupted = true };
                     return rolls.Roll(baseItem, ItemRarity.Rare, random, respectMetamods: false) with
                     {
@@ -759,7 +759,7 @@ public static class VaalCorruption
 
             case 2:
             {
-                var baseItem = PrepareForRareBrick(type, item);
+                var baseItem = PrepareForRareBrick(item);
                 // Bricking a unique Cluster Jewel (e.g. Voices) back to rare needs base Cluster passive/theme enchants.
                 if (type.Cluster is { } cluster && !baseItem.Mods.Any(m => m.Section == ModSection.Enchant))
                     baseItem = baseItem with { Mods = [.. cluster.Roll(random), .. baseItem.Mods] };
@@ -820,16 +820,16 @@ public static class VaalCorruption
             : item with { Corrupted = true };
     }
 
-    // A unique bricked into a rare loses its hidden mods and its Foulborn mark (a rare is no Foulborn unique: the client
-    // would still draw the Foulborn icon from the mods flag), as an Ancient Orb's reforge drops it.
-    static Item PrepareForRareBrick(ItemCatalog.BaseType type, Item item)
+    // A unique bricked into a rare keeps the unique's art (retail: a bricked unique still looks like the unique, as the
+    // Djinn-Touched brick above) but loses its hidden mods and its Foulborn mark (a rare is no Foulborn unique: the
+    // client would still draw the Foulborn icon from the mods flag), as an Ancient Orb's reforge drops it.
+    static Item PrepareForRareBrick(Item item)
     {
         var mods = item.Rarity == ItemRarity.Unique
             ? item.Mods.Where(m => m.Section != ModSection.Hidden).ToArray()
             : item.Mods;
         return item with
         {
-            VisualIdentity = type.VisualIdentity,
             Mods = mods,
             Foulborn = false,
         };

@@ -72,6 +72,9 @@ public static partial class Game
         if (Get(Stat.TwoHandedMeleeAreaOfEffectPlusPct) is int twoHandedArea and not 0
             && WeaponProfileFor(player, activeSet: true).TwoHandMelee)
             typed = ActorScale.Saturate((long)typed + twoHandedArea);
+        if (Get(Stat.SkillAreaOfEffectWhenUnarmedPlusPct) is int unarmedArea and not 0
+            && WeaponProfileFor(player, activeSet: true).Unarmed)
+            typed = ActorScale.Saturate((long)typed + unarmedArea);
         if (Get(Stat.AoePlusPctPerSecondWhileStationaryUpTo50) is int stationaryRate and > 0)
         {
             StatGraph.ReadInput((int)StatInput.Walk);
@@ -113,6 +116,12 @@ public static partial class Game
             return (main + Additional(off)) / 2;
         return main;
     }
+
+    static IReadOnlyDictionary<uint, int> WithIncreasedSkillArea(IReadOnlyDictionary<uint, int> own, int increased) =>
+        increased == 0 ? own : new Dictionary<uint, int>(own)
+        {
+            [SkillArea.BaseIncreased] = ActorScale.Saturate((long)own.GetValueOrDefault(SkillArea.BaseIncreased) + increased),
+        };
 
     // A player skill's radius in cells from baseRadius (its own active_skill_base_radius_+ added), through SkillAreaStats.
     public static int SkillRadius(Player player, int baseRadius, IReadOnlyDictionary<uint, int> own, bool spell, int effect,

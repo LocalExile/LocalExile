@@ -5,17 +5,31 @@ using GameServer.Core.Protocol.Instance;
 // stats, so the server owns the kill and the death goes out the usual way.
 public static partial class Game
 {
+    static readonly string[] CullingStrikeThresholdInputs = ["max_life", "cull_pct"];
+
     // Threshold: the highest share that applies to this hit, in percent (0: no culling). RecoverLifePct: the support's
     // quality, "Recover (0-2)% of Life when Supported Skills Cull an Enemy". NormalMagicThreshold: Cull the Weak's share,
     // which only normal and magic enemies are culled at. CannotKill: Pacifism, whose hits leave the enemy at 1 Life.
     public readonly record struct Cull(int Threshold, int RecoverLifePct, int NormalMagicThreshold = 0, bool CannotKill = false)
     {
         public bool AgainstBleedingWithWeapon { get; init; }
+        internal bool CriticalStrike { get; init; }
         internal bool ShatterFrozen { get; init; }
+        internal bool Proxy { get; init; }
+        internal bool GrantPowerChargeOnCull { get; init; }
         internal GolemState.Golem? MinionRecipient { get; init; }
 
-        public Cull WithWeapon(IReadOnlyDictionary<uint, int>? local) => local is null ? this
-            : this with { AgainstBleedingWithWeapon = local.GetValueOrDefault(Stat.LocalCullingStrikeVsBleedingEnemies) != 0 };
+        public Cull WithWeapon(IReadOnlyDictionary<uint, int>? local)
+        {
+            if (local is null) return this;
+            bool againstBleeding = local.GetValueOrDefault(Stat.LocalCullingStrikeVsBleedingEnemies) != 0;
+            int critThreshold = CriticalStrike && local.GetValueOrDefault(Stat.LocalCritsHaveCullingStrike) != 0 ? 10 : 0;
+            return !againstBleeding && critThreshold <= Threshold ? this : this with
+            {
+                AgainstBleedingWithWeapon = againstBleeding || AgainstBleedingWithWeapon,
+                Threshold = Math.Max(Threshold, critThreshold),
+            };
+        }
 
         // The character's stats and the skill's own (support gems included); pass them apart, not merged.
         public static Cull Of(IReadOnlyDictionary<uint, int>? player, IReadOnlyDictionary<uint, int>? skill, bool critical,
@@ -34,8 +48,12 @@ public static partial class Game
             // "Kill Normal or Magic Enemies that have X% Life or lower when Hit by Supported Skills" (Cull the Weak).
             int normalMagic = Math.Clamp(Get(Stat.KillNormalOrMagicEnemyOnHitIfUnderXPctLife), 0, 100);
             bool cannotKill = Get(Stat.HitsCannotKillEnemies) != 0;
-            return threshold == 0 && normalMagic == 0 && !cannotKill ? default
-                : new(threshold, Get(Stat.RecoverPctMaximumLifeOnCull), normalMagic, cannotKill);
+            return threshold == 0 && normalMagic == 0 && !cannotKill && !critical ? default
+                : new Cull(threshold, Get(Stat.RecoverPctMaximumLifeOnCull), normalMagic, cannotKill)
+                {
+                    CriticalStrike = critical && weaponHit,
+                    GrantPowerChargeOnCull = skill?.GetValueOrDefault(Stat.PowerSiphonFireAtAllTargets) > 0,
+                };
         }
     }
 
@@ -69,7 +87,7 @@ public static partial class Game
             if (Get(Stat.CullingStrikeOnBurningEnemies) != 0 && BurningTarget(player, m)) applies = true;
             if (Get(Stat.CullingStrikeOnFrozenEnemies) != 0
                 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, AreaTime(player)) > 0) applies = true;
-            if (Get(Stat.CullingStrikeVsCursedEnemies) != 0 && m.Curses.All.Count > 0) applies = true;
+            if (Get(Stat.CullingStrikeVsCursedEnemies) != 0 && m.HasCurses && m.Curses.HasActive(ProjectileWorldTime(player))) applies = true;
             if (Get(Stat.CullingStrikeVsMarkedEnemy) != 0 && m.Curses.All.Values.Any(c => c.Mark)) applies = true;
             if (Get(Stat.CullingStrikeOnEnemiesAffectedByPoachersMark) != 0
                 && m.Curses.All.Values.Any(c => c.Effect == "PoachersMark")) applies = true;
@@ -100,14 +118,30 @@ public static partial class Game
         // The direct hit's excess feeds overkill effects; a subsequent cull contributes no overkill.
         m.Overkill = beforeHit > 0 && hit.Life == 0
             ? (int)Math.Clamp((long)damage - beforeHit, 0, int.MaxValue) : 0;
-        if (threshold == 0 || hit.Life == 0 || hit.StageStarts || m.StageRunning || m.Invulnerable
-            || hit.Life * 100L > m.MaxLife * (long)threshold || m.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return Complete(hit);
+        if (threshold <= 0 || hit.Life == 0 || hit.StageStarts || m.StageRunning || m.Invulnerable) return Complete(hit);
+        long cullLife = m.MaxLife * (long)threshold / 100;
+        if (Quantities.HasOverrides)
+            cullLife = (long)Math.Clamp(Quantities.Of("culling_strike_life_threshold", cullLife,
+                CullingStrikeThresholdInputs, [m.MaxLife, threshold], LeagueFor(player)), 0, m.MaxLife);
+        if (hit.Life > cullLife || m.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return Complete(hit);
         m.Life = hit.Life;
-        hit = TakeOwnerDamageLocked(player, m, (int)hit.Life, rampageSource, playerStats, deferLifeLoss: true);
+        hit = TakeOwnerDamageLocked(player, m, (int)Math.Min(int.MaxValue, hit.Life), rampageSource, playerStats, deferLifeLoss: true);
         if (hit.Life == 0)
             player.Frames.Area?.Life.Changed(m.ObjectId, InstanceProtocol.LifeReasonCull);
-        if (hit.Life == 0 && m.Hostile && cullStats is not null)
-            player.RecentEvents.Record(StatConditions.Culled, AreaTime(player));
+        if (hit.Life == 0 && m.Hostile)
+        {
+            if (cullStats is not null) player.RecentEvents.Record(StatConditions.Culled, AreaTime(player));
+            if (!cull.Proxy && player.PlayerLife > 0 && cullStats?.GetValueOrDefault(Stat.FrenzyAndPowerChargeAddDurationMsOnCull) is > 0 and var addedMs)
+            {
+                var charges = ChargesOf(player);
+                double now = AreaTime(player);
+                bool changed = !charges.Converted(ChargeType.Frenzy) && charges.State.Extend(ChargeType.Frenzy, now, addedMs / 1000d);
+                changed |= !charges.Converted(ChargeType.Power) && charges.State.Extend(ChargeType.Power, now, addedMs / 1000d);
+                if (changed) ProjectilesFor(player).PresentCharges();
+            }
+            if (!cull.Proxy && player.PlayerLife > 0 && cull.GrantPowerChargeOnCull)
+                ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Power, 1, "Vaal Power Siphon cull"));
+        }
         bool cannotRecoverLife = cullStats is not null && LifeRecovery.NonLeechBlocked(
             key => cullStats.GetValueOrDefault(key));
         if (hit.Life == 0 && cull.RecoverLifePct > 0 && cull.MinionRecipient is { } minion)

@@ -1,11 +1,13 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+using GameServer.Modding;
 
 namespace GameServer.Modules.Bestiary;
 
 /// <summary>
 /// Craiceann's Cove (BestiaryLeague_CrabBoss): its boss cave has two exits, crab_entrance (back to the arena) and
 /// transition_up, whose room line is named "teleport3disabled" and has no partner, so the level pairs it with the cave's
-/// own second telepad and it leaves the player in the cave. The scripted fight that would open it is not implemented, so
+/// own second telepad and it leaves the player in the cave. The water barrier's trigger is unknown, so
 /// transition_up leads where crab_entrance does: out to the arena, beside the arena's crab_entrance.
 /// </summary>
 public static class BestiaryCove
@@ -27,15 +29,22 @@ public static class BestiaryCove
                 && Distance((g.Transition.GridX, g.Transition.GridY), d) > 300)
             .OrderBy(g => Distance((g.Transition.GridX, g.Transition.GridY), (self.GridX, self.GridY))).FirstOrDefault();
         if (exit.Transition is null) return false;
-        var world = WorldOf(PlayerOf(player));
         var near = player.Layout.Near((self.GridX, self.GridY));
-        if (!await world.WalkUpTo(near.X, near.Y, 13, at)) return true;
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+        if (!TryBeginObjectWalk(player, at, near.X, near.Y, 13, out var walk)) return true;
+        if (walk.Arrive > walk.Now) await AreaDelay(player, walk.Arrive - walk.Now);
+        if (!PlayerWalk.InWalkUpRange(walk.Stop, near, 13)) return true;
         var (tx, ty) = GateArrival(player.Layout, exit.Transition);
-        using (ProjectileMutation(player)) player.Walk.Teleport(tx, ty, ProjectileWorldTime(player));
+        using (ProjectileMutation(player))
+        {
+            if (!PlayerActionCurrent(player, walk.Action)) return true;
+            player.Walk.Teleport(tx, ty, ProjectileWorldTime(player));
+        }
         await SendTransitionFade(player, (tx, ty), $"Craiceann's Cove gate 0x{use.TargetId:x}");
-        await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, tx, ty, worldZ: InstanceProtocol.FollowTerrainZ),
-            $"0x01b7 player out of Craiceann's cave through 0x{use.TargetId:x} to ({tx}, {ty})");
+        if (player.Connection.WorldOutput.Closed) return true;
+        if (await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, tx, ty, worldZ: InstanceProtocol.FollowTerrainZ),
+            $"0x01b7 player out of Craiceann's cave through 0x{use.TargetId:x} to ({tx}, {ty})",
+            still: () => PlayerActionCurrent(player, walk.Action)))
+            await GameEvents.RunLocalGateUsed(player);
         return true;
     }
 }

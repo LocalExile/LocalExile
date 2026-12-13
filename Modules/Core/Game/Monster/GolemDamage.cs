@@ -272,9 +272,17 @@ public static partial class Game
                 * LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, source, attack, now, currentPlayer)
                 * SigilEnemyDamageFactor(player, source, now)
                 * PlaguebringerEnemyDamageFactorLocked(player, source, now));
-        if (!reflectedPhysical && source.Ignites.ActivePhysicalConversion(now) is > 0 and var conversion)
-            rolled = rolled.Convert(DamageStats.Conversion(
-                new Dictionary<uint, int> { [Stat.BasePhysicalDamagePctToConvertToFire] = conversion }, Stats, attack: true));
+        if (!reflectedPhysical)
+        {
+            int fire = source.Ignites.ActivePhysicalConversion(now);
+            int lightning = source.Ailments.ShockPhysicalConversion(now);
+            if (fire > 0 || lightning > 0)
+            {
+                var conversions = new Dictionary<uint, int>();
+                AddAilmentConversions(conversions, fire, lightning);
+                rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+            }
+        }
         bool elementalImmune = GolemElementalImmune(g);
         bool chaosNoBypass = Player(Stat.MinionChaosDamageDoesNotBypassEnergyShield) != 0
             || effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0;
@@ -287,7 +295,8 @@ public static partial class Game
             + Player(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
             + Player(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct)) : 0;
         double shock = effects[Stat.UnaffectedByShock] == 0 ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0;
-        double increasedTaken = shock + reflectedTaken + m.Ailments.ChillDamageTakenPct(now) + HitDebuffTaken(m, spellHit, now);
+        double increasedTaken = shock + reflectedTaken + m.Ailments.ChillDamageTakenPct(now)
+            + m.Ailments.FrozenDamageTakenPct(now) + HitDebuffTaken(m, spellHit, now);
         double taken = MinionFortificationHitFactor(player, g, now)
             * CompanionshipDamageTaken(player, g, now) * HallowedMonarchDamageTaken(link, currentPlayer) * MinionSoulEaterDamageTaken(g, now);
         double generalTaken = effects.DamageTaken(spellHit, increasedTaken);
@@ -422,7 +431,7 @@ public static partial class Game
         if (!area && !attack.Ranged && !attack.Spell && !attack.Secondary)
             ArmYorishiIcePrison(player, attacker, source, attack, m.Walk.Position(now));
         StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
-        GainMonsterHitChargesLocked(player.Area, attacker, source, now, random);
+        GainMonsterHitChargesLocked(player.Area, attacker, source, now, random, attack.Spell);
         double leechScale = mitigated.MinTotal > 0 ? damageAfterInterception / mitigated.MinTotal : 0;
         LeechFromMonsterHit(source, now, damageAfterInterception,
             !attack.Spell && !attack.Secondary ? (long)(mitigated[DamageType.Physical].Min * leechScale) : 0,

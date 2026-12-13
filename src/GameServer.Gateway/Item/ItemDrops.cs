@@ -349,7 +349,12 @@ public sealed class ItemDrops
             && !cardAreaIndex.SourceExclusiveCards.Contains(t.Id) && !cardAreaIndex.SourceExclusiveCards.Contains(t.Name))];
         var cardWeights = PublishedWeights(dropData, "card");
         var scarabWeights = PublishedWeights(dropData, "scarab");
-        var scarabs = LoadScarabs(catalog, folder, hardMode);
+        var hardModeDisabled = hardMode ? DisabledHardModeScarabRows() : null;
+        // Apply the same exclusions to the client list and overlays. A new mod base can have no published
+        // weight, but a retired or zero-weight scarab must also stay out of the uniform fallback.
+        bool ScarabAllowed(ItemCatalog.BaseType type) => hardModeDisabled?.Contains(type.Row) != true
+            && (!dropData.ItemWeights.TryGetValue(("scarab", type.Id), out var row) || row is { Enabled: true, Weight: > 0 });
+        var scarabs = LoadScarabs(catalog, ScarabAllowed);
 
         var currencyOverlays = new List<ResolvedOverlayEntry>();
         var equipmentOverlays = new List<ResolvedOverlayEntry>();
@@ -390,7 +395,7 @@ public sealed class ItemDrops
                         cardOverlays.Add(new(entry, cd, null));
                     break;
                 case DropPoolCategory.Scarab:
-                    if (ResolveBase(entry.ItemId) is { } sc) scarabOverlays.Add(new(entry, sc, null));
+                    if (ResolveBase(entry.ItemId) is { } sc && ScarabAllowed(sc)) scarabOverlays.Add(new(entry, sc, null));
                     break;
                 case DropPoolCategory.Unique:
                     if (ResolveExactUnique(entry.ItemId) is { } uq)
@@ -904,26 +909,24 @@ public sealed class ItemDrops
             .Where(row => (row.Text("DescriptionHardmode") ?? "").Contains("DISABLED", StringComparison.OrdinalIgnoreCase))
             .Select(row => row.IntOrNull("BaseItemTypesKey")).OfType<int>()];
 
-    static List<ItemCatalog.BaseType> LoadScarabs(ItemCatalog catalog, string folder, bool hardMode)
+    static List<ItemCatalog.BaseType> LoadScarabs(ItemCatalog catalog, Func<ItemCatalog.BaseType, bool> allowed)
     {
         var list = new List<ItemCatalog.BaseType>();
         var seen = new HashSet<int>();
-        var hardModeDisabled = hardMode ? DisabledHardModeScarabRows() : null;
         if (ClientTables.Has("Scarabs"))
         {
             foreach (var row in ClientTables.Table("Scarabs"))
                 foreach (int n in row.Ints("Items"))
                 {
                     if (!seen.Add(n)) continue;
-                    if (hardModeDisabled is not null && hardModeDisabled.Contains(n)) continue;
-                    if (catalog.Row(n) is { Supported: true } type) list.Add(type);
+                    if (catalog.Row(n) is { Supported: true } type && allowed(type)) list.Add(type);
                 }
         }
-        if (list.Count == 0)
+        if (seen.Count == 0)
         {
             foreach (var t in catalog.All)
-                if (t.Class == "MapFragment" && t.Id.Contains("/Scarabs/", StringComparison.Ordinal) && t.Supported && seen.Add(t.Row)
-                    && (hardModeDisabled is null || !hardModeDisabled.Contains(t.Row)))
+                if (t.Class == "MapFragment" && t.Id.Contains("/Scarabs/", StringComparison.Ordinal) && t.Supported
+                    && seen.Add(t.Row) && allowed(t))
                     list.Add(t);
         }
         return list;
@@ -1991,6 +1994,18 @@ public sealed class ItemDrops
         double chanceFactor, int tierUpgradePermillage, int increasedRarity, bool corruptEightMods,
         int nightmareChancePermyriad, bool? elevatedRegion, int uniqueMapPermillage = 0,
         int nightmareDroppedInArea = 0, double goldQuantityFactor = 1.0, int goldIncreasedRarity = 0,
+        bool useTierDistribution = false, MapDropEquity? equity = null, double goldMultiplier = 1.0) =>
+        Map(null, null, monsterLevel, monster, mapTier, rng, voidstones, chanceFactor, tierUpgradePermillage,
+            increasedRarity, corruptEightMods, nightmareChancePermyriad, elevatedRegion, uniqueMapPermillage,
+            nightmareDroppedInArea, goldQuantityFactor, goldIncreasedRarity, useTierDistribution, equity, goldMultiplier);
+
+    /// <summary>Prepare a non-unique map base before its tags determine the affix pool.</summary>
+    public delegate Item MapBaseRoll(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, MapMods area, Random rng);
+
+    public Drop? Map(MapMods? area, MapBaseRoll? prepare, int monsterLevel, MonsterRarity monster, int mapTier, Random rng,
+        int voidstones = 0, double chanceFactor = 1, int tierUpgradePermillage = 0, int increasedRarity = 0,
+        bool corruptEightMods = false, int nightmareChancePermyriad = 0, bool? elevatedRegion = null, int uniqueMapPermillage = 0,
+        int nightmareDroppedInArea = 0, double goldQuantityFactor = 1.0, int goldIncreasedRarity = 0,
         bool useTierDistribution = false, MapDropEquity? equity = null, double goldMultiplier = 1.0)
     {
         if (maps is null || (mapTier <= 0 && monsterLevel < MinCampaignMapDropLevel())) return null;
@@ -2061,6 +2076,7 @@ public sealed class ItemDrops
                 && catalog.ById(NightmareMapId) is { Supported: true } nightmareType)
             {
                 var nightmare = ItemCatalog.Create(nightmareType) with { ItemLevel = (byte)Math.Clamp(Math.Max(84, monsterLevel + ItemLevelBonus(monster)), 1, 100) };
+                if (prepare is not null && area is not null) nightmare = prepare(catalog, nightmareType, nightmare, area, rng);
                 if (rolls is not null)
                     nightmare = rolls.Roll(nightmare, ItemRarity.Rare, rng) with { Identified = false };
                 return new(nightmare, nightmareType);
@@ -2073,15 +2089,26 @@ public sealed class ItemDrops
                 && catalog.ByHash(keyHash) is { Supported: true } keyType
                 ? uMap with { Item = uMap.Item with { TypeHash = keyType.Hash }, Type = keyType }
                 : uMap;
-        return MapAtTier(tier, monsterLevel, monster, rng, increasedRarity, corruptEightMods, fromCampaign: mapTier <= 0);
+        return MapAtTier(area, prepare, tier, monsterLevel, monster, rng, increasedRarity, corruptEightMods, fromCampaign: mapTier <= 0);
     }
 
     public Drop? MapAtTier(int tier, int monsterLevel, MonsterRarity monster, Random rng, int increasedRarity,
-        bool corruptEightMods, bool fromCampaign = false)
+        bool corruptEightMods, bool fromCampaign = false) =>
+        MapAtTier(null, null, tier, monsterLevel, monster, rng, increasedRarity, corruptEightMods, fromCampaign);
+
+    public Drop? MapAtTier(MapMods? area, MapBaseRoll? prepare, int tier, int monsterLevel, MonsterRarity monster,
+        Random rng, int increasedRarity, bool corruptEightMods, bool fromCampaign = false)
     {
         if (maps?.KeyOfTier(tier) is not uint hash || catalog.ByHash(hash) is not { Supported: true } type
             || (fromCampaign && monsterLevel < type.DropLevel)) return null;
         var item = ItemCatalog.Create(type) with { ItemLevel = (byte)Math.Clamp(monsterLevel + ItemLevelBonus(monster), 1, 100) };
+        if (!corruptEightMods && !fromCampaign && rng.NextDouble() < Math.Min(0.05, UniqueMapChance * Math.Max(0, 100 + increasedRarity) / 100.0)
+            && UniqueMapDrop(monsterLevel, rng, item.ItemLevel) is { } uniqueMap)
+            // On the tier the map drop rolled: unique maps drop at varied tiers and play at their key's.
+            return uniqueMap.Type.Class == "MapKey"
+                ? uniqueMap with { Item = uniqueMap.Item with { TypeHash = type.Hash }, Type = type }
+                : uniqueMap;
+        if (!fromCampaign && prepare is not null && area is not null) item = prepare(catalog, type, item, area, rng);
         if (corruptEightMods)
         {
             item = rolls is not null && rolls.Pool(type, item).Count > 0
@@ -2092,12 +2119,6 @@ public sealed class ItemDrops
                 }
                 : item with { Corrupted = true };
         }
-        else if (!fromCampaign && rng.NextDouble() < Math.Min(0.05, UniqueMapChance * Math.Max(0, 100 + increasedRarity) / 100.0)
-            && UniqueMapDrop(monsterLevel, rng, item.ItemLevel) is { } uniqueMap)
-            // On the tier the map drop rolled: unique maps drop at varied tiers and play at their key's.
-            return uniqueMap.Type.Class == "MapKey"
-                ? uniqueMap with { Item = uniqueMap.Item with { TypeHash = type.Hash }, Type = type }
-                : uniqueMap;
         else if (rolls is not null)
         {
             double iirFactor = Math.Max(0, 100 + increasedRarity) / 100.0;
@@ -2635,6 +2656,8 @@ public sealed class ItemDrops
         in DropContext context, bool inMap = false, bool useCategoryUniquePool = false,
         Func<ItemCatalog.BaseType, bool>? acceptsUniqueBase = null, MapMods? mods = null)
     {
+        if (context.AdjustItemLevel is { } adjust && catalog.Gem(type) is null && !type.Stackable)
+            itemLevel = Math.Clamp(adjust(itemLevel, rng), 1, 100);
         var (sockets, links) = catalog.DropSockets(type, itemLevel, rng);
         byte quality = RollNaturalQuality(type, rng);
         if (mods is not null && quality < 20)

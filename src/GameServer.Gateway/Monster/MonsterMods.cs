@@ -23,6 +23,10 @@ public sealed record MonsterModSet(IReadOnlyList<ItemMod> Mods, IReadOnlyList<ui
     /// <summary>Rule sources already evaluated for this retained roll, including evaluations that added no modifiers.</summary>
     public IReadOnlyList<string> AppliedSources { get; init; } = [];
 
+    /// <summary>Area stat overrides at this spawn site, including explicit zero values.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<uint, int>? SpawnAreaStats { get; init; }
+
     /// <summary>The rolled affixes (the explicit list), without the rarity's own mods.</summary>
     public IEnumerable<ItemMod> Affixes => Mods.Where(m => m.Section == ModSection.Explicit);
 
@@ -594,11 +598,12 @@ public sealed class MonsterModEffects
 
     /// <summary>Life regenerated per second: life_regeneration_rate_per_minute_% of the maximum, scaled by
     /// life_regeneration_rate_+% (e.g. Occultist Void Beacon's -100%).</summary>
-    public double LifeRegenPerSecond(uint maxLife)
+    public double LifeRegenPerSecond(uint maxLife) =>
+        LifeRegenPerSecond(maxLife, this[Stat.LifeRegenerationRatePerMinutePct], this[Stat.LifeRegenerationRatePlusPct]);
+
+    public static double LifeRegenPerSecond(uint maxLife, long pctPerMin, long ratePct)
     {
-        int pctPerMin = this[Stat.LifeRegenerationRatePerMinutePct];
-        int ratePct = this[Stat.LifeRegenerationRatePlusPct];
-        double code = maxLife * pctPerMin / 6000.0 * Math.Max(0, 1 + ratePct / 100.0);
+        double code = maxLife / 6000d * pctPerMin * Math.Max(0, 1 + ratePct / 100.0);
         return !Quantities.HasOverrides ? code
             : Quantities.OfDouble("monster_life_regen_per_second", code, s_monsterLifeRegenPerSecondInputs,
                 [maxLife, pctPerMin, ratePct]);
@@ -867,6 +872,12 @@ public sealed class MonsterModCatalog
     private readonly (int[] Magic, int[] Rare) _lifeTables;
     private readonly (int MaxPrefix, int MaxSuffix)[] _rarity;
 
+    /// <summary>Special affixes implemented by the module that built this pool.</summary>
+    public IReadOnlySet<string>? AdditionalSupportedMods { get; init; }
+
+    Support PoolSupport(ModCatalog.Mod mod) => AdditionalSupportedMods?.Contains(mod.Id) == true
+        ? Support.Full : SupportOf(mod);
+
     public ModCatalog Mods => mods;
 
     public bool HasVarietyTag(int row, string tag) => _varietyTags.GetValueOrDefault(row)?.Contains(tag) == true;
@@ -885,7 +896,7 @@ public sealed class MonsterModCatalog
     /// <summary>The affixes that can roll on a monster with these tags at this level, with their weights.</summary>
     public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> Pool(IReadOnlySet<string> tags, int level, bool unsupported = false) =>
         [.. mods.All.Where(m => m.Domain == Domain && m.GenerationType is Prefix or Suffix && m.Level <= level
-                && (unsupported || SupportOf(m) != Support.None))
+                && (unsupported || PoolSupport(m) != Support.None))
             .Select(m => (m, m.WeightFor(tags))).Where(p => p.Item2 > 0)];
 
     /// <summary>
@@ -1066,7 +1077,7 @@ public sealed class MonsterModCatalog
 
     /// <summary>"Quick (MonsterModAttackCastMovementSpeed)" per affix, for logs and /mob_mods.</summary>
     public string Describe(MonsterModSet set) => string.Join(", ", set.Affixes.Select(a => mods.ByHash(a.Hash) is { } m
-        ? $"{m.Name.Trim()} ({m.Id}{(SupportOf(m) == Support.None ? ", no effect" : "")})" : $"0x{a.Hash:x4}"));
+        ? $"{m.Name.Trim()} ({m.Id}{(PoolSupport(m) == Support.None ? ", no effect" : "")})" : $"0x{a.Hash:x4}"));
 
     static T Pick<T>(IReadOnlyList<(T Item, int Weight)> choices, Random rng)
     {

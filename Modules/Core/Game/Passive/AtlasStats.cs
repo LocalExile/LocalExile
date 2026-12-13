@@ -25,6 +25,9 @@ public static class AtlasStats
 
     public static string Family(AtlasPassives.Node node) => node.Id.Split('_') is { Length: > 1 } parts ? parts[1] : "";
 
+    static readonly string[] AtlasNotablePackSizeInputs = ["per_notable", "notable_count"];
+    static readonly string[] AtlasMapModEffectInputs = ["unique", "non_unique", "per_mod", "explicit_mods", "per_frag", "fragments"];
+
     /// <summary>The allocated nodes' stats as the tree grants them: Notables grant nothing under
     /// display_notable_atlas_passives_grant_nothing, Small nodes nothing under display_small_…; a Small node's values are
     /// scaled by small_atlas_passive_effect_+% (plus map_atlas_extra_content_small_node_effect_+% for Extra Content),
@@ -49,7 +52,13 @@ public static class AtlasStats
         }
         if (Sum(nodes, Stat.MapPackSizePlusPctPerAtlasNotablePassiveAllocated) is int perNotable and not 0
             && Stat.MapPackSizePlusPct is var packSize)
-            stats[packSize] = stats.GetValueOrDefault(packSize) + perNotable * allocatedNotableCount;
+        {
+            int bonus = perNotable * allocatedNotableCount;
+            if (Quantities.HasOverrides)
+                bonus = (int)Math.Clamp(Quantities.Of("atlas_notable_pack_size_pct", bonus,
+                    AtlasNotablePackSizeInputs, [perNotable, allocatedNotableCount]), int.MinValue, int.MaxValue);
+            stats[packSize] = stats.GetValueOrDefault(packSize) + bonus;
+        }
         return stats;
     }
 
@@ -59,7 +68,12 @@ public static class AtlasStats
     public static int ModEffect(IReadOnlyDictionary<uint, int> atlas, bool unique, int explicitMods, int fragments)
     {
         int Get(uint id) => Key(id) is uint key ? atlas.GetValueOrDefault(key) : 0;
-        return (unique ? 0 : Get(Stat.MapModEffectPlusPctForNonUniqueMaps)) + Get(Stat.MapModEffectPlusPctPerMod) * explicitMods
-            + Get(Stat.MapModEffectPlusPctPerFragmentUsed) * fragments;
+        int nonUnique = Get(Stat.MapModEffectPlusPctForNonUniqueMaps);
+        int perMod = Get(Stat.MapModEffectPlusPctPerMod);
+        int perFrag = Get(Stat.MapModEffectPlusPctPerFragmentUsed);
+        int code = (unique ? 0 : nonUnique) + perMod * explicitMods + perFrag * fragments;
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("atlas_map_mod_effect_pct", code,
+                AtlasMapModEffectInputs, [unique ? 1 : 0, nonUnique, perMod, explicitMods, perFrag, fragments]), int.MinValue, int.MaxValue);
     }
 }

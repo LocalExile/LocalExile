@@ -162,7 +162,8 @@ public static partial class Game
                     // the other weapon set is never refused (0x141d6a850). Worn(…) is that flag's rows.
                     if (items.Items(PlayerInventories.Cursor) is [var held, ..]
                         && Worn(new ItemMoves.Spot(null, row, s.ItemId))
-                        && GemRequirementsUnmetAt(player, held.Item, null, targetItemId: s.ItemId) is { } unmet)
+                        && GemRequirementsUnmetAt(player, held.Item, null, targetItemId: s.ItemId,
+                            targetSocket: GemTargetSocket(host, s.Socket)) is { } unmet)
                         missing = unmet;
                     else if (items.Items(PlayerInventories.Cursor) is [var heldJewel, ..]
                         && ItemModStats.EquipmentRows.Contains(row)
@@ -298,7 +299,7 @@ public static partial class Game
         // save from before the stall): the "+" is still there, so say what is missing rather than that the gem is at its last
         // level. The next level is only computed while the gem is under its type's cap (ExperienceFor clamps).
         if (level < type.MaxLevel && GemRequirementsUnmetAt(player, gem with { GemExperience = type.ExperienceFor(level + 1) },
-            null, GemRequirementHost(player, gem, null, null)?.Id) is { } missing)
+            null, targetItemId: null, targetSocket: GemRequirementHost(player, gem, null)) is { } missing)
         {
             why = missing;
             return null;
@@ -1518,7 +1519,16 @@ public static partial class Game
                         foreach (bool support in new[] { false, true })
                             if (player.Instance.IsStartWeapon(TutorialObjects.DropKey(CharacterName(player), tutorial, support), id))
                                 return TutorialObjects.Claim(CharacterName(player), support, ground.Item, Put);
-                    return questFlags is not null ? QuestItems.Claim(CharacterName(player), questFlags, Put, HasLeague) : Put();
+                    InventoryItem? Claim() => questFlags is not null ? QuestItems.Claim(CharacterName(player), questFlags, Put, HasLeague) : Put();
+                    if (shape.Class != "AtlasUpgradeItem" || ItemsFor(player).ByHash(itemToPut.TypeHash) is not { } type
+                        || MapBossFights.Current?.StoneByItem(type.Id) is null)
+                        return Claim();
+                    return Saves.Atomically(() =>
+                    {
+                        var acquired = Claim();
+                        if (acquired is not null) RecordVoidstoneAcquired(player);
+                        return acquired;
+                    });
                 }, id, origin, held);
                 if (placed is not null)
                 {
@@ -1609,7 +1619,7 @@ public static partial class Game
         int reqDex = ScaledRequirement(rawDex, reqPct);
         int reqInt = ScaledRequirement(rawInt, reqPct);
         bool ignoreAttributes = player.Pools.IgnoreAttributeRequirements;
-        bool ignoreGemAttributes = ignoreAttributes || SocketedGemAttributeRequirementsIgnored(catalog, item);
+
         foreach (var socket in item.Sockets)
         {
             if (socket is { Colour: SocketColour.Abyss, Gem: { } jewel } && catalog.ByHash(jewel.TypeHash) is { Class: "AbyssJewel" } eye)
@@ -1618,6 +1628,7 @@ public static partial class Game
             {
                 if (catalog.ByHash(gem.TypeHash) is { } gemBase && !LeagueFor(player).Rules.AllowsGemBase(gemBase.Id))
                     return false;
+                bool ignoreGemAttributes = ignoreAttributes || SocketedGemAttributeRequirementsIgnored(catalog, item, socket.Colour);
                 var g = SocketedGemRequirements(player, gem, reqPct, ignoreGemAttributes);
                 reqLevel = Math.Max(reqLevel, g.Level);
                 reqStr = Math.Max(reqStr, g.Str);
@@ -2032,6 +2043,7 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use item {use}: no such item: {hex}");
             return false;
         }
+        if (item.Item.Stolen) return false;
         if (item.Item.MercenaryLocked || r == PlayerInventories.MercenaryTemporary)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use item {use}: refused, locked mercenary gear");
@@ -2065,6 +2077,7 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use item {use}: {type.Name} is not handled: {hex}");
             return false;
         }
+        bool unlocked = false;
         // Read the current balance inside the same transaction as consumption. An older area must not restore
         // refund points another connection has already spent.
         var result = Saves.Atomically(() =>
@@ -2073,7 +2086,9 @@ public static partial class Game
             if (held == ushort.MaxValue) return (Points: held, Taken: (PlayerInventories.Consumption?)null);
             // An Orb of Regret gives one refund point; a Book of Regrets two (ClientStrings ItemFunction2RespecPoints).
             ushort points = (ushort)Math.Min(ushort.MaxValue, held + (type.Name == RegretBook ? 2 : 1));
-            return (Points: points, Taken: ItemMoves.UseForRefundPoint(items, CharacterName(player), r, use.ItemId, points));
+            var used = ItemMoves.UseForRefundPoint(items, CharacterName(player), r, use.ItemId, points);
+            if (used is not null) unlocked = RecordCurrencyUse(player, item.Item.TypeHash);
+            return (Points: points, Taken: used);
         });
         if (result.Taken is not { } taken)
         {
@@ -2091,6 +2106,7 @@ public static partial class Game
                 taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used" + (taken.Left is { } now ? $", {now.Item.StackSize} left" : ", stack empty"));
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+        if (unlocked) await SendUsedCurrencies(player);
         if (type.Name == RegretBook) await SendSkillBookUseEffect(player);
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({use.ItemId}): {refunds} refund point(s)");
@@ -2127,6 +2143,7 @@ public static partial class Game
     static async Task<bool> UseOrbOfRegretFromStash(Player player, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type)
     {
         if (HardcoreProgressBlocked(player)) return false;
+        bool unlocked = false;
         var consumed = Saves.Atomically<(ushort Points, InventoryItem? Left, bool Consumed)>(() =>
         {
             if (stash.IsPublic(tab)) return (0, null, false);
@@ -2145,6 +2162,7 @@ public static partial class Game
             }
             ushort next = (ushort)Math.Min(ushort.MaxValue, held + 1);
             CharacterSaves.SetRefundPoints(CharacterName(player), next);
+            unlocked = RecordCurrencyUse(player, current.Item.TypeHash);
             return (next, left, true);
         });
         if (!consumed.Consumed) return false;
@@ -2154,6 +2172,7 @@ public static partial class Game
             consumed.Left is { } remaining ? [remaining] : [],
             consumed.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied" : $"0x00bf stash tab {tab}: {type.Name} now {consumed.Left.Item.StackSize}");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
+        if (unlocked) await SendUsedCurrencies(player);
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: {consumed.Points} refund point(s)");
         return true;
@@ -2199,12 +2218,21 @@ public static partial class Game
 
     static bool IsStackedOpen(ItemCatalog.BaseType type) => type.Id is StackedDeck or VeiledScarab;
 
-    static Item? DrawStackedCard(Player player, ItemCatalog.BaseType type) =>
-        DrawStacked(DropsFor(player), AreaRng(player), ItemsFor(player), type.Id);
-
-    internal static Item? DrawStacked(ItemDrops drops, Random rng, ItemCatalog items, string typeId)
+    // Default-data leagues share Drops, so only the roll context can match a league-specific scarab overlay.
+    // Each reveal pays one scarab, including when the corresponding monster drop would be a stack.
+    internal readonly record struct ScarabPool(ItemDrops Drops, string? LeagueId)
     {
-        if (typeId == VeiledScarab) return drops.Scarab(rng, 0)?.Item is { } scarab ? scarab with { StackSize = 1 } : null;
+        public Item? Draw(Random rng, DropWeights? excluded = null) =>
+            Drops.Scarab(rng, level: 0, mods: null, factors: excluded, context: new DropContext(LeagueId: LeagueId))
+                is { Item: var scarab } ? scarab with { StackSize = 1 } : null;
+    }
+
+    static Item? DrawStackedCard(Player player, ItemCatalog.BaseType type) =>
+        DrawStacked(DropsFor(player), AreaRng(player), ItemsFor(player), type.Id, LeagueFor(player).Id);
+
+    internal static Item? DrawStacked(ItemDrops drops, Random rng, ItemCatalog items, string typeId, string? leagueId = null)
+    {
+        if (typeId == VeiledScarab) return new ScarabPool(drops, leagueId).Draw(rng);
         if (drops.Card(rng, 0)?.Item is { } card) return card;
         var fallback = items.Find("The Gambler")
             ?? items.All.FirstOrDefault(b => b.Class == "DivinationCard");
@@ -2305,7 +2333,7 @@ public static partial class Game
                 return (left, PlayerInventories.Cursor, [], [onCursor]);
             }
             var stacked = items.AddStacked(PlayerInventories.MainInventory, card, ShapeOf);
-            return (left, PlayerInventories.MainInventory, [.. stacked.Changed.Select(i => i.Id)], [.. stacked.Changed, .. stacked.Added]);
+            return (left, PlayerInventories.MainInventory, stacked.RemovedIds, stacked.AddedItems);
         });
         if (drawn is not { } result)
         {
@@ -2350,7 +2378,7 @@ public static partial class Game
                 return (consumed, PlayerInventories.Cursor, [], [onCursor]);
             }
             var stacked = items.AddStacked(PlayerInventories.MainInventory, card, ShapeOf);
-            return (consumed, PlayerInventories.MainInventory, [.. stacked.Changed.Select(i => i.Id)], [.. stacked.Changed, .. stacked.Added]);
+            return (consumed, PlayerInventories.MainInventory, stacked.RemovedIds, stacked.AddedItems);
         });
         if (drawn is not { } result)
         {
@@ -2474,8 +2502,20 @@ public static partial class Game
     }
 
     /// <summary>The result of applying a currency to an item, or null when the currency refuses the target. The random is
-    /// AreaRng(player) normally and <see cref="ItemRolls.ForeseeRandom"/> for a Hinekora preview/commit.</summary>
-    internal static Item? CurrencyResult(Player player, Item target, uint currencyTypeHash, Random random)
+    /// AreaRng(player) normally and <see cref="ItemRolls.ForeseeRandom"/> for a Hinekora preview/commit. On an item with
+    /// Memory Strands, a currency that adds random explicit mods rolls them at the item's modifier tier rating and then
+    /// spends strands.</summary>
+    public static Item? CurrencyResult(Player player, Item target, uint currencyTypeHash, Random random)
+    {
+        string? action = target.MemoryStrands > 0 && ItemsFor(player).ByHash(currencyTypeHash) is { } type
+            ? ItemsFor(player).CurrencyAction(type) : null;
+        if (action is null) return CurrencyEffect(player, target, currencyTypeHash, random);
+        return MemoryStrands.Craft(target, action, random, () => CurrencyEffect(player, target, currencyTypeHash, random));
+    }
+
+    public const string OrbOfIntentionId = "Metadata/Items/Currency/CurrencyMoreZanaInfluencedItems";
+
+    static Item? CurrencyEffect(Player player, Item target, uint currencyTypeHash, Random random)
     {
         const string Wisdom = "Metadata/Items/Currency/CurrencyIdentification";
         var type = ItemsFor(player).ByHash(currencyTypeHash);
@@ -2537,6 +2577,8 @@ public static partial class Game
             CurrencyEffects.EldritchAnnulmentOrb => CurrencyEffects.EldritchAnnulment(target, RollsFor(player), random),
             CurrencyEffects.OrbOfConflict => CurrencyEffects.Conflict(target, RollsFor(player), random),
             CurrencyEffects.OrbOfDominance => OrbOfDominance.Apply(ItemsFor(player), target, random),
+            MemoryStrands.OrbOfUnravelling => MemoryStrands.Unravel(ItemsFor(player), RollsFor(player), target, random),
+            OrbOfIntentionId => OrbOfIntention.Apply(ItemsFor(player), target, random),
             CurrencyEffects.OrbOfBinding => ItemsFor(player).ByHash(target.TypeHash) is { } bindingType
                 ? CurrencyEffects.Binding(target, bindingType, RollsFor(player), ItemsFor(player).Requirements(bindingType), random, ItemsFor(player).Mods)
                 : null,
@@ -2551,7 +2593,7 @@ public static partial class Game
             // Rows the Id list above does not name, by their CurrencyItems.Action (CurrencyEffects.TryAction): the map
             // chisels (add_map_alt_quality, Cartographer's and the Maven's ones) and any future row with that action.
             _ => type is not null && CurrencyEffects.TryAction(ItemsFor(player), RollsFor(player), target, type, random,
-                    out var byAction, UniquesFor(player).RollsOf(target)) ? byAction : null,
+                    out var byAction, UniquesFor(player).RollsOf(target), LeagueFor(player).Rules) ? byAction : null,
         };
     }
 
@@ -2588,19 +2630,26 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use item on item {use}: refused, currency is in public stash tab {pubTab}");
             return;
         }
+        if (target.Item.Stolen || used.Item.Stolen) return;
         if (target.Item.MercenaryLocked || (targetTab is null && targetRow == PlayerInventories.MercenaryTemporary))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use item on item {use}: refused, target is locked mercenary gear");
             return;
         }
         var type = ItemsFor(player).ByHash(used.Item.TypeHash);
-        // Held/sealed crafting slots cannot be modified or spent from (except the Corruption Altar's own button currency).
+        // Held/sealed crafting slots cannot be modified or spent from (except a window's own button currency).
         if (targetTab is null && GameEvents.HoldsItems(player, targetRow))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target row {targetRow} keeps its items{where}");
             return;
         }
-        if (usedSpot.Tab is null && GameEvents.HoldsItems(player, usedSpot.Row) && type?.Id != VaalCorruption.AltarCorrupt)
+        Func<Task>? spent = null;
+        if (type?.Id is VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt)
+        {
+            spent = GameHooks.AuthorizeHeldCurrency(player, usedSpot, used);
+            if (spent is null) return;
+        }
+        else if (usedSpot.Tab is null && GameEvents.HoldsItems(player, usedSpot.Row) && type?.Id != VaalCorruption.AltarCorrupt)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, currency row {usedSpot.Row} keeps its items{where}");
             return;
@@ -2626,6 +2675,7 @@ public static partial class Game
         bool foreseeing = target.Item.Foreseeing;
         var random = foreseeing ? ItemRolls.ForeseeRandom(target.Item, used.Item.TypeHash) : AreaRng(player);
         Item? result = null;
+        GameEvents.PaidCurrencyCraft? paidCraft = null;
         bool handledByCurrencyUse = false;
         if (!target.Item.Mirrored
             && type?.Id is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
@@ -2719,9 +2769,23 @@ public static partial class Game
                     ? (ItemsFor(player).ByHash(target.Item.TypeHash) is { } lensGemType
                         ? CurrencyEffects.ApplyFacetorsLens(target.Item, ItemsFor(player).Gem(lensGemType), used.Item.GemExperience)
                         : null)
-                : (!foreseeing && await GameEvents.ResolveCurrencyCrafting(player, target.Item, used.Item.TypeHash, random) is { } crafted
-                    ? crafted
-                    : CurrencyResult(player, target.Item, used.Item, random));
+                : await RollCurrency();
+
+            async Task<Item?> RollCurrency()
+            {
+                if (foreseeing) return CurrencyResult(player, target.Item, used.Item, random);
+                foreach (var (owner, run) in GameEvents.CurrencyCraftingWithCost.Subscribers(player))
+                {
+                    if (GameEventOwners.Guard(owner, nameof(GameEvents.CurrencyCraftingWithCost),
+                        () => { paidCraft = run(player, target.Item, used.Item.TypeHash, random); }) && paidCraft is not null) break;
+                }
+                var crafted = paidCraft?.Result ?? await GameEvents.ResolveCurrencyCrafting(player, target.Item, used.Item.TypeHash, random);
+                if (crafted is null) return CurrencyResult(player, target.Item, used.Item, random);
+                // A guaranteed unique from an Omen of Fortune bypasses the ordinary Chance roll.
+                return target.Item.MemoryStrands > 0 && type?.Id == CurrencyEffects.OrbOfChance
+                    ? MemoryStrands.Craft(target.Item, ItemsFor(player).CurrencyAction(type), random, () => crafted)
+                    : crafted;
+            }
         }
         // A double corruption can destroy its target: the currency and the item leave together. Under Hinekora's Lock there
         // is no preview of a destruction, so the foreseen use is refused (nothing is spent).
@@ -2732,7 +2796,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type!.Name} on item {target.Id}: refused, a foreseen destruction{where}");
                 return;
             }
-            if (await CommitDestroy(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, target))
+            if (await CommitDestroy(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, target, spent))
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type.Name} ({used.Id}) on item {target.Id}: the item was destroyed{where}");
             return;
         }
@@ -2759,6 +2823,15 @@ public static partial class Game
             string? refusedAction = type is not null ? ItemsFor(player).CurrencyAction(type) : null;
             if (type?.Id == VaalCorruption.VolatileOrb && target.Item.Rarity != ItemRarity.Unique)
                 await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorTargetNotUnique);
+            else if (type?.Id == OrbOfIntentionId
+                && OrbOfIntention.Check(ItemsFor(player), target.Item) is var intention and not OrbOfIntention.Refusal.None)
+                await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, intention switch
+                {
+                    OrbOfIntention.Refusal.Mirrored => InstanceItems.ItemErrorItemMirrored,
+                    OrbOfIntention.Refusal.Corrupted => InstanceItems.ItemErrorTargetCorrupted,
+                    OrbOfIntention.Refusal.Maximum => ItemErrorTooManyZanaInfluenceEnchants,
+                    _ => ItemErrorWrongBaseType,
+                });
             else if (type?.Id == CurrencyEffects.OrbOfRemembrance || refusedAction == "apply_zana_influence")
             {
                 if (target.Item.Vestigial)
@@ -2778,6 +2851,17 @@ public static partial class Game
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorTargetUnmodifiable);
                 else if (target.Item.Rarity != ItemRarity.Normal)
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorTargetNotNormal);
+            }
+            else if (type?.Id == MemoryStrands.OrbOfUnravelling || refusedAction == "consume_zana_influence_upgrade_mods")
+            {
+                if (target.Item.Vestigial)
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorCannotApplyToVestigialItem);
+                else if (target.Item.Mirrored)
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, InstanceItems.ItemErrorItemMirrored);
+                else if (target.Item.Corrupted || ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods))
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, InstanceItems.ItemErrorTargetCorrupted);
+                else if (target.Item.MemoryStrands == 0)
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorNoMemoryStrands);
             }
             else if (type?.Id is CurrencyEffects.OrbOfAugmentation or CurrencyEffects.FoulbornOrbOfAugmentation
                 or CurrencyEffects.ExaltedOrb or CurrencyEffects.FoulbornExaltedOrb
@@ -2810,10 +2894,11 @@ public static partial class Game
         }
         // The currency and the changed item are saved together, with the quest flags the use sets (GameEvents.CurrencyQuestFlags).
         var useFlags = GameEvents.QuestFlagsOfCurrencyUse(player, used.Item);
-        var expected = type?.Id is CurrencyEffects.TaintedDivineTeardrop or CurrencyEffects.TaintedMythicOrb ? target.Item : null;
+        var expected = paidCraft is not null || type?.Id is CurrencyEffects.TaintedDivineTeardrop or CurrencyEffects.TaintedMythicOrb
+            ? target.Item : null;
         bool uniqueReveal = target.Item.Rarity != ItemRarity.Unique && result.Rarity == ItemRarity.Unique;
         if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, useFlags, uniqueReveal,
-            useEffect: type.Id != VaalCorruption.VolatileOrb, expected: expected)
+            useEffect: type.Id != VaalCorruption.VolatileOrb, expected: expected, paidCraft: paidCraft, onSpent: spent)
             is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
         {
@@ -2828,9 +2913,11 @@ public static partial class Game
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type!.Name} ({used.Id}) on item {target.Id}: " + (type.Id == CurrencyEffects.SacredOrb ? $"defence base roll {target.Item.DefenceBaseRoll} -> {identified.Item.DefenceBaseRoll}"
             : type.Id == CurrencyEffects.OrbOfRemembrance ? $"memory strands {target.Item.MemoryStrands} -> {identified.Item.MemoryStrands}"
             : isEssence || type.Id is Wisdom or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling or CurrencyEffects.OrbOfAlchemy or CurrencyEffects.ChaosOrb or CurrencyEffects.DivineOrb or CurrencyEffects.BlessedOrb or CurrencyEffects.OrbOfScouring or CurrencyEffects.OrbOfTransmutation or CurrencyEffects.OrbOfAlteration or CurrencyEffects.OrbOfAugmentation or CurrencyEffects.RegalOrb or CurrencyEffects.ExaltedOrb or CurrencyEffects.OrbOfAnnulment or CurrencyEffects.AncientOrb or CurrencyEffects.ArmourersScrap or CurrencyEffects.BlacksmithsWhetstone or CurrencyEffects.OrbOfChance or CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt or VaalCorruption.DjinnOrb or VaalCorruption.VolatileOrb or CurrencyEffects.GlassblowersBauble or CurrencyEffects.GemcuttersPrism or CurrencyEffects.FracturingOrb or CurrencyEffects.LesserEldritchIchor or CurrencyEffects.GreaterEldritchIchor or CurrencyEffects.GrandEldritchIchor or CurrencyEffects.ExceptionalEldritchIchor or CurrencyEffects.LesserEldritchEmber or CurrencyEffects.GreaterEldritchEmber or CurrencyEffects.GrandEldritchEmber or CurrencyEffects.ExceptionalEldritchEmber
-                || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
+                || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id) || type.Id == MemoryStrands.OrbOfUnravelling
             ? string.Join("; ", identified.Item.Mods.Select(ItemsFor(player).Mods.Describe))
-            : $"sockets {string.Join(" ", identified.Item.Sockets.Select(k => k.Colour))}; link groups {string.Join(",", identified.Item.Links ?? [])}"));
+            : $"sockets {string.Join(" ", identified.Item.Sockets.Select(k => k.Colour))}; link groups {string.Join(",", identified.Item.Links ?? [])}")
+            + (type.Id != CurrencyEffects.OrbOfRemembrance && target.Item.MemoryStrands != identified.Item.MemoryStrands
+                ? $"; memory strands {target.Item.MemoryStrands} -> {identified.Item.MemoryStrands}" : ""));
     }
 
     static Item? RollTaintedMythic(Player player, Item target, Random rng)
@@ -2892,6 +2979,7 @@ public static partial class Game
     // Wisdom and Tainted currency. An item the server does not handle keeps its "not handled" log.
     static bool RecognizedItemCurrency(Player player, ItemCatalog.BaseType type, bool essence) =>
         CurrencyEffects.Recognizes(ItemsFor(player), type, essence) || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
+        || type.Id is OrbOfIntentionId or MemoryStrands.OrbOfUnravelling
         || type.Id == VaalCorruption.VolatileOrb
         || type.Id is VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt
         || GameEvents.ResolveItemCurrencyEffect(player, type) is not null;
@@ -2970,6 +3058,10 @@ public static partial class Game
     // ClientStrings row 2426 ItemErrorTargetNotUnique ("Target is not Unique."), row 4560 ItemErrorCannotApplyToVestigialItem.
     const ushort ItemErrorTargetNotUnique = 0x097B;
     const ushort ItemErrorCannotApplyToVestigialItem = 0x11D1;
+    // ClientStrings row 7811 ItemErrorNoZanaInfluence ("Item does not have any Memory Strands"), row 7812
+    // ItemErrorTooManyZanaInfluenceEnchants ("Maximum number of Orbs of Intention applied to this Map").
+    const ushort ItemErrorNoMemoryStrands = 0x1E84;
+    const ushort ItemErrorTooManyZanaInfluenceEnchants = 0x1E85;
 
     // The CurrencyItems.Action values whose client validator (3.29.3c: the one registered for the action, e.g. 0x141f86f70
     // for "reroll", 0x141f893c0 for "reroll_socket_numbers", 0x141f8f310 for the Eldritch orbs) refuses an unidentified
@@ -3009,13 +3101,21 @@ public static partial class Game
     // A currency that destroys its target: one leaves its stack and the target is gone, saved together; the client gets
     // both places' changes and the currency's use. False when either item is gone (nothing changes).
     static async Task<bool> CommitDestroy(Player player, PlayerInventories items, AccountStash stash,
-        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, InventoryItem? destroyed = null)
+        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, InventoryItem? destroyed = null, Func<Task>? onSpent = null)
     {
-        if (ItemMoves.UseAndDestroy(items, stash, used, target, destroyed?.Item) is not var (left, _))
+        bool unlocked = false;
+        var result = Saves.Atomically(() =>
+        {
+            var moved = ItemMoves.UseAndDestroy(items, stash, used, target, destroyed?.Item);
+            if (moved is not null) unlocked = RecordCurrencyUse(player, currencyTypeHash);
+            return moved;
+        });
+        if (result is not var (left, _))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {name} on item {target.Id}: refused (the currency or the target is gone, or offered in a trade)");
             return false;
         }
+        if (onSpent is not null) await onSpent();
         List<InventoryItem> usedNow = left is { } l ? [l] : [];
         string spent = $"{name} used" + (left is null ? ", stack gone" : $", {left.Item.StackSize} left");
         if (used.Tab == target.Tab && (used.Tab is not null || used.Row == target.Row))
@@ -3029,6 +3129,7 @@ public static partial class Game
         // The currency's use effect (CurrencyUseEffects) plays where the destroyed item was. The Volatile Vaal Orb plays
         // it only here, not on an item it keeps (UseItemOn).
         await SendCurrencyUsed(player, stash, used, target, destroyed, currencyTypeHash, name);
+        if (unlocked) await SendUsedCurrencies(player);
         return true;
     }
 
@@ -3040,8 +3141,10 @@ public static partial class Game
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
         ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held,
         IReadOnlyCollection<string>? questFlags = null, bool revealFlash = false, bool useEffect = true,
-        bool heldAfterUse = false, Item? expected = null)
+        bool heldAfterUse = false, Item? expected = null, GameEvents.PaidCurrencyCraft? paidCraft = null, Func<Task>? onSpent = null)
     {
+        PlayerInventories.Consumption? payment = null;
+        bool unlocked = false;
         bool flagged = questFlags is { Count: > 0 };
         (InventoryItem? Left, InventoryItem? Changed, InventoryItem? Held)? applied;
         try
@@ -3049,7 +3152,20 @@ public static partial class Game
             applied = Saves.Atomically(() =>
             {
                 var moved = ItemMoves.UseInTransaction(items, stash, used, target, change, held, expected);
-                if (moved is not null && flagged) CharacterSaves.ChangeQuestFlags(CharacterName(player), questFlags!, true);
+                if (moved is null) return null;
+                if (paidCraft is { } craft)
+                {
+                    if (!items.Items(craft.Row).Contains(craft.Cost)) throw new ItemMoves.CurrencyTargetChanged();
+                    if (craft.InstanceKey is { } key)
+                    {
+                        var state = player.Instance.ContentState;
+                        if (!state.TryAdd(key, "1")) throw new ItemMoves.CurrencyTargetChanged();
+                        Saves.Db.OnRollback(() => state.TryRemove(key, out _));
+                    }
+                    payment = items.ConsumeOne(craft.Row, craft.Cost.Id) ?? throw new ItemMoves.CurrencyTargetChanged();
+                }
+                if (flagged) CharacterSaves.ChangeQuestFlags(CharacterName(player), questFlags!, true);
+                unlocked = RecordCurrencyUse(player, currencyTypeHash);
                 return moved;
             });
         }
@@ -3061,6 +3177,13 @@ public static partial class Game
         }
         Task SendPlace(ItemMoves.Spot spot, List<uint> gone, List<InventoryItem> now, string what) =>
             SendItemPlace(player, items, stash, spot, gone, now, what);
+        if (onSpent is not null) await onSpent();
+        if (paidCraft is not null && payment is not null)
+        {
+            await SendPlace(new(null, paidCraft.Row, paidCraft.Cost.Id), [paidCraft.Cost.Id],
+                payment.Left is { } rest ? [rest] : [], "additional crafting cost");
+            await paidCraft.AfterCommit();
+        }
         List<InventoryItem> usedNow = left is { } l ? [l] : [];
         string spent = $"{name} used" + (left is null ? ", stack gone" : $", {left.Item.StackSize} left");
         // Retail order for a held copy that comes with a change (a current retail client's Reflecting Mist capture): the
@@ -3087,6 +3210,7 @@ public static partial class Game
                     $"0x00bf cursor: {name} made item {heldItem.Id}");
         }
         if (!heldAfterUse) await SendCurrencyUsed(player, stash, used, target, changed, currencyTypeHash, name, revealFlash, useEffect);
+        if (unlocked) await SendUsedCurrencies(player);
         if (flagged) await SetQuestFlags(player, questFlags!);
         return (changed, heldItem);
     }
@@ -3154,6 +3278,7 @@ public static partial class Game
         Item? held = items.Items(PlayerInventories.Cursor).FirstOrDefault()?.Item;
         string why = "unknown inventory";
         PlayerInventories.Placement? done = null;
+        uint[] consumed = [];
         if (PlayerInventories.Row(a.InventoryId) is not byte row) why = "unknown inventory";
         else if (row == PlayerInventories.PassiveJewels)
         {
@@ -3212,6 +3337,8 @@ public static partial class Game
             && GameEvents.FirstInventoryRefusal(player, row, held, items.DisplacedByMerge(row, a.ItemId, ShapeOf, OneOf(a)), (byte)mergeTarget.X, (byte)mergeTarget.Y) is { } objection) why = objection;
         else if (held is not null && items.Items(row).FirstOrDefault(i => i.Id == a.ItemId) is null
             && GameEvents.FirstInventoryRefusal(player, row, held, items.DisplacedByMerge(row, a.ItemId, ShapeOf, OneOf(a))) is { } fallbackObjection) why = fallbackObjection;
+        else if (PlacingFragment(player, row, held))
+            done = PlaceFragment(player, items, row, held, 0, 0, a.ItemId, OneOf(a), out why, out consumed);
         else done = items.MergeOnto(row, a.ItemId, ShapeOf, out why, OneOf(a),
             expandedAllowed: row == PlayerInventories.ExpandedInventory && ExpandedInventoryGranted(player), player: player);
         if (done is null && PlayerInventories.Row(a.InventoryId) is byte lr && LevelTooLow(player, lr, held) is { } tooLow) why = tooLow;
@@ -3233,11 +3360,7 @@ public static partial class Game
         var d = done.Displaced;
         uint[] removedIds = d is not null ? [d.Id] : done.DestroyedId is uint gone ? [gone] : [];
         uint target = PlayerInventories.InventoryId(done.Row);
-        await Send(player, InstanceItems.InventoryChange(target, items.NextRevision(done.Row), removedIds, [done.Placed]),
-            $"0x00bf inventory {target}: add item {done.Placed.Id} at ({done.Placed.X}, {done.Placed.Y})" + (removedIds.Length == 0 ? "" : $", remove item {removedIds[0]}"));
-        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
-            items.NextRevision(PlayerInventories.Cursor), [done.Held.Id], d is null ? [] : [d]),
-            $"0x00bf cursor: remove item {done.Held.Id}" + (d is null ? "" : $", hold item {d.Id}"));
+        await SendPlacementDelta(player, items, done, target, removedIds, consumed);
         if (ItemModStats.EquipmentRows.Contains(done.Row)) await SendEquipment(player, items);
         if (done.Row == PlayerInventories.Flask)
         {
@@ -3250,6 +3373,20 @@ public static partial class Game
             await CheckRadiusJewelAchievement(player, done.Placed.Item);
         }
         await GameEvents.RunInventoryChanged(player, done.Row);
+    }
+
+    static async Task SendPlacementDelta(Player player, PlayerInventories items, PlayerInventories.Placement done,
+        uint target, uint[] removedIds, uint[] consumed)
+    {
+        var d = done.Displaced;
+        if (consumed.Length != 0) removedIds = [.. removedIds, .. consumed];
+        var added = done.Placed;
+        await Send(player, InstanceItems.InventoryChange(target, items.NextRevision(done.Row), removedIds, [added]),
+            $"0x00bf inventory {target}: add item {added.Id} at ({added.X}, {added.Y})"
+                + (removedIds.Length == 0 ? "" : $", remove {string.Join(", ", removedIds)}"));
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
+            items.NextRevision(PlayerInventories.Cursor), [done.Held.Id], d is null ? [] : [d]),
+            $"0x00bf cursor: remove item {done.Held.Id}" + (d is null ? "" : $", hold item {d.Id}"));
     }
 
     // Shift held on a 0x4a: flag bit 2 (the sender's param 7; live 2026-10-19, Flags = 4 with Shift, 0 without).
@@ -3276,6 +3413,7 @@ public static partial class Game
         var items = ItemsOf(player);
         if (place.A != 0) Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x002a place {place}: one of the held stack (Shift)");
         PlayerInventories.Placement? done = null;
+        uint[] consumed = [];
         string why = "unknown inventory";
         Item? placement;
         if (PlayerInventories.Row(place.InventoryId) is not byte row) why = "unknown inventory";
@@ -3333,8 +3471,9 @@ public static partial class Game
             placement = items.Items(PlayerInventories.Cursor).FirstOrDefault()?.Item;
             if (LevelTooLow(player, row, placement) is { } low) why = low;
             else if (placement is not null && GameEvents.FirstInventoryRefusal(player, row, placement, items.DisplacedByPlace(row, (int)place.X, (int)place.Y, ShapeOf, place.A != 0), (byte)place.X, (byte)place.Y) is { } objection) why = objection;
-            else
-            done = items.Place(row, (int)place.X, (int)place.Y, ShapeOf, out why, one: place.A != 0,
+            else if (PlacingFragment(player, row, placement))
+                done = PlaceFragment(player, items, row, placement, (int)place.X, (int)place.Y, null, place.A != 0, out why, out consumed);
+            else done = items.Place(row, (int)place.X, (int)place.Y, ShapeOf, out why, one: place.A != 0,
                 expandedAllowed: row == PlayerInventories.ExpandedInventory && ExpandedInventoryGranted(player), player: player);
         }
         if (done is null)
@@ -3353,11 +3492,7 @@ public static partial class Game
             await GameEvents.RunInventoryChanged(player, done.Row);
             return;
         }
-        await Send(player, InstanceItems.InventoryChange(target, items.NextRevision(done.Row), removedIds, [done.Placed]),
-            $"0x00bf inventory {target}: add item {done.Placed.Id} at ({done.Placed.X}, {done.Placed.Y})" + (removedIds.Length == 0 ? "" : $", remove item {removedIds[0]}"));
-        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
-            items.NextRevision(PlayerInventories.Cursor), [done.Held.Id], d is null ? [] : [d]),
-            $"0x00bf cursor: remove item {done.Held.Id}" + (d is null ? "" : $", hold item {d.Id}"));
+        await SendPlacementDelta(player, items, done, target, removedIds, consumed);
         if (ItemModStats.EquipmentRows.Contains(done.Row)) await SendEquipment(player, items);
         if (done.Row == PlayerInventories.Flask)
         {

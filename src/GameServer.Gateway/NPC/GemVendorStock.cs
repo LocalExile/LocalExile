@@ -134,7 +134,9 @@ public sealed class GemVendorStock
 
         IReadOnlyList<int> Filter(IEnumerable<int> selectedRows) => [.. selectedRows.Where(row =>
             items.Row(row) is { } type && rules.AllowsGemBase(type.Id)
-            && (rules.SellsSupportGems || items.Gem(type)?.IsSupport != true))];
+            && (rules.SellsSupportGems || items.Gem(type)?.IsSupport != true)
+            && (!rules.GemVendorsFollowLevel
+                || items.Gem(type) is { Variants.Count: > 0 } gem && skills.PlayerLevelReq(gem.Variant(0).Effect, 1) <= level))];
     }
 
     static IReadOnlySet<int> HardModeGemRows(string folder)

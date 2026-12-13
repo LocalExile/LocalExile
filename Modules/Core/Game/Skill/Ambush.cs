@@ -75,7 +75,7 @@ public static partial class Game
                     session.Enqueue(() => SendPlayerMana(player, "Ambush: target or cost unavailable at release"));
                     return;
                 }
-                RecordAcceptedGemUse(player, effect, to, manualSkill: skill);
+                RecordAcceptedGemUse(player, effect, to, manualSkill: skill, manaCost: use.Paid?.Mana ?? 0);
                 RecordNonInstantSpellUseLocked(player, effect, now);
                 PhaseRunOnSkillUse(player, skill);
                 WitheringStepOnSkillUse(player, skill);
@@ -105,7 +105,7 @@ public static partial class Game
             * Math.Max(0, 1 + Get(Stat.BlindDurationPlusPct) / 100d);
         player.Walk.Teleport(to.X, to.Y, now);
         session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Ambush landing");
-        InflictMonsterBlind(player, target.Id, target.Monster, now, (100, Get(Stat.BlindEffectPlusPct), blind));
+        InflictMonsterBlind(player, target.Id, target.Monster, now, (100, Get(Stat.BlindEffectPlusPct), blind), random: null, ownerStats: stats);
         if (duration <= 0) return;
         int multiplier = ActorScale.Saturate((long)own.GetValueOrDefault(Stat.VanishingAmbushCriticalStrikeMultiplierPlus)
             + Get(Stat.AmbushBuffCriticalStrikeMultiplierPlus));

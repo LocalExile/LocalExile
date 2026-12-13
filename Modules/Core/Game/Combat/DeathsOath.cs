@@ -24,6 +24,7 @@ public static partial class Game
     }
 
     static readonly ConditionalWeakTable<Player, DeathAuraState> DeathAuras = new();
+    static readonly string[] DeathAuraScaledDpsInputs = ["basis_dps", "aura_effect_pct", "increased_pct"];
 
     // Starts, keeps or stops the aura from the worn grant (called when the stats change and on entering an area).
     static void ReconcileDeathAura(Player player)
@@ -169,6 +170,9 @@ public static partial class Game
         double increased = Get(Stat.DamagePlusPct) + Get(Stat.OnWeaponGlobalDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.AreaDamagePlusPct);
         double dps = basis * Math.Max(0, 100 + auraEffect) / 100 * Math.Max(0, 100 + increased) / 100;
+        if (Quantities.HasOverrides)
+            dps = Quantities.OfDouble("death_aura_scaled_dps", dps, DeathAuraScaledDpsInputs,
+                [basis, auraEffect, increased]);
         foreach (uint stat in DeathAuraSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);
         if (lifetapActive && Own(Lifetap.DamageStat) is int lifetap and not 0)
             dps *= Math.Max(0, 1 + lifetap / 100d);

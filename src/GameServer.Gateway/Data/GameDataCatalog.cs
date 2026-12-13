@@ -19,6 +19,7 @@ public static class GameDataCatalog
     static IReadOnlyDictionary<string, (uint Stat, int Value)[]> _tattoos = Empty<(uint, int)[]>();
     static IReadOnlyDictionary<string, ushort> _visuals = Empty<ushort>();
     static IReadOnlyDictionary<string, (string Original, string Foulborn)[]> _foulborn = Empty<(string, string)[]>();
+    static IReadOnlyDictionary<string, string[]> _vestigial = Empty<string[]>();
     static long _revision;
 
     public static long Revision => Volatile.Read(ref _revision);
@@ -34,6 +35,9 @@ public static class GameDataCatalog
     /// (a <c>MutatedUnique*</c> Mods Id) and the original mod it replaces.</summary>
     public static IReadOnlyDictionary<string, (string Original, string Foulborn)[]> FoulbornMods => Volatile.Read(ref _foulborn);
 
+    /// <summary>Vestigial implicit Mods ids keyed by the enshrouded unique name.</summary>
+    public static IReadOnlyDictionary<string, string[]> VestigialMods => Volatile.Read(ref _vestigial);
+
     public static string Summary =>
         $"{Uniques.Length} unique item(s), {RadiusJewels.Length} radius jewel(s), {UniqueJewelGlobals.Length + UniqueJewelSpecials.Length} unique jewel(s), " +
         $"{TimelessJewels.Length} timeless jewel(s), {TattooEffects.Count} tattoo effect(s), {JewelVisuals.Count} jewel art row(s)";
@@ -42,6 +46,7 @@ public static class GameDataCatalog
     public static void Reset()
     {
         Volatile.Write(ref _uniques, []);
+        Volatile.Write(ref _vestigial, Empty<string[]>());
         Volatile.Write(ref _radius, []);
         Volatile.Write(ref _threshold, []);
         Volatile.Write(ref _radiusAll, []);
@@ -68,6 +73,11 @@ public static class GameDataCatalog
             .ToDictionary(g => g.Key, g => g.Select(row => (Text(row, "original_mod"), Text(row, "foulborn_mod"))).ToArray(),
                 StringComparer.OrdinalIgnoreCase);
 
+        var vestigial = store.LoadRows("unique_item_vestigial_mods", "name, mod")
+            .GroupBy(row => UniqueCatalog.NameKey(Text(row, "name")), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Select(row => Text(row, "mod")).ToArray(), StringComparer.OrdinalIgnoreCase);
+
+        Volatile.Write(ref _vestigial, vestigial);
         Volatile.Write(ref _uniques, uniques);
         Volatile.Write(ref _radius, radius);
         Volatile.Write(ref _threshold, threshold);

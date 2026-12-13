@@ -165,7 +165,11 @@ public static partial class Game
             foreach (var enemy in enemies)
             {
                 string hex = HexNamed(curseName, rng);
-                CurseOnHitLocked(fire.Conn, enemy.Monster, hex, level, stats, now, refresh, unlimited);
+                if (taken is ChargeEvent.Block && hex == "Flammability"
+                    && fire.Stat == Stat.CurseOnBlockPctChanceFlammabilityWithPlus20PctEffect)
+                    ApplyItemCurseLocked(fire.Conn, enemy.Monster, hex, level, now, stats, unlimited, addedEffect: 20);
+                else
+                    CurseOnHitLocked(fire.Conn, enemy.Monster, hex, level, stats, now, refresh, unlimited);
             }
         }, (parameter, word) => parameter switch
         {
@@ -207,7 +211,10 @@ public static partial class Game
                         PlayerElementalAilments.Kind.Freeze => 100,
                         _ => 1,
                     };
-                    fire.Conn.ElementalAilments.ApplyFixed(k, mag, seconds, now, key => stats.GetValueOrDefault(key), AreaRng(fire.Conn));
+                    Func<uint, int> get = stats.GetValueOrDefault;
+                    if (k == PlayerElementalAilments.Kind.Ignite)
+                        get = DamagingAilmentDefencesAt(fire.Conn, now, get);
+                    fire.Conn.ElementalAilments.ApplyFixed(k, mag, seconds, now, get, AreaRng(fire.Conn));
                 }
                 return;
             }
@@ -438,7 +445,7 @@ public static partial class Game
                 fire.Number("count"), fire.Number("spread"), now);
             string kind = fire.Word("ground") ?? "";
             foreach (var point in points)
-                PlaceRuleGroundLocked(fire.Conn, kind, point, patchRadius, seconds, now);
+                PlaceRuleGroundLocked(fire.Conn, kind, point, patchRadius, seconds, now, fire.Stat);
         }, (parameter, word) => parameter switch
         {
             "ground" => word is "consecrated_ground" or "chilled_ground" or "shocked_ground" or "profane_ground" or "smoke_cloud",

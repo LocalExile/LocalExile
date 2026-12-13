@@ -16,7 +16,7 @@ public static partial class Game
 
     static readonly ItemLocalTable EmptyItemLocal = new(new object(), false, [], [], []);
     static ItemLocalTable _itemLocalTable = EmptyItemLocal;
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, ItemLocalTable> _leagueItemLocal = new();
+    static readonly RuleTable<LeagueRuntime, ItemLocalTable> _leagueItemLocal = new();
 
     static bool IsHandledByRingSlotStats(byte slotRow, uint input)
     {

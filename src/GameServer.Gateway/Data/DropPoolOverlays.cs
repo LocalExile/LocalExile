@@ -189,6 +189,9 @@ public readonly record struct DropContext(
     string? LeagueId = null,
     bool HardMode = false)
 {
+    /// <summary>Optional per-item adjustment before rolling sockets and affixes.</summary>
+    public Func<int, Random, int>? AdjustItemLevel { get; init; }
+
     public static DropContext MonsterKill(MonsterRarity rarity, bool isBoss = false, string? varietyId = null,
         string? areaId = null, IReadOnlySet<string>? areaTags = null, string? leagueId = null, bool hardMode = false) =>
         new(DropSourceMask.MonsterKill, rarity, isBoss, varietyId, areaId, areaTags, leagueId, hardMode);

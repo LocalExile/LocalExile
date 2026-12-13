@@ -171,6 +171,7 @@ public static partial class Game
             (removed ??= []).Add(debuff);
             set.Active.RemoveAt(i);
             set.ActiveCurses.Remove(debuff.Row);
+            if (debuff.Row == TemporalChainsPlayerBuffRow) LostTemporalChains(player, AreaTime(player));
         }
         if (removed is null) return;
         foreach (var debuff in removed)
@@ -243,7 +244,8 @@ public static partial class Game
 
     static bool PlayerRejectsCurse(Player player, double now, IReadOnlyDictionary<uint, int> stats) =>
         PlayerCurseImmunityAt(player, now, stats.GetValueOrDefault) || player.FlaskGrounds.CurseImmune
-        || WitchbaneImmunityActive(player, now) || ElementalWardingImmunityActive(player, now);
+        || WitchbaneImmunityActive(player, now) || ElementalWardingImmunityActive(player, now)
+        || HasChainsOfEmancipationCurseImmunity(player, now, stats);
 
     static void TormentSilenceOnHitLocked(Player player, SpawnedMonster target)
     {
@@ -760,12 +762,31 @@ public static partial class Game
             if (winner is null)
             {
                 set.ActiveCurses.Remove(row);
+                if (row == TemporalChainsPlayerBuffRow && previous is not null) LostTemporalChains(player, now);
                 continue;
             }
             set.ActiveCurses[row] = winner;
             player.Area.Buffs.Set(player.Id, BuffRows.Spec(winner.Row, winner.Caster, winner.Stats,
                 double.IsFinite(winner.Until) ? winner.Until - now : null, winner.Instance));
         }
+    }
+
+    static int CountActivePlayerCurses(Player player, StatMap stats)
+    {
+        double now = AreaTime(player);
+        if (player.PlayerLife == 0 || PlayerCurseImmunityAt(player, now, stats.GetValueOrDefault)
+            || player.FlaskGrounds.CurseImmune || WitchbaneImmunityActive(player, now)) return 0;
+
+        HashSet<ushort>? rows = null;
+        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
+            foreach (var debuff in set.Active)
+                if (debuff.Until > now && IsPlayerCurseRow(debuff.Row))
+                    (rows ??= []).Add(debuff.Row);
+        // Map hexes and gear-applied Vulnerability can have a flag without a timed debuff.
+        foreach (var (_, _, flag, row) in MapHexes)
+            if (stats.GetValueOrDefault(flag) != 0)
+                (rows ??= []).Add(row);
+        return rows?.Count ?? 0;
     }
 
     static PlayerDebuff? StrongestPlayerCurse(PlayerDebuffSet set, ushort row, double now)
@@ -900,9 +921,7 @@ public static partial class Game
                 int extraRes = type == DamageType.Chaos ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0;
                 rate = DamageModel.Mitigate(rate, DamageTakenResistance(player, type) + extraRes, MaxResistance(player, type));
             }
-            if (type == DamageType.Chaos && player.InCausticCloud)
-                rate *= Math.Max(0, 1 + Get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) / 100.0);
-            else if (type == DamageType.Physical && player.Walk.Moving(now))
+            if (type == DamageType.Physical && player.Walk.Moving(now))
                 rate *= Math.Max(0, 1 + Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) / 100.0);
             rates[(int)type] = rate;
         }

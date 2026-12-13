@@ -108,9 +108,46 @@ public static partial class Game
         return Math.Min(declaredExtra, nearbyLiving);
     }
 
+    static readonly string[] PartyMonsterLifeInputs = ["players", "rarity", "per_player"];
+    static readonly string[] PartyItemQuantityInputs = ["extra_players", "per_player"];
+
+    // The leader's option applies in campaign combat at area level 67 or below. Use the lowest
+    // active human in the same instance, so a party member in town cannot downscale this fight.
+    internal static int EffectivePartyLevel(Player player)
+    {
+        int level = player.Pools.Level;
+        uint party = player.PartyId;
+        if (party == 0 || !player.PartyLevelDownscaling || player.Instance is not { } instance
+            || !IsCampaignCombatArea(player.Layout.Id) || ServerLevels.AreaLevel(player.Layout.Id) > 67)
+            return level;
+        foreach (var peer in instance.Presence.PlayersSnapshot)
+            if (peer.Id != player.Id && peer.PartyId == party && ReferenceEquals(peer.Instance, instance)
+                && InstancePresence.IsInGame(peer) && peer.PendingTransfer is null && !peer.Paused && peer.PlayerLife > 0)
+                level = Math.Min(level, peer.Pools.Level);
+        return level;
+    }
+
+    internal static Task UpdatePartyDownscaledLevel(Player player)
+    {
+        if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea) return Task.CompletedTask;
+        int effective = EffectivePartyLevel(player);
+        byte send = effective < player.Pools.Level ? (byte)effective : (byte)0;
+        return send != player.PartyDownscaledLevelSent ? Program.SendPartyModifiers(player, send) : Task.CompletedTask;
+    }
+
+    static double PartyOutgoingDamageFactor(Player player)
+    {
+        int actual = player.Pools.Level, effective = EffectivePartyLevel(player);
+        if (effective >= actual) return 1;
+        // shortcut: use the native level damage curve until retail downscaled damage is measured.
+        return Monsters.BaseDamage(effective) is > 0 and var low && Monsters.BaseDamage(actual) is > 0 and var high
+            ? Math.Min(1, (double)low / high) : 1;
+    }
+
     public static int PartyMonsterLife(Player player, MonsterRarity rarity)
     {
-        int extra = player.PartySize - 1;
+        int players = player.PartySize;
+        int extra = players - 1;
         if (extra <= 0) return 0;
         int perPlayer = rarity switch
         {
@@ -119,7 +156,10 @@ public static partial class Game
             MonsterRarity.Unique => PartyConstants.UniqueLife,
             _ => PartyConstants.NormalLife,
         };
-        return extra * perPlayer;
+        int code = extra * perPlayer;
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("party_monster_life_+%", code, PartyMonsterLifeInputs,
+                [players, (int)rarity, perPlayer], LeagueFor(player)), 0, int.MaxValue);
     }
 
     /// <summary>The party's item multipliers (<see cref="PartyFactors"/>) for a kill at <paramref name="killAt"/>, with the
@@ -128,7 +168,12 @@ public static partial class Game
     {
         int extra = EffectiveExtraPartyPlayers(player, killAt);
         if (extra <= 0) return PartyFactors.Solo;
-        double perPlayer = LeagueFor(player).HardMode ? PartyConstants.QtyHardMode : PartyConstants.QtyNormal;
-        return new(1.0 + extra * Math.Max(0.0, perPlayer), 1.0 + extra, 1.0 + extra * PartyUniquePerPlayer);
+        var league = LeagueFor(player);
+        double perPlayer = league.HardMode ? PartyConstants.QtyHardMode : PartyConstants.QtyNormal;
+        double qtyFactor = 1.0 + extra * Math.Max(0.0, perPlayer);
+        if (Quantities.HasOverrides)
+            qtyFactor = Math.Max(0, Quantities.OfDouble("party_item_quantity_factor", qtyFactor, PartyItemQuantityInputs,
+                [extra, perPlayer], league));
+        return new(qtyFactor, 1.0 + extra, 1.0 + extra * PartyUniquePerPlayer);
     }
 }

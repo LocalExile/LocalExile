@@ -8,6 +8,7 @@ namespace GameServer.Modules.Mercenary;
 public sealed partial class MercenaryModule
 {
     static readonly string[] OwnerQuestFlags = [MercenaryWire.OwnerQuestFlag];
+    static readonly string[] MercenaryWagerRefundInputs = ["wager", "bonus_pct"];
     const string FirstMercenarySeenFlag = "FirstMercenarySeen",
         FirstMercenaryMetFlag = "FirstMercenaryMet",
         MercenaryCombatStartedFlag = "MercenaryCombatStarted";
@@ -40,7 +41,7 @@ public sealed partial class MercenaryModule
         int baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? 0
             : LeagueChances.Current.ChanceOf(areaId, LeagueChances.Mercenaries, alternate: hardMode).Chance;
         long chance = baseChance * Math.Max(0L, 100L + S(Stat.MapLeagueBaseChancePlusPctFinal)) / 100
-            + S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapMercenaryAdditionalChancePct);
+            + AdditionalLeagueChance(areaId, LeagueChances.Mercenaries, stats, S(Stat.MapMercenaryAdditionalChancePct));
         return Math.Max(0L, chance) * Math.Max(0L, 100L + S(Stat.MapMercenaryChancePlusPct)) / 100;
     }
 
@@ -256,6 +257,7 @@ public sealed partial class MercenaryModule
         // MinimapIcon's u16 is the MinimapIcons row + 1: row 668 itself drew row 667's ship's wheel (live 2026-11-27).
         int iconRow = MercenaryTables.EncounterIconRow;
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique, at.X, at.Y, friendly: true, instanceOwned: true,
+            extraMods: MercenaryEquipment.EncounterShrine(player, stats, 0, MonsterModSet.None),
             scripted: true, ownedLooks: gear, shape: m => m with
             {
                 Name = displayName, Team = MercenaryWire.MercenaryTeam, StateMachine = met, MercenaryBuild = build.Hash16,
@@ -482,6 +484,14 @@ public sealed partial class MercenaryModule
         }
     }
 
+    // A dead body may remain as a corpse. End the permanent shrine on this actor only,
+    // including when the last player leaves before the removal can be published.
+    static void ClearEncounterShrines(Player player, SpawnedMonster body)
+    {
+        if (body.Mods.ShrineBuffRows is not { } rows) return;
+        foreach (ushort row in rows) player.Area.Buffs.Clear(body.ObjectId, row, body.ObjectId);
+    }
+
     async Task Remove(Player player, uint id)
     {
         var world = player.Instance.World;
@@ -495,6 +505,7 @@ public sealed partial class MercenaryModule
         else if (world.MonsterOrigins.TryGetValue(id, out var origin))
             miIdx = IndexOf(origin.Object.Components, "MinimapIcon");
 
+        if (existing is not null) ClearEncounterShrines(player, existing);
         bool removed = world.MonsterOrigins.TryRemove(id, out _);
         removed |= player.Area.Monsters.Remove(id);
         removed |= player.Area.DormantMonsters.Remove(id);
@@ -776,7 +787,8 @@ public sealed partial class MercenaryModule
         var mapStats = MercenaryEquipment.MapStatsOf(player);
         uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, run.X, run.Y,
             ownedLooks: GearOf(kind, build, run.Level, run.Seed, run),
-            extraMods: MercenaryEquipment.DuelEffects(build, run.Level, AreaLevelOf(player), run.Equipment, area: mapStats), shape: m => m with
+            extraMods: MercenaryEquipment.EncounterShrine(player, mapStats, 0,
+                MercenaryEquipment.DuelEffects(build, run.Level, AreaLevelOf(player), run.Equipment, area: mapStats)), shape: m => m with
             {
                 Name = displayName, StateMachine = duel, MercenaryBuild = build.Hash16, HasDialogue = false, NpcFlags = 0,
                 Skills = WithPortalOut(player, variety, run.Level, m.Skills),
@@ -834,7 +846,8 @@ public sealed partial class MercenaryModule
                 new Random(unchecked(run.Seed * 397 ^ build.Row))));
             var mapStats = MercenaryEquipment.MapStatsOf(player);
             uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, at.X, at.Y, instanceOwned: true,
-                ownedLooks: looks, extraMods: MercenaryEquipment.DuelEffects(build, run.Level, AreaLevelOf(player), wild.Equipment, wild.Difficulty, mapStats),
+                ownedLooks: looks, extraMods: MercenaryEquipment.EncounterShrine(player, mapStats, run.Wilds.IndexOf(wild) + 1,
+                    MercenaryEquipment.DuelEffects(build, run.Level, AreaLevelOf(player), wild.Equipment, wild.Difficulty, mapStats)),
                 ownedKit: KitOf(player, variety, build, run.Level, run.Seed, area: mapStats), shape: o => o with
                 {
                     Name = wild.Name, MercenaryBuild = build.Hash16, HideMinimapIcon = true, // as when idle (PlaceWilds)
@@ -1037,11 +1050,11 @@ public sealed partial class MercenaryModule
             if (run.Stage != Stage.Duel || run.Body != bodyId) return;
             run.Stage = Stage.Hired;
         }
+        ClearEncounterShrines(kill.Player, kill.Monster);
         Save(kill.Player, run);
         // The reward is the owner's who paid the wager, not the party member who landed the kill.
-        var owner = Members(kill.Player).FirstOrDefault(m =>
-            string.Equals(CharacterName(m), run.DuelInitiator, StringComparison.OrdinalIgnoreCase)) ?? kill.Player;
-        kill.Later(() => CompleteDuelWin(owner, run, kill.At));
+        var owner = Members(kill.Player).FirstOrDefault(m => IsDuelInitiator(m, run));
+        kill.Later(() => CompleteDuelWin(owner ?? kill.Player, run, kill.At));
     }
 
     async Task CompleteDuelWin(Player player, Run run, (int X, int Y) at)
@@ -1053,21 +1066,25 @@ public sealed partial class MercenaryModule
 
         // 1. Refund wager gold (+ any map wager return bonus) to duel initiator and any opted-in party members
         int bonusPct = MercenaryEquipment.MapStatsOf(player).GetValueOrDefault(Stat.MapMercenaryWagerGoldReturnedPlusPct);
-        if (run.WagerPaidByInitiator > 0)
+        uint Refund(uint paid)
         {
-            uint refund = (uint)Math.Max(0, Math.Round(run.WagerPaidByInitiator * (1.0 + bonusPct / 100.0)));
-            var initiator = Members(player).FirstOrDefault(m =>
-                string.Equals(CharacterName(m), run.DuelInitiator, StringComparison.OrdinalIgnoreCase)) ?? player;
-            uint total = PersonalStashOf(initiator).AddGold(refund);
-            await Send(initiator, InstanceEntities.Gold(total), $"0x026e refund mercenary wager {refund}g (total {total})");
+            double amount = Math.Round(paid * (1.0 + bonusPct / 100.0));
+            if (Quantities.HasOverrides)
+                amount = Quantities.OfDouble("mercenary_wager_refund_gold", amount,
+                    MercenaryWagerRefundInputs, [paid, bonusPct], LeagueFor(player));
+            return (uint)Math.Clamp(amount, 0, uint.MaxValue);
         }
-        if (run.WagerCost > 0 && run.OptedInPlayers.Count > 0)
+        if (run.WagerPaidByInitiator > 0 || run.OptedInPlayers.Count > 0)
         {
-            uint refund = (uint)Math.Max(0, Math.Round(run.WagerCost * (1.0 + bonusPct / 100.0)));
-            foreach (var opted in Members(player).Where(m => run.OptedInPlayers.Contains(CharacterName(m), StringComparer.OrdinalIgnoreCase)))
+            foreach (var member in Members(player))
             {
-                uint total = PersonalStashOf(opted).AddGold(refund);
-                await Send(opted, InstanceEntities.Gold(total), $"0x026e refund opt-in mercenary wager {refund}g (total {total})");
+                string name = CharacterName(member);
+                uint paid = string.Equals(name, run.DuelInitiator, StringComparison.OrdinalIgnoreCase) ? run.WagerPaidByInitiator
+                    : run.OptedInPlayers.Contains(name, StringComparer.OrdinalIgnoreCase) ? run.WagerCost : 0;
+                if (paid == 0) continue;
+                uint refund = Refund(paid);
+                uint total = PersonalStashOf(member).AddGold(refund);
+                await Send(member, InstanceEntities.Gold(total), $"0x026e refund mercenary wager {refund}g (total {total})");
             }
         }
 
@@ -1082,6 +1099,7 @@ public sealed partial class MercenaryModule
                     "0x00c1 remove encounter rucksack inventory");
         });
 
+        if (!IsDuelInitiator(player, run) || player.Closed || player.LeavingArea) return;
         var rng = AreaRng(player);
 
         // 2. Grant offer reward
@@ -1261,17 +1279,6 @@ public sealed partial class MercenaryModule
             await SpawnActiveCompanionIfEligible(player, latest, at);
             if (companions.TryGetValue(player, out var comp))
             {
-                // Keep the follower's create record in MonsterOrigins too.
-                if (player.Area.Monsters.TryGetValue(comp.EntityId, out var m) && m.Variety is { } v)
-                {
-                    string displayName = MercenaryTables.FormatName(run.FirstNameHash32, run.SecondNameHash32) ?? build.Name;
-                    player.Instance.World.MonsterOrigins[comp.EntityId] = new(
-                        InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(v.Id, run.Level)),
-                        new MonsterObject(at.X, at.Y, m.Life, v.ComponentsOrBase, Rarity: MonsterRarity.Unique,
-                            StateMachine: m.States, Team: MercenaryWire.AlliedTeam)
-                        { Name = displayName, MercenaryBuild = build.Hash16 },
-                        (ushort)v.Row, run.Level, MonsterRarity.Unique);
-                }
                 lock (run) run.Hired = comp.EntityId;
                 Save(player, run);
                 await CallVoice(player, comp.EntityId, MercenaryWire.WinHireFunction, "recruited");

@@ -387,7 +387,8 @@ public static partial class Game
         if (critical && sources.LifeLeechOnAttackCritical > 0 && taken.MinTotal > 0)
             amounts.Life += directDamage * (sources.LifeLeechOnAttackCritical / 10000d);
         amounts.Life += sources.OverkillLife(directDamage, targetLifeBefore);
-        if (target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0) amounts.Life = 0;
+        if (critical && sources.NoLifeLeechOnCritical || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0)
+            amounts.Life = 0;
         if (target.Effects[Stat.CannotHaveEnergyShieldLeechedFrom] != 0) amounts.EnergyShield = 0;
         if (amounts.Life <= 0 && amounts.EnergyShield <= 0) return;
 
@@ -991,8 +992,18 @@ public static partial class Game
         var covering = ReceivedTotemAura(player, now);
         // The player walking in or out of an aura is its zone's event; a totem's end is timed.
         double? next = null;
+        double lastExpiry = now;
         foreach (var totem in player.Totems.Living(now))
+        {
+            lastExpiry = Math.Max(lastExpiry, totem.Until);
             if (totem.Aura is not null) next = Math.Min(next ?? double.PositiveInfinity, totem.Until);
+        }
+        const uint spire = Stat.DamageTakenPlusPctFinalIfYouHaveAnActiveTotemFromAbyssBloodline;
+        if (stats.GetValueOrDefault(spire) != 0)
+        {
+            if (lastExpiry <= now || player.PlayerLife == 0) stats[spire] = 0;
+            else next = Math.Min(next ?? double.PositiveInfinity, lastExpiry);
+        }
         if (next is double changes) StatsChangeIn(changes - now);
         if (VaalWarchiefMeleeBonus(player, now) is > 0 and var melee)
             stats[Stat.SlamAncestorTotemGrantedMeleeDamagePlusPctFinal] = melee;
@@ -1339,7 +1350,8 @@ public static partial class Game
                 hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, caster, ownerAttack: false);
                 if (!m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) return;
             }
-            if (MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, attacker: caster)) return;
+            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, attacker: caster) ? MonsterBlockedDamagePct(m) : -1;
+            if (blockedPct == 0) return;
             var addedPhysical = PoachersAddedPhysical(m, now);
             var hitInputs = ResolveRandomElementInputs(inputs, AreaRng(player));
             var contactHit = hit;
@@ -1361,11 +1373,12 @@ public static partial class Game
                 SupportedCriticalChanceFor(player, totem.SkillId, release: false, extraIncrease: extraCriticalIncrease),
                 SupportedCriticalChanceVsBlinded(player, totem.SkillId, false), SupportedCriticalChanceVsGround(player, totem.SkillId, false));
             bool twiceCritical = false;
-            bool crit = !m.Effects.CannotBeCrit
+            bool crit = CanCritTarget(m, caster, now)
                 && RollCriticalStrike(player, forceCritical ? 10_000 : chance, out twiceCritical, skill.Stats,
                     attack, skillRoll: criticalRoll, playerStats: caster, forced: forceCritical)
                 && (!attack || EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
             rolled = hitRolls.Against(m, now).ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
+            rolled = HitRollModifiers.ApplyStrikeDamage(rolled, crit, caster);
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance,
                 PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player));
@@ -1373,6 +1386,12 @@ public static partial class Game
             int criticalMultiplier = crit ? CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats) : 100;
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: !attack, now, damage, takenRules);
+            if (blockedPct > 0)
+            {
+                ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, allyAt: totem.At,
+                    cannotKill: skill.Stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0, byMinion: true, byTotem: true, skillStats: skill.Stats);
+                return;
+            }
             int directDamage = damage;
             bool canLeech = skill.Stats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0;
             DamagePacket? takenForLeech = canLeech && directDamage > 0
@@ -1404,7 +1423,8 @@ public static partial class Game
             if (!attack) ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
             if (canLeech)
             {
-                LeechFromTotemHitLocked(player, m, directDamage, now, ownerStats, totemPhysicalLeech);
+                LeechFromTotemHitLocked(player, m, directDamage, now, ownerStats, crit, totemPhysicalLeech,
+                    SkillsFor(player).EffectId(skill.Effect));
                 if (takenForLeech is { } leechTaken)
                     GrantTotemSelfLeechLocked(player, totem, m, leechTaken, directDamage, lifeBefore, crit, totemLeech, now);
             }
@@ -1443,7 +1463,7 @@ public static partial class Game
             if (hex is not null && id == hexblastTarget)
             {
                 splash = true;
-                TryConsumeHexblastHex(player, id, m, hex, skill.Stats.GetValueOrDefault(Stat.HexblastPctChanceToNotConsumeHex));
+                TryConsumeHexblastHex(player, id, m, hex, caster, skill.Stats, now);
             }
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);
             byte hitCode = HitCode(mitigated, damage, m.MaxLife, crit || accepted.Life == 0);

@@ -186,7 +186,7 @@ public static partial class Game
         // Both hands' weapon stats. A dual-wielded attack swings the off hand as well, and the client sets that strike's
         // weapon up from the off hand's own final stats (it derives nothing itself, 11-skills.md §4).
         foreach (var (k, v) in WeaponStats(player, WeaponOf(player, mainHand), stats)) stats[k] = v;
-        foreach (var (k, v) in CosmeticStats(player).Where(s => !ActorScale.IsInput(s.Stat))) stats.TryAdd(k, v);
+        AddClientCosmeticStats(player, stats);
         foreach (var build in GameEvents.FinalStatsBuilding.For(player)) build(player, stats);
         return stats.Select(kv => (kv.Key, kv.Value));
     }
@@ -197,16 +197,22 @@ public static partial class Game
     // with a null animation set and the next action crashed (0x141c9b351, AnimationController+0x180 = 0). Frida 2026-10-25:
     // while it creates the attack action the client reads off_hand_minimum/maximum_attack_distance.
     // Each hand's local speed is already in its own duration; both receive only the character's shared speed bucket.
-    public static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon, IReadOnlyDictionary<uint, int> stats)
+    public static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon,
+        IReadOnlyDictionary<uint, int> stats) => WeaponStats(player, weapon, stats, null);
+
+    static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon,
+        IReadOnlyDictionary<uint, int> stats, int? defaultMainHandSpeed)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         var conversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), weapon, Get);
         var accuracy = OrdinaryAccuracy(player, stats, weapon.LocalSources);
         var mainHit = AttackHitConverted(weapon, stats, MeleeAttack(player), conversion, accuracy);
-        double damageFactor = CriticalStrikePolicy.DamageFactor(CriticalProhibitedBy(stats, attack: true, own: null)
+        double damageFactor = CriticalStrikePolicy.DamageFactor(stats, CriticalProhibitedBy(stats, attack: true, own: null)
             ? 0 : player.Pools.AttackCriticalStrikeChance, AttackCriticalMultiplier(player, stats), CriticalExtraRollsFor(player, stats),
             accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
-        var list = weapon.Stats(stats, mainHit, damageFactor).ToList();
+        var mainStats = defaultMainHandSpeed is int speed
+            ? new Dictionary<uint, int>(stats) { [Stat.MainHandAttackSpeedPlusPct] = speed } : stats;
+        var list = weapon.Stats(mainStats, mainHit, damageFactor).ToList();
         AddHand(mainHit, "main_hand");
         if (EquippedOffhandWeaponFor(player) is { } off)
         {
@@ -221,7 +227,7 @@ public static partial class Game
             {
                 // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand
                 // weighted by its own critical chance and chance to hit (the Off Hand rows, OffHandPanelStats).
-                var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(mainHit, weapon.AttackSeconds(stats),
+                var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(mainHit, weapon.AttackSeconds(mainStats),
                     offHit, DualWieldPanel.OffHandSeconds(off, offSpeed), damageFactor,
                     OffHandDamageFactor(player, stats, n => n is var key ? stats.GetValueOrDefault(key) : 0, own: null));
                 Put(Stat.DisplayHundredTimesDamagePerSkillUse, perUse);
@@ -252,7 +258,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? own)
     {
         if (rows(Stat.SkillUsesOffHand) == 0) return null;
-        return CriticalStrikePolicy.DamageFactor(CriticalProhibitedBy(playerStats, attack: true, own) ? 0 : rows(Stat.OffHandCriticalStrikeChance),
+        return CriticalStrikePolicy.DamageFactor(playerStats, CriticalProhibitedBy(playerStats, attack: true, own) ? 0 : rows(Stat.OffHandCriticalStrikeChance),
             rows(Stat.OffHandCriticalStrikeMultiplier), CriticalExtraRollsFor(player, playerStats, own), rows(Stat.OffHandChanceToHitPct));
     }
 
@@ -375,8 +381,8 @@ public static partial class Game
         var effectiveConversion = targetEffects.ApplyConversionGain(conversion ?? new());
         var hit = PlayerHitDamage.Resolve(raw, SupportedAttackDamage.HitModifiers(weapon, Get, accuracy.Rating),
             effectiveConversion, spell: false, melee: melee, projectile: !melee, wieldingBow: weapon.Bow, wieldingWand: weapon.WieldingWand,
-            additionalIncreased: additionalIncreased + targetEffects.HitIncreased + SupportedAttackDamage.WeaponIncrease(weapon, Get),
-            additional: targetEffects.CombineIncreases(WeaponTypeDamage.Of(weapon, Get)));
+            additionalIncreased: additionalIncreased + targetEffects.HitIncreased + SupportedAttackDamage.WeaponIncrease(weapon, Get, melee),
+            additional: targetEffects.CombineIncreases(WeaponTypeDamage.Of(weapon, Get, melee)));
         if (melee) hit = WithVaalWarchiefBuff(hit, Get);
         hit = GameEvents.WithAttackHit(RageStats.ApplyAttack(hit, Get), Get);
         return ApplyRoilingTempest(hit, Get).Scale(HitRollsFor(stats).DamageFactor * targetEffects.GeneralMoreFactor);
@@ -484,10 +490,11 @@ public static partial class Game
         {
             var supported = SupportedSkill(player, id);
             int level = supported.Level;
-            var own = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported));
             UnleashSeals(player, id, supported, ProjectileWorldTime(player));
             var skills = SkillsFor(player);
             var costScope = SkillCostScopeFor(skills, supported);
+            var own = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported),
+                WarcryLifeCostPercent(costScope, playerStats, supported.Stats));
             var stats = MergeSkillStats(playerStats, own, skills.IsChannelled(effect), SkillCostMore(player, own), costScope,
                 LightningCostShock(player, costScope, playerStats, own));
             // A shield attack swings the shield in the off hand, which OffStats leaves out (not a weapon): the client then
@@ -606,6 +613,8 @@ public static partial class Game
             }
             if (SkillsFor(player).IsSpell(effect) && !SkillsFor(player).IsAttack(effect) && Stat.SpellCriticalStrikeChance is var critKey)
                 stats[critKey] = SupportedCriticalChance(player, id);
+            // Its tooltip's Reservation (ReservationDisplayStats.cs).
+            AddReservationDisplayStats(player, id, stats);
             // The skill effects worn in the gem's Cosmetics tab slots: their stats (skill_art_variation …) on this skill only.
             bool appliedSkillCosmetic = false;
             foreach (var (key, worn) in skillCosmetics)
@@ -623,10 +632,13 @@ public static partial class Game
                 && CooldownBypass.FlickerVigilantOverride(SkillsFor(player).EffectId(effect), SkillsFor(player).CooldownBypassType(effect, level))
                 && CooldownBypass.PowerOverride is var overrideKey)
                 stats[overrideKey] = 1;
-            // The worn effect's skill_art_variation counts from the skill's own (SkillArtBase: Holy Sweep's is 2).
-            if (Stat.SkillArtVariation is var artKey
-                && SkillArtBase.Variation(SkillsFor(player).EffectId(effect), stats.GetValueOrDefault(artKey)) is int art and not 0)
-                stats[artKey] = art;
+            // The worn effect's skill_art_variation counts from the skill's own (SkillArtBase: Holy Sweep's 2, Arc's 10).
+            if (Stat.SkillArtVariation is var artKey)
+            {
+                int art = SkillArtBase.Variation(SkillsFor(player), effect, stats.GetValueOrDefault(artKey));
+                if (art != 0) stats[artKey] = art;
+                else stats.Remove(artKey);
+            }
             // The Fissure support's companion uses the radial VolcanicSlam behaviour.
             if (own.GetValueOrDefault(Stat.TriggeredByFissureSupport) != 0)
                 stats[Stat.SkillBehaviourVariation] = 2;
@@ -666,7 +678,8 @@ public static partial class Game
             // Network stats run no calculators. The native melee action (0x141b71600) and the bow base (0x141b6eb70)
             // read this final count.
             if (SkillsFor(player).IsAttack(effect) && Stat.AttackRepeatCount is var attackRepeatKey)
-                stats[attackRepeatKey] = AttackRepeatCount(skills, supported, characterInputs);
+                stats[attackRepeatKey] = id == SkillCatalog.FirstSkillId && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) is not null
+                    ? SelfAttackRepeats(characterInputs) : AttackRepeatCount(skills, supported, characterInputs);
             if (IsBladeFlurry(player, effect))
                 stats[Stat.VirtualMaxChargedAttackStages] = BladeFlurryMaxStages(own, characterInputs);
             // Cyclone's client effect reads the final radius, not the increased-area input. Match AreaSkillHit.
@@ -799,10 +812,22 @@ public static partial class Game
                 int criticalChance = SupportedCriticalChance(player, id);
                 int criticalMultiplier = SupportedCriticalMultiplier(player, id);
                 var accuracy = SkillsFor(player).IsAttack(effect) ? SupportedAccuracy(player, id) : default;
-                double damageFactor = CriticalStrikePolicy.DamageFactor(
-                    CriticalProhibitedBy(characterInputs, SkillsFor(player).IsAttack(effect), own) ? 0 : criticalChance,
-                    criticalMultiplier, CriticalExtraRollsFor(player, characterInputs, own),
-                    SkillsFor(player).IsAttack(effect) ? accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false) : 100);
+                bool attack = skills.IsAttack(effect);
+                if (CriticalProhibitedBy(characterInputs, attack, own)) criticalChance = 0;
+                int luck = CriticalExtraRollsFor(player, characterInputs, own);
+                double damageFactor;
+                if (attack)
+                    damageFactor = CriticalStrikePolicy.DamageFactor(characterInputs, criticalChance, criticalMultiplier, luck,
+                        accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
+                else
+                {
+                    var projection = CriticalStrikePolicy.SpellPanel(characterInputs, own, criticalChance, criticalMultiplier,
+                        luck, BifurcatesSpellCritical(characterInputs, own), repeats);
+                    damageFactor = projection.Factor;
+                    criticalChance = projection.Chance;
+                    stats[Stat.SpellEffectiveTotalChancePermyriadForHitToBeCritical] = projection.Effective;
+                    stats[Stat.SpellEffectiveTotalChancePermyriadForHitToBeDoubleCritical] = projection.Twice;
+                }
                 var ranges = SkillsFor(player).IsAttack(effect)
                     ? AttackPanelStats.Compute(finalPlan, supportedHit, 1 / seconds, damageFactor)
                     : SpellPanelStats.Compute(finalPlan, supportedHit, 1 / seconds,
@@ -877,9 +902,6 @@ public static partial class Game
                 }
                 stats[SkillsFor(player).IsAttack(effect) ? Stat.MainHandCriticalStrikeChance : Stat.SpellCriticalStrikeChance] = criticalChance;
                 stats[SkillsFor(player).IsAttack(effect) ? Stat.MainHandCriticalStrikeMultiplier : Stat.SpellCriticalStrikeMultiplier] = criticalMultiplier;
-                if (!SkillsFor(player).IsAttack(effect))
-                    foreach (var (stat, value) in SpellEffectiveCritical(player, characterInputs, criticalChance, own))
-                        if (stat is var key) stats[key] = value;
                 // A spell flagged as dealing secondary damage (Vaal Detonate Dead) fills the secondary rows with its
                 // hit and critical values; the panel then draws those instead of the spell rows.
                 bool secondary = !SkillsFor(player).IsAttack(effect) && Get(Stat.DisplaySkillDealsSecondaryDamage) != 0;
@@ -1465,7 +1487,11 @@ public static partial class Game
         return GemRequirementsUnmetAt(player, gem, null);
     }
 
-    public static string? GemRequirementsUnmetAt(Player player, Item? gem, GemRequirementSnapshot? snapshot, uint? targetItemId = null)
+    public static string? GemRequirementsUnmetAt(Player player, Item? gem, GemRequirementSnapshot? snapshot, uint? targetItemId = null) =>
+        GemRequirementsUnmetAt(player, gem, snapshot, targetItemId, targetSocket: null);
+
+    public static string? GemRequirementsUnmetAt(Player player, Item? gem, GemRequirementSnapshot? snapshot,
+        uint? targetItemId, (InventoryItem Host, SocketColour Colour)? targetSocket)
     {
         if (gem is null || ItemsFor(player).ByHash(gem.TypeHash) is not { } baseType || ItemsFor(player).Gem(baseType) is not { } type) return null;
         if (!LeagueFor(player).Rules.AllowsGemBase(baseType.Id))
@@ -1475,7 +1501,7 @@ public static partial class Game
         // inherit that exemption so pool rebuilds do not silently drop socketed supports on low-attribute characters.
         if (GameEvents.RequirementExemptions.Any && GameEvents.ExemptItems(player) is { Count: > 0 } exemptions)
         {
-            if (targetItemId is uint hostId && exemptions.Contains(hostId)) return null;
+            if ((targetSocket?.Host.Id ?? targetItemId) is uint hostId && exemptions.Contains(hostId)) return null;
             var places = snapshot?.Places ?? GemRequirementSnapshot.PlacesIn(ItemsOf(player).EquipmentSnapshot());
             if (places.Any(p => ReferenceEquals(p.Gem, gem) && exemptions.Contains(p.ItemId)))
                 return null;
@@ -1496,8 +1522,8 @@ public static partial class Game
             (dex, Stat.Dexterity, snapshot?.Dexterity ?? RequirementAttribute(player, Stat.Dexterity, player.Pools.Dexterity)),
             (intel, Stat.Intelligence, snapshot?.Intelligence ?? RequirementAttribute(player, Stat.Intelligence, player.Pools.Intelligence)) })
             if (need > 0 && has < need)
-                return GemRequirementHost(player, gem, snapshot, targetItemId) is { Item: { } host }
-                    && SocketedGemAttributeRequirementsIgnored(ItemsFor(player), host)
+                return (targetSocket ?? GemRequirementHost(player, gem, snapshot, targetItemId)) is { } placement
+                    && SocketedGemAttributeRequirementsIgnored(ItemsFor(player), placement.Host.Item, placement.Colour)
                     ? null : $"{name} at level {level} requires {need} {attr} (character has {has})";
         return null;
     }
@@ -1536,7 +1562,8 @@ public static partial class Game
     // The value the client's requirement checks compare (virtual_*_for_requirements, 13-items.md §2d): what /set_stat set,
     // else the character's attribute, overridable via GameEvents.RequirementAttribute.
     public static int RequirementAttribute(Player player, uint attribute, int value) =>
-        GameEvents.ResolveRequirementAttribute(player, attribute, value);
+        GameEvents.ResolveRequirementAttribute(player, attribute, Math.Max(value,
+            player.StatSourcesCache?.Sources.GetValueOrDefault(Stat.OmniscienceForAttributeRequirements) ?? 0));
 
     // Actor restrictions use the actual caster's current sources, never a skill overlay (which may replace a key).
     // CharacterPlayerStats does not build PlayerSkills or call GemDisabled, so this cannot recurse through admission.

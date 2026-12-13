@@ -110,7 +110,7 @@ public static partial class Game
         if (flurry.Blinded is { } blinded)
         {
             foreach (var target in blinded)
-                SetMonsterAreaBlind(flurry.Area, player.Id, target, flurry, 0, (ushort)BuffTag.VaalBladeFlurryBlind);
+                SetMonsterAreaBlind(flurry.Area, player, target, flurry, 0, (ushort)BuffTag.VaalBladeFlurryBlind);
             blinded.Clear();
         }
         if (flurry.Stages > 0 && flurry.Epoch == player.ProjectileEpoch && !player.LeavingArea && !player.Closed)
@@ -208,9 +208,9 @@ public static partial class Game
             int less = (int)Math.Clamp(20L * Math.Max(0L, 100L + increased), 0, 10000) / 100;
             const ushort tag = (ushort)BuffTag.VaalBladeFlurryBlind;
             foreach (var enemy in previous)
-                if (!next.Contains(enemy)) SetMonsterAreaBlind(player.Area, player.Id, enemy, flurry, 0, tag);
+                if (!next.Contains(enemy)) SetMonsterAreaBlind(player.Area, player, enemy, flurry, 0, tag);
             foreach (var enemy in next)
-                if (!previous.Contains(enemy)) SetMonsterAreaBlind(player.Area, player.Id, enemy, flurry, less, tag);
+                if (!previous.Contains(enemy)) SetMonsterAreaBlind(player.Area, player, enemy, flurry, less, tag);
             previous.Clear();
             previous.UnionWith(next);
             return VaalBladeFlurryBaseRadius(flurry) >= VaalBladeFlurryMaxBaseRadius;

@@ -49,6 +49,7 @@ public static class ServerLevels
         public IReadOnlyList<PlacedTileObject> TileChests { get; init; } = [];
         /// <summary>Tile-placed boss spawners (e.g. Marketplace Marceus statue spawner).</summary>
         public IReadOnlyList<PlacedTileObject> TileBossSpawners { get; init; } = [];
+        public IReadOnlyList<PlacedTileObject> TileMonsterObjects { get; init; } = [];
         /// <summary>Compact read-only ground type name grid derived from the generated tile corners (for biome pack filtering).</summary>
         public TileGrounds? Grounds { get; init; }
         /// <summary>The server objects of the placed rooms and the objects their point lists name (AreaObjects.RoomObjects):
@@ -575,6 +576,7 @@ public static class ServerLevels
                 PluginName = AreaTerrainPlugins.NameOf,
                 IncursionRoomWorldArea = IncursionRoomWorldAreaFor,
                 IncursionPastArm = IncursionPastArmFor,
+                IncursionPresentRoom = hash => TempleRooms.Value.TryGetValue(hash, out var room) ? room : null,
             };
             if (PlayedStats.TryGetValue((areaId, seed), out var played) && played.Count > 0)
                 area = area with { Stats = played.ToDictionary(s => (int)s.Key, s => s.Value) };
@@ -601,6 +603,9 @@ public static class ServerLevels
                 $"{objects.Count} tile object(s), {doodads.Placed.Count} doodads){(start is { } st ? $", start ({st.X}, {st.Y})" : "")}, tile hash {result.Grid.Hash()}, in {clock.ElapsedMilliseconds} ms");
             ConnectionPerformance.Server("LevelGen", clock.Elapsed, areaId);
             var roomLinks = new List<PlacedLink>();
+            var spawners = AreaObjects.TileObjects(files, result, t => AreaPopulation.BossSpawners.ContainsKey(t)
+                || t.StartsWith("Metadata/Monsters/", StringComparison.OrdinalIgnoreCase));
+            var roomObjects = AreaObjects.RoomObjects(result, points: true, links: roomLinks);
             return new Level(walk.Width, walk.Height, walk.Walk, heights, objects, doodads.Placed, AreaObjects.Rooms(result),
                 AreaObjects.QuestObjects(files, result), walk.Projectile)
             {
@@ -614,9 +619,10 @@ public static class ServerLevels
                 TileLoreObjects = AreaObjects.TileObjects(files, result, t => t.StartsWith("Metadata/NPC/Info/", StringComparison.OrdinalIgnoreCase)),
                 TileDoors = AreaObjects.TileObjects(files, result, IsOrdinaryDoorType),
                 TileChests = AreaObjects.TileObjects(files, result, IsOrdinaryChestType),
-                TileBossSpawners = AreaObjects.TileObjects(files, result, AreaPopulation.BossSpawners.ContainsKey),
+                TileBossSpawners = spawners.Where(o => AreaPopulation.BossSpawners.ContainsKey(o.Type)).ToArray(),
+                TileMonsterObjects = spawners.Where(o => o.Type.StartsWith("Metadata/Monsters/", StringComparison.OrdinalIgnoreCase)).ToArray(),
                 Grounds = AreaObjects.Grounds(files, result),
-                RoomObjects = AreaObjects.RoomObjects(result, points: true, links: roomLinks),
+                RoomObjects = roomObjects,
                 RoomLinks = roomLinks,
                 PackRooms = AreaPopulation.PackRooms(result.Records),
                 FeatureAreas = [.. result.Records.Where(r => r.FeatureWorldArea >= 0).Select(r => (r.X * 23, r.Y * 23, (r.X + r.W) * 23, (r.Y + r.H) * 23))],
@@ -765,6 +771,10 @@ public static class ServerLevels
             if (min <= level) found = wa;
         return found >= 0 ? found : brackets.Count > 0 ? brackets[0].WorldArea : -1;
     }
+
+    static readonly Lazy<Dictionary<ushort, (string Id, string Path)>> TempleRooms = new(() =>
+        ClientTables.TableOrEmpty("IncursionRooms").Where(r => r.IntOrNull("HASH16") is > 0 and <= ushort.MaxValue)
+            .ToDictionary(r => (ushort)r.Int("HASH16"), r => (r.Text("Id") ?? "", r.Text("PresentARMFile") ?? "")));
 
     static string? IncursionPastArmFor(ushort roomHash)
     {

@@ -53,10 +53,19 @@ public static partial class Game
         var (delay, release) = OrdinaryRangedContact(player, attackSeconds, projectileId, sequence, clientClock: lockstep);
         var pen = projectileId == OrdinaryRangedAttack.Wand
             ? SchedulePoetsPen(player, session, SkillCatalog.FirstSkillId, sequence, action, acceptedAt + attackSeconds, aim) : null;
-        session.Schedule(ProjectileRuntime.Time(lockstep ? LockstepShotAt(acceptedAt, delay) : acceptedAt + AttackReleaseDelay(delay)),
-            () => OrdinaryRangedReleaseCurrent(player, action, epoch)
-                && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == projectileId,
-            () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release, distiller), pen);
+        int repeats = SelfAttackRepeats(CharacterPlayerStats(player));
+        for (int repeat = 0; repeat <= repeats; repeat++)
+        {
+            int ordinal = repeat;
+            double started = acceptedAt + ordinal * attackSeconds;
+            session.Schedule(ProjectileRuntime.Time(lockstep ? LockstepShotAt(started, delay) : started + AttackReleaseDelay(delay)),
+                () => OrdinaryRangedReleaseCurrent(player, action, epoch)
+                    && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == projectileId
+                    && (ordinal == 0 || SelfAttackRepeats(CharacterPlayerStats(player)) >= ordinal),
+                () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll,
+                    release, distiller, (uint)(repeats - ordinal)),
+                ordinal == 0 ? pen : null);
+        }
         return Task.CompletedTask;
     }
 
@@ -66,7 +75,12 @@ public static partial class Game
 
     public static ProjectileUse CaptureOrdinaryRangedProjectile(Player player, ProjectileSession session,
         (int X, int Y) aim, string projectileId, ushort sequence, SkillCriticalRoll criticalRoll, ContactPoint? release,
-        MasterDistillerBonus distiller)
+        MasterDistillerBonus distiller) =>
+        CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release, distiller, 0);
+
+    static ProjectileUse CaptureOrdinaryRangedProjectile(Player player, ProjectileSession session,
+        (int X, int Y) aim, string projectileId, ushort sequence, SkillCriticalRoll criticalRoll, ContactPoint? release,
+        MasterDistillerBonus distiller, uint repeatsLeft)
     {
         // A delayed release reads current combat state once, independently of the input handler's earlier snapshot.
         using var snapshot = new PlayerStatScope(player, fresh: true);
@@ -213,9 +227,16 @@ public static partial class Game
         double ahead = NativeProjectileForwardCells(Get, release);
         if (ahead > 0)
             origin += (target - origin).Unit * Math.Min(ahead, (target - origin).Length / 2);
-        var profile = OrdinaryRangedProfile(player, projectileId, weapon.Bow, Get);
-        profile = clientDrawn ? ClientDrawnProfile(player, profile, Get, sequence, target - origin)
-            : NativeVolley(profile, Get, sequence, target - origin, player.Id);
+        var local = sourceWeapon.LocalSources;
+        var profile = OrdinaryRangedProfile(player, projectileId, weapon.Bow, key => key switch
+        {
+            Stat.AttacksNumberOfAdditionalProjectiles => ActorScale.Saturate((long)Get(key) + OffHandProjectiles(hand, local)),
+            Stat.NumberOfAdditionalChainsForProjectiles when hand == AttackHand.Main =>
+                ActorScale.Saturate((long)Get(key) + (local?.GetValueOrDefault(Stat.AttacksNumOfAdditionalChainsWhenInMainHand) ?? 0)),
+            _ => Get(key)
+        });
+        profile = clientDrawn ? ClientDrawnProfile(player, profile, Get, sequence, target - origin, repeatsLeft)
+            : NativeVolley(profile, Get, sequence, target - origin, player.Id, repeatsLeft);
         SpendProjectileSteelShards(player, session, skillCost: 0,
             Get(Stat.SteelAmmoConsumedPerUseWithAttacksThatFireProjectiles),
             Get(Stat.SkillsFireXAdditionalProjectilesFor4SecondsAfterConsuming8SteelAmmo));
@@ -259,6 +280,10 @@ public static partial class Game
         var weapon = WeaponProfileFor(player, activeSet: true);
         if (!player.Connection.LockstepClient || OrdinaryRangedAttack.ProjectileId(weapon) is not { } projectileId) return [];
         int Get(uint key) => character.GetValueOrDefault(key);
+        // A single default attack record cannot express alternating wand counts. Send the actual
+        // projectile objects for these volleys, as for a predictive client.
+        if (weapon.DualWield && OffHandProjectiles(AttackHand.Off, EquippedOffhandWeaponFor(player)?.LocalSources) != 0)
+            return [];
         int n = OrdinaryRangedProfile(player, projectileId, weapon.Bow, Get).Count;
         return weapon.Bow
             ? [(Stat.TotalNumberOfProjectilesToFire, n), (Stat.VirtualTotalNumberOfProjectiles, n),
@@ -281,7 +306,8 @@ public static partial class Game
             overrides[Stat.MeleeStrikeSkillNumberOfPreviousLocationsToStrike] = 1;
         if (character.GetValueOrDefault(Stat.ModifiersToClawAttackSpeedAlsoAffectUnarmedMeleeAttackSpeed) != 0
             || character.GetValueOrDefault(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal) != 0
-            || character.GetValueOrDefault(Stat.HollowPalmTechniqueMeleeSkillAttackSpeedPlusPctFinalFromKeystone) != 0)
+            || character.GetValueOrDefault(Stat.HollowPalmTechniqueMeleeSkillAttackSpeedPlusPctFinalFromKeystone) != 0
+            || character.GetValueOrDefault(Stat.SuppressingFireDebuffNonMeleeAttackSpeedPlusPctFinal) != 0)
         {
             var weapon = WeaponFor(player);
             int speed = weapon.IncreasedAttackSpeed(character);
@@ -292,8 +318,10 @@ public static partial class Game
             {
                 // This projection is for the default attack record. Gem skills start with the shared character speed
                 // and apply their own melee and weapon conditions.
-                var defaultStats = new Dictionary<uint, int>(character) { [Stat.MainHandAttackSpeedPlusPct] = defaultSpeed };
-                foreach (var (key, value) in WeaponStats(player, weapon, defaultStats))
+                var weaponStats = weapon.Melee
+                    ? WeaponStats(player, weapon, new Dictionary<uint, int>(character) { [Stat.MainHandAttackSpeedPlusPct] = defaultSpeed })
+                    : WeaponStats(player, weapon, character, defaultMainHandSpeed: defaultSpeed);
+                foreach (var (key, value) in weaponStats)
                     if (key is Stat.MainHandAttackSpeedPlusPct or Stat.HundredTimesAttacksPerSecond or Stat.HundredTimesDamagePerSecond)
                         overrides[key] = value;
             }

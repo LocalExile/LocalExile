@@ -6,6 +6,8 @@ public static partial class Game
     public static (int Life, int Mana, uint EnergyShield) BlockRecovery(Player player, IReadOnlyDictionary<uint, int> stats)
     {
         long Pct(uint key, long maximum) => maximum * Math.Max(0, stats.GetValueOrDefault(key)) / 100;
+        long FromEvasion(uint key) => stats.GetValueOrDefault(key) is > 0 and var pct
+            ? (long)PlayerEvasion(player, stats) * pct / 100 : 0;
         if (ItemEffectRules.Enabled && ItemEffectRules.For(player) is { HasBlockRecoveryRules: true } rules)
         {
             long life = 0, mana = 0, shield = 0;
@@ -24,13 +26,16 @@ public static partial class Game
                         shield += Pct(r.Stat, player.EnergyShield.Maximum); break;
                     case ItemEffectRules.BlockRecoveryKind.EnergyShieldPctOfArmour:
                         shield += Pct(r.Stat, player.Pools.Armour); break;
+                    case ItemEffectRules.BlockRecoveryKind.EnergyShieldPctOfEvasion:
+                        shield += FromEvasion(r.Stat); break;
                 }
             }
             return ((int)life, (int)mana, (uint)Math.Min(uint.MaxValue, shield));
         }
         return ((int)Pct(Stat.RecoverPctOfMaximumLifeOnBlock, player.PlayerMaxLife), (int)Pct(Stat.ManaPctGainedOnBlock, player.Pools.Mana),
-            (uint)(Pct(Stat.EnergyShieldPctGainedOnBlock, player.EnergyShield.Maximum)
-                + Pct(Stat.EnergyShieldPctOfArmourRatingGainedOnBlock, player.Pools.Armour)));
+            (uint)Math.Min(uint.MaxValue, Pct(Stat.EnergyShieldPctGainedOnBlock, player.EnergyShield.Maximum)
+                + Pct(Stat.EnergyShieldPctOfArmourRatingGainedOnBlock, player.Pools.Armour)
+                + FromEvasion(Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock)));
     }
 
     // "When you Block" effects occur before the blocked hit's damage, including the damage retained by Glancing Blows:
@@ -74,6 +79,8 @@ public static partial class Game
                         shieldTotal += (long)player.EnergyShield.Maximum * value / 100; break;
                     case ItemEffectRules.BlockRecoveryKind.EnergyShieldPctOfArmour when esOk:
                         shieldTotal += (long)player.Pools.Armour * value / 100; break;
+                    case ItemEffectRules.BlockRecoveryKind.EnergyShieldPctOfEvasion when esOk:
+                        shieldTotal += (long)PlayerEvasion(player, stats) * value / 100; break;
                 }
             }
         }
@@ -142,7 +149,7 @@ public static partial class Game
                     && attacker is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
                 {
                     int stunDur = Get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct);
-                    ApplyIntimidateLocked(attacker, now, now + d.Seconds, stunDur);
+                    ApplyIntimidateLocked(attacker, now, now + d.Seconds, stunDur, Get);
                 }
             }
         }
@@ -163,7 +170,7 @@ public static partial class Game
             if (Get(Stat.IntimidateEnemiesFor4SecondsOnBlockWhileHoldingAShield) > 0 && Weapon().Shield
                 && attacker is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
                 ApplyIntimidateLocked(attacker, now, now + HitDebuffSeconds,
-                    Get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+                    Get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), Get);
         }
         TrimLeechLocked(player);
     }

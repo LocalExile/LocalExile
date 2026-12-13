@@ -10,6 +10,17 @@ namespace GameServer.Modules.Harvest;
 /// </summary>
 public static class HarvestLifeforce
 {
+    static readonly string[] HarvestLifeforceScaledInputs = ["base_amount", "doubled", "map_iiq", "lifeforce_inc", "quantity_divisor"];
+
+    static int ComputeHarvestLifeforceScaled(double baseAmount, int doubled, int mapIiq, int lifeforceInc, double quantityDivisor)
+    {
+        int code = (int)Math.Round(baseAmount * (doubled != 0 ? 2d : 1d) * Math.Max(0d, 1d + mapIiq / quantityDivisor + lifeforceInc / 100d));
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_harvest_lifeforce_roll", code, HarvestLifeforceScaledInputs,
+            [baseAmount, doubled, mapIiq, lifeforceInc, quantityDivisor]);
+        return (int)Math.Clamp(value, 0, int.MaxValue);
+    }
+
     const string FaridunItem = "Metadata/Items/Currency/HarvestSeedFaridun";
 
     /// <summary>The Sacred Blossom (BaseItemTypes CurrencyHarvestBossKey): in a map device it opens Oshabi's grove
@@ -23,6 +34,8 @@ public static class HarvestLifeforce
     static readonly LootConstant[] BaseMin = [null!, new("harvest.lifeforce.base_min.tier1", 4.5), new("harvest.lifeforce.base_min.tier2", 12), new("harvest.lifeforce.base_min.tier3", 37), new("harvest.lifeforce.base_min.tier4", 190)];
     static readonly LootConstant[] BaseMax = [null!, new("harvest.lifeforce.base_max.tier1", 10), new("harvest.lifeforce.base_max.tier2", 25), new("harvest.lifeforce.base_max.tier3", 57), new("harvest.lifeforce.base_max.tier4", 280)];
     static readonly LootConstant QuantityDivisor = new("harvest.lifeforce.quantity_divisor", 200), BlossomQuantityDivisor = new("harvest.blossom.quantity_divisor", 100);
+    static readonly string[] HarvestBlossomDropChanceInputs = ["base_chance", "qty", "divisor"];
+    static readonly string[] HarvestGroveXpScaledInputs = ["base_xp", "inc_pct"];
 
     // Tier 4 bosses in the Overgrown Grove (the whole-area grove, WorldAreas HarvestLeagueMemoryLine) also drop Crystallised
     // Rancour (3.29.0, poewiki "very high chance"); the percent is world.db loot_constants harvest.overgrown_grove.rancour_chance_pct.
@@ -51,9 +64,8 @@ public static class HarvestLifeforce
         if (random.Next(100) >= Chance[tier].Value) return 0;
         double min = BaseMin[tier].Value, max = BaseMax[tier].Value;
         double amount = min + random.NextDouble() * (max - min);
-        if (stats.DoubleLifeforce) amount *= 2;
-        amount *= Math.Max(0, 1 + stats.Quantity / QuantityDivisor.Value + stats.LifeforceIncrease / 100.0);
-        int count = (int)Math.Round(amount);
+        int count = ComputeHarvestLifeforceScaled(amount, stats.DoubleLifeforce ? 1 : 0,
+            stats.Quantity, stats.LifeforceIncrease, QuantityDivisor.Value);
         if (count <= 0) return 0;
         if (stats.DuplicateLifeforceChance > 0 && random.Next(100) < stats.DuplicateLifeforceChance) second = count;
         return count;
@@ -95,8 +107,13 @@ public static class HarvestLifeforce
     static void Blossom(DropRoll drop, HarvestStats stats)
     {
         if (!DropDataProvider.Default.Current.BossItems.TryGetValue((drop.Monster.VarietyId, BlossomId), out var row)
-            || row.Chance is not { } chance
-            || AreaRng(drop.Player).NextDouble() >= chance * Math.Max(0, 1 + stats.Quantity / BlossomQuantityDivisor.Value)) return;
+            || row.Chance is not { } chance) return;
+        double divisor = BlossomQuantityDivisor.Value;
+        double scaledChance = chance * Math.Max(0, 1 + stats.Quantity / divisor);
+        if (Quantities.HasOverrides)
+            scaledChance = Quantities.OfDouble("harvest_blossom_drop_chance", scaledChance,
+                HarvestBlossomDropChanceInputs, [chance, stats.Quantity, divisor], LeagueFor(drop.Player));
+        if (AreaRng(drop.Player).NextDouble() >= scaledChance) return;
         drop.Items.Add(BlossomId);
         Console.WriteLine($"[harvest] {drop.Monster.VarietyId} dropped a Sacred Blossom");
     }
@@ -105,6 +122,10 @@ public static class HarvestLifeforce
     public static void Experience(ExperienceGain gain)
     {
         if (!SacredGrove.TryMonster(gain.Player, gain.Monster.ObjectId, out _, out var stats) || stats.ExperienceIncrease == 0) return;
-        gain.Experience = (uint)Math.Clamp(gain.Experience * (1 + stats.ExperienceIncrease / 100.0), 0, uint.MaxValue);
+        double scaled = Math.Clamp(gain.Experience * (1 + stats.ExperienceIncrease / 100.0), 0, uint.MaxValue);
+        if (Quantities.HasOverrides)
+            scaled = Math.Clamp(Quantities.OfDouble("harvest_grove_xp_scaled", scaled,
+                HarvestGroveXpScaledInputs, [gain.Experience, stats.ExperienceIncrease], LeagueFor(gain.Player)), 0, uint.MaxValue);
+        gain.Experience = (uint)scaled;
     }
 }

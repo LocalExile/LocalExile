@@ -187,7 +187,7 @@ public static partial class Game
         var records = new WorldRecordBuilder(player, admission);
         if (TransitionShown(player, id, transition))
         {
-            records.Create(id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob()));
+            records.Create(id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), global::VaalSideAreas.TransitionBlob(player, transition)));
             records.Presentation(id, InstanceProtocol.EnterWakeZone(id));
         }
         else
@@ -250,6 +250,17 @@ public static partial class Game
         var rows = cached.Rows;
         return bonus >= 1 && bonus <= rows.Length && rows[bonus - 1].Id.Length > 0
             ? rows[bonus - 1] : null;
+    }
+
+    public static string MapTrialOffering(Player player) =>
+        RollTrialOffering(MapTrialOrigin(player)?.TrialUpgradeChance ?? 0, AreaRng(player));
+
+    static string RollTrialOffering(int upgradeChance, Random rng)
+    {
+        const string normal = "Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess";
+        if (upgradeChance <= 0 || rng.Next(100) >= upgradeChance) return normal;
+        int count = GameServer.Core.ClientTables.TableOrEmpty("LabyrinthBonusItems").Count;
+        return count > 0 && LabyrinthBonusItem(rng.Next(count) + 1) is { } bonus ? bonus.Id : normal;
     }
 
     static int LabyrinthMinLevel(int tier)
@@ -481,6 +492,7 @@ public static partial class Game
         if (KitavaActFive.GateShown(player, transition) is bool kitavaShown) return kitavaShown;
         if (KitavaActTen.GateShown(player, transition) is bool finalKitavaShown) return finalKitavaShown;
         if (MalachaiEncounter.GateShown(player, transition) is bool coreShown) return coreShown;
+        if (ShaperNexus.GateShown(player, transition) is bool nexusShown) return nexusShown;
         if (OlmecsSanctum.GateShown(player, transition) is bool olmecsShown) return olmecsShown;
         if (DaressoKaomEncounters.GateShown(player, transition) is bool daressoShown) return daressoShown;
         if (DreadFight.GateShown(player, transition) is false) return false;
@@ -517,7 +529,7 @@ public static partial class Game
             // Whether an exit stands is decided here, per player (TransitionShown), so its create and removal are that
             // player's alone (Private): a shared record would be replayed to every later entrant as a second 0x02bb.
             if (shown)
-                await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob()),
+                await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), global::VaalSideAreas.TransitionBlob(player, transition)),
                     $"0x02bb create area transition 0x{id:x} {transition} ({why})", wake: true, awaitBirth: false));
             else
                 await Private(player, async () =>

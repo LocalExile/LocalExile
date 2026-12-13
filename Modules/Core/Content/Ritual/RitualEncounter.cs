@@ -938,43 +938,28 @@ public sealed class RitualEncounter
             var vesselItem = BuildBloodFilledVessel(player, state, altar);
             if (vesselItem is null) return true;
 
-            var consumed = items.ConsumeOne(row, stack.Id);
-            if (consumed is null) return true;
-            altar.Bottled = true;
-
-            var removed = new List<uint> { stack.Id };
-            var added = new List<InventoryItem>();
-            if (consumed.Left is { } left) added.Add(left);
-
-            uint srcInvId = PlayerInventories.InventoryId(row);
             byte depositRow = row == PlayerInventories.ExpandedInventory && !ExpandedInventoryGranted(player)
                 ? PlayerInventories.MainInventory : row;
-            if (depositRow == row && items.Fits(row, vesselItem, ShapeOf))
+            if (ExchangeVessel(items, row, stack, depositRow, vesselItem) is not { } result) return true;
+            altar.Bottled = true;
+
+            uint srcInvId = PlayerInventories.InventoryId(row);
+            List<uint> removed = [stack.Id];
+            List<InventoryItem> added = [];
+            if (result.Consumed.Left is { } left) added.Add(left);
+            if (result.Placed is { } placed && depositRow == row)
             {
-                var placed = items.AddStacked(row, vesselItem, ShapeOf);
-                removed.AddRange(placed.Changed.Select(i => i.Id));
-                added.AddRange(placed.Changed);
-                added.AddRange(placed.Added);
-                await Send(player, InstanceItems.InventoryChange(srcInvId, items.NextRevision(row), removed, added),
-                    "0x00bf Ritual Vessel bottled -> Blood-filled Vessel");
+                removed.AddRange(placed.RemovedIds);
+                added.AddRange(placed.AddedItems);
             }
-            else
-            {
-                await Send(player, InstanceItems.InventoryChange(srcInvId, items.NextRevision(row), removed, added),
-                    "0x00bf Ritual Vessel consumed");
-                if (depositRow != row && items.Fits(depositRow, vesselItem, ShapeOf))
-                {
-                    var placed = items.AddStacked(depositRow, vesselItem, ShapeOf);
-                    List<uint> depRemoved = [.. placed.Changed.Select(i => i.Id)];
-                    List<InventoryItem> depAdded = [.. placed.Changed, .. placed.Added];
-                    await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(depositRow), items.NextRevision(depositRow), depRemoved, depAdded),
-                        "0x00bf Ritual Vessel bottled -> Blood-filled Vessel (main)");
-                }
-                else
-                {
-                    await DropMadeItem(player, vesselItem, altar.Cell, "Ritual Vessel bottling");
-                }
-            }
+            if (result.Placed is null)
+                await DropMadeItem(player, vesselItem, altar.Cell, "Ritual Vessel bottling");
+            await Send(player, InstanceItems.InventoryChange(srcInvId, items.NextRevision(row), removed, added),
+                "0x00bf Ritual Vessel bottled");
+            if (result.Placed is { } other && depositRow != row)
+                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(depositRow),
+                    items.NextRevision(depositRow), other.RemovedIds, other.AddedItems),
+                    "0x00bf Blood-filled Vessel (main)");
             await Send(player, InstanceItems.ItemUsed(stack.Item.TypeHash, srcInvId, stack.Id),
                 $"0x0263 Ritual Vessel ({stack.Id}) used");
             await Send(player, InstanceChat.ChatLine("Captured the monsters of this Ritual Altar in a Blood-filled Vessel."),
@@ -983,6 +968,19 @@ public sealed class RitualEncounter
         finally { state.Gate.Release(); }
         return true;
     }
+
+    // Consuming the last vessel frees its cell. Check space after consumption, in the same save as the
+    // replacement. A null placement retains the ground-drop fallback for a full inventory.
+    static (PlayerInventories.Consumption Consumed, PlayerInventories.Stacking? Placed)? ExchangeVessel(
+        PlayerInventories items, byte row, InventoryItem stack, byte depositRow, Item vessel) =>
+        Saves.Atomically<(PlayerInventories.Consumption, PlayerInventories.Stacking?)?>(() =>
+        {
+            if (!items.Items(row).Contains(stack) || items.ConsumeOne(row, stack.Id) is not { } consumed) return null;
+            if (!items.Fits(depositRow, vessel, ShapeOf)) return (consumed, null);
+            var placed = items.AddStacked(depositRow, vessel, ShapeOf);
+            if (placed.Left != 0) throw new InvalidOperationException("Blood-filled Vessel no longer fits");
+            return (consumed, placed);
+        });
 
     static Item? BuildBloodFilledVessel(Player player, State state, Altar altar)
     {

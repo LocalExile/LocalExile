@@ -80,6 +80,10 @@ public sealed class PackCatalog
         /// pack whose Id prefix is a sibling area never spawns that sibling's boss as a roaming mini-boss).</summary>
         public IReadOnlySet<int> AllWorldBosses { get; init; } = new HashSet<int>();
 
+        /// <summary>Which magic/rare chances the packs roll with: true the map's, false the campaign's, null by the area
+        /// (<see cref="ServerLevels.IsMapArea"/>). A league can set it with campaign packs (<see cref="GameEvents.InstancePacks"/>).</summary>
+        public bool? MapRarity { get; init; }
+
         /// <summary>The instance's scattered packs with a positive range, by their full Id: a room point may name one
         /// directly, without "%area%-" (Kaom's Stronghold: "kaomwarriorpack"; Wraeclast Pantheon: "pantheon-piety1").
         /// Only this list counts, so a pack name in another area's room (a hideout's PvP markers) places nothing.</summary>
@@ -965,7 +969,7 @@ public static class AreaPopulation
                 notes.Add($"named mini-boss pack {miniPack.Id} at {at}");
             }
         }
-        bool mapArea = ServerLevels.IsMapArea(area.AreaId);
+        bool mapArea = area.MapRarity ?? ServerLevels.IsMapArea(area.AreaId);
         foreach (var request in additionalPacks ?? [])
         {
             int placed = 0, first = spawns.Count;
@@ -1372,7 +1376,10 @@ public static class AreaPopulation
     // be reused for each placement. Each roll still uses its own taken cells and random sequence.
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AreaPopulated, EncounterSites> PopulationSites = new();
 
-    public static (int X, int Y)? EncounterSpot(AreaPopulated area, IReadOnlyList<(int X, int Y)> taken, Random rng)
+    public static (int X, int Y)? EncounterSpot(AreaPopulated area, IReadOnlyList<(int X, int Y)> taken, Random rng) =>
+        EncounterSpot(area, taken, rng, 20);
+
+    public static (int X, int Y)? EncounterSpot(AreaPopulated area, IReadOnlyList<(int X, int Y)> taken, Random rng, int spacing)
     {
         var sites = PopulationSites.GetValue(area, static population =>
         {
@@ -1381,7 +1388,7 @@ public static class AreaPopulation
                 [.. layout.AreaTransitions.Select(t => (t.Transition.GridX, t.Transition.GridY))],
                 layout.Level?.FeatureAreas);
         });
-        return PickEncounterSpot(sites, taken, rng, 20);
+        return PickEncounterSpot(sites, taken, rng, spacing);
     }
 
     sealed record EncounterSites(List<(int X, int Y)> Candidates, List<(int X, int Y)> NearArrival);

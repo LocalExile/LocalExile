@@ -193,6 +193,7 @@ public static partial class AtlasAnomalies
 
     public static void Register(string owner)
     {
+        RegisterPerandus(owner);
         GameEvents.AreaQuestFlags.Add(owner, TransientAnomalyFlags);
         GameEvents.MapOpening.Add(owner, OnMapOpening);
         InstanceEvents.TerrainPluginStates.Add(owner, PlanLogbookAnomalyTerrain);
@@ -202,6 +203,7 @@ public static partial class AtlasAnomalies
         GameEvents.NpcOption.Add(owner, OnNpcOption);
         GameEvents.NpcDialogueClosing.Add(owner, ClearOfferWindow);
         GameEvents.PlayerLeaving.Add(owner, (player, _) => ClearOfferWindow(player));
+        GameEvents.Packet(WorldObjectQuickActionId).Add(owner, TryLockpick);
         GameEvents.Packet(InstanceNpcs.BuyId).Add(owner, HandleOfferBuy);
         GameEvents.Packet(InstanceNpcs.CtrlBuyId).Add(owner, HandleOfferCtrlBuy);
         GameEvents.MonsterKilled.Add(owner, kill => OnMonsterKilled(kill.Player));
@@ -213,23 +215,23 @@ public static partial class AtlasAnomalies
         });
     }
 
+    // The same Mansion hosts Adiyah's own contracts and blueprints. They are not Atlas encounters.
+    static bool IsAnomalyArea(Player player) =>
+        _byAreaId.TryGetValue(player.Layout.Id, out var entries)
+        && (!entries.Any(a => a.Id == HeistBlueprintRolls.AnomalyId) || RunAnomalyLqf(player) is not null);
+
     static IReadOnlyList<string> TransientAnomalyFlags(Player player) =>
-        _byAreaId.ContainsKey(player.Layout.Id) ? FlagMapOwner : FlagNone;
+        IsAnomalyArea(player) && (player.Layout.Id != PerandusArea || PerandusOwner(player))
+            ? FlagMapOwner : FlagNone;
 
     // ---- Discovery / Unlocking on Map Completion -----------------------------------------------------------------------
 
-    /// <summary>Local policy (<c>unknown-source</c>: the retail chance is unpublished): each Anomaly of the quadrant rolls
-    /// independently. With the quadrants' playable anomaly counts (5/5/2/2, <see cref="Playable"/>) the chance of at least
-    /// one per qualifying map is 1 - 0.95^n: about 23/23/10/10%, by quadrant.</summary>
+    /// <summary>Local policy: each eligible Anomaly of the quadrant rolls independently.</summary>
     public const int ManifestChancePercent = 5;
     public const int MinMapTier = 16;
 
-    /// <summary>Whether the Anomaly's area is in world.db's generated list (ServerLevels.Supported, whether or not
-    /// Game_SERVER_LEVELS turns generation off). The client cannot build the two others from what the server sends:
-    /// Mansion (HeistMansion9) stops on "No walkable area in the level" and the Syndicate Hideout's Caravan
-    /// (BetrayalSafeHouseCaravan) on "Could not find matching overlap tile" (live 2026-12-07), so they are neither
-    /// discovered nor opened.</summary>
-    static bool Playable(AnomalyDef anomaly) => ServerLevels.Supported.Contains(anomaly.AreaId);
+    static bool Playable(Player p, AnomalyDef anomaly) => ServerLevels.Supported.Contains(anomaly.AreaId)
+        && (anomaly.Id != HeistBlueprintRolls.AnomalyId || HeistBlueprintRolls.PlanAnomaly.For(p).Any());
 
     /// <summary>Atlas Anomalies manifest after a T16+ map completes in a quadrant a socketed Voidstone elevates.</summary>
     public static bool CanManifest(Player player, int mapTier, int region)
@@ -254,7 +256,7 @@ public static partial class AtlasAnomalies
         if (!guaranteed && !CanManifest(player, mapTier, region)) return [];
 
         var lqfs = player.Character.LeagueQuestFlags;
-        var eligible = _anomalies.Where(a => (region < 0 || a.Region == region) && !lqfs.Contains(a.UnlockLqf) && Playable(a)).ToList();
+        var eligible = _anomalies.Where(a => (region < 0 || a.Region == region) && !lqfs.Contains(a.UnlockLqf) && Playable(player, a)).ToList();
         if (guaranteed)
             eligible = eligible.Count == 0 ? [] : [eligible[random.Next(eligible.Count)]];
         else
@@ -271,7 +273,7 @@ public static partial class AtlasAnomalies
         // A new Anomaly never inherits the saved state of an earlier one.
         var stash = PersonalStashOf(player);
         stash.ChangeModuleData(OfferKey(anomaly.UnlockLqf), _ => "");
-        if (anomaly.AreaId == VentorsStrongboxArea) stash.ChangeModuleData(BoxKey, _ => "");
+        if (anomaly.AreaId == VentorsStrongboxArea) ResetVentorsBox(stash);
         var missing = toSet.Where(f => !player.Character.LeagueQuestFlags.Contains(f)).ToList();
         if (missing.Count > 0) await SetLeagueQuestFlags(player, missing, on: true);
         await PlayerOf(player).Tell($"Atlas Anomaly discovered: {anomaly.AreaName} ({anomaly.Id}) is now open on your Atlas.");
@@ -323,7 +325,7 @@ public static partial class AtlasAnomalies
         var anomaly = ResolveSelectedAnomaly(request.Player, request.Target);
         if (anomaly is null) return;
         // One discovered before the area was known to be unplayable stays on the Atlas but does not open.
-        if (!Playable(anomaly)) { request.Reason = ServerLevels.UnsupportedMessage; return; }
+        if (!Playable(request.Player, anomaly)) { request.Reason = ServerLevels.UnsupportedMessage; return; }
 
         bool isLogbookAnomaly = anomaly.RecipeRow == RandomContentLogbookRecipeRow
             || string.Equals(anomaly.Id, "RandomContentLogbook", StringComparison.Ordinal)
@@ -362,21 +364,32 @@ public static partial class AtlasAnomalies
             return;
         }
 
+        Dictionary<string, string>? content = null;
+        bool blueprint = anomaly.Id == HeistBlueprintRolls.AnomalyId;
+        if (blueprint)
+        {
+            foreach (var (owner, prepare) in HeistBlueprintRolls.PlanAnomaly.Subscribers(request.Player))
+                if (GameEventOwners.Guard(owner, nameof(HeistBlueprintRolls.PlanAnomaly),
+                    () => content = prepare(request.Player, anomaly.WorldAreaRow, anomaly.AreaLevel)) && content is not null) break;
+            if (content is null) { request.Reason = ServerLevels.UnsupportedMessage; return; }
+        }
+        content ??= [];
+        content["atlas.anomalyLqf"] = anomaly.UnlockLqf.ToString();
+        content["atlas.anomalyId"] = anomaly.Id;
         var mods = BuildRecipeMods(anomaly.ModRows);
         var area = new MapDevice.MapArea(anomaly.AreaHash16, anomaly.AreaId, anomaly.AreaName, 16)
         {
             Level = anomaly.AreaLevel,
             // No Atlas passive tree; the recipe mods are the only ones (the device's fragments are not applied).
             UsesAtlas = false,
-            TierStats = true,
+            TierStats = !blueprint,
         };
+        if (anomaly.AreaId == VentorsStrongboxArea && LoadBox(PersonalStashOf(request.Player)).Discovery is { } discovery)
+            content[BoxKey] = discovery;
         request.Opening = new MapDevice.Opening(area, mods)
         {
-            ContentData = new Dictionary<string, string>
-            {
-                ["atlas.anomalyLqf"] = anomaly.UnlockLqf.ToString(),
-                ["atlas.anomalyId"] = anomaly.Id,
-            },
+            PortalVariation = blueprint ? MapDevices.RecipePortalVariation(anomaly.WorldAreaRow) : (ushort)0,
+            ContentData = content,
         };
         request.ConsumeSlots = [];
         request.Reason = "";
@@ -477,8 +490,9 @@ public static partial class AtlasAnomalies
 
     static async Task OnPlayerEntered(Player player)
     {
-        if (!_byAreaId.ContainsKey(player.Layout.Id) || player.Instance is not { } instance) return;
-        var state = Instances.GetOrCreateValue(instance);
+        if (!IsAnomalyArea(player) || player.Instance is not { } instance) return;
+        var state = player.Layout.Id == VentorsStrongboxArea
+            ? VentorEncounter(player, instance) : Instances.GetOrCreateValue(instance);
         // Entering removes the Anomaly the device opened, for its owner (a guest or another way in never removes one), except
         // those with a reward still to take (consumed when it is taken).
         if (!state.EntryConsumed && MapDevice.ForInstance(player) is { } run && RunAnomalyLqf(player) is int runLqf)
@@ -489,6 +503,11 @@ public static partial class AtlasAnomalies
                 if (!RewardAreas.Contains(player.Layout.Id)) await ConsumeAnomaly(player, runLqf);
             }
         }
+        if (player.Layout.Id == PerandusArea)
+        {
+            await EnterPerandus(player, state);
+            return;
+        }
         if (state.Spawned) return;
         state.Spawned = true;
         state.AnomalyLqf = ResolveInstanceAnomalyLqf(player);
@@ -497,11 +516,6 @@ public static partial class AtlasAnomalies
         var (ex, ey) = player.Layout.Near((player.Layout.SpawnX + 18, player.Layout.SpawnY));
         switch (player.Layout.Id)
         {
-            case PerandusArea:
-                if (global::Game.Npcs.Find(CadiroPath) is { Supported: true } cadiro)
-                    await global::Game.SpawnNpc(player, cadiro, ex, ey, 0f);
-                break;
-
             case VaalTraderArea:
                 if (global::Game.Npcs.Find(VaalUniqueDealerPath) is { Supported: true } vaalDealer)
                 {
@@ -545,6 +559,8 @@ public static partial class AtlasAnomalies
             StateMachine = sm,
             Model = info.AnimatedModel,
         };
+        if (path == VentorsStrongboxPath)
+            obj = VentorAppearance(player, obj, BoxForDisplay(player));
         await global::Game.SendWorldCreate(player, id,
             () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(path), obj.Blob()),
             $"0x02bb create Anomaly object {path.Split('/')[^1]} 0x{id:x} at ({x}, {y})", wake: true);
@@ -556,18 +572,22 @@ public static partial class AtlasAnomalies
 
     static async Task<bool> OnObjectUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (player.Instance is not { } instance || !Instances.TryGetValue(instance, out var state)) return false;
+        if (player.Instance is not { } instance) return false;
+        if (player.Layout.Id == VentorsStrongboxArea)
+        {
+            var box = VentorEncounter(player, instance);
+            if (box.InteractiveObjectId == 0 || box.InteractiveObjectId != use.TargetId) return false;
+            if (!box.Cleared && await WorldOf(player).WalkUpTo(box.ObjX, box.ObjY, 4, requestedAt))
+                await OpenVentorsBox(player, box);
+            return true;
+        }
+        if (!Instances.TryGetValue(instance, out var state)) return false;
         if (state.InteractiveObjectId == 0 || use.TargetId != state.InteractiveObjectId || state.Cleared) return false;
 
         if (!TryBeginObjectWalk(player, requestedAt, state.ObjX, state.ObjY, 4, out var walk)) return true;
         var (action, now, _, _, arrive) = walk;
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action) || state.Cleared) return true;
-        if (state.ObjPath == VentorsStrongboxPath)
-        {
-            await OpenVentorsBox(player, state);
-            return true;
-        }
         state.Cleared = true;
 
         if (state.ObjPath == VaalSacrificeDevicePath && QuestObjectTypes.Find(VaalSacrificeDevicePath) is { } sacInfo)
@@ -599,27 +619,6 @@ public static partial class AtlasAnomalies
     {
         var player = option.Player;
         if (player.Instance is not { } instance || !Instances.TryGetValue(instance, out var state)) return false;
-
-        if (string.Equals(option.Category, "RandomContentPerandus", StringComparison.OrdinalIgnoreCase)
-            || option.Row == 3784)
-        {
-            if (player.TalkingTo != 0)
-            {
-                player.TalkingTo = 0;
-                player.InNpcTalk = false;
-                await Send(player, InstanceNpcs.Talk(0), "0x0084 close Cadiro Perandus dialogue");
-            }
-            if (!state.Cleared)
-            {
-                state.Cleared = true;
-                await TransitionAnomalyDealerAsync(player, CadiroPath);
-                var (px, py) = player.Walk.Position(AreaTime(player));
-                await DropAnomalyReward(player, px, py, corrupted: false, mirrored: false, count: 1);
-                await ClearInstanceAnomaly(player, state);
-                await PlayerOf(player).Tell("Cadiro Perandus presents a rare Perandus deal.");
-            }
-            return true;
-        }
 
         if (string.Equals(option.Category, "ChooseOneUnique", StringComparison.OrdinalIgnoreCase)
             || option.Row is 3526 or 3529 or 3530)
@@ -697,9 +696,8 @@ public static partial class AtlasAnomalies
         if (player.Layout.Id is PerandusArea or VaalTraderArea or NamelessSeerArea
             or VentorsStrongboxArea or ReflectingMistArea or VaalSacrificeArea)
             return;
-        bool anyHostileAlive = player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values)
-            .Any(m => m.Hostile && !m.Dead && m.Life > 0);
-        if (anyHostileAlive) return;
+        // Distant packs may still be waiting for a player to approach. Use the area counter's exclusions.
+        if (global::Game.LivingMonstersLocked(player) != 0) return;
         state.Cleared = true;
         await ClearInstanceAnomaly(player, state);
     }

@@ -65,7 +65,7 @@ public sealed class RitualModule : IModule
         GameEvents.Packet(InstanceItems.UseItemTypeOnObjectId).Add(id, _encounter.OnUseItemTypeOnObject);
 
         // Ritual Omens (crafting, death, low life, level up).
-        GameEvents.CurrencyCrafting.Add(id, RitualOmens.OnCurrencyCrafting);
+        GameEvents.CurrencyCraftingWithCost.Add(id, RitualOmens.PrepareCraft);
         GameEvents.DeathPenaltyPct.Add(id, RitualOmens.OnDeathPenaltyPct);
         GameEvents.PlayerDied.Add(id, RitualOmens.OnPlayerDied);
         GameEvents.PlayerLevelUp.Add(id, RitualOmens.OnLevelUp);

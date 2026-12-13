@@ -192,7 +192,8 @@ public static partial class Game
                 hitChance = RampageAttackHitChance(player, id, target, accuracy, now);
                 if (!DamageModel.Hits(hitChance, AreaRng(player).Next(100))) return false;
             }
-            if (MonsterBlocks(target, AreaRng(player), !attack)) return false;
+            int blockedPct = MonsterBlocks(target, AreaRng(player), !attack) ? MonsterBlockedDamagePct(target) : -1;
+            if (blockedPct == 0) return false;
             // An attack that rolled to hit takes the critical confirmation roll against the same chance, as the
             // Rampage bow projectile and every other attack do; a spell always hits.
             bool critical = AreaRng(player).Next(10000) < (attack ? 500 : own?.SpellCriticalChance ?? 0)
@@ -207,6 +208,11 @@ public static partial class Game
                 // The animated weapon attacks with its own critical stats. The direct effects use the player's source.
                 int multiplier = attack ? CriticalMultiplierOn(target, 150, caster) : CriticalMultiplierOn(target, 150, now, caster);
                 damage = DamageModel.CriticalDamage(damage, multiplier);
+            }
+            if (blockedPct > 0)
+            {
+                ApplyMonsterBlockedDamageLocked(player, target, blockedPct, damage, 0, now, allyAt: weaponAt, byMinion: true);
+                return false;
             }
             hit = ApplyMonsterHitLocked(player, target, damage, rampageSource: true, allyAt: weaponAt);
             if (hit is null) return false;
@@ -269,6 +275,7 @@ public static partial class Game
         }
         if (own.Get(Stat.GlobalChanceToBlindOnHitPct) > 0 && target.Mods.Effects[Stat.CannotBeBlinded] == 0)
         {
+            if (target.RampageBlindUntil <= now) target.RampageBlindFrom = now;
             target.RampageBlindUntil = now + 4 * (1 + own.Get(Stat.BlindDurationPlusPct) / 100.0);
             ushort buff = player.RampageWorld.Blinds.TryGetValue(id, out var old) ? old.Buff : player.NextBuff++;
             player.RampageWorld.Blinds[id] = (target.RampageBlindUntil, buff);

@@ -358,6 +358,7 @@ public static partial class Game
         // The sources sum never reads the count, so the cached key keeps the count from the last sum
         // build; only this record can tell whether the pools still match the poison count now.
         public int AppliedPoisonStacks = -1;
+        public int AppliedTauntedKill;
         public int AppliedStationaryArmour;
         public int AppliedRechargeEvasion;
         public int AppliedRetaliationArmour;
@@ -467,12 +468,13 @@ public static partial class Game
         RetaliationArmourWindow(player, sources, now).Armour;
 
     // Retaliation Mastery's armour and when the oldest counted use leaves its window.
-    static (int Armour, double? Expiry) RetaliationArmourWindow(Player player, IReadOnlyDictionary<uint, int>? sources, double now)
+    static (int Armour, int Distinct, double? Expiry) RetaliationArmourWindow(Player player, IReadOnlyDictionary<uint, int>? sources, double now)
     {
         int pct = sources?.GetValueOrDefault(Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds) ?? 0;
-        if (pct == 0) return (0, null);
+        if (pct == 0 && sources?.GetValueOrDefault(Stat.TrackNumberOfRetaliationSkillsUsedInPast10Seconds) is null or 0)
+            return (0, 0, null);
         var used = player.RecentEvents.CountIndexed(RetaliationUseHistory, now, RetaliationUseSeconds, 0);
-        return (ActorScale.Saturate((long)pct * used.Distinct), used.Expiry);
+        return (ActorScale.Saturate((long)pct * used.Distinct), used.Distinct, used.Expiry);
     }
 
     // Whether the pools hold another Evasion and Energy Shield or Retaliation Mastery bonus than the one due now.
@@ -504,7 +506,8 @@ public static partial class Game
         int poisonStacks = player.IncomingAilments.PoisonStacks(now);
         bool sameStationaryArmour = state.AppliedStationaryArmour == StationaryArmour(player, cached?.Sources, now)
             && state.AppliedRechargeEvasion == RechargeEvasion(player, cached?.Sources, now)
-            && state.AppliedRetaliationArmour == RetaliationArmour(player, cached?.Sources, now);
+            && state.AppliedRetaliationArmour == RetaliationArmour(player, cached?.Sources, now)
+            && state.AppliedTauntedKill == TauntedKillDefence(player, cached?.Sources, now);
         // -1: the pools were never built through PoolsFor, which as before this record means "no poison seen" (the old
         // first-build shortcut required a zero count), not a change: a rebuild here would reset a fresh player's pools.
         bool samePoison = state.AppliedPoisonStacks < 0 ? poisonStacks == 0 : poisonStacks == state.AppliedPoisonStacks;
@@ -606,7 +609,8 @@ public static partial class Game
         bool sameOnslaughtEffect = state.AppliedOnslaughtEffect == onslaughtEffect;
         sameStationaryArmour = state.AppliedStationaryArmour == StationaryArmour(player, current?.Sources, now)
             && state.AppliedRechargeEvasion == RechargeEvasion(player, current?.Sources, now)
-            && state.AppliedRetaliationArmour == RetaliationArmour(player, current?.Sources, now);
+            && state.AppliedRetaliationArmour == RetaliationArmour(player, current?.Sources, now)
+            && state.AppliedTauntedKill == TauntedKillDefence(player, current?.Sources, now);
         // ReferenceEquals(before, current) alone cannot tell a poison change apart: a cache hit returns
         // the same result object, so the poison count has to be checked against the pools' own record.
         if (current is null || !providersChanged && ReferenceEquals(before, current) && sameElusive && sameOnslaughtEffect

@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Legion;
@@ -16,10 +17,13 @@ namespace GameServer.Modules.Legion;
 /// per-revival monster scaling, reward accumulation, and the
 /// end-of-timer Timeless Jewel / reward burst around the central crystal.
 /// </summary>
-static class LegionDomain
+static partial class LegionDomain
 {
     public const string LocatorType = "Metadata/Terrain/Leagues/Legion/Objects/LegionEndgame_EncounterLocator";
     public const string InitiatorType = "Metadata/Terrain/Leagues/Legion/Objects/LegionEndlessInitiator";
+    const string PermutationType = "Metadata/Terrain/Leagues/Legion/Objects/LegionCocoonCrystal";
+    const byte CocoonRow = 108;
+    const string CocoonWindow = "legion-cocoon";
     public const string RewardCrystalType = "Metadata/Terrain/Leagues/Legion/Objects/LegionDomainRewardCrystal";
     public const string EnteredQuestFlag = "EnteredDomainOfTimelessConflict";
     const string PulseModel = "Metadata/Effects/Spells/monsters_effects/essence/monolith_pulse/monolith_pulse.ao";
@@ -73,7 +77,7 @@ static class LegionDomain
         string[] Factions, double TimerSeconds, double WaveSeconds,
         double StartedAt, double EndsAt, double LastWaveAt,
         int Waves, int TotalKills, Dictionary<string, int> GeneralKills, List<int> BankedRewards,
-        FighterSlot[] Slots, uint ZoneId = 0, uint PerimeterId = 0, uint[]? Crystals = null, double RewardProgress = 0);
+        FighterSlot[] Slots, uint ZoneId = 0, uint PerimeterId = 0, uint[]? Crystals = null, double RewardProgress = 0, uint[]? Permutations = null);
 
     sealed class DomainState(SavedDomain s)
     {
@@ -81,6 +85,7 @@ static class LegionDomain
         /// <summary>The ids of the 100 reward-tracker crystals (<see cref="CrystalCount"/>; empty when the type is unsupported).
         /// CrystalId is the old single crystal of earlier saves and is no longer used.</summary>
         public uint[] Crystals = s.Crystals ?? [];
+        public uint[] Permutations = s.Permutations ?? [];
         /// <summary>Reward units banked, times the emblems' progress bonus (<see cref="CrystalCount"/>).</summary>
         public double RewardProgress = s.RewardProgress;
         /// <summary>How many crystals the clients have been told to light (not saved: from the progress on a reload, as the creates carry it).</summary>
@@ -152,7 +157,7 @@ static class LegionDomain
 
         public SavedDomain Snapshot() => new(InitiatorId, CrystalId, X, Y, Z, Level, (int)Phase,
             Factions, TimerSeconds, WaveSeconds, StartedAt, EndsAt, LastWaveAt,
-            Waves, TotalKills, new(GeneralKills, StringComparer.Ordinal), [.. BankedRewards], [.. Slots], ZoneId, PerimeterId, Crystals, RewardProgress);
+            Waves, TotalKills, new(GeneralKills, StringComparer.Ordinal), [.. BankedRewards], [.. Slots], ZoneId, PerimeterId, Crystals, RewardProgress, Permutations);
     }
 
     /// <summary>The reward tracker (3.29.0): 100 small crystals at the centre light up, one per 3 reward units; progress past 100 crystals
@@ -164,11 +169,11 @@ static class LegionDomain
 
     static int LitCrystals(double progress) => progress <= 0 ? 0 : (int)Math.Min(CrystalCount, progress / RewardsPerCrystal);
 
-    static readonly ConditionalWeakTable<object, DomainState> Domains = new();
+    static readonly ConditionalWeakTable<InstanceState, DomainState> Domains = new();
     static readonly JsonSerializerOptions Json = new() { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
-    static QuestObjectTypes.Info? InitiatorInfo, CrystalInfo;
-    static StateMachineData? InitiatorDefaults, CrystalDefaults;
+    static QuestObjectTypes.Info? InitiatorInfo, CrystalInfo, PermutationInfo;
+    static StateMachineData? InitiatorDefaults, CrystalDefaults, PermutationDefaults;
     static int InitiatorStateIndex = -1, CrystalStateIndex = -1;
 
     static bool InitiatorSupported =>
@@ -191,6 +196,8 @@ static class LegionDomain
         InitiatorInfo = QuestObjectTypes.Find(InitiatorType);
         InitiatorDefaults = MachineOf(InitiatorType);
         InitiatorStateIndex = InitiatorInfo?.Components.ToList().IndexOf("StateMachine") ?? -1;
+        PermutationInfo = QuestObjectTypes.Find(PermutationType);
+        PermutationDefaults = MachineOf(PermutationType);
         CrystalInfo = QuestObjectTypes.Find(RewardCrystalType);
         CrystalDefaults = MachineOf(RewardCrystalType);
         CrystalStateIndex = CrystalInfo?.Components.ToList().IndexOf("StateMachine") ?? -1;
@@ -198,8 +205,8 @@ static class LegionDomain
 
     public static void UnloadData()
     {
-        InitiatorInfo = CrystalInfo = null;
-        InitiatorDefaults = CrystalDefaults = null;
+        InitiatorInfo = CrystalInfo = PermutationInfo = null;
+        InitiatorDefaults = CrystalDefaults = PermutationDefaults = null;
         InitiatorStateIndex = CrystalStateIndex = -1;
     }
 
@@ -209,9 +216,20 @@ static class LegionDomain
     {
         string id = module.Manifest.Id;
         if (InitiatorInfo is null) LoadData();
-        module.Lifetime.Own(new Cleanup(() => Domains.Clear()));
+        module.Lifetime.Own(new Cleanup(() =>
+        {
+            // Kills can still be in the half-second batch when Legion reloads. The restored live
+            // index must not contain fighters whose power was already credited.
+            foreach (var (instance, state) in Domains)
+                lock (state)
+                    if (state.Dirty) instance.ContentState[SaveKey] = JsonSerializer.Serialize(state.Snapshot(), Json);
+            Domains.Clear();
+        }));
         GameEvents.MapOpening.Add(id, ResolveOpening);
-        GameEvents.EnterMessages.Add(id, EnterMessages);
+        // The client binds the cocoon inventory when it attaches the area HUD (0x140599870).
+        GameEvents.AreaRuleset.Add(id, player => IsDomainArea(player.Layout.Id) && LegionData.Current.RulesetRow is { } row
+            ? (row, null) : null);
+        RegisterPermutation(module, id);
         GameEvents.PlayerEntered.Add(id, player => Enter(module, player));
         GameEvents.AreaTick.Add(id, player => IsDomainArea(player.Layout.Id) ? (p, _) => Tick(module, p) : null);
         GameEvents.ObjectUse.Add(id, (player, use, requestedAt) => Use(module, player, use, requestedAt));
@@ -323,12 +341,16 @@ static class LegionDomain
                     if (stat.Min != 0) sum[stat.Id] = sum.GetValueOrDefault(stat.Id) + stat.Min;
     }
 
+    static readonly string[] LegionDomainTimerInputs = ["base_sec", "bonus_sec"];
+
     /// <summary>Domain timer length in seconds: 15 s base + map_legion_endless_mode_+_s (60 s per emblem -> 135..315 s).</summary>
     public static double TimerSecondsFor(IReadOnlyDictionary<uint, int> stats, int factionCount)
     {
         int bonus = stats.GetValueOrDefault(Stat.MapLegionEndlessModePlusS);
         if (bonus <= 0) bonus = Math.Clamp(factionCount, 2, 5) * 60;
-        return Math.Max(30.0, BaseTimerSeconds + bonus);
+        double code = Math.Max(30.0, BaseTimerSeconds + bonus);
+        return !Quantities.HasOverrides ? code
+            : Math.Max(30, Quantities.OfDouble("legion_domain_timer_sec", code, LegionDomainTimerInputs, [BaseTimerSeconds, bonus]));
     }
 
     /// <summary>GUESS, to check in the client: the stacks of the per-revival stats stop at this many revivals (the tables give no cap; uncapped, a
@@ -380,12 +402,6 @@ static class LegionDomain
     }
 
     // ---- Domain Lifecycle ----
-
-    static IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player)
-    {
-        if (!IsDomainArea(player.Layout.Id)) yield break;
-        if (LegionRules.Add() is { } add) yield return ("0x001f ruleset LegionRules (domain enter)", add);
-    }
 
     static DomainState? StateOf(Player player)
     {
@@ -489,6 +505,7 @@ static class LegionDomain
         lock (state) due = TakeEnd(player, state, global::Game.AreaTime(player));
         await ShowObjects(player, state);
         await SyncRulesToPlayer(player, state);
+        await RestoreCrystals(player, state);
         if (due) { await FinishDomain(module, player, state, announced: true); return; }
         await SpawnWaitingGhosts(module, player, state);
     }
@@ -810,10 +827,48 @@ static class LegionDomain
         }
     }
 
+    // 3.29: the four sockets are room objects, independent of the ring of reward lights.
+    static (int X, int Y, float? Z)[] PermutationSites(Player player) =>
+        player.Layout.Level?.RoomObjects.Where(o => o.Type == PermutationType).Take(4)
+            .Select(o => (o.X, o.Y, float.IsNaN(o.Z) ? (float?)null : o.Z)).ToArray() ?? [];
+
+    static async Task ShowPermutations(Player player, DomainState state)
+    {
+        if (PermutationInfo is not { } info || PermutationDefaults is not { } defaults
+            || !QuestObject.CanSerialize(info.Components, true)) return;
+        var sites = PermutationSites(player);
+        lock (state)
+        {
+            if (state.Permutations.Length == 0 && sites.Length > 0)
+            {
+                state.Permutations = sites.Select(_ => player.TakeObjectId()).ToArray();
+                Keep(player, state);
+            }
+        }
+        for (int i = 0; i < Math.Min(sites.Length, state.Permutations.Length); i++)
+        {
+            var (x, y, z) = sites[i];
+            uint id = state.Permutations[i];
+            if (!player.Area.Objects.Has(id))
+            {
+                var crystal = new QuestObject(x, y, info.Components, 0, z, info.Model)
+                    { StateMachine = defaults.Set("active", 0), InteractionFlags = 1 };
+                var create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(PermutationType), crystal.Blob());
+                await LegionOutput.ToArea(player, async p =>
+                {
+                    if (await global::Game.SendWorldCreate(PlayerOf(p), id, create, $"0x02bb LegionCocoonCrystal 0x{id:x}"))
+                        await global::Game.SendWorldRecord(PlayerOf(p), id, InstanceProtocol.EnterWakeZone(id));
+                });
+            }
+            if (info.Blocking) player.SetBlocker(id, x, y, Math.Max(1, info.Size));
+        }
+    }
+
     static async Task ShowObjects(Player player, DomainState state)
     {
         DomainPhase phase;
         lock (state) phase = state.Phase;
+        await ShowPermutations(player, state);
         int obeliskState = phase switch { DomainPhase.Waiting => 0, DomainPhase.Active => 1, _ => EndedObeliskState };
 
         if (InitiatorSupported && !player.Area.Objects.Has(state.InitiatorId)
@@ -932,7 +987,41 @@ static class LegionDomain
 
     static async Task<bool> Use(IModuleContext module, Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (StateOf(player) is not { } state || use.TargetId != state.InitiatorId) return false;
+        if (StateOf(player) is not { } state) return false;
+        if (use.TargetId != state.InitiatorId)
+        {
+            int slot = Array.IndexOf(state.Permutations, use.TargetId);
+            if (slot < 0) return false;
+            var sites = PermutationSites(player);
+            if (slot >= sites.Length || !player.Area.Objects.Has(use.TargetId)) return true;
+            var (x, y, _) = sites[slot];
+            CloseCrystal(player);
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0
+                || !await WorldOf(player).WalkUpTo(x, y, CrystalSize, requestedAt)) return true;
+            await ChargeCrystals(player);
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || !player.Area.Objects.Has(use.TargetId)
+                || !PlayerWalk.InWalkUpRange(player.Walk.Position(global::Game.AreaTime(player)), (x, y), CrystalSize)) return true;
+            var stored = CrystalItem(player, slot);
+            if (stored is not null && Inserted(stored.Item))
+            {
+                await Redeem(player, stored, use.TargetId, x, y, state.Level);
+                return true;
+            }
+            if (state.Phase == DomainPhase.Finished && stored is null) return true;
+            if (stored is null && !CanStage(player))
+            {
+                await PlayerOf(player).Send(InstanceChat.ChatLine("Bring an Enshrouded armour item to the Crystal of Permutation."),
+                    "0x0017 crystal needs an enshrouded item");
+                return true;
+            }
+            CrystalSessions.GetOrCreateValue(player).OpenId = use.TargetId;
+            player.ModuleWindow = CocoonWindow;
+            player.ModuleWindowAnchor = (CocoonWindow, x, y);
+            // 0x140ddd330, 0x140599b60: two inventory columns per slot. Insert echoes the second argument.
+            await PlayerOf(player).Send(InstanceWaypoints.OpenUi(0x6b, (uint)slot, use.TargetId),
+                $"0x007b LegionCocoonCrystal slot {slot} 0x{use.TargetId:x}");
+            return true;
+        }
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
         if (!await WorldOf(player).WalkUpTo(state.X, state.Y, (int)StartRadius, requestedAt)) return true;
         bool start = false;
@@ -946,6 +1035,7 @@ static class LegionDomain
     {
         if (player.Closed || player.LeavingArea || StateOf(player) is not { } state) return;
         double now = global::Game.AreaTime(player);
+        await ChargeCrystals(player);
         int action = 0; // 1 = start, 2 = finish, 3 = revival wave
         List<int>? wave = null;
         ReviveWork? work = null;
@@ -1384,8 +1474,9 @@ static class LegionDomain
         return kept ? id : 0;
     }
 
-    static bool RecordKill(Player player, DomainState state, uint monsterId, out FighterSlot? killedSlot)
+    static bool RecordKill(Player player, DomainState state, uint monsterId, out FighterSlot? killedSlot, out int power)
     {
+        power = 0;
         killedSlot = null;
         if (LegionGenerals.IsMount(player, monsterId)) return false;   // the slot's general fights on, on foot (LegionGenerals)
         lock (state)
@@ -1400,6 +1491,8 @@ static class LegionDomain
             // Its corpse becomes its ghost on the next tick (not here: the kill is still being committed).
             if (state.Phase == DomainPhase.Active) state.Fallen.Enqueue((idx, monsterId));
             state.TotalKills++;
+            if (state.Phase == DomainPhase.Active && state.Slots[idx].DeadAt < state.EndsAt)
+                power = global::Game.WarcryPower((MonsterRarity)slot.Rarity);
             if (slot.Tier == 3)
             {
                 state.GeneralKills[slot.FactionId] = state.GeneralKills.GetValueOrDefault(slot.FactionId) + 1;
@@ -1433,15 +1526,17 @@ static class LegionDomain
         if (!IsDomainArea(drop.Player.Layout.Id) || StateOf(drop.Player) is not { } state) return;
         // Whichever of Killed/Drops runs first records the kill; this one takes the slot it left, so the loot is cancelled either way.
         FighterSlot? slot;
+        int power = 0;
         lock (state)
         {
             if (!state.RecentKills.Remove(drop.Monster.ObjectId, out var seen))
             {
-                if (!RecordKill(drop.Player, state, drop.Monster.ObjectId, out slot) || slot is null) return;
+                if (!RecordKill(drop.Player, state, drop.Monster.ObjectId, out slot, out power) || slot is null) return;
                 state.RecentKills.Remove(drop.Monster.ObjectId);
             }
             else slot = seen;
         }
+        CreditCrystalPower(drop.Player, power);
         // Domain of Timeless Conflict holds all item rewards until 00:00; only Generals drop boosted gold during combat.
         drop.Cancel = true;
         if (slot.Tier == 3 && GameEvents.AllowsLoot(drop.Player) && Environment.GetEnvironmentVariable("Game_DROPS") != "0")
@@ -1459,7 +1554,8 @@ static class LegionDomain
     static Task Killed(MonsterKill kill)
     {
         if (!IsDomainArea(kill.Player.Layout.Id) || StateOf(kill.Player) is not { } state) return Task.CompletedTask;
-        RecordKill(kill.Player, state, kill.Monster.ObjectId, out _);
+        if (RecordKill(kill.Player, state, kill.Monster.ObjectId, out _, out int power))
+            CreditCrystalPower(kill.Player, power);
         return Task.CompletedTask;
     }
 

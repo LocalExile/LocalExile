@@ -143,8 +143,8 @@ public static partial class Game
             if (OwnedFighter(left, id) is { } fighter)
             {
                 ClearItemHarbingerLocked(left, fighter);
-                ClearEffigyHexesLocked(fighter);
-                ClearSkitterAuraLocked(fighter);
+                ClearEffigyHexesLocked(fighter, AreaTime(left));
+                ClearSkitterAuraLocked(fighter, AreaTime(left));
                 ClearSpectreSpecialAuras(left, fighter);
                 ClearSharedMinionAuras(left, id);
             }
@@ -189,7 +189,11 @@ public static partial class Game
         {
             var p = framePlayers[i];
             if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent)
-                positions[count++] = p.Walk.Position(now);
+            {
+                var at = p.Walk.Position(now);
+                positions[count++] = at;
+                StepGroundView(p, at);
+            }
         }
         if (count == 0) return;
         StepAreaWake(view, positions[..count], now);
@@ -453,6 +457,9 @@ public static partial class Game
         foreach (var peer in player.Instance.PlayersExcept(player.Id))
             if (peer is { } other && other.Connection.PlayerSent && !other.Closed && !other.LeavingArea && other.PeerTemplate is not null)
             {
+                // A peer joining this same frame broadcasts its own create below. A later join will
+                // do so in its first frame. Replay only established peers in this shared area.
+                if (ReferenceEquals(other.Area, area) && player.Frames.WaitingFirstFrame(other)) continue;
                 var otherAt = other.Walk.Position(now);
                 foreach (var (bytes, kind) in PlayerCreate(other, player, now))
                     area.Delta.Add(other.Id, bytes,
@@ -498,9 +505,23 @@ public static partial class Game
     static void AddMonsterCreate(Player player, uint id, SpawnedMonster m, double now, Player? only = null, Player? except = null)
     {
         var area = player.Area;
-        var o = player.Instance.World.MonsterOrigins.GetValueOrDefault(id)
-            ?? (m.OwnerId is uint owner && player.Frames.Players().FirstOrDefault(p => p.Id == owner) is { } master
-                ? master.MinionOrigins.GetValueOrDefault(id) : null);
+        // Followers travel with their player, but have no summoned-minion OwnerId. Replay the full create
+        // from that player's origins so a late joiner sees the same body, equipment and skills.
+        SharedMonsterOrigin? o;
+        if (m.IsAlliedCompanion)
+        {
+            o = null;
+            foreach (var member in player.Instance.InGamePlayers())
+                if (ReferenceEquals(member.Instance, player.Instance) && member.MinionOrigins.TryGetValue(id, out o))
+                {
+                    if (ReferenceEquals(member, only)) return;
+                    break;
+                }
+        }
+        else
+            o = player.Instance.World.MonsterOrigins.GetValueOrDefault(id)
+                ?? (m.OwnerId is uint owner && player.Frames.Players().FirstOrDefault(p => p.Id == owner) is { } master
+                    ? master.MinionOrigins.GetValueOrDefault(id) : null);
         if (o is null) return;
         bool dormant = area.DormantMonsters.ContainsKey(id);
         bool corpse = (m.Dead || m.Life == 0) && m.CreatedAsCorpse && !m.CorpseConsumed;

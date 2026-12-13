@@ -9,6 +9,12 @@ public static partial class Game
         return (Math.Min(256, chains), chains == 0 ? 0 : ArcChainRange(radius, Total(Stat.ChainingRangePlusPct)));
     }
 
-    static int FinalChainCount(long chains, int more) =>
-        (int)Math.Clamp(Math.Max(0, chains) * (100m + more) / 100m, 0, int.MaxValue);
+    static readonly string[] SkillChainCountFinalInputs = ["chains", "more_pct"];
+
+    static int FinalChainCount(long chains, int more)
+    {
+        int code = (int)Math.Clamp(Math.Max(0, chains) * (100m + more) / 100m, 0, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("skill_chain_count_final", code, SkillChainCountFinalInputs, [chains, more]), 0, int.MaxValue);
+    }
 }

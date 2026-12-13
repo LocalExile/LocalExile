@@ -121,8 +121,8 @@ public static partial class Game
         public long FxOverlayRevision = -1;
         public long StatConditionsRevision = -1;
         public long StatsEventRevision = -1;
-        public long PlayerStatSourcesEventRevision = -1;
-        public long RequirementAttributeRevision = -1;
+        public long DerivedStatsEventRevision = -1;
+        public long SourceHooksRevision = -1;
         public long SkillHooksRevision = -1;
     }
 
@@ -198,7 +198,7 @@ public static partial class Game
         var readers = new PlayerStatStep[Enum.GetValues<PlayerStatChange>().Length][];
         // The items, passives and pools are tracked inputs (MarkBuild); these read the rest of a build.
         readers[(int)PlayerStatChange.Build] = [PlayerStatStep.Sources, PlayerStatStep.Subscribers];
-        readers[(int)PlayerStatChange.Sources] = [PlayerStatStep.Sources];
+        readers[(int)PlayerStatChange.Sources] = [PlayerStatStep.Sources, PlayerStatStep.SelfVulnerability];
         readers[(int)PlayerStatChange.Auras] =
         [
             PlayerStatStep.Sources, PlayerStatStep.Auras, PlayerStatStep.AuraPenetration,
@@ -211,7 +211,7 @@ public static partial class Game
         readers[(int)PlayerStatChange.Minions] = [PlayerStatStep.Sources, PlayerStatStep.Golems, PlayerStatStep.Offerings];
         readers[(int)PlayerStatChange.Leech] =
             [PlayerStatStep.Sources, PlayerStatStep.AttackSpeed, PlayerStatStep.Recovery, PlayerStatStep.LeechingDefences];
-        readers[(int)PlayerStatChange.ElementalAilments] = [PlayerStatStep.Sources, PlayerStatStep.TailCritical];
+        readers[(int)PlayerStatChange.ElementalAilments] = [PlayerStatStep.Sources, PlayerStatStep.Recovery, PlayerStatStep.TailCritical];
         readers[(int)PlayerStatChange.IncomingAilments] = [PlayerStatStep.Sources];
         readers[(int)PlayerStatChange.God] = [PlayerStatStep.Sources, PlayerStatStep.God];
         readers[(int)PlayerStatChange.Panel] = [];
@@ -256,6 +256,7 @@ public static partial class Game
     internal static void PlayerStatInputChanged(Player player, StatInput input)
     {
         if (input == StatInput.Pools) RefreshBloodRageDegen(player);
+        if (input == StatInput.Life) GrantLowLifeElusiveLocked(player);
         if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph) return;
         switch (input)
         {
@@ -389,17 +390,25 @@ public static partial class Game
             if (frame.StatsEventRevision >= 0) graph.MarkRule((int)PlayerStatStep.Subscribers);
             frame.StatsEventRevision = statsRev;
         }
-        long sourcesRev = GameEvents.PlayerStatSources.Revision;
-        if (frame.PlayerStatSourcesEventRevision != sourcesRev)
+        long derivedRev = GameEvents.DerivedStats.Revision;
+        if (frame.DerivedStatsEventRevision != derivedRev)
         {
-            if (frame.PlayerStatSourcesEventRevision >= 0) graph.MarkRule((int)PlayerStatStep.Sources);
-            frame.PlayerStatSourcesEventRevision = sourcesRev;
+            if (frame.DerivedStatsEventRevision >= 0) graph.MarkRule((int)PlayerStatStep.TailOffence);
+            frame.DerivedStatsEventRevision = derivedRev;
         }
-        long reqAttrRev = GameEvents.RequirementAttribute.Revision;
-        if (frame.RequirementAttributeRevision != reqAttrRev)
+        // Pools are built outside the graph. Stats can also change which items count (the third ring slot).
+        // Revisions only increase, so reloading several providers together needs just one rebuild.
+        long sourcesRev = statsRev + GameEvents.PlayerStatSources.Revision + GameEvents.PoolSources.Revision
+            + GameEvents.ItemStatSources.Revision + GameEvents.ItemExtraMods.Revision + GameEvents.GrantedPassives.Revision
+            + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision;
+        if (frame.SourceHooksRevision != sourcesRev)
         {
-            if (frame.RequirementAttributeRevision >= 0) graph.MarkRule((int)PlayerStatStep.Sources);
-            frame.RequirementAttributeRevision = reqAttrRev;
+            if (frame.SourceHooksRevision >= 0)
+            {
+                RebuildPools(player);
+                graph.MarkRule((int)PlayerStatStep.Sources);
+            }
+            frame.SourceHooksRevision = sourcesRev;
         }
         long skillHooksRev = GameHooks.SkillHooksRevision;
         bool skillHooksChanged = frame.SkillHooksRevision >= 0 && frame.SkillHooksRevision != skillHooksRev;
@@ -514,6 +523,9 @@ public static partial class Game
                 || key == ShockedUnshockedEnemy
                     && graph.Values.GetValueOrDefault(Stat.BurningDamagePlusPctPerNonShockedEnemyShockedRecentlyUpTo120Pct) > 0)
                 MarkPlayerStats(player, PlayerStatStep.Sources);
+            if (key == StatConditions.TakenFireHitDamage
+                && graph.Values.GetValueOrDefault(Stat.AttackBlockPctPer200FireHitDamageTakenRecently) != 0)
+                MarkPlayerStats(player, PlayerStatStep.BlockDamage);
         };
         On([PlayerStatStep.Rage], a => player.Rage.Changed = a);
         // A soul eaten at the cap changes no stat, but its beam is shown.
@@ -537,7 +549,7 @@ public static partial class Game
             a => player.IncomingAilments.Changed = () => { a(); PresentStats(player); });
         On(PlayerStatChangeReaders[(int)PlayerStatChange.ElementalAilments],
             a => player.ElementalAilments.Changed = () => { a(); PresentStats(player); });
-        On([PlayerStatStep.Sources, PlayerStatStep.OvercapCrit, PlayerStatStep.TailCritical], a =>
+        On([PlayerStatStep.Sources, PlayerStatStep.OvercapCrit, PlayerStatStep.BlockDamage, PlayerStatStep.TailCritical], a =>
         {
             Action onRuleAilmentsChanged = () => { a(); PresentStats(player); };
             frame.RuleAilmentsChangedHandler = onRuleAilmentsChanged;

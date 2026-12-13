@@ -69,10 +69,13 @@ static class AtlasBosses
 
     // GrantedEffects rows (verified against MonsterVarieties.GrantedEffectsKeys in data/client.db).
     internal const int ShaperMeleeEffect = 481;
+    internal const int ShaperSummonFragmentEffect = 3429;
     internal const int CelestialBeamEffect = 6093;
     internal const int AcceleratingProjectilesEffect = 6106;
     internal const int FlickerSlamEffect = 6091;
     internal const int RetreatEffect = 6089;
+    internal const int BanishPlayerEffect = 6092, PortalEffect = 6090, VortexEffect = 3429;
+    internal const int UberBulletHellFirst = 6112, UberBulletHellLast = 6114;
     internal const int BulletHellEffect = 6111;
     internal const int ElderMeleeEffect = 406;
     internal const int SiphonEffect = 9058;
@@ -174,11 +177,21 @@ static class AtlasBosses
     internal const int NeglectBeamDamageEffect = 7634;
     internal const int NeglectLaserBeamEffect = 7636;
     internal const int NeglectLaserBeam2Effect = 7637;
+    internal const int NeglectSkyFallEffect = 10366;
+    internal const int NeglectSkyFallHitEffect = 7646;
+    internal const int NeglectSkyFallUberEffect = 10367;
+    internal const int NeglectSkyFallUberHitEffect = 7647;
+    internal const int NeglectDodgeForward = 4417;
+    internal const int NeglectDodgeBackward = 4418;
+    internal const int NeglectDodgeLeft = 4419;
+    internal const int NeglectDodgeRight = 4420;
 
     internal const int FearGroundSlamEffect = 7628;
     internal const int FearBurningSlamEffect = 7629;
     internal const int FearStompEffect = 7630;
     internal const int FearSolarNovaEffect = 7631;
+    internal const int FearSummonOrbEffect = 9904;
+    internal const int FearFissureTrailEffect = 7642;
     internal const int FearFissureProjEffect = 12647;
     internal const int FearFissureSlamEffect = 12648;
     internal const int FearLeapEffect = 10577;
@@ -217,6 +230,8 @@ static class AtlasBosses
     internal const int DreadShrinkingNovaEffect = 7649;
     internal const int DreadEyebeamIceEffect = 7650;
     internal const int DreadTeleSlamEffect = 7661;
+    internal const int DreadEmberTendrilsEffect = 9905;
+
     // The casts that own the clips (GrantedEffects.Animation through SpectacularDemonBoss.act); the effects above with no
     // Animation are the sub-skills they land.
     internal const int DreadAltMeleeEffect = 12695;        // BenevolenceAltMelee: OffMelee attack_01, cascadeslam at 1.91 s
@@ -317,18 +332,25 @@ static class AtlasBosses
     internal const string ZanaBubbleArt = "Metadata/Effects/Spells/masters/strdexint/zanasupershield.ao";
     internal const string ZanaElderChannelArt = "Metadata/Effects/Environment/AOW/Elder/ZanaChannel/rig.ao";
 
-    const string SirusArt = "Metadata/Effects/Spells/monsters_effects/atlasexiles/orion/";
+    const string SirusArt = "Metadata/Effects/Spells/monsters_effects/AtlasExiles/Orion/";
     internal const string SirusBeamBlastArt = SirusArt + "spam_beam.ao";
     internal const string SirusCorridorArt = SirusArt + "corridor_nuke.ao";
     internal const string SirusNukeBeamArt = SirusArt + "nuke_beam_blast.ao";
     internal const string SirusCarpetArt = SirusArt + "death_carpeting.ao";
-    internal const string SirusTripleBeamArt = SirusArt + "triplebeam/triple_beam_01.ao";
-    internal const string SirusTripleBeam2Art = SirusArt + "triplebeam/triple_beam_02.ao";
+    // `MiscAnimated` 3702-3713: four elements, three thicknesses. The client's own path is `TripleBeam`
+    // (capital T and B); the GGPK lookup is exact, so the old lower-case `triplebeam/` never resolved.
+    internal const string SirusTripleBeamArt = SirusArt + "TripleBeam/triple_beam_01.ao";
+    internal const string SirusTripleBeam2Art = SirusArt + "TripleBeam/triple_beam_02.ao";
     internal const string SirusMeteorArt = SirusArt + "meteor/meteor_150.ao";
     internal const string SirusMeteorImpactArt = SirusArt + "destruction_assets/meteors/impact_medium.ao";
     internal const string SirusMeteorGroundArt = SirusArt + "destruction_assets/meteors/meteor_ground.ao";
     internal const string SirusShieldArt = SirusArt + "immunity_shield.ao";
     internal const string SirusShieldOffArt = SirusArt + "warp_down.ao";
+    /// <summary>The arena band (`Orion_Arena.ao`, an infinite point emitter of `arenaedge.fmt` on the `line` bone group at
+    /// scale 1214.29): the fight's safe zone, drawn round him in every phase but the last.</summary>
+    internal const string SirusArenaArt = SirusArt + "Orion_Arena.ao";
+    /// <summary>The maze's exit flare (`MiscAnimated` 3733 `AtlasExileOrionCircleMazeGateway`, `ExitHere.ao`).</summary>
+    internal const string SirusMazeExitArt = SirusArt + "ExitHere.ao";
     internal const string SirusTeleportArt = SirusArt + "teleporting/orion_teleport.ao";
     internal const string SirusDoomGeyserArt = SirusArt + "doom_geyser.ao";
 
@@ -424,11 +446,12 @@ static class AtlasBosses
             ? MonsterStates.DefaultVisibleStates(variety, variety.StateMachine)
             : null;
 
-    internal static LifePhaseGate? Phases(MonsterCatalog.Variety variety) =>
+    internal static LifePhaseGate? Phases(MonsterCatalog.Variety variety, int level = 84) =>
         // The Incarnation of Fear fights without a shielded phase (poewiki's moves; two live videos): a 75/50/25 gate kept
         // it standing at the arena centre for most of a fast kill.
         // Dread: its rose phases at 75/50/25% life, the uber's at 90/60/30% (poewiki); DreadFight runs them.
         IsFear(variety) ? null
+        : variety.Id == Shaper && level < 85 ? new([50, 25])
         : IsDread(variety) ? new(IsDreadUber(variety) ? [90, 60, 30] : [75, 50, 25])
         : IsInfiniteHunger(variety) || IsBlackStar(variety) ? new([66, 33])
         : IsMavenBrain(variety) || IsFragmentOfNeglect(variety) || IsFragmentOfFear(variety) || IsFragmentOfDread(variety) ? new([50])
@@ -449,12 +472,21 @@ static class AtlasBosses
 
     // Disjoint 0x4000+ skill ID ranges per boss family.
     internal static readonly int[] ShaperEffects = [ShaperMeleeEffect, CelestialBeamEffect, AcceleratingProjectilesEffect,
-        FlickerSlamEffect, RetreatEffect, BulletHellEffect];
+        RetreatEffect, BanishPlayerEffect, FlickerSlamEffect, PortalEffect, BulletHellEffect, VortexEffect,
+        UberBulletHellFirst, 6113, UberBulletHellLast];
+    static readonly int[] RealmShaperEffects = [.. ShaperEffects, ShaperSummonFragmentEffect];
+    static readonly int[] UberElderShaperEffects = [ShaperMeleeEffect, CelestialBeamEffect, AcceleratingProjectilesEffect,
+        FlickerSlamEffect, PortalEffect, BulletHellEffect];
     internal static readonly int[] ElderEffects = [ElderMeleeEffect, SiphonEffect, SuperSiphonEffect, SlammingTentaclesEffect,
         ExpandingNovaEffect, DoomProjectileEffect, ProjectileSpellcastEffect];
-    internal static readonly int[] SirusEffects = [SirusBeamBlastEffect, SirusCorridorBlastEffect, SirusCircleMazeEffect,
-        SirusCircleMaze2Effect, SirusCircleMaze3Effect, SirusCircleMaze4Effect, SirusCircleMaze5Effect, SirusMultiBeamEffect,
-        SirusMultiBeam2Effect, SirusCloneBeamEffect, SirusMeteorEffect, SirusMeteorGroundEffect, SirusBeamBombEffect];
+    /// <summary>The client's `MonsterVarieties` 8376 `GrantedEffectsKeys`, in order. The wire skill id is
+    /// `0x4000 + index` and the client resolves an action's skill by that id, so this list has to be the client's
+    /// list exactly: one missing entry shifts every later skill onto the wrong one and the client plays a
+    /// different `.act` entry (or none) than the controller meant. `Sirus.Native.BodyEffects` holds the same
+    /// order and produces the cast id; keep the two identical.</summary>
+    internal static readonly int[] SirusEffects = [7008, 7012, 10948, 10949, 6809, 8098, 7019, 7020, 7021, 7022,
+        7023, 7024, 7025, 7026, 7027, 7028, 7029, 7030, 7031, 9851, 10147, 8100, 10950, 10951, 10952, 10953,
+        10973, 9690, 10141, 10945, 8099, 10991, 8101, 10974, 7013, 7014];
     internal static readonly int[] HungerEffects = [UniqueMeleeEffect, HungerSlamCastEffect, HungerSlamEffect,
         HungerVomitChannelEffect, HungerVomitMortarEffect, HungerDrillChargeEffect, HungerStompEffect, HungerSumoSlamEffect, HungerGooEruptionEffect];
     internal static readonly int[] BlackStarEffects = [UniqueMeleeEffect, BlackStarSpawnCasterEffect, BlackStarSpawnMeleeEffect,
@@ -474,9 +506,19 @@ static class AtlasBosses
         BrainProjBlastCastEffect, BrainLargeBarrageCastEffect, BrainProjBlastEffect, BrainLargeBarrageEffect,
         BrainSmallBarrageEffect, BrainDecelProjEffect];
     internal static readonly int[] NeglectEffects = [BossMeleeEffect, NeglectSpawnLasersEffect, NeglectAccelProjEffect,
-        NeglectIceNovaSlamEffect, NeglectBigBlastEffect, NeglectBeamDamageEffect, NeglectLaserBeamEffect, NeglectLaserBeam2Effect];
+        NeglectIceNovaSlamEffect, NeglectBigBlastEffect, NeglectBeamDamageEffect, NeglectLaserBeamEffect, NeglectLaserBeam2Effect,
+        NeglectSkyFallEffect, NeglectSkyFallHitEffect, NeglectDodgeForward, NeglectDodgeBackward,
+        NeglectDodgeLeft, NeglectDodgeRight];
+    internal static readonly int[] NeglectUberEffects = [.. NeglectEffects.Select(e => e switch
+    {
+        NeglectSkyFallEffect => NeglectSkyFallUberEffect,
+        NeglectSkyFallHitEffect => NeglectSkyFallUberHitEffect,
+        _ => e,
+    })];
+    internal static bool IsNeglectUber(MonsterCatalog.Variety? variety) => variety?.Id is NeglectBossUber or NeglectBossUberGauntlet;
+
     internal static readonly int[] FearEffects = [UniqueMeleeEffect, FearGroundSlamEffect, FearBurningSlamEffect,
-        FearStompEffect, FearSolarNovaEffect, FearFissureProjEffect, FearFissureSlamEffect, FearLeapEffect,
+        FearStompEffect, FearSolarNovaEffect, FearSummonOrbEffect, FearFissureProjEffect, FearFissureSlamEffect, FearLeapEffect,
         FearLeapAttackEffect, FearGigaBeamEffect, FearBeamBarrageEffect, FearOrbShatterEffect, FearBigStompEffect,
         FearSpearThrowEffect, FearSpearThrowLowLifeEffect, FearFissureCastEffect, FearBigStompCastEffect, FearSolarOrbsEffect,
         FearSolarOrbsFewEffect, FearSolarOrbsManyEffect, FearBurningGroundEffect, FearStompWaveEffect, FearAimBeamEffect];
@@ -501,7 +543,7 @@ static class AtlasBosses
         DreadShrinkingNovaEffect, DreadEyebeamIceEffect, DreadTeleSlamEffect, DreadAltMeleeEffect, DreadEyebeamCastEffect,
         DreadHarnessMemoryEffect, DreadTeleSlamCastEffect, DreadBulletHellStartColdEffect, DreadBulletHellStartFireEffect,
         DreadChaosOrbSummonEffect, DreadChaosOrbExplosionEffect, DreadChaosBlastEffect, DreadEmberTendrilEffect,
-        DreadChaosShotEffect, DreadCentipedeTendrilEffect];
+        DreadChaosShotEffect, DreadCentipedeTendrilEffect, DreadEmberTendrilsEffect];
     /// <summary>Kit effects the boss's actor plays that its own GrantedEffects do not list: they belong to what it makes
     /// (the volatile orb's BenevolenceBossChaosBallSpawnSuicideExplosion; GSBenevolenceBossEmberTendrilTrigger, which its
     /// SOBenevolenceBossEmberTendrils 9905 triggers) and the server draws them from the boss.</summary>
@@ -518,9 +560,16 @@ static class AtlasBosses
         FragDreadDelayedBlastEffect, FragDreadDivineChargeEffect, FragDreadBallLightningEffect, FragDreadOffsetProjEffect,
         FragDreadDivineCallEffect, FragDreadDivineBeamEffect, FragDreadKillZoneEffect];
 
+    // Standalone rows drop teleport and two utility skills and append the death barrage and projectile.
+    static int[] SirusKit(MonsterCatalog.Variety variety) =>
+        variety.Id is SirusStandalone or SirusStandaloneMirage && variety.GrantedEffects is { } effects
+            ? [.. effects] : SirusEffects;
+
     internal static int[] EffectsFor(MonsterCatalog.Variety variety) =>
-        IsSirus(variety) ? SirusEffects
+        IsSirus(variety) ? SirusKit(variety)
         : IsElder(variety) ? ElderEffects
+        : variety.Id == ShaperUberElder ? UberElderShaperEffects
+        : variety.Id == Shaper ? RealmShaperEffects
         : IsShaper(variety) ? ShaperEffects
         : IsInfiniteHunger(variety) ? HungerEffects
         : IsBlackStar(variety) ? BlackStarEffects
@@ -528,6 +577,7 @@ static class AtlasBosses
         : IsSearingExarch(variety) ? ExarchEffects
         : IsMaven(variety) ? MavenEffects
         : IsMavenBrain(variety) ? MavenBrainEffects
+        : IsNeglectUber(variety) ? NeglectUberEffects
         : IsNeglect(variety) ? NeglectEffects
         : IsFearUber(variety) ? FearUberEffects
         : IsFear(variety) ? FearEffects
@@ -537,10 +587,15 @@ static class AtlasBosses
         : IsFragmentOfDread(variety) ? FragDreadEffects
         : ShaperEffects;
 
+    /// <summary>Sirus needs a band of his own: the client registers every variety's granted effects at `0x4000 + index`
+    /// itself, and his list is 36 long, so `0x4020..0x4043` would run into the client's own `0x4020..0x4023` (its
+    /// entries 32-35) and into Infinite Hunger's band. `0x4200` is free: above the bands, above the blight towers'
+    /// `0x4100+`, below the combo children's `0x4400+`. The controller itself casts through `Sirus.Native` at
+    /// `0x4000 + index`, which is the client's own registration; this band only serves the throne and the kit table.</summary>
     internal static ushort SkillBaseFor(MonsterCatalog.Variety variety) =>
         IsShaper(variety) ? (ushort)0x4000
         : IsElder(variety) ? (ushort)0x4010
-        : IsSirus(variety) ? (ushort)0x4020
+        : IsSirus(variety) ? (ushort)0x4200
         : IsInfiniteHunger(variety) ? (ushort)0x4040
         : IsBlackStar(variety) ? (ushort)0x4050
         : IsEaterOfWorlds(variety) ? (ushort)0x4060
@@ -574,8 +629,10 @@ static class AtlasBosses
         return [.. effects.Select(effect =>
         {
             var use = Attack(player, variety, level, effect, attack);
-            return catalog.FindByRow(Skill(variety, effect), effect, level,
-                WithBehaviourVariation(player, effect, use.SkillStats()));
+            int rank = IsShaper(variety) ? catalog.MonsterEffectLevel(effect, level) : level;
+            return catalog.FindByRow(Skill(variety, effect), effect, rank,
+                effect == ShaperSummonFragmentEffect ? MonsterActionSkillStats(player, effect, level, use)
+                    : WithBehaviourVariation(player, effect, use.SkillStats()));
         }).OfType<GrantedSkill>()];
     }
 
@@ -603,13 +660,37 @@ static class AtlasBosses
             new DamageRange((int)Math.Floor(min * low), (int)Math.Ceiling(max * high)));
     }
 
+    // The triggered spells have interpolated base damage at the monster's level, even when their
+    // GrantedEffects only has one level. Sky Fall converts part of that physical damage to cold.
+    internal static MonsterAttack MemorySpell(Player player, SpawnedMonster boss, int effect)
+    {
+        var stats = GolemData.Skill(Game.SkillsFor(player), effect, boss.Level).Stats;
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        var damage = effect switch
+        {
+            NeglectSkyFallHitEffect or NeglectSkyFallUberHitEffect =>
+                DamagePacket.Of(DamageType.Physical, Get(Stat.SpellMinimumBasePhysicalDamage), Get(Stat.SpellMaximumBasePhysicalDamage))
+                    .Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Cold, Get(Stat.BasePhysicalDamagePctToConvertToCold))),
+            DreadCentipedeTendrilEffect =>
+                DamagePacket.Of(DamageType.Lightning, Get(Stat.SpellMinimumBaseLightningDamage), Get(Stat.SpellMaximumBaseLightningDamage)),
+            FearBeamBarrageEffect or FearOrbShatterEffect =>
+                DamagePacket.Of(DamageType.Fire, Get(Stat.SpellMinimumBaseFireDamage), Get(Stat.SpellMaximumBaseFireDamage)),
+            _ => throw new ArgumentOutOfRangeException(nameof(effect)),
+        };
+        return Attack(player, boss.Variety!, boss.Level, effect) with
+        {
+            Effect = effect, Spell = true, Damage = damage, Ailments = IncomingAilmentSettings(Get),
+        };
+    }
+
     internal static MonsterAttack Attack(Player player, MonsterCatalog.Variety variety, int level, int effect,
         MonsterAttack? swing = null)
     {
         var catalog = Game.SkillsFor(player);
         var (min, max) = Monsters.BaseDamage(variety, (byte)Math.Clamp(level, 1, 100)) ?? (1, 1);
         bool melee = effect == BasicEffect(variety) && MeleeLike(variety);
-        var damage = catalog.HitDamage(effect, level);
+        int rank = IsShaper(variety) || effect is 6094 or 6107 ? catalog.MonsterEffectLevel(effect, level) : level;
+        var damage = catalog.HitDamage(effect, rank);
         if (IsSirus(variety)) damage = SirusDamage(effect, min, max);
         else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or SuperSiphonEffect or FearGigaBeamEffect))
             damage = DamagePacket.Of(DamageType.Physical, min, max);
@@ -620,7 +701,7 @@ static class AtlasBosses
         // The skill's own stats: its physical-to-fire conversion (GAZAngerBurningGroundSlam 60%), its ailments
         // (chance_to_scorch_%, always_ignite) and Crush (GAZAngerStomp's chance_to_crush_on_hit_% 100), as BossKits.AttackFor
         // hands a kit skill's to the incoming-hit path.
-        var stats = catalog.EffectStats(effect, level);
+        var stats = catalog.EffectStats(effect, rank);
         int Get(uint name)
         {
             foreach (var (key, value) in stats) if (key == name) return value;
@@ -639,6 +720,8 @@ static class AtlasBosses
             seconds = pool.Max(clip => clip.LengthMs) / 1000.0;
         if (Get(Stat.BasePhysicalDamagePctToConvertToFire) is > 0 and var toFire)
             damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, toFire));
+        if (effect is BulletHellEffect or >= UberBulletHellFirst and <= UberBulletHellLast)
+            projectile = BulletHellShot with { Count = 1 + Get(Stat.NumberOfAdditionalProjectiles) };
         return new MonsterAttack(Skill(variety, effect), seconds, reach, damage)
         {
             Spell = catalog.IsSpell(effect),
@@ -707,7 +790,9 @@ static class AtlasBosses
 
     internal static DamagePacket DamageOverTime(Player player, int effect, int level)
     {
-        var stats = Game.SkillsFor(player).EffectStats(effect, level);
+        var catalog = Game.SkillsFor(player);
+        int rank = effect is CelestialBeamEffect or 6094 or 5824 ? catalog.MonsterEffectLevel(effect, level) : level;
+        var stats = catalog.EffectStats(effect, rank);
         int Get(uint name)
         {
             foreach (var (id, value) in stats) if (id == name) return value;
@@ -864,13 +949,14 @@ static class AtlasBosses
         if (!dread) return;
         // poewiki lists "Memory Strand items" among Dread's drops (no odds): the kill's own equipment, not unique or
         // corrupted, carries 1-3 strands (every piece: chosen), as Voidstone rewards' equipment does.
+        int lucky = MapModsOf(drop.Player)?.Get(Stat.MapZanaInfluenceEquipmentItemLuckyChancePct) ?? 0;
         drop.Changes.Add((d, rng) =>
         {
             var type = d.Type;
             bool equipment = type.Components.Contains("Weapon") || type.Components.Contains("Armour")
                 || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver";
             return equipment && d.Item.Rarity != ItemRarity.Unique && !d.Item.Corrupted && d.Item.MemoryStrands == 0
-                ? [d with { Item = d.Item with { MemoryStrands = (byte)rng.Next(1, 4) } }]
+                ? [d with { Item = d.Item with { MemoryStrands = RollMemoryStrands(rng, lucky) } }]
                 : [d];
         });
     }
@@ -878,6 +964,7 @@ static class AtlasBosses
     internal static void ClearPlayerEffects(Player player)
     {
         if (!PlayerEffects.TryGetValue(player, out var state)) return;
+        if (state.ZanaBubble) MarkPlayerStats(player, PlayerStatStep.Sources);
         state.ZanaBubble = false;
         state.HungerDrowningStacks = 0;
         state.SolarFlareStacks = 0;
