@@ -181,7 +181,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party voting and personal rewards. Two clients verified
   Inscribed trials in Utzaal, stake recovery, owner departure and shared rune capture through a reload.
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
-  through a reload. Probes covered all 18 reward categories.
+  through a reload. Probes covered all 18 reward categories. With forced rolls the client showed
+  two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.
 - Ritual favours match retail curve (tier-1 at 0/4, 100% at 3/4), 39–46 offers (cost floor 29), and
   `PlaySoundEffect` 249 (`RitualPurchase`) on purchase (offline verified; live check pending).
 - Map Device scarabs skip the top (map) slot, and go back to the inventory beside a set that opens its area without a
@@ -397,7 +398,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   A shared level 83 temple verified guest caches, explosives, owner-only corruption and re-entry after logout.
   Live checks also covered both corruption altars, a vial upgrade, the Omnitect’s shield and lightning walls,
   six portals and re-entry after death. After an owner left mid-wave, a guest killed one phantasm
-  and the other seven each exploded once and restored shield.
+  and the other seven each exploded once and restored shield. Live checks covered six architect
+  chests, a tripled belt implicit and assembly of The Adorned in the inventory and personal stash.
   Tier III rooms also produced two Legion generals, Tempests, parasite eggs, linked traps and
   Atziri’s spell circles and spear volleys. Local probes covered 1,000 saved 12-room cycles
   and 528 empowerment layouts. A failed return packet still left one saved outcome and one payout

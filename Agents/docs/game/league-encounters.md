@@ -160,6 +160,11 @@ cone timings from the AO damage windows and the spear pulse interval from the no
 The 18 reward categories use the client chance modifiers. Map rewards use tiered MapKeys and the fragment pool
 draws pieces of working device sets. Within each category, enabled item weights come from the server drop catalog
 where available. Catalysing and Inscription apply to the map owner alone. Guests keep independent offers.
+Temptation Step, Gamblesprint and Relic of the Pact are round prizes. The boss pool includes
+Ixchel’s Temptation. Prove Yourself Worthy duplicates the finished primary item with its catalyst
+quality, leaving the independent Tainted Catalysts and Brave the Tower stack alone. The Tower
+shares the boss pool and receives no trial bonuses. The primary weights use 203 recorded kills
+from 3.25 and 3.26 as an estimate for 3.29.
 
 `UltimatumTrial` component 159 (3.29.3d `0x142511d10` -> `0x1428f0110`) contains the area level, encounter/reward
 hashes, modifier hashes and a conditional card hash or two unique-name hashes. Character and stash SQLite saves retain
@@ -431,8 +436,14 @@ On 3.29.3d, sending `0x7b` kind `0x18` with value 0 reopens the panel. Use only 
 Armour and weapon caches can be tile markers. Other caches and strongboxes use the room's markers.
 The client supplies chest weights, Ruthless pools and implicit modifiers, including +350% quantity
 on cursed treasure. Base item counts and the contents of each themed pool remain estimates.
-Room Vial weights at tier III total 9932. The Omnitect makes one estimated roll out of 10,000
-in addition to the world boss pool. Both respect each Vial's minimum drop level.
+The six architect chests roll a unique, or a magic item on a miss, plus two or three rares.
+In Ruthless a miss gives a Sacrifice fragment and these chests omit the modifier gear.
+The [Roomba log](https://docs.google.com/spreadsheets/d/11R83C1Fe88CVMWLRjlfX_IyNcPLSrhkx9HAo6pO2EXU/edit#gid=69235479)
+records 446 uniques from 1,647 chests. This is an estimate across room types and versions.
+The Omnitect's primary roll awards one unique or level-eligible Vial. A room can add a second
+Vial, even below level 50. The nine tier III weights total 9,932. The estimated scale of 100,000
+reflects 45 bonuses from 1,623 runs with unknown room compositions. Ambition rolls independently
+at area level 80 or above. Three of 149 belts in the 3.29 sample had two corrupted implicits.
 The Breach room places one Unstable Breach per tier, with 10% and 20% faster time at tiers II and III.
 Ahuana drops an additional unique at every sacrifice tier outside Ruthless.
 In Ruthless the alternate room descriptions in `IncursionRooms.__col19` match the modifiers in
