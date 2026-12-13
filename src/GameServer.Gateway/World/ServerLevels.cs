@@ -43,6 +43,9 @@ public static class ServerLevels
         /// <summary>The lore interactables its tiles place (<c>Metadata/NPC/Info/</c>: Weathered Carvings, Arteri's
         /// Letter, Library books, Stained Glass Windows, Kaom's Carvings, Victario's Graffiti).</summary>
         public IReadOnlyList<PlacedTileObject> TileLoreObjects { get; init; } = [];
+        /// <summary>The event-driven blockers its tiles place (<c>Metadata/MiscellaneousObjects/DoodadEventDrivenBlocking</c>,
+        /// server-only): a hull, such as an opened door's swung leaves, that an object of the same tile closes when it fires.</summary>
+        public IReadOnlyList<PlacedTileObject> TileEventBlockers { get; init; } = [];
         /// <summary>Ordinary interactive dungeon doors and smashables placed by tiles (.tmd), verified against object_types.</summary>
         public IReadOnlyList<PlacedTileObject> TileDoors { get; init; } = [];
         /// <summary>Ordinary non-quest, non-strongbox chests placed by tiles (.tmd).</summary>
@@ -618,6 +621,7 @@ public static class ServerLevels
                 TileLabyrinthObjects = AreaObjects.TileObjects(files, result, t => t.StartsWith("Metadata/Terrain/Labyrinth/", StringComparison.Ordinal)
                     || t.StartsWith(LabyrinthTrials.StatueFolder, StringComparison.Ordinal)),
                 TileLoreObjects = AreaObjects.TileObjects(files, result, t => t.StartsWith("Metadata/NPC/Info/", StringComparison.OrdinalIgnoreCase)),
+                TileEventBlockers = AreaObjects.TileObjects(files, result, t => t == "Metadata/MiscellaneousObjects/DoodadEventDrivenBlocking"),
                 TileDoors = AreaObjects.TileObjects(files, result, IsOrdinaryDoorType),
                 TileChests = AreaObjects.TileObjects(files, result, IsOrdinaryChestType),
                 TileBossSpawners = spawners.Where(o => AreaPopulation.BossSpawners.ContainsKey(o.Type)).ToArray(),

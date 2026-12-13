@@ -23,6 +23,8 @@ static class HeistBarriers
         public bool Blocks => Shape.Components.Contains("TriggerableBlockage");
         public uint Seal;
         public int Variant;
+        // The tile's DoodadEventDrivenBlocking at the door's spot: the swung-open leaves an opened door keeps solid.
+        public PlacedTileObject? Leaves;
     }
     sealed class Area
     {
@@ -98,21 +100,27 @@ static class HeistBarriers
     }
 
     // The 5-cell blocker covers only the doorway's centre: a closed door also closes its model's Hull cells to every
-    // member's walk and sight, as CampaignDoors does; an open one clears them.
+    // member's walk and sight, as CampaignDoors does. The tile's frame and walls are in its own walkability; an open door
+    // keeps its swung leaves closed (the tile's event-driven blocker, same spot and angle; at once, Estimated: retail
+    // fires it from the "open" animation's remove_blocking event).
+    static (HashSet<(int X, int Y)> Walk, HashSet<(int X, int Y)> Sight) Cells(Site site, bool closed) =>
+        (closed ? site.Tile : site.Leaves) is { Model.Length: > 0 } tile && ServerLevels.HasModelHull(tile.Model)
+            ? (ServerLevels.ModelWalkCells(tile.Model, tile.X, tile.Y, tile.Rotation, tile.Scale, tile.Flip),
+                ServerLevels.ModelSightCells(tile.Model, tile.X, tile.Y, tile.Rotation, tile.Scale, tile.Flip))
+            : ([], []);
+
     static void Wall(Player p, Site site, bool closed, bool party = false)
     {
         var tile = site.Tile;
-        var cells = closed && tile.Model is { Length: > 0 } model && ServerLevels.HasModelHull(model)
-            ? ServerLevels.ModelWalkCells(model, tile.X, tile.Y, tile.Rotation, tile.Scale, tile.Flip) : null;
+        var (cells, sight) = Cells(site, closed);
         void Apply(Player member)
         {
             lock (member.DoorBarriers)
             {
-                if (cells is { Count: > 0 })
+                if (cells.Count > 0)
                 {
                     member.DoorBarriers[site.Id] = cells;
-                    member.SightDoorBarriers[site.Id] = ServerLevels.ModelSightCells(tile.Model!, tile.X, tile.Y,
-                        tile.Rotation, tile.Scale, tile.Flip);
+                    member.SightDoorBarriers[site.Id] = sight;
                 }
                 else if (!member.DoorBarriers.Remove(site.Id) & !member.SightDoorBarriers.Remove(site.Id)) return;
                 member.UpdateBarrier();
@@ -207,7 +215,10 @@ static class HeistBarriers
                         continue;
                     instance.ContentState[key] = id.ToString();
                 }
-                var site = area.Sites.GetOrAdd(id, new Site(id, tile, shape, key, plan.WingIndex, room));
+                var site = area.Sites.GetOrAdd(id, new Site(id, tile, shape, key, plan.WingIndex, room)
+                {
+                    Leaves = layout.TileEventBlockers.FirstOrDefault(b => b.X == tile.X && b.Y == tile.Y),
+                });
                 if (site.Blocks) Wall(p, site, closed);
                 await Seal(p, plan, site, closed);
             }
@@ -227,7 +238,14 @@ static class HeistBarriers
         await UpdateSeal(p, site, closed ? 0 : 2);
         byte index = (byte)Array.IndexOf(site.Shape.Components, "StateMachine");
         await SendWorldRecord(p, site.Id, InstanceEntities.StateMachineUpdate(site.Id, index, Machine(site.Shape, alarm, closed)),
-            $"Heist door {site.Id} {(closed ? "closed" : "opened")}");
+            $"Heist door {site.Id} {(closed ? "closed" : "opened")}{(site.Blocks ? Counts(site) : "")}");
+    }
+
+    static string Counts(Site site)
+    {
+        var (shut, shutSight) = Cells(site, true);
+        var (open, openSight) = Cells(site, false);
+        return $" (walk cells closed {shut.Count}, open {open.Count}, freed {shut.Except(open).Count()}; sight {shutSight.Count}/{openSight.Count})";
     }
 
     public static async Task Lockdown(Player p, HeistContractPlan plan)
