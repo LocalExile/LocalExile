@@ -147,7 +147,7 @@ public sealed partial class UltimatumModule : IModule
             finally { fight.Gate.Release(); }
         });
         // The first player frame can bind its tick before population has placed the trial.
-        GameEvents.AreaTick.Add(id, p => p.Instance.ContentState.ContainsKey(StateKey) || CanPlace(p)
+        GameEvents.AreaTick.Add(id, p => p.Instance.ContentState.ContainsKey(StateKey) || Inscription(p) is not null || CanPlace(p)
             ? (player, _) => Tick(player) : null);
         GameEvents.NpcTalk.Add(id, Talk);
         GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => npc.Id == UltimatumTables.Trialmaster);
