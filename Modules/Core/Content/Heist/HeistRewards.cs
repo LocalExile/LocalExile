@@ -280,6 +280,9 @@ static class HeistRewards
         return null;
     }
 
+    const double ContractDropShare = 0.003;
+    const double MaxContractScale = 3;
+
     // The currency's drop level and rogue gear weights are data. The rate
     // per kill and the Marker stack curve are estimates. Check map blocking
     // before adding the stack, so trinkets can only duplicate real drops.
@@ -312,14 +315,27 @@ static class HeistRewards
 
         if (monster.Level < 48 || !IsCampaignCombatArea(p.Layout.Id) && !MapDevices.IsMapArea(p.Layout.Hash)) return;
         var rng = AreaRng(p);
-        if (rng.NextDouble() >= CurrencyDropExpected(monster.Rarity) * roll.Quantity * 0.03
-            * ItemDrops.DropPenaltyMultiplier(p.Pools.Level, monster.Level)) return;
+        double expected = CurrencyDropExpected(monster.Rarity) * roll.Quantity
+            * ItemDrops.DropPenaltyMultiplier(p.Pools.Level, monster.Level);
+        bool markers = rng.NextDouble() < expected * 0.03;
+        // Until 3.30 contracts were part of the core drop pool (poewiki, 3.30.0: "Rogue Markers, Contracts and
+        // Blueprints are no longer part of the core drop pool"). ESTIMATED: retail's rate is unpublished; a tenth
+        // of the Marker rate gives about one contract per map. The stat lookup waits until a roll can succeed.
+        double contractRoll = rng.NextDouble();
+        if (!markers && contractRoll >= expected * ContractDropShare * MaxContractScale) return;
         var stats = p.Instance.AreaStats(() => AreaLeagueStats(p));
-        if (stats.GetValueOrDefault(Stat.MapDisableHeistCoinContractBlueprintDrops) != 0
-            || ItemsFor(p).Find(HeistTables.HeistCoinPath) is not { Supported: true } coin || coin.DropLevel > monster.Level) return;
-        int count = rng.Next(5, 11) + (monster.Level - coin.DropLevel) / 3;
-        count = count * (100 + stats.GetValueOrDefault(Stat.HeistCoinsFromMonstersPlusPct)) / 100;
-        if (count > 0) roll.Stacks.Add((coin.Id, count));
+        if (stats.GetValueOrDefault(Stat.MapDisableHeistCoinContractBlueprintDrops) != 0) return;
+        if (markers && ItemsFor(p).Find(HeistTables.HeistCoinPath) is { Supported: true } coin && coin.DropLevel <= monster.Level)
+        {
+            int count = rng.Next(5, 11) + (monster.Level - coin.DropLevel) / 3;
+            count = count * (100 + stats.GetValueOrDefault(Stat.HeistCoinsFromMonstersPlusPct)) / 100;
+            if (count > 0) roll.Stacks.Add((coin.Id, count));
+        }
+        // "increased Heist Contracts found in your Maps" (Atlas) scales the chance.
+        double scale = Math.Clamp((100 + stats.GetValueOrDefault(Stat.MapHeistContractItemDropChancePlusPct)) / 100d, 0, MaxContractScale);
+        if (contractRoll < expected * ContractDropShare * scale
+            && new HeistContractDrops(p, monster.Level).Roll(rng) is { } found)
+            roll.Made.Add(found.Item);
     }
 
     static List<Item> ChestLoot(Player p, HeistContractPlan plan, string kind, int? rewardRoom, Random rng)

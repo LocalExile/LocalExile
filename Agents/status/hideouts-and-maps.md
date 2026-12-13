@@ -246,6 +246,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   once on entry. Faustus buys secured targets. The Catch unlocks the trinket slot in a Grand Heist.
   Adiyah sells six level-scaled regular contracts per character and refreshes them on level-up.
   Whakano sells ten regular contracts up to level 67 beside his blueprints, refreshed on level-up.
+  Monsters of level 48+ in campaign areas and maps drop regular contracts (rate estimated).
   Two 3.29.3d clients completed contracts and Grand Heists in Standard and Ruthless. Reward rooms matched
   each mode. After a reload, extracted gear kept its sockets and links and both players received separate XP.
   A cracked case survived a guest-first return and the leader extracted one reward without paying again.
