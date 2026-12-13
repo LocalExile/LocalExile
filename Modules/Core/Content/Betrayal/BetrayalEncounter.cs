@@ -166,7 +166,7 @@ public sealed partial class BetrayalEncounter
     }
     Live? LiveOf(Player player) => AllOf(player).FirstOrDefault();
     // A retained departure can already have removed its actor. A failed spawn never made a choice.
-    static bool MissionComplete(Live[] all) => all.All(l => !l.Run.Failed && l.Run.Current >= BetrayalRun.Stage.Chosen)
+    static bool MissionComplete(Live[] all) => all.All(l => !l.Run.Failed && l.Run.Current >= BetrayalRun.Stage.Chosen && l.Run.Choice == 0)
         && all.Any(l => l.Run.ChoiceCell is not null);
 
     static byte? RulesetPayload(Live[] all)
@@ -492,6 +492,15 @@ public sealed partial class BetrayalEncounter
         try
         {
             var run = live.Run;
+            // A committed choice can outlive its connection. Retire its marker before
+            // stepping the saved departure, without repeating the choice or its awards.
+            if (before == BetrayalRun.Stage.Chosen && run.Choice != 0 && run.Plan.MastermindStage == 0)
+            {
+                saveStep = true;
+                await RetireChoice(player, run);
+                if (run.Choice != 0) return;
+                await CompleteChoices(player, run.Plan);
+            }
             foreach (var due in run.Step(seconds)) await Run(player, live, due);
             if (run.Plan.MastermindStage > 0)
             {
@@ -1103,8 +1112,8 @@ public sealed partial class BetrayalEncounter
                         finally { Persist(player, defender); defender.Gate.Release(); }
                     }
                 }
-                await Choose(player, live, departure);
-                // The betrayed member has left the roster and no longer has a choice to make.
+                // Arm both departures before either write. A disconnect cannot leave the
+                // betrayed member waiting for a choice after they have left the roster.
                 if (choice == Choice.RemoveOther
                     && AllOf(player).FirstOrDefault(l => l.Run.Plan.Member.Row == pending.Offer.Other) is { } removed)
                 {
@@ -1116,6 +1125,7 @@ public sealed partial class BetrayalEncounter
                     }
                     finally { Persist(player, removed); removed.Gate.Release(); }
                 }
+                await Choose(player, live, departure);
                 var board = BetrayalBoard.Load(player);
                 await Investigation.Progress(player, board, safehouseCleared: run.Plan.Raid != null);
                 await Investigation.Show(player, board);
@@ -1170,8 +1180,7 @@ public sealed partial class BetrayalEncounter
             if (player.Instance.World.MonsterOrigins.TryGetValue(run.Member, out var origin))
                 player.Instance.World.MonsterOrigins[run.Member] = origin with { Object = origin.Object with { Life = 0 } };
         }
-        await SendWorldRemoval(player, run.Choice, $"0x02bd MakeChoice 0x{run.Choice:x}");
-        run.Choice = 0;
+        await RetireChoice(player, run);
         if (choice == Departure.Interrogate)
         {
             if (!live.Reinforcement && plan.Job == Job.Fortification && MapRunOf(player) == null
@@ -1180,12 +1189,25 @@ public sealed partial class BetrayalEncounter
             await SayMember(player, live, CueInterrogated, "interrogated");
         }
         if (!live.Reinforcement && choice == Departure.Interrogate) await SayJun(player, JunInterrogateAudio, "interrogate");
+        await CompleteChoices(player, plan);
+    }
+
+    static async Task RetireChoice(Player player, BetrayalRun run)
+    {
+        if (!Current(player)) return;
+        await SendWorldRemoval(player, run.Choice, $"0x02bd MakeChoice 0x{run.Choice:x}");
+        run.Choice = 0;
+    }
+
+    async Task CompleteChoices(Player player, BetrayalPlan.Plan plan)
+    {
         if (MissionComplete(AllOf(player)))
         {
-            await MissionTracker(player, plan, true, false, true);
+            var owner = Owner(player);
+            if (owner != null) await MissionTracker(owner, plan, true, false, true);
             foreach (var member in Clients(player))
             {
-                if (member != player)
+                if (member != owner)
                 {
                     if (plan.Raid != null) await Investigation.Mark(member, Investigation.LeaderIntelligence);
                     else await Investigation.MarkField(member, plan.Job);
