@@ -307,6 +307,12 @@ public static class MonsterKits
                     primaries.Add((1, HarvestVultureSwarm.Build(player, variety, level)));
                 continue;
             }
+            if (HarvestDevourerRing.Handles(variety, effect))
+            {
+                if (HarvestDevourerRing.Build(player, variety, level, effect) is { } ring)
+                    primaries.Add((1, ring));
+                continue;
+            }
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))
