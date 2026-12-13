@@ -1,7 +1,8 @@
 -- 3.29.3d unique_items names and client Mods (item domain). Relationships checked against
 -- https://github.com/PathOfBuildingCommunity/PathOfBuilding/blob/dev/src/Data/Vestigial.lua
--- Matching by the original explicit mod name alone misses shared, variant and socket mods.
-CREATE TABLE unique_item_vestigial_mods (
+-- Client Mods class groups and levels, plus Enshrouded Item on PoEDB, disambiguate shared
+-- stats, notably Doedre's Skin (Blasphemy) and Shroud of the Lightless (one or two sockets).
+CREATE TABLE IF NOT EXISTS unique_item_vestigial_mods (
     name TEXT NOT NULL,
     mod TEXT NOT NULL,
     PRIMARY KEY (name, mod)
@@ -23,6 +24,7 @@ INSERT INTO unique_item_vestigial_mods (name, mod) VALUES
 ('Ambu''s Charge', 'DivergentGainMaximumEnduranceChargesWhenCritUnique__1'),
 ('Ambu''s Charge', 'DivergentShareEnduranceChargesWithParty'),
 ('Ancient Skull', 'DivergentMinionCriticalStrikeChanceMaximumPowerChargeUnique__1'),
+('Annihilation''s Approach', 'DivergentCannotBeFrozenOrChilledUnique__2'),
 ('Apep''s Slumber', 'DivergentMaximumResistancesWhilePoisonedUnique__1'),
 ('Apep''s Supremacy', 'DivergentBleedOnSelfDealChaosDamageUnique__1'),
 ('Architect''s Hand', 'DivergentCastSpeedAppliesToTrapSpeedUnique__1'),
@@ -64,6 +66,7 @@ INSERT INTO unique_item_vestigial_mods (name, mod) VALUES
 ('Briskwrap', 'DivergentDamagePer15DexterityUnique__2'),
 ('Broken Faith', 'DivergentProfaneGroundInsteadOfConsecratedGround__1_'),
 ('Bronn''s Lithe', 'DivergentLocalIncreaseSocketedMovementGemLevelUniqueBodyDex5'),
+('Bubonic Trail', 'DivergentAbyssJewelSocketUnique__3'),
 ('Carcass Jack', 'DivergentAreaOfEffectUniqueBodyDexInt1'),
 ('Ceaseless Feast', 'DivergentAttackCorrosionOnHitChanceUnique__1'),
 ('Chains of Command', 'DivergentAnimatedMinionsHaveMeleeSplashUnique__1'),
@@ -113,7 +116,9 @@ INSERT INTO unique_item_vestigial_mods (name, mod) VALUES
 ('Dialla''s Malefaction', 'DivergentSocketedGemsInGreenSocketEffectUnique__1'),
 ('Dialla''s Malefaction', 'DivergentSocketedGemsInRedSocketEffectUnique__1'),
 ('Doedre''s Scorn', 'DivergentAddedChaosDamagePerCurseUnique__1'),
+('Doedre''s Skin', 'DivergentSocketedGemsSupportedByBlasphemyUnique__3'),
 ('Doedre''s Tenure', 'DivergentSpellDamageUniqueGlovesInt2'),
+('Doppelgänger Guise', 'DivergentRegenerateLifeNotUnhingedUnique__1'),
 ('Doryani''s Delusion', 'DivergentPurityOfFireUnique__6'),
 ('Doryani''s Delusion', 'DivergentPurityOfIceUnique__6'),
 ('Doryani''s Delusion', 'DivergentPurityOfLightningUnique__6'),
@@ -172,7 +177,6 @@ INSERT INTO unique_item_vestigial_mods (name, mod) VALUES
 ('Gruthkul''s Pelt', 'DivergentIncreasedPhysicalDamagePercentUnique__4'),
 ('Haemophilia', 'DivergentBleedingEnemiesExplodeUnique__1'),
 ('Hale Negator', 'DivergentAbyssJewelSocketUnique__12'),
-('Hale Negator', 'DivergentAbyssJewelSocketUnique__18'),
 ('Hand of Heresy', 'DivergentExcommunicateOnMeleeHitUnique'),
 ('Hand of the Fervent', 'DivergentSacrificialZealOnSkillUseUnique__1_'),
 ('Hand of the Lords', 'DivergentGraspFromBeyondTrapUnique_1'),
@@ -180,7 +184,6 @@ INSERT INTO unique_item_vestigial_mods (name, mod) VALUES
 ('Hateforge', 'DivergentSupportedByRageUnique__1__'),
 ('Heatshiver', 'DivergentColdAddedAsFireChilledEnemyUnique__1'),
 ('Heretic''s Veil', 'DivergentReducedReservationForSocketedCurseGemsUnique__1'),
-('Heretic''s Veil', 'DivergentSocketedGemsSupportedByBlasphemyUnique__3'),
 ('Honourhome', 'DivergentLocalIncreaseSocketedGemLevelUnique__8'),
 ('Howlcrack', 'DivergentWarcryAreaOfEffectUnique__2'),
 ('Hrimnor''s Resolve', 'DivergentAvoidFreezeAndChillIfFireSkillUsedRecentlyUnique__1'),
@@ -214,6 +217,7 @@ INSERT INTO unique_item_vestigial_mods (name, mod) VALUES
 ('Light of Lunaris', 'DivergentCriticalMultiplierPerBlockChanceUnique__1'),
 ('Lightbane Raiment', 'DivergentPhysicalDamageConvertToChaosBodyStrInt4'),
 ('Lightning Coil', 'DivergentPhysicalDamageTakenAsLightningPercentUniqueBodyStrDex2'),
+('Lightpoacher', 'DivergentAbyssJewelSocketUnique__7'),
 ('Lioneye''s Paws', 'DivergentTriggerRainOfArrowsOnBowAttackUnique__1'),
 ('Lioneye''s Remorse', 'DivergentRangedAttackDamageReducedUniqueShieldStr1'),
 ('Lioneye''s Vision', 'DivergentSocketedGemsSupportedByPierceUniqueBodyStr6'),
@@ -339,6 +343,7 @@ INSERT INTO unique_item_vestigial_mods (name, mod) VALUES
 ('Shavronne''s Pace', 'DivergentMovementVelocityOnFullLifeUniqueBootsInt3'),
 ('Shavronne''s Wrappings', 'DivergentChaosDamageDoesNotBypassEnergyShieldPercentUnique__2'),
 ('Shroud of the Lightless', 'DivergentAbyssJewelSocketUnique__15'),
+('Shroud of the Lightless', 'DivergentAbyssJewelSocketUnique__18'),
 ('Sin Trek', 'DivergentEnemiesCantLifeLeechUnique__1'),
 ('Skin of the Loyal', 'DivergentAllDefencesUnique__2'),
 ('Skullhead', 'DivergentMinionAttackBlockChanceUnique__2'),
@@ -374,6 +379,7 @@ INSERT INTO unique_item_vestigial_mods (name, mod) VALUES
 ('The Beast Fur Shawl', 'DivergentEnergyShieldRecoveryRateUnique__1'),
 ('The Blood Dance', 'DivergentMovementVelocityPerFrenzyChargeUniqueBootsDex4'),
 ('The Brass Dome', 'DivergentTakeNoExtraDamageFromCriticalStrikesUnique__1'),
+('The Brine Crown', 'DivergentCannotBeFrozenUnique__6'),
 ('The Bringer of Rain', 'DivergentDisplaySocketedGemGetsFasterAttackUniqueHelmetStrDex4'),
 ('The Broken Crown', 'DivergentSocketedGemsSupportedByCastOnDeathUniqueHelmetStrInt5'),
 ('The Caged Mammoth', 'DivergentDamageTakenPer5RageCappedAt50PercentUnique_1'),
@@ -434,6 +440,7 @@ INSERT INTO unique_item_vestigial_mods (name, mod) VALUES
 ('Thundersight', 'DivergentAlternateLightningAilmentUnique__1__'),
 ('Tinkerskin', 'DivergentGainFrenzyChargeOnTrapTriggeredUnique__1'),
 ('Titucius'' Span', 'DivergentBlockVsProjectilesUniqueShieldStr2'),
+('Tombfist', 'DivergentAbyssJewelSocketUnique__5'),
 ('Torchoak Step', 'DivergentTotemReflectFireDamageUnique__1_'),
 ('Triad Grip', 'DivergentMinionChanceToFreezeShockIgnite'),
 ('Trolltimber Spire', 'DivergentTotemLeechLifeToYouUnique__1'),
@@ -461,6 +468,7 @@ INSERT INTO unique_item_vestigial_mods (name, mod) VALUES
 ('Voll''s Vision', 'DivergentIncreasedLifeWhileNoCorruptedItemsUnique__1'),
 ('Vorana''s March', 'DivergentGrantsSummonArbalistsSkillUnique__1_'),
 ('Wake of Destruction', 'DivergentShockedGroundWhileMovingUnique__1'),
+('Wanderlust', 'DivergentCannotBeFrozenUnique__1'),
 ('Waxen Soul', 'DivergentCurseSkillsCostAndReserveLifeUnique__1'),
 ('Wheel of the Stormsail', 'DivergentIncreasedItemRarityUniqueShieldStrDex2'),
 ('Willclash', 'DivergentChanceToBlockSpellsPerPowerChargeUnique__2_'),
@@ -476,4 +484,5 @@ INSERT INTO unique_item_vestigial_mods (name, mod) VALUES
 ('Yriel''s Fostering', 'DivergentGrantsSummonBeastSnakeUnique__1'),
 ('Yriel''s Fostering', 'DivergentGrantsSummonBeastUrsaUnique__1'),
 ('Zahndethus'' Cassock', 'DivergentLightRadiusUniqueBodyInt8'),
-('Zeel''s Amplifier', 'DivergentAreaOfEffectPerEnemyKilledRecentlyCapped25Unique__1');
+('Zeel''s Amplifier', 'DivergentAreaOfEffectPerEnemyKilledRecentlyCapped25Unique__1')
+ON CONFLICT(name, mod) DO NOTHING;
