@@ -216,6 +216,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.

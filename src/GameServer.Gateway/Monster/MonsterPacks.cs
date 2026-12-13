@@ -782,6 +782,7 @@ public static class AreaPopulation
             if (pack is null) { notes.Add($"room point {p.Name} at ({p.X}, {p.Y}): no pack {area.AreaId}-{name}"); continue; }
             bool bossNamed = name == "bosspack" || pack.UniqueBossPack || pack.BossVarieties.Any(area.Bosses.Contains);
             if (!ordinaryPacks && !bossNamed) continue;
+            if (!GroundAllows(pack, (p.X, p.Y))) continue;
             if (!bossNamed && InSafeZone((p.X, p.Y), spawnClearance, transitionClearance)) continue;
             // A named pack's own boss (BossMonster_MonsterVarietiesKeys) comes with it; one of the area's unique bosses
             // or a MonsterPacks.__col8 mini-boss pack is unique, and an area boss stands only once.
@@ -900,7 +901,8 @@ public static class AreaPopulation
             {
                 if (InSafeZone((p.X, p.Y), spawnClearance, transitionClearance)) continue;
                 var groundMatching = grounds is null ? packs : packs.Where(s => GroundAllows(s.Pack, (p.X, p.Y))).ToList();
-                var pack = PickPack(groundMatching.Count > 0 ? groundMatching : packs, rng);
+                if (groundMatching.Count == 0) continue;
+                var pack = PickPack(groundMatching, rng);
                 int before = spawns.Count;
                 AddPack(spawns, taken, (x, y) => walkable(x, y) && !InSafeZone((x, y), memberSpawnClearance, memberTransitionClearance),
                     (p.X, p.Y), pack, rarity, true, rng, spawnable, packSize: scale.SizeOf(pack, scale.Size > 0 ? scale.Size : 1, rarity), packId: nextPackId++);
@@ -962,14 +964,6 @@ public static class AreaPopulation
                     spot = c;
                     break;
                 }
-                if (spot is null && grounds is not null)
-                    foreach (var c in candidates)
-                    {
-                        if (InSafeZone(c, spawnClearance, transitionClearance) || centres.AnyNear(c)
-                            || scatterable is not null && !scatterable(c.X, c.Y)) continue;
-                        spot = c;
-                        break;
-                    }
                 if (spot is not { } at) continue;
                 foreach (int b in AddPack(spawns, taken, ReachableMember, at, miniPack, MonsterRarity.Normal, true, rng, spawnable,
                     _ => true, packId: nextPackId++))
@@ -984,15 +978,18 @@ public static class AreaPopulation
         foreach (var request in additionalPacks ?? [])
         {
             int placed = 0, first = spawns.Count;
-            var choices = request.Packs.Where(p => p.Entries.Count > 0 && p.Entries.All(e => spawnable(e.Variety))).ToList();
+            var choices = request.Packs.Where(p => p.Entries.Count > 0 && p.Entries.All(e => spawnable(e.Variety))
+                && (request.Weights is null || request.Weights.GetValueOrDefault(p.Row) > 0)).ToList();
             if (choices.Count > 0)
                 foreach (var c in candidates)
                 {
                     if (placed >= request.Count) break;
                     if (InSafeZone(c, spawnClearance, transitionClearance)
                         || centres.AnyNear(c) || scatterable is not null && !scatterable(c.X, c.Y)) continue;
-                    var pack = request.Weights is null ? choices[rng.Next(choices.Count)]
-                        : PickPack(choices.Select(p => (p, request.Weights.GetValueOrDefault(p.Row))).Where(p => p.Item2 > 0).ToList(), rng);
+                    var eligible = grounds is null ? choices : choices.Where(p => GroundAllows(p, c)).ToList();
+                    if (eligible.Count == 0) continue;
+                    var pack = request.Weights is null ? eligible[rng.Next(eligible.Count)]
+                        : PickPack(eligible.Select(p => (p, request.Weights.GetValueOrDefault(p.Row))).ToList(), rng);
                     int before = spawns.Count;
                     int packId = nextPackId++;
                     AddPack(spawns, taken, ReachableMember, c, pack,
@@ -1039,16 +1036,6 @@ public static class AreaPopulation
             centres.Add(c);
             plans.Add((c, PickPack(eligible, rng)));
         }
-        // Safe unconstrained fallback if strict ground-type filtering left the area underpopulated on a seed.
-        if (hasGroundFilter && plans.Count < wanted)
-            foreach (var c in candidates)
-            {
-                if (plans.Count >= wanted) break;
-                if (InSafeZone(c, spawnClearance, transitionClearance) || centres.AnyNear(c)
-                    || scatterable is not null && !scatterable(c.X, c.Y)) continue;
-                centres.Add(c);
-                plans.Add((c, PickPack(packs, rng)));
-            }
         int cardPacks = strand ? 0 : Math.Clamp(scale.AreaCardPacks, 0, plans.Count);
         int ordinaryPacksCount = plans.Count - cardPacks;
         List<MonsterRarity> rarities;
