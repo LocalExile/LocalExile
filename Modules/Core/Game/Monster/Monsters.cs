@@ -2633,6 +2633,8 @@ public static partial class Game
             areaAim = a.AreaAtSelf ? from : playerAt;
             seq = MonsterSwingSequence(player, m, walkUp, seq);
             a = MonsterAttackForSequence(player, m, a, seq);
+            if (m.Variety?.Row == 8681 && a.Effect is 534 or 540)
+                a = a with { KnockbackDirection = GroundSlamWave.Direction(from, playerAt) };
             if (walkUp) meleeClock = BeginMonsterMeleeClockLocked(player, m, action, seq, startedAt, now);
             // A summoning skill's action (ActionTypes SummonSpecificMonstersInFront) plays nothing on the client (live
             // 2026-11-01: the Immolator stayed shut): its actor's clip is played instead (0x1d1). Prefer the skill's
@@ -4844,8 +4846,35 @@ public static partial class Game
         // The 3.29.3b decode (action-hit-packet-3.29.3b.md §§1–4) shows kind 2 only queues the package until an
         // action with that sequence consumes it, which 0xffff never guarantees, and that 0x0400 asks the client for
         // its own stun roll; the player's recovery is the authoritative 0x1d1 (SendPlayerHitRecovery).
-        var packet = InstanceProtocol.ActionHit(id, sequence, player.Id, flags: MonsterHitFlags(blocked, monsterCritical), kind: 0x03,
-            code: HitCode(mitigated), angle: HitAngle(here.X - from.X, here.Y - from.Y));
+        ushort hitFlags = MonsterHitFlags(blocked, monsterCritical);
+        byte hitKind = 0x03, hitAngle = HitAngle(here.X - from.X, here.Y - from.Y);
+        SpawnedMonster.NativeKnockback? knockback = null;
+        var direction = a.KnockbackDirection;
+        var pushStats = !blocked && life > 0 && !player.Immune && m.Variety?.Row == 8681 && a.Effect is (534 or 540 or 11666) and int pushEffect
+            ? NativeMonsterSkillStats(SkillsFor(player), pushEffect, m.Level) : null;
+        bool guaranteedPush = NativeMonsterStat(pushStats, Stat.GlobalKnockback) != 0;
+        if (!blocked && life > 0 && (direction is not null && pushStats is not null || guaranteedPush) && StatOf(Stat.CannotBeKnockedBack) <= 0)
+        {
+            var pushFrom = direction is { } vector
+                ? (here.X - (int)Math.Round(vector.Item1 * 100), here.Y - (int)Math.Round(vector.Item2 * 100))
+                : m.Walk.Position(now);
+            int attackerSize = Math.Max(0, LivingCollision.Size(m)), targetSize = LivingCollision.PlayerSize;
+            double distanceFactor = Math.Max(0, 1 + NativeMonsterStat(pushStats, Stat.KnockbackDistancePlusPct) / 100d);
+            double cells = distanceFactor * KnockbackMinimumMetres * CellsPerMetre * (attackerSize + 5d) / (targetSize + 5d);
+            if (KnockbackDestination(pushFrom, here, cells, (x, y) =>
+                player.Layout.WalkableFor(x, y, targetSize) && !player.Barrier.Contains((x, y))) is { } pushTo)
+            {
+                Interlocked.Increment(ref player.ActionCount);
+                SetChannelSkill(player, 0, now);
+                player.Walk.Teleport(pushTo.X, pushTo.Y, now);
+                int speed = NativeMonsterStat(pushStats, Stat.BaseKnockbackSpeedPlusPct);
+                knockback = NativeKnockbackFor(here, pushTo, targetSize, attackerSize: attackerSize)
+                    with { SpeedMod = (short)Math.Clamp(speed, short.MinValue, short.MaxValue) };
+            }
+        }
+        ApplyNativeKnockback(knockback, ref hitFlags, ref hitKind, ref hitAngle, out ushort pushSpeed, out ushort pushDistance);
+        var packet = InstanceProtocol.ActionHit(id, sequence, player.Id, flags: hitFlags, kind: hitKind,
+            code: HitCode(mitigated), angle: hitAngle, u3c: pushSpeed, u3e: pushDistance);
         if (!blocked && meleeHit)
             EnemyFortifyOnHitLocked(player, id, m, a, rolled, player.PlayerMaxLife, MonsterRarity.Normal, now);
         var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom, stats) : null;
