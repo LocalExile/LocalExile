@@ -155,7 +155,7 @@ static partial class QuestobjectsRules
         {
             var o = all[index];
             if (!LabyrinthTrials.Handles(o.Type)) continue;
-            bool open = player.Instance.Transitioned(o.Type, o.X, o.Y);
+            bool open = player.Instance.Transitioned(o.Type, o.X, o.Y) ^ (o.Type == LabyrinthWiring.ToggleSwitchStartOn);
             if (open && LabyrinthTrials.GoesWhenOpened(o.Type, o.Model)) continue;   // an opened Locked Door is gone (RemoveOpenedDoor)
             uint id = player.TakeObjectId();
             player.TrialObjects[id] = o;
@@ -172,9 +172,9 @@ static partial class QuestobjectsRules
             // The blob's Animated names the room line's .ao, else the client takes the .ot's own.
             if (LabyrinthTrials.SentStatic(o.Type))
                 BarStaticHull(player, id, o.Type, o.Model.EndsWith(".ao", StringComparison.OrdinalIgnoreCase) ? o.Model : null, o.X, o.Y, o.Angle, o.Scale);
-            if (o.Type == LabyrinthTrials.OpenDoor)
+            if (o.Type == LabyrinthTrials.OpenDoor || LabyrinthWiring.IsToggleDoor(o.Type))
             {
-                if (open) BarCage(player, id, o, true);
+                if (LabyrinthTrials.Blocks(o.Type, state)) BarCage(player, id, o, true);
                 continue;
             }
             if (open || !LabyrinthTrials.IsDoor(o.Type)) continue;
@@ -296,9 +296,12 @@ static partial class QuestobjectsRules
     // the disabled levers and the spent cranks), and a crank still down comes back up (its timer ran on this connection).
     static RoomWiring WireRoomObjects(Player player, List<AreaPopulation.RoomObject> all, List<PlacedLink> links)
     {
-        var wiring = new RoomWiring(new LabyrinthWiring([.. all.Select(o => o.Type)], links), all, links);
+        bool Transitioned(int index) => player.Instance.Transitioned(all[index].Type, all[index].X, all[index].Y);
+        var wiring = new RoomWiring(new LabyrinthWiring([.. all.Select(o => o.Type)], links, Transitioned), all, links);
         for (int i = 0; i < all.Count; i++)
-            if (wiring.Graph.Wired(i) && player.Instance.Transitioned(all[i].Type, all[i].X, all[i].Y)) wiring.Graph.Turn(i, true);
+            if (!LabyrinthWiring.IsToggleSwitch(all[i].Type) && !LabyrinthWiring.IsToggleDoor(all[i].Type)
+                && wiring.Graph.Wired(i) && Transitioned(i))
+                wiring.Graph.Turn(i, true);
         for (int i = 0; i < all.Count; i++)
             if (LabyrinthWiring.IsCrank(all[i].Type) && wiring.Graph.IsOn(i) && !wiring.Graph.IsSpent(i))
                 foreach (var (k, _) in wiring.Graph.Turn(i, false)) player.Instance.SetTransitioned(all[k].Type, all[k].X, all[k].Y, false);
@@ -392,7 +395,8 @@ static partial class QuestobjectsRules
                 continue;
             }
             if (change is LabyrinthWiring.Change.On or LabyrinthWiring.Change.Off)
-                player.Instance.SetTransitioned(o.Type, o.X, o.Y, change == LabyrinthWiring.Change.On);
+                player.Instance.SetTransitioned(o.Type, o.X, o.Y,
+                    (change == LabyrinthWiring.Change.On) ^ (o.Type == LabyrinthWiring.ToggleSwitchStartOn));
             if (id is not uint at || !LabyrinthTrials.Handles(o.Type)) continue;
             byte state = change switch
             {
@@ -400,8 +404,12 @@ static partial class QuestobjectsRules
                 LabyrinthWiring.Change.Spent => LabyrinthTrials.Spent,
                 _ => LabyrinthTrials.Open,
             };
+            if (LabyrinthWiring.IsToggleDoor(o.Type))
+                BarCage(player, at, o, LabyrinthTrials.Blocks(o.Type, state));
             await global::Game.SendWorldRecord(player, at, InstanceEntities.TransitionableUpdate(at, LabyrinthTrials.TransitionableIndex(o.Type), state),
                 $"0x02bc wired {o.Type.Split('/')[^1]} 0x{at:x} at ({o.X}, {o.Y}): {change}");
+            if (LabyrinthWiring.IsToggleDoor(o.Type))
+                await global::Game.SendWorldRecord(player, at, InstanceEntities.BlockageUpdate(at, LabyrinthTrials.Blocks(o.Type, state)), null);
         }
     }
 
@@ -555,6 +563,9 @@ static partial class QuestobjectsRules
             Console.WriteLine($"[gateway] {player.Connection.Remote} trial object 0x{use.TargetId:x} out of reach from ({stop.X}, {stop.Y})");
         else if (IzaroStatues.IsStatue(o.Type))
             await UseIzaroStatue(player, use.TargetId);
+        else if ((LabyrinthWiring.IsToggleSwitch(o.Type) || o.Type == LabyrinthTrials.MultiSwitch)
+                 && TryWiring(player, out var flipRoom) && flipRoom.IndexOf(use.TargetId) is int flip && flipRoom.Graph.CanFlip(flip))
+            await ApplyWiring(player, flipRoom, flipRoom.Graph.Flip(flip));
         else if ((o.Type is LabyrinthTrials.Lever or LabyrinthWiring.OnceMultiSwitch || LabyrinthWiring.IsCrank(o.Type))
                  && TryWiring(player, out var wiring) && wiring.IndexOf(use.TargetId) is int wired && wiring.Graph.Wired(wired))
             await PullWired(player, wiring, wired);
