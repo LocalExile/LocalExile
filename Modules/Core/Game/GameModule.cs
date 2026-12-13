@@ -309,6 +309,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerEntered.Add(module.Manifest.Id, CampaignChests.OnPlayerEntered);
         GameEvents.ObjectUse.Add(module.Manifest.Id, CampaignChests.Use);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::VaalSideAreas.Entered);
+        GameEvents.Drops.Add(module.Manifest.Id, Rules.VaalAspectBossDrops);
         GameEvents.Drops.Add(module.Manifest.Id, global::VaalSideAreas.BossDrops);
         GameEvents.ObjectUse.Add(module.Manifest.Id, global::VaalSideAreas.Use);
         GameEvents.Packet(InstanceItems.UseItemOnObjectId).Add(module.Manifest.Id, global::VaalSideAreas.UseOrb);

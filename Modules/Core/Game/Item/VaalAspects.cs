@@ -16,6 +16,46 @@ public static partial class Game
             ? new(item with { ItemLevel = (byte)level, Identified = false }, type) : null;
     }
 
+    // WorldAreas 762 and 1256 use different varieties from the ordinary Apex,
+    // its trio, Incursion Atziri, standalone copies and the side-area bosses.
+    internal static void VaalAspectBossDrops(DropRoll roll)
+    {
+        if (roll.Monster.Rarity != MonsterRarity.Unique) return;
+        string area = roll.Player.Layout.Id;
+        switch (roll.Monster.VarietyId)
+        {
+            case "Metadata/Monsters/Atziri/Atziri2" when area == "MapAtziri2":
+            case "Metadata/Monsters/DemonBosses/DemonBoss3/DemonBoss3Map" when area == "MapWorldsVaalTemple":
+                RollBossAspect(roll, roll.Monster.Level);
+                break;
+            // The mine derives its level from depth, not the static WorldAreas row.
+            case "Metadata/Monsters/LeagueDelve/VaalCityBoss" when area is "Delve_Main" or "DelveBossVaal"
+                && roll.Monster.Level >= 80:
+                RollBossAspect(roll, roll.Monster.Level);
+                break;
+        }
+    }
+
+    // Independent of the primary boss roll. Incursion also calls this after checking
+    // its own live Temple plan and area level. Only one piece can roll per kill.
+    public static void RollBossAspect(DropRoll roll, int level)
+    {
+        var data = DropDataProvider.Default.Current;
+        string id = roll.Monster.VarietyId;
+        if (roll.Cancel || roll.Monster.Rarity != MonsterRarity.Unique
+            || !data.Bosses.TryGetValue(id, out var boss) || !boss.Enabled
+            || !data.BossPoolsOrEmpty.TryGetValue(id, out var pool)) return;
+        foreach (var row in pool)
+        {
+            if (!row.Enabled || row.PoolGroup != "vaal_aspect" || row.ItemKind != "unique" || row.WeightOrChance <= 0) continue;
+            var rng = AreaRng(roll.Player);
+            if (rng.NextDouble() < row.WeightOrChance && UniquesFor(roll.Player).Create(row.ItemId, rng) is { } piece
+                && ItemsFor(roll.Player).ByHash(piece.TypeHash)?.Class == "UniqueFragment")
+                roll.Made.Add(piece with { ItemLevel = (byte)Math.Clamp(level + 2, 1, 100), Identified = false });
+            return;
+        }
+    }
+
     static int AspectIndex(Item item, ItemCatalog items, UniqueCatalog uniques)
     {
         if (items.ByHash(item.TypeHash) is not { Class: "UniqueFragment" } type

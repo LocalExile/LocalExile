@@ -416,10 +416,7 @@ static class TempleRewards
         var rng = AreaRng(roll.Player);
         if (level >= 80)
         {
-            // [ESTIMATE] Roomba, 3.29: 33 Aspects in 315 eligible runs. The Aspect
-            // can accompany any primary drop, including a Vial.
-            if (rng.Next(315) < 33 && UniquesFor(roll.Player).Create("Ambition", rng) is { } aspect)
-                roll.Made.Add(aspect with { ItemLevel = (byte)Math.Min(100, level + 2), Identified = false });
+            RollBossAspect(roll, level);
 
             // About one in 46 belts has two implicits. The first is a property of the unique itself.
             roll.AddTransform(drops =>
