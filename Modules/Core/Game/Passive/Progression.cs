@@ -1147,7 +1147,9 @@ public static partial class Game
                     _ => equipmentValues.TryGetValue(name, out int count) ? count : null,
                 }, KnownRecent: TrackedItemRecentEvents, Flags: itemFlags, Amounts: recentAmounts,
                 ItemValue: (item, key) => rings.Value(item, key) ?? hands.Value(item, key), NamedConditions: NamedItemConditionSuffixes,
-                InfluencedEquipment: influencedEquipment, DeferFold: CappedManaCoefficient);
+                InfluencedEquipment: influencedEquipment,
+                // Dyadus is read from the striking weapon. Folding it here would also add its chance to all hits.
+                DeferFold: static name => name == "unique_ignite_chance_%_when_in_main_hand" || CappedManaCoefficient(name));
         }
 
         static Dictionary<uint, long>? GrantedPassiveAttributes(Player player, PassiveTree tree, HashSet<ushort> allocated,
