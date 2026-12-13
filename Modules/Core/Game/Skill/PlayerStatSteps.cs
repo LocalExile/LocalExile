@@ -690,6 +690,11 @@ public static partial class Game
                 if (evasion > 0) AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, (long)evasion * evaRegenPct / 100);
             }
             WithLeechConditions(player, stats);
+            if (player.Lifetap.ActiveAt(statsAt))
+            {
+                stats[Stat.HasLifetapBuff] = 1;
+                StatsChangeIn(player.Lifetap.Until - statsAt);
+            }
             // The low-life flag the damage pipeline reads (Pain Attunement's "30% more Spell Damage when on Low Life"), kept
             // here with the other live state flags so it cannot go stale with the cached stat head.
             stats[Stat.OnLowLife] = CriticalOnLowLife(player, stats) ? 1 : 0;

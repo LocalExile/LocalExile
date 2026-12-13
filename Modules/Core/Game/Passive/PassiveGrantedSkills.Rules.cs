@@ -696,7 +696,8 @@ public static partial class Game
                     continue;
                 }
                 var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, own);
-                var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, critical: critical, breakdown: mitigated);
+                var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, playerStats: playerStats,
+                    cull: Cull.Of(playerStats, own, critical, spell: true), critical: critical, breakdown: mitigated);
                 if (applied is not null) ApplyMonsterReflectToPlayerLocked(player, id, m, mitigated, damage,
                     critical, hitAt, playerStats, own, takenRules, spell: true);
                 if (applied is { StageStarts: true } staged)

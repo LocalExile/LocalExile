@@ -2102,6 +2102,9 @@ public static partial class Game
     {
         if (!CurrentGameRules) return;
         ReconcileBeastCompanionsLocked(player);
+        // A support can change while the active gem keeps its skill id and source lease.
+        if (player.RighteousFire is not null)
+            using (ProjectileMutation(player, advance: false)) RefreshRighteousFireProfileLocked(player);
         RefreshVaalSouls(player);
         // Named, because it is a large block (auras, pools, cooldowns) that runs on every skill refresh, and a waiter that
         // found the combat lock busy here had no name to show for it.

@@ -187,7 +187,7 @@ public static partial class Game
             more *= Math.Max(0, 1 + own(stat) / 100d);
         double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0
             : own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d) * Math.Max(0, multiplier) * more
-                * DamageStats.SkillDotMore(DamageType.Chaos, Get);
+                * Game.SupportedDotMore(DamageType.Chaos, Get);
         return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
     }
 

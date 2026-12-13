@@ -56,7 +56,7 @@ public static partial class Game
             more *= Math.Max(0, 1 + get(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
         double multiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)) / 100d);
         return Math.Max(0, own(Stat.BaseColdDamageToDealPerMinute) / 60d) * Math.Max(0, 1 + increased / 100) * more * multiplier
-            * DamageStats.SkillDotMore(DamageType.Cold, get)
+            * Game.SupportedDotMore(DamageType.Cold, get)
             * DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal));
     }
 
@@ -140,7 +140,6 @@ public static partial class Game
                 if (ArcaneSurgeActive(Player, now))
                     dps *= Math.Max(0, 1 + Own(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
             }
-            dps *= LifetapDamageOverTimeMore(Player, now, Own);
             PlaceCreepingGround(value.Position, radius, duration, dps, stats, new(shot.Effect, pace, limit), KillLootSupport.Read(own),
                 proxy: shot.FromTotem || shot.FromTrapOrMine || shot.Mirage || shot.ActualCaster is not null);
         }

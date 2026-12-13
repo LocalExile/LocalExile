@@ -98,7 +98,7 @@ Nothing yet.
   Flight and arming times and the native multi-throw patterns remain open.
   Item-granted supports join the same compatibility, duplicate resolution, calculations and native badge records
   for gems in their source item, independently of links; automated tests cover their addition and removal.
-  Every third Ruthless-supported use is a Ruthless Blow ([25](../docs/protocol/25-gem-supports.md)).
+  Ruthless counts released uses. Cascade waves, Arrow Nova order and support DoT conditions need native checks.
   Trinity and Unholy Trinity keep separate timed counters for eligible owner hits, with damage and resistance
   bonuses from the lowest counter ([25](../docs/protocol/25-gem-supports.md)); each counter's buff carries its amount,
   which fills the Resonance ring.
