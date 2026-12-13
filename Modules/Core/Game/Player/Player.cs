@@ -2012,8 +2012,15 @@ public static partial class Game
                         ? PlayerEvasion(player, recoveryStats) * periodicShieldRegenPerEvasion * periodicShieldSeconds : 0;
                     double defenceRegenSeconds = defenceRegenStart is double defenceStart
                         ? PeriodicRegenSeconds(now - defenceStart) - PeriodicRegenSeconds(recoveryFrom - defenceStart) : 0;
-                    double defenceRegenBase = defenceRegenSeconds > 0
-                        ? ((double)player.Pools.ArmourAt(movingNow) + PlayerEvasion(player, recoveryStats)) * defenceRegenSeconds : 0;
+                    double defenceRegenBase = 0;
+                    if (defenceRegenSeconds > 0)
+                    {
+                        int armour = player.Pools.ArmourAt(movingNow), evasion = PlayerEvasion(player, recoveryStats);
+                        defenceRegenBase = ((double)armour + evasion) * defenceRegenSeconds;
+                        if (Quantities.HasOverrides)
+                            defenceRegenBase = Quantities.OfDouble("armour_evasion_periodic_regen_base",
+                                defenceRegenBase, ArmourEvasionRegenInputs, [armour, evasion, defenceRegenSeconds], LeagueFor(player));
+                    }
                     double defenceRegenLife = defenceRegenBase * defenceRegenLifeFactor;
                     if (defenceRegenBase > 0 && defenceRegenEsFactor > 0)
                         player.EnergyShield.Gain(defenceRegenBase * defenceRegenEsFactor, esCeiling);
@@ -2388,6 +2395,9 @@ public static partial class Game
         return changed || conditionalChanged || arcaneSurgeEnded || carrierChanged;
     }
 
+    static readonly string[] ArmourEvasionRegenInputs = ["armour", "evasion", "elapsed_seconds"];
+    static readonly string[] RighteousFireBurnDpsInputs = ["basis", "increased_pct", "more_factor"];
+
     // Each entry grants more or less damage to this fire area DoT once its support is admitted.
     static readonly uint[] RighteousFireSupportMore =
     [
@@ -2434,6 +2444,9 @@ public static partial class Game
                 spellMore *= Math.Max(0, 1 + Own(stat) / 100d);
         }
         double dps = basis * Math.Max(0, 100 + increased) / 100 * spellMore;
+        if (Quantities.HasOverrides)
+            dps = Quantities.OfDouble("righteous_fire_burn_dps", dps, RighteousFireBurnDpsInputs,
+                [basis, increased, spellMore]);
         foreach (uint stat in RighteousFireSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);
         double dotMultiplier = Combined(Stat.DotMultiplierPlus) + Combined(Stat.FireDotMultiplierPlus);
         dps = dps * Math.Max(0, 100 + dotMultiplier) / 100;

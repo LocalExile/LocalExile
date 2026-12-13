@@ -1347,55 +1347,53 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     readonly Lock _playerBlockersGate = new();
     IReadOnlyList<ClientPathfinder.Blocker>? keptPlayerBlockers;
     List<ClientPathfinder.Blocker>? sparePlayerBlockers;
-    public IReadOnlyList<ClientPathfinder.Blocker> Blockers
+    public IReadOnlyList<ClientPathfinder.Blocker> Blockers => BlockersAt(Clock.Elapsed.TotalSeconds);
+
+    public IReadOnlyList<ClientPathfinder.Blocker> BlockersAt(double now)
     {
-        get
+        if (Instance?.World.AreaBodies is { } area) return area(Id);
+        var fixedOnes = _playerStationaryBlockers;
+        if (IsPhasing) return fixedOnes;   // phasing (Quartz Flask, Rampage threshold): monsters do not block
+        lock (_playerBlockersGate)
         {
-            if (Instance?.World.AreaBodies is { } area) return area(Id);
-            var fixedOnes = _playerStationaryBlockers;
-            if (IsPhasing) return fixedOnes;   // phasing (Quartz Flask, Rampage threshold): monsters do not block
-            double now = Clock.Elapsed.TotalSeconds;
-            lock (_playerBlockersGate)
+            var list = sparePlayerBlockers ?? new List<ClientPathfinder.Blocker>();
+            sparePlayerBlockers = null;
+            list.Clear();
+            for (int i = 0; i < fixedOnes.Count; i++) list.Add(fixedOnes[i]);
+            if (Area.DormantMonsters.Count == 0)
             {
-                var list = sparePlayerBlockers ?? new List<ClientPathfinder.Blocker>();
-                sparePlayerBlockers = null;
-                list.Clear();
-                for (int i = 0; i < fixedOnes.Count; i++) list.Add(fixedOnes[i]);
-                if (Area.DormantMonsters.Count == 0)
-                {
-                    foreach (var (id, m) in Area.Monsters)
-                        if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
-                }
-                else
-                {
-                    foreach (var (id, m) in CollisionMonsters)
-                        if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
-                }
-                // Another player stands where its own walk has it.
-                var peers = Instance?.PlayersExcept(Id);
-                if (peers is { Length: > 0 })
-                    foreach (var peer in peers)
-                        if (peer.PlayerLife > 0)
-                        {
-                            var at = peer.Walk.Position(now);
-                            list.Add(new(at.X, at.Y, LivingCollision.PlayerSize));
-                        }
-                if (list.Count == fixedOnes.Count)
-                {
-                    keptPlayerBlockers = null;
-                    sparePlayerBlockers = list;
-                    return fixedOnes;
-                }
-                if (keptPlayerBlockers is { } kept && SameBlockers(kept, list))
-                {
-                    sparePlayerBlockers = list;
-                    return kept;
-                }
-                var built = new GameServer.Core.World.BlockerSet(list);
-                keptPlayerBlockers = built;
-                sparePlayerBlockers = list;
-                return built;
+                foreach (var (id, m) in Area.Monsters)
+                    if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
             }
+            else
+            {
+                foreach (var (id, m) in CollisionMonsters)
+                    if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
+            }
+            // Another player stands where its own walk has it.
+            var peers = Instance?.PlayersExcept(Id);
+            if (peers is { Length: > 0 })
+                foreach (var peer in peers)
+                    if (peer.PlayerLife > 0)
+                    {
+                        var at = peer.Walk.Position(now);
+                        list.Add(new(at.X, at.Y, LivingCollision.PlayerSize));
+                    }
+            if (list.Count == fixedOnes.Count)
+            {
+                keptPlayerBlockers = null;
+                sparePlayerBlockers = list;
+                return fixedOnes;
+            }
+            if (keptPlayerBlockers is { } kept && SameBlockers(kept, list))
+            {
+                sparePlayerBlockers = list;
+                return kept;
+            }
+            var built = new GameServer.Core.World.BlockerSet(list);
+            keptPlayerBlockers = built;
+            sparePlayerBlockers = list;
+            return built;
         }
     }
 

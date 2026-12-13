@@ -193,11 +193,13 @@ public static partial class Game
                     var at = enemy.Walk.Position(now);
                     if (Dist(at, aim) > radius) continue;
                     byte angle = HitAngle(at.X - aim.X, at.Y - aim.Y);
+                    int blockedPct = -1;
                     if (MonsterBlocks(enemy, random, spell: false, now, own, playerStats))
                     {
                         session.World(id, InstanceProtocol.ActionHit(id, 0xffff, enemyId,
                             flags: MonsterHitFlags(blocked: true, critical: false), kind: 3, angle: angle));
-                        continue;
+                        blockedPct = MonsterBlockedDamagePct(enemy);
+                        if (blockedPct == 0) continue;
                     }
                     var added = PoachersAddedPhysical(enemy, now);
                     var basis = added.IsZero ? raw : WithAdded(added);
@@ -221,6 +223,11 @@ public static partial class Game
                     uint lifeBefore = enemy.Life;
                     var cull = Cull.Of(null, own, critical, spell: false) with { RecoverLifePct = 0 };
                     int chaosDamage = MonsterHitChaosDamage(enemy, mitigated, spell: false, now, damage, takenRules);
+                    if (blockedPct > 0)
+                    {
+                        ApplyMonsterBlockedDamageLocked(player, enemy, blockedPct, damage, chaosDamage, now, allyAt: aim, cannotKill: cull.CannotKill, byMinion: true);
+                        continue;
+                    }
                     if (damage <= 0 || ApplyMonsterHitCoreLocked(player, enemy, damage, null, null, aim, cull, null, chaosDamage,
                         new ImpaleContact(physical, now, impale, random), critical: critical, breakdown: mitigated) is not { } accepted) continue;
                     if (accepted.Life > 0)

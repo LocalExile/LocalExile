@@ -79,9 +79,10 @@ Compare Catarina's life gates, grave groups, rune charge time, pillar width and 
 - **Known:** the monolith, rewards, scarabs, Atlas passives and the Domain of Timeless Conflict are built
   ([Legion](../docs/game/legion.md)).
   Client checks cover scarab inputs, breakouts, reward drops, Lioneye's volleys and fire circle, and Aukuna's thrusts.
+  ([Legion](../docs/game/legion.md)); scarab inputs, breakouts, drops and crystal redemption have native verification.
   The Enshrouding Crystals drop from the Generals in maps (no Domain roll); the 3% General gem chance is ESTIMATED.
-- **Start:** the Crystals of Permutation (Enshrouded items, the `LegionCocoonCrystal` window); faction-vs-faction fighting;
-  tuning of the GUESS numbers (count, chest, rank, reward, Domain); live checks in the client.
+- **Start:** close the crystal panel on direct transfers, calibrate power and rarity weights, then
+  faction-vs-faction fighting and Domain rewards.
 - **Done when:** the monoliths, scarabs, Domain and crystals match the real client.
 
 ### Hideouts: decorations, editing and the map device
@@ -114,7 +115,8 @@ Compare Catarina's life gates, grave groups, rune charge time, pillar width and 
   Betrayal board calibration,
   and retail calibration of Essence enhancement scaling (#505);
   Bestiary follow-up: the recipes' two unlock groups (BestiaryRecipes `Achievements`), exact red-beast weights and
-  party capture rules;
+  party capture rules, Craiceann's path order, phase timing, minion selection and water barrier trigger.
+  Check the boss's SpellAreaOfEffectFire animation and pair the croaker's leap with its landing damage.
   Torment spirits' and Grips' skills (#1129);
   Harbinger follow-up: The Beachhead unique map (`HarbingerPortal` boss encounter, Harbinger unique piece drops,
   puzzle-grid assembly and Harbinger Scroll upgrades);

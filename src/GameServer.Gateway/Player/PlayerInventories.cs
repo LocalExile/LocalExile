@@ -1051,6 +1051,41 @@ public sealed partial class PlayerInventories
         return null;
     }
 
+    /// <summary>Exchange unchanged single-cell inputs for one item at the first input's cell in a single save.</summary>
+    public InventoryItem? CombineCells(byte row, InventoryItem[] inputs, Item result, Func<Item, Shape?> shapeOf)
+    {
+        if (!CanCombineCells(inputs, result, shapeOf)) return null;
+        InventoryItem? added;
+        lock (_lock)
+        {
+            if (row is not (MainInventory or ExpandedInventory) || !_items.TryGetValue(row, out var items)
+                || inputs.Any(i => _offered.ContainsKey(i.Id))) return null;
+            added = CombineCells(items, inputs, result, ref _nextItemId);
+        }
+        if (added is not null) Persist();
+        return added;
+    }
+
+    // Resolve shapes outside the container lock. Items are immutable and their references are rechecked inside.
+    internal static bool CanCombineCells(InventoryItem[] inputs, Item result, Func<Item, Shape?> shapeOf) =>
+        inputs.Length >= 2 && inputs.DistinctBy(i => i.Id).Count() == inputs.Length
+        && inputs.DistinctBy(i => (i.X, i.Y)).Count() == inputs.Length
+        && result.StackSize == 1 && shapeOf(result) is { Width: 1, Height: 1 }
+        && inputs.All(i => i.Item is { StackSize: 1, MercenaryLocked: false, Stolen: false, Reservation: null,
+                SkinTransferSource: null, OriginalItem: null, MercenaryContract: null }
+            && !HasSocketedGem(i.Item) && shapeOf(i.Item) is { Width: 1, Height: 1 });
+
+    internal static InventoryItem? CombineCells(List<InventoryItem> items, InventoryItem[] inputs, Item result, ref uint nextId)
+    {
+        foreach (var input in inputs)
+            if (!items.Any(i => ReferenceEquals(i, input))) return null;
+
+        var added = new InventoryItem(nextId++, inputs[0].X, inputs[0].Y, result);
+        foreach (var input in inputs) items.Remove(input);
+        items.Add(added);
+        return added;
+    }
+
     /// <summary>Removes every item from <paramref name="row"/> in one save, returning the removed item ids.</summary>
     public IReadOnlyList<uint> ClearRow(byte row)
     {

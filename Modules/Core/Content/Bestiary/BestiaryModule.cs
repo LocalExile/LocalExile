@@ -80,6 +80,7 @@ public sealed class BestiaryModule : IModule
         string id = module.Manifest.Id;
         module.Lifetime.Own(new Cleanup(encounter.Clear));
         module.Lifetime.Own(new Cleanup(BestiaryAltar.Clear));
+        module.Lifetime.Own(new Cleanup(Craiceann.Clear));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
         module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
             npc.Id.StartsWith(NpcPrefix, StringComparison.Ordinal) || npc.Id == BestiaryEncounter.EinharType));
@@ -118,6 +119,7 @@ public sealed class BestiaryModule : IModule
         GameEvents.PlayerEntered.Add(id, BestiaryAltar.Entered);
         GameEvents.ObjectUse.Add(id, BestiaryAltar.Use);
         GameEvents.ObjectUse.Add(id, BestiaryCove.Use);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(BestiaryCove.AreaId, Craiceann.Tick));
         GameEvents.Kill.Add(id, BestiaryAltar.Killed);
         GameEvents.PlayerLeaving.Add(id, (player, _) => BestiaryAltar.Leaving(player));
         GameEvents.CurrencyUse.Add(id, BestiaryAltar.UseImprint);

@@ -12,6 +12,9 @@ public static class SkillAttackTiming
     public static int AdditionalMilliseconds(IReadOnlyDictionary<uint, int> stats) =>
         AdditionalBaseAttackTime is var key ? stats.GetValueOrDefault(key) : 0;
 
+    internal static double SuppressingFireAttackFactor(bool melee, IReadOnlyDictionary<uint, int> stats) =>
+        melee ? 1 : Math.Max(.01, 1 + stats.GetValueOrDefault(Stat.SuppressingFireDebuffNonMeleeAttackSpeedPlusPctFinal) / 100d);
+
     /// <summary><paramref name="own"/> is the skill's unmerged stat set, or the catalog's own rows when omitted.</summary>
     public static double ForSkill(SkillCatalog skills, int effect, int level, SkillCatalog.Unarmed weapon,
         IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? own = null, int localSpeedInPercent = 0,
@@ -23,10 +26,11 @@ public static class SkillAttackTiming
                 ? skills.EffectStats(effect, level).FirstOrDefault(s => s.Item1 == key).Item2 : 0;
         int additional = (int)Math.Clamp((long)AdditionalMilliseconds(player) + skillAdditional, int.MinValue, int.MaxValue);
         int inherent = skills.AttackSpeedMultiplier(effect, level);
+        double more = (inherent <= -100 ? 1 : 1 + inherent / 100d) * SuppressingFireAttackFactor(skills.IsMelee(effect), player);
         // The legacy caller divides action speed after the weapon's tick minimum; retain that order for stat zero.
         return additional == 0
-            ? Math.Max(Program.TickSeconds, Seconds(weapon.AttackMs, weapon.IncreasedAttackSpeed(player), inherent) / actionSpeed)
-            : Seconds(weapon.AttackMs, weapon.IncreasedAttackSpeed(player), inherent, additional, actionSpeed,
+            ? Math.Max(Program.TickSeconds, Seconds(weapon.AttackMs, weapon.IncreasedAttackSpeed(player), more) / actionSpeed)
+            : Seconds(weapon.AttackMs, weapon.IncreasedAttackSpeed(player), more, additional, actionSpeed,
                 localSpeedInPercent: localSpeedInPercent);
     }
 

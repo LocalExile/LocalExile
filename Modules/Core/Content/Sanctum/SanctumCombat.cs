@@ -14,6 +14,7 @@ namespace GameServer.Modules.Sanctum;
 public static class SanctumCombat
 {
     static readonly string[] SanctumInspirationAbsorbInputs = ["resolve_loss", "inspiration"];
+    static readonly string[] SanctumDefyDeathInputs = ["max_resolve"];
 
     static int ComputeSanctumInspirationAbsorb(int resolveLoss, int inspiration)
     {
@@ -567,7 +568,11 @@ public static class SanctumCombat
 
         if (run.Resolve <= 0 && run.ConsumeEffect("BoonDefyDeathOnce"))
         {
-            run.Resolve = Math.Max(1, (int)Math.Round(run.MaxResolve * 0.75));
+            int restored = Math.Max(1, (int)Math.Round(run.MaxResolve * 0.75));
+            if (Quantities.HasOverrides)
+                restored = (int)Math.Clamp(Quantities.Of("sanctum_defy_death_resolve", restored,
+                    SanctumDefyDeathInputs, [run.MaxResolve]), 1, Math.Max(1, run.MaxResolve));
+            run.Resolve = restored;
         }
         else if (run.Resolve <= 0 && run.ConsumeEffect("BoonDefyDeathRemoveBoon"))
         {

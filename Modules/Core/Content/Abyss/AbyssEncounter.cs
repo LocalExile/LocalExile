@@ -246,6 +246,8 @@ public sealed partial class AbyssEncounter
 
     public static int PitCount(IReadOnlyDictionary<uint, int> stats, bool natural) => PitCount(stats, natural, null);
 
+    static readonly string[] AbyssEncounterCountInputs = ["natural", "extra"];
+
     public static int PitCount(IReadOnlyDictionary<uint, int> stats, bool natural, Random? rng)
     {
         if (stats.GetValueOrDefault(Stat.MapDisableBreachAbyss) > 0 || stats.GetValueOrDefault(Stat.AtlasKeystoneNoExtraContent) > 0
@@ -253,6 +255,9 @@ public sealed partial class AbyssEncounter
         int extra = Math.Max(0, stats.GetValueOrDefault(Stat.MapNumExtraAbysses));
         natural |= stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) > 0;
         int count = natural ? 1 + 2 * extra : extra > 0 ? 2 * extra - 1 : 0;
+        if (Quantities.HasOverrides)
+            count = (int)Math.Clamp(Quantities.Of("abyss_encounter_base_count", count,
+                AbyssEncounterCountInputs, [natural ? 1 : 0, extra]), 0, 21);
         if (count == 1 && stats.GetValueOrDefault(Stat.MapAbyssesCanSpawnCrystals) > 0) count = 2;
         if (count > 0 && rng is not null) count += AdditionalPits(stats, rng);
         return Math.Min(21, count);
