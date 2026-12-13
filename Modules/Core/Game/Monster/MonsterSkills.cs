@@ -826,6 +826,11 @@ public static partial class MonsterSkills
             await MonsterSummon(player, id, m, reflection, from);
             return;
         }
+        if (IsTravelSpin(m.Variety, a.Effect))
+        {
+            await TravelSpin(player, id, m, action, a, startedAt, seconds, seq, target);
+            return;
+        }
         double contact = blackguardStrike && m.Variety is { } blackguard
             ? SkillsFor(player).MonsterContact(blackguard.Id, "DoubleSlash", seq)?.ContactFraction ?? .6
             : landingHit is null ? StanceContact(player, m, a, seq) ?? .6
@@ -878,11 +883,6 @@ public static partial class MonsterSkills
                     await LeaveSkillGround(player, id, a, target);
                 break;
             case MonsterSkillShape.Self:
-                if (IsTravelSpin(m.Variety, a.Effect))
-                {
-                    await TravelSpin(player, id, m, action, a, startedAt, seconds, seq, target);
-                    return;
-                }
                 if (memoryPhase)
                 {
                     if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))

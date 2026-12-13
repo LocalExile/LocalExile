@@ -1039,7 +1039,8 @@ public static partial class Game
         if (!attack.Scripted && effect >= 0)
         {
             string? effectId = catalog.EffectId(effect);
-            if (BossKits.IsDelayedBlast(effectId) || BossKits.ActionGround(effectId, ActionClasses.OfEffect(effect)) is not null)
+            if ((variety.Row, effect) is (2445, 925) or (5993, 6004)
+                || BossKits.IsDelayedBlast(effectId) || BossKits.ActionGround(effectId, ActionClasses.OfEffect(effect)) is not null)
                 attack = BossKits.Shaped(player, variety, level, effect, attack) ?? attack;
         }
         if (uberMapCore) attack = UberMapCoreAttack(player, variety, level, skillId, mods.Effects);
@@ -3407,7 +3408,7 @@ public static partial class Game
                 double now = AreaTime(player);
                 if (Dist(m.Walk.Position(now), minion.Walk.Position(now)) > a.Range) return null;
                 return InstanceProtocol.ActionHit(id, seq, arcTarget, kind: 0);
-            }, null);
+            }, ServerTrace.Combat ? $"monster 0x{id:x} arcs through minion 0x{arcTarget:x}" : null);
             if (reachedMinion)
                 await MonsterContact(player, id, m, action, seq, a, hammerAim: null, arcMinion: arcTarget);
             return false;

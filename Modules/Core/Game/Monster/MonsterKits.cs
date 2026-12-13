@@ -71,6 +71,7 @@ public static class MonsterKits
         if (variety.Row == 5219 && effect == MonsterSkills.BlackguardTeleportStrike) return false;
         // AbyssTwoCollector.act has Melee and OffMelee, no SpellAreaOfEffect for an active ground cast.
         if (effect == CollectorLivingBlood && variety.Id == Collector) return true;
+        if (variety.Row == 9561 && effect == 2332) return false;
         if (effect == MonsterSkills.LegionProximityShieldEffect) return false;
         if (MonsterCandidateCues.IsInternalPayload(variety, effect)) return true;
         if (variety.Row == 8552 && effect == 955) return true;

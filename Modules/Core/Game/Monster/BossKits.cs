@@ -1233,6 +1233,33 @@ public static class BossKits
         var catalog = SkillsFor(player);
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
+        if (variety.Row == 2445 && effect == 925
+            && catalog.Projectile("Metadata/Projectiles/SkeletonSpark") is { } skeletonSpark)
+        {
+            var nativeShot = new SkillCatalog.MonsterProjectileInfo(skeletonSpark.Id, skeletonSpark.Speed, false,
+                catalog.ProjectileContactCells(skeletonSpark.Id) ?? 2)
+            {
+                AnimationKey = "SpellProjectileLightning", FallbackAnimationKey = "SpellProjectile",
+                Count = 1 + Math.Max(0, Get(Stat.NumberOfAdditionalProjectiles)), SpreadRadians = Math.PI / 5,
+            };
+            return attack with { Ranged = true, Range = Math.Max(attack.Range, 40), Projectile = nativeShot,
+                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, nativeShot) };
+        }
+        if (variety.Row == 5993 && effect == 6004)
+        {
+            const string orbArt = "Metadata/Effects/Spells/monsters_effects/essence/necrobolt/heightoffset/necrobolt.ao";
+            return attack with
+            {
+                Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = null, AreaAtSelf = false,
+                Strike = new(5, orbArt, null, 0, false)
+                    { PulseSeconds = .5, PulseRadius = 3, StationaryPulses = true },
+            };
+        }
+        if (variety.Row == 9561 && effect == 2332
+            && Get(Stat.ArcToMinionMonsterVarietyHash) is > 0 and <= ushort.MaxValue and var minion
+            && Get(Stat.ArcChainDistance) is > 0 and var chainRange)
+            return attack with { Ranged = true, Range = 45, Projectile = null, AreaRadius = 0,
+                ArcMinionVarietyHash = (ushort)minion, ArcMinionChainRange = chainRange };
         if (UsesMonsterIceCrash(variety, effect))
             return attack with { StationaryAttack = true, Range = Math.Max(attack.Range, 18) };
         if (variety.Row == 10665 && effect == FungoidArtillery
@@ -1630,28 +1657,6 @@ public static class BossKits
             return attack with { Range = radius, AreaRadius = radius, Ranged = true, Projectile = null,
                 Hits = 1 + Math.Max(0, Get(Stat.BaseSkillNumberOfAdditionalHits)) };
         }
-        if (variety.Row == 2445 && effect == 925
-            && catalog.Projectile("Metadata/Projectiles/SkeletonSpark") is { } skeletonSpark)
-        {
-            var nativeShot = new SkillCatalog.MonsterProjectileInfo(skeletonSpark.Id, skeletonSpark.Speed, false,
-                catalog.ProjectileContactCells(skeletonSpark.Id) ?? 2)
-            {
-                AnimationKey = "SpellProjectileLightning", FallbackAnimationKey = "SpellProjectile",
-                Count = 1 + Math.Max(0, Get(Stat.NumberOfAdditionalProjectiles)), SpreadRadians = Math.PI / 5,
-            };
-            return attack with { Ranged = true, Range = Math.Max(attack.Range, 40), Projectile = nativeShot,
-                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, nativeShot) };
-        }
-        if (variety.Row == 5993 && effect == 6004)
-        {
-            const string orbArt = "Metadata/Effects/Spells/monsters_effects/essence/necrobolt/heightoffset/necrobolt.ao";
-            return attack with
-            {
-                Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = null, AreaAtSelf = false,
-                Strike = new(5, orbArt, null, 0, false)
-                    { PulseSeconds = .5, PulseRadius = 3, StationaryPulses = true },
-            };
-        }
         if (variety.Row == 6207 && effect == 5940)
             return attack with { Range = Math.Max(attack.Range, 14), Projectile = null, Hits = 2 };
         if (variety.Row == 2018 && effect == 6404 && Get(Stat.BaseSkillEffectDuration) is > 0 and var orbMs)
@@ -1963,10 +1968,6 @@ public static class BossKits
         }
         // A trap's skill with neither a projectile nor an area hits whoever set it off (MonsterTraps: Bear Trap).
         if (setOff) return attack with { AreaAtSelf = true };
-        if (catalog.HasType(effect, "Chains")
-            && Get(Stat.ArcToMinionMonsterVarietyHash) is > 0 and <= ushort.MaxValue and var minion
-            && Get(Stat.ArcChainDistance) is > 0 and var chainRange)
-            return attack with { ArcMinionVarietyHash = (ushort)minion, ArcMinionChainRange = chainRange };
         return catalog.HasType(effect, "Chains") || !attack.Ranged || (body && !attack.Damage.IsZero) ? attack : null;
     }
 
