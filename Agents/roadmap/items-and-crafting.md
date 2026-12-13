@@ -80,8 +80,6 @@ Corruption are gone since 3.27: Vaal Orbs corrupt imprisoned monsters instead.)
   The four Eldritch Ichors and Embers add tiered Eater/Exarch implicits and have CoE base/tier checks. The Orb of
   Conflict and the Eldritch orbs read the dominant side from the implicit tiers; no separate state is stored.
   Memory Strands on Originator-map drops use estimated odds (`OriginatorStrandDrops`); Petals do not raise them yet.
-  Heist socket enchants are not yet honoured by the Ritual omens (Omen of the Jeweller, Omen of Trichromatism) or the
-  Vaal Orb's socket reroll.
   See [the Ichor evidence](../docs/re/eldritch-ichor-coe.md)
   and [the Ember evidence](../docs/re/eldritch-ember-coe.md).
   Saved variable defence bases, local mods and quality now feed the pools.
