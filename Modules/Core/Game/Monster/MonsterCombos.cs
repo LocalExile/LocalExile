@@ -944,12 +944,21 @@ public static class MonsterCombos
             var step = steps[idx];
             var eventOrigin = ComputeEventOrigin(monsterPos, step.Point, facingAngle);
             var stepAim = trackingFace ? playerPos : aim;
-            if (step.Dispatch == MonsterComboDispatch.Projectile && step.ChildAttack.Projectile is { Lobbed: true, Count: 1 } mortar)
+            if (step.Dispatch == MonsterComboDispatch.Projectile && step.ChildAttack.Projectile is { } shot)
             {
-                int distance = NativeMonsterSkillStats(SkillsFor(player), step.ChildEffect, m.Level)
-                    ?.GetValueOrDefault(Stat.MortarProjectileDistanceOverride) ?? 0;
-                if (distance > 0 || mortar.SpreadRadius > 0 && steps.Count > 1)
-                    stepAim = ComboMortarTarget(monsterPos, eventOrigin, stepAim, distance, mortar.SpreadRadius, seq, id, idx);
+                // Thane uses the cast bearing and each numbered cue's own scatter.
+                // Give it the original aim, never a second roll on a scattered target.
+                var catalog = SkillsFor(player);
+                if (BetrayalCombatCues.ThaneMortarAim(catalog, m.Variety, m.Level, id, seq,
+                    step, monsterPos, eventOrigin, stepAim) is { } thane)
+                    stepAim = thane;
+                else if (shot is { Lobbed: true, Count: 1 })
+                {
+                    int distance = NativeMonsterSkillStats(catalog, step.ChildEffect, m.Level)
+                        ?.GetValueOrDefault(Stat.MortarProjectileDistanceOverride) ?? 0;
+                    if (distance > 0 || shot.SpreadRadius > 0 && steps.Count > 1)
+                        stepAim = ComboMortarTarget(monsterPos, eventOrigin, stepAim, distance, shot.SpreadRadius, seq, id, idx);
+                }
             }
 
             await FireComboStepAsync(player, id, m, parent.Effect ?? -1, action, seq, step, monsterPos, eventOrigin, stepAim);
@@ -1071,11 +1080,7 @@ public static class MonsterCombos
             {
                 // Authoritative S->C 0x2bb projectile spawn without duplicate 0x1ce.
                 if (child.Projectile is { } proj)
-                {
-                    var aim = BetrayalCombatCues.ThaneMortarAim(SkillsFor(player), m.Variety, m.Level, id, seq,
-                        step, monsterPos, eventOrigin, stepAim) ?? stepAim;
-                    LaunchMonsterProjectile(player, id, m, child, proj, action, orderedAim: aim, sequence: seq, releasedFrom: customOrigin);
-                }
+                    LaunchMonsterProjectile(player, id, m, child, proj, action, orderedAim: stepAim, sequence: seq, releasedFrom: customOrigin);
                 else if (child.AreaRadius > 0)
                     await MonsterAreaHit(player, id, m, child, action, customOrigin ?? stepAim, child.AreaRadius * m.Effects.AreaScaleFactor, seq);
                 break;
