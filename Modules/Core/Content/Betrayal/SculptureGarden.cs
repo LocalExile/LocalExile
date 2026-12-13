@@ -2,6 +2,9 @@ using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Ggpk;
+using GameServer.Data.Terrain;
+using GameServer.Data.Terrain.Generation;
 
 namespace GameServer.Modules.Betrayal;
 
@@ -14,6 +17,29 @@ public sealed partial class BetrayalEncounter
     const string PillarWave = "BetrayalCatarinaPillarWave";
 
     internal sealed record Corner(int X, int Y, uint Rune, uint Totem);
+    readonly record struct Cemetery(int MinX, int MinY, int MaxX, int MaxY)
+    {
+        public bool Contains(int x, int y) => x >= MinX && x <= MaxX && y >= MinY && y <= MaxY;
+    }
+
+    // Each GraveyardRunes is in exactly one named cemetery. Its number is local to
+    // boss_arena.arm, while the order of the channels is relative to the placed pillar.
+    static Cemetery[] Cemeteries(PlacedRoom? room)
+    {
+        if (room == null || GamePack.Default.TryRead(room.Room.Path) is not { } data) return [];
+        List<Cemetery> result = [];
+        foreach (var line in TerrainText.Lines(TerrainText.Decode(data)))
+        {
+            if (!line.Contains("graveyard", StringComparison.Ordinal)) continue;
+            var t = TerrainText.Tokenize(line);
+            if (t.Count < 5 || t[0].Text is not ("graveyard1" or "graveyard2" or "graveyard3" or "graveyard4")) continue;
+            var a = AreaObjects.Place(room, t[1].Int, t[2].Int, 0);
+            var b = AreaObjects.Place(room, t[3].Int, t[4].Int, 0);
+            result.Add(new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y)));
+        }
+        return [.. result];
+    }
+
     internal sealed class GardenFight
     {
         public List<Corner> Corners { get; set; } = [];
@@ -27,6 +53,19 @@ public sealed partial class BetrayalEncounter
         public List<uint> Ground { get; set; } = [];
         public int OriginX { get; set; }
         public int OriginY { get; set; }
+        int? markRadius;
+        Cemetery[]? cemeteries;
+        public int MarkRadius(Player p) => markRadius ??= CatarinaScript(SkillsFor(p), "BetrayalCatarinaBlackflameIgnite").Int("__col5");
+
+        public bool InCemetery(Player p, Corner rune, (int X, int Y) at)
+        {
+            cemeteries ??= Cemeteries(p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == Pillar)?.SourceRoom);
+            foreach (var area in cemeteries)
+                if (area.Contains(rune.X, rune.Y)) return area.Contains(at.X, at.Y);
+            // Custom layouts without named regions still need a playable rune.
+            return Distance(at, (rune.X, rune.Y)) <= 18;
+        }
+
         // Re-bind once on module reload. An empty arena never scans the instance per frame.
         List<uint>? skeletons;
         public List<uint> Skeletons(Player p) => skeletons ??= [.. p.Area.Monsters
@@ -38,9 +77,12 @@ public sealed partial class BetrayalEncounter
     // GraveyardTotem has the lamp's three Life pools and DelveLight, plus two states before Buffs.
     static readonly StateMachineData Totem = new([1, 0], 0, ["teal_mode", "fire_engaged"]);
     static readonly StateMachineData Runes = new([0, 0], 0, ["bbq_active", "fight_end"]);
-    static byte[] TotemBody(int x, int y, float angle)
+    static byte[] TotemBody(PlacedTileObject totem)
     {
-        var w = new BlobWriter().U8(0).U8(0).Positioned(x, y, angle).U8(0).U8(1).Stats([]).U32(0).U32(0).U8(0);
+        var w = new BlobWriter().U8(0).U8(0)
+            .Positioned(totem.X, totem.Y, totem.Rotation, scale: totem.Scale,
+                fixedHeight: float.IsFinite(totem.Z) ? BlobWriter.FixedHeight(totem.Z) : null)
+            .U8(0).U8(1).Stats([]).U32(0).U32(0).U8(0);
         Totem.Write(w);
         w.U16(0);
         for (int i = 0; i < 3; i++) w.U32(i == 0 ? 1u : 0u).U32(0).U16(0).U32(0).U32(0);
@@ -68,8 +110,8 @@ public sealed partial class BetrayalEncounter
             uint t = p.Instance.World.TakeObjectId(), r = p.Instance.World.TakeObjectId();
             var obj = new QuestObject(rune.X, rune.Y,
                 ["Positioned", "Preload", "Buffs", "BaseEvents", "Animated", "Transitionable", "StateMachine", "Functions"],
-                (float)rune.Rotation) { StateMachine = Runes };
-            await SendWorldCreate(p, t, () => BetrayalWire.Create(t, totem.Type, TotemBody(totem.X, totem.Y, (float)totem.Rotation)),
+                rune.Rotation) { StateMachine = Runes, Scale = rune.Scale };
+            await SendWorldCreate(p, t, () => BetrayalWire.Create(t, totem.Type, TotemBody(totem)),
                 $"0x02bb Graveyard totem at ({totem.X}, {totem.Y})", wake: true, awaitBirth: false);
             await SendWorldCreate(p, r, () => BetrayalWire.Create(r, rune.Type, obj.Blob()),
                 $"0x02bb Graveyard rune at ({rune.X}, {rune.Y})", wake: true, awaitBirth: false);
@@ -132,9 +174,9 @@ public sealed partial class BetrayalEncounter
             }
             var at = player.Walk.Position(now);
             // GEAL gives the pillar's radius. Targeting every eligible entrant is local tuning.
-            if (!HasPlayerDebuff(player, Blackflame) && Distance(at, (garden.OriginX, garden.OriginY)) <= 200)
+            if (!HasPlayerDebuff(player, Blackflame) && Distance(at, (garden.OriginX, garden.OriginY)) <= garden.MarkRadius(p))
                 await HoldPlayerDebuff(player, FlameHolder, Blackflame, run.Member, FlameStats);
-            if (HasPlayerDebuff(player, Blackflame) && Distance(at, (corner.X, corner.Y)) <= 18)
+            if (HasPlayerDebuff(player, Blackflame) && garden.InCemetery(p, corner, at))
             {
                 if (!HasPlayerDebuff(player, Ritual))
                     await HoldPlayerDebuff(player, RitualHolder, Ritual, corner.Rune, RitualStats);
