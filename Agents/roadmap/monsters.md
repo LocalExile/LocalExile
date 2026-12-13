@@ -21,7 +21,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Act 10 has three heart intervals and the allied finale; calibrate HP thresholds, AI weights and hazard geometry.
   Check Malachai’s two Act 4 cleanses, estimated heart thresholds and recovery against a reference fight.
   Act 5 Kitava has the body/heart and rescue sequence; calibrate phase thresholds and AI weights against a reference.
-  Verify Maligaro's life bar for party members joining during each Sanctum intermission.
+  Verify Maligaro's life bar in live co-op on late entry, after both Sanctum intermissions and after a reload.
   Arakaali has the Silk/stance transition and linked turret rails; corner travel and laser/HP calibration remain.
   Yugul still needs calibration of Fearful magnitudes, orb escalation and aura radii.
   Solaris/Lunaris have celestial fire/cold hazards; calibrate original handoff timing, target distribution and radii.
