@@ -5280,11 +5280,28 @@ public static partial class Game
             if (deferred != null) deferred.Add((id, ground, log));
             else await PresentSharedDrop(player, id, ground, log, framed: true);
         }
-        if (deferred != null) await PresentAfterDeath(player, delay, deferred);
+        if (deferred != null) await PresentDrops(player, deferred, delay / 1000d);
     }
 
-    static Task PresentAfterDeath(Player player, int delay, List<(uint Id, WorldItemObject Item, string Log)> drops) =>
-        ChestAnimations.DropAfterOpen(player, delay / 1000d, viewer => PresentDrops(viewer, drops));
+    // Committed ground may outlive everyone who saw the kill or chest. Retain the
+    // shared creates if the opening packet fails or nobody is here when the timer fires.
+    public static async Task PresentDrops(Player player, List<(uint Id, WorldItemObject Item, string Log)> drops,
+        double delaySeconds, Func<Task>? open = null)
+    {
+        void Retain()
+        {
+            foreach (var (id, item, log) in drops) ShareDrop(player, id, item, log);
+        }
+
+        if (open is not null)
+        {
+            try { await open(); }
+            catch { Retain(); throw; }
+        }
+        if (drops.Count > 0)
+            await ChestAnimations.DropAfterOpen(player, delaySeconds, viewer => PresentDrops(viewer, drops),
+                personal: false, noViewer: Retain);
+    }
 
     static async Task PresentSharedDrop(Player viewer, uint id, WorldItemObject item, string log, bool framed)
     {

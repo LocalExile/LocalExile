@@ -493,7 +493,7 @@ public sealed class IncursionEncounter
 
     static async Task DropHeldPassageStones(Player player, Live live)
     {
-        var drops = new List<(uint Id, WorldItemObject Item)>();
+        var drops = new List<(uint Id, WorldItemObject Item, string Log)>();
         lock (live.PassageStones)
         {
             if (!live.HeldStones.Remove(CharacterName(player), out int count)
@@ -505,12 +505,10 @@ public sealed class IncursionEncounter
                 var ground = new WorldItemObject(at.X, at.Y, ItemCatalog.Create(type));
                 uint id = player.Instance.Ground.Add(ground, player);
                 live.PassageStones.Add(id);
-                drops.Add((id, ground));
+                drops.Add((id, ground, "Stone of Passage dropped on leaving"));
             }
         }
-        var sender = Clients(player).FirstOrDefault(c => c != player) ?? player;
-        foreach (var (id, ground) in drops)
-            await SendGroundItem(sender, id, ground, "Stone of Passage dropped on leaving", justDropped: true);
+        await PresentRewards(player, drops);
     }
 
     /// <summary>Alva, as an NPC of this player and the session/tutorial flags her options and mission tracker need.</summary>
@@ -1188,14 +1186,7 @@ public sealed class IncursionEncounter
             live.PassageStones.Add(id);
             Interlocked.Increment(ref live.Dirty);
         }
-        kill.Later(async () =>
-        {
-            if (!ReferenceEquals(instance.Ground.Get(id), ground)) return;
-            var sender = !kill.Player.Closed && !kill.Player.LeavingArea && ReferenceEquals(kill.Player.Instance, instance)
-                ? kill.Player : instance.PlayersExcept(kill.Player.Id).FirstOrDefault(c => !c.Closed && !c.LeavingArea);
-            if (sender is not null)
-                await SendGroundItem(sender, id, ground, "Incursion Stone of Passage", justDropped: true);
-        });
+        kill.Later(() => PresentRewards(kill.Player, [(id, ground, "Incursion Stone of Passage")]));
     }
 
     /// <summary>A click on a cursed treasure: 8 seconds off the clock and the chest's three component updates [capture].</summary>
@@ -1302,33 +1293,25 @@ public sealed class IncursionEncounter
         var party = Clients(player).ToArray();
         if (!Current(player) && party.Length > 0) player = party[0];
         var rng = AreaRng(player);
-        var placed = new List<(uint Id, WorldItemObject Ground)>(rewards.Length);
+        var placed = new List<(uint Id, WorldItemObject Item, string Log)>(rewards.Length);
         foreach (var reward in rewards)
         {
             var by = Array.Find(party, p => CharacterName(p) == reward.By) ?? player;
             if (!GameEvents.AllowsLoot(by)) continue;
             var cell = ScatterDropPosition(player, at, rng);
             var ground = new WorldItemObject(cell.X, cell.Y, reward.Item);
-            placed.Add((instance.Ground.Add(ground, by), ground));
+            var id = instance.Ground.Add(ground, by);
+            placed.Add((id, ground, $"Incursion reward 0x{id:x} at ({cell.X}, {cell.Y})"));
         }
-        await PresentRewards(instance, party, placed, "Incursion reward");
+        await PresentRewards(player, placed);
     }
 
-    internal static async Task PresentRewards(InstanceState instance, Player[] party,
-        List<(uint Id, WorldItemObject Ground)> placed, string source)
+    // A stone or keg can outlive its sender's visit. Stay in the same instance and let
+    // PresentDrops skip earlier replay and hand off the whole batch on a failed write.
+    internal static Task PresentRewards(Player player, List<(uint Id, WorldItemObject Item, string Log)> placed, double delaySeconds = 0)
     {
-        int sender = 0;
-        foreach (var (id, ground) in placed)
-        {
-            while (sender < party.Length)
-            {
-                var speaker = party[sender];
-                if (!Current(speaker) || !ReferenceEquals(speaker.Instance, instance)) { sender++; continue; }
-                if (await Delivered(speaker, SendGroundItem(speaker, id, ground,
-                    $"{source} 0x{id:x} at ({ground.GridX}, {ground.GridY})", justDropped: true))) break;
-                sender++;
-            }
-        }
+        var sender = Current(player) ? player : player.Instance.PlayersExcept(player.Id).FirstOrDefault() ?? player;
+        return Delivered(sender, PresentDrops(sender, placed, delaySeconds));
     }
 
     /// <summary>The run's owner has gone: its monsters and objects are removed, those still inside are put back, nothing is

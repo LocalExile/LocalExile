@@ -294,9 +294,7 @@ internal static partial class Safehouses
         if (placed.Count == 0) return;
         run.Cache = 0;
         persist();
-        await ChestAnimations.Open(player, id);
-        await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
-            viewer => BetrayalRewards.Present(viewer, placed));
+        await PresentDrops(player, placed, ChestAnimations.ChestDropDelaySeconds, () => ChestAnimations.Open(player, id));
         await Trap(player, run, id);
     }
 

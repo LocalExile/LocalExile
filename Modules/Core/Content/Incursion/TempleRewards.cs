@@ -223,16 +223,16 @@ static class TempleRewards
     {
         if (!TempleRun.IsTemple(player)) return;
         var instance = player.Instance;
-        List<(uint Id, WorldItemObject Ground)> placed = [];
+        List<(uint Id, WorldItemObject Item, string Log)> placed = [];
         var at = player.Walk.Position(AreaTime(player));
         foreach (var (row, itemId) in Kegs(player))
         {
             if (ItemsOf(player).Remove(row, itemId) is not { } item) continue;
             var ground = new WorldItemObject(at.X, at.Y, item.Item);
-            placed.Add((instance.Ground.Add(ground, player), ground));
+            placed.Add((instance.Ground.Add(ground, player), ground, "Flashpowder Keg dropped on leaving"));
         }
         if (placed.Count > 0)
-            await IncursionEncounter.PresentRewards(instance, instance.PlayersExcept(player.Id), placed, "Flashpowder Keg dropped on leaving");
+            await IncursionEncounter.PresentRewards(player, placed);
     }
 
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -280,7 +280,7 @@ static class TempleRewards
                 int index = QuestObject.TransitionableIndex(cache.Chest.Components);
                 await IncursionEncounter.EndRecord(player, id, "Flashpowder Keg detonates", InstanceEntities.TransitionableUpdate(id, (byte)index, 2));
                 if (drops is null) await IncursionEncounter.EndRecord(player, id, change: InstanceEntities.BlockageUpdate(id, false));
-                else await ShowDrops(player, cache, drops);
+                else await ShowDrops(player, drops);
                 return true;
             }
             if (cache.Kind is "Sacrifice" or VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt
@@ -303,7 +303,7 @@ static class TempleRewards
             var placed = Commit(player, cache);
             await IncursionEncounter.EndRecord(player, use.TargetId, $"0x01bd chest 0x{use.TargetId:x} opened by 0x{player.Id:x}",
                 InstanceProtocol.ChestUpdate(use.TargetId, opened: true, openerId: player.Id));
-            await ShowDrops(player, cache, placed);
+            await ShowDrops(player, placed);
         }
         finally { state.Gate.Release(); }
         return true;
@@ -318,15 +318,16 @@ static class TempleRewards
 
     // The claim and every ground item must survive a failed inventory, chest or drop packet.
     // Keep the opener as the allocator even when a party member publishes the animation and loot.
-    static List<(uint Id, WorldItemObject Ground)> Commit(Player player, Cache cache)
+    static List<(uint Id, WorldItemObject Item, string Log)> Commit(Player player, Cache cache)
     {
-        List<(uint Id, WorldItemObject Ground)> placed = [];
+        List<(uint Id, WorldItemObject Item, string Log)> placed = [];
         var at = (cache.Marker.X, cache.Marker.Y);
         void Drop(Item item)
         {
             var cell = player.Layout.Near(at);
             var ground = new WorldItemObject(cell.X, cell.Y, item);
-            placed.Add((player.Instance.Ground.Add(ground, player), ground));
+            uint id = player.Instance.Ground.Add(ground, player);
+            placed.Add((id, ground, $"{cache.Chest.Type} 0x{id:x} at ({cell.X}, {cell.Y})"));
         }
 
         int level = MapRunOf(player)!.Area.Level;
@@ -374,12 +375,8 @@ static class TempleRewards
         return placed;
     }
 
-    static Task ShowDrops(Player player, Cache cache, List<(uint Id, WorldItemObject Ground)> placed)
-    {
-        var instance = player.Instance;
-        return ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
-            viewer => IncursionEncounter.PresentRewards(instance, [viewer, .. instance.PlayersExcept(viewer.Id)], placed, cache.Chest.Type));
-    }
+    static Task ShowDrops(Player player, List<(uint Id, WorldItemObject Item, string Log)> placed) =>
+        IncursionEncounter.PresentRewards(player, placed, ChestAnimations.ChestDropDelaySeconds);
 
     static readonly (uint Stat, string Suffix)[] Vials =
     [
