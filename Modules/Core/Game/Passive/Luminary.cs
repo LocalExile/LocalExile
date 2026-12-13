@@ -618,7 +618,10 @@ public static partial class Game
 
     /// <summary>Defence bonuses granted to a linked companion by Soul Link or Protective Link (scaled by Golden Glory).</summary>
     public readonly record struct CompanionLinkDefence(double DamageTakenFactor = 1, int SoulLinkEsInterceptPct = 0,
-        int? ProtectiveBlockChance = null, int? ProtectiveMaxBlockChance = null, int ProtectiveRecoverLifeOnBlock = 0);
+        int? ProtectiveBlockChance = null, int? ProtectiveMaxBlockChance = null, int ProtectiveRecoverLifeOnBlock = 0)
+    {
+        public CompanionLinkDefence() : this(DamageTakenFactor: 1) { }
+    }
 
     public static CompanionLinkDefence CompanionLinkDefenceAt(Player player, ActiveCompanion companion,
         IReadOnlyDictionary<uint, int> casterStats, double now)
