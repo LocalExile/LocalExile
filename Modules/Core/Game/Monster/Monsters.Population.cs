@@ -292,6 +292,8 @@ public static partial class Game
                     && pack.Entries.All(member => MonsterModRolls.HasVarietyTag(member.Variety, "synthesised_monster"))
                     ? synthesisSize / 100d : 0,
             };
+        // A mod's change to the pack size and the number of magic and rare packs, in a map or outside one.
+        scale = GameHooks.ResolveAreaPackScale(player, scale);
         var localTransitions = layout.AreaTransitions
             .Where(t => t.Transition.TeleportTo is { } target
                 && t.Transition.Feature is null
@@ -359,7 +361,7 @@ public static partial class Game
         bool isSingleRoomRecipeArena = MapDevices.IsRecipeArea(layout.Hash)
             && !MultiRoomRecipeAreas.Contains(layout.Id)
             && localTransitions.Count == 0;
-        var spawns = AreaPopulation.Plan(area, layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY),
+        var spawns = AreaPopulation.Plan(GameHooks.ResolveAreaPackDensity(player, area), layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY),
             safePoints, points,
             AreaPopulation.PopulationSeed(layout.Hash, player.Seed), Spawnable, notes, scale,
             unassignedAtArrival: isSingleRoomRecipeArena, roomPacks: [.. trialRooms.SelectMany(r => r.Points), .. layoutPacks], shrineGuards: shrineGuards,
