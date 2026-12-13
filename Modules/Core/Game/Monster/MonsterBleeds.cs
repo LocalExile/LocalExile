@@ -325,7 +325,7 @@ public static partial class Game
 
     static bool BleedCountsAsMoving(SpawnedMonster monster, double now)
     {
-        if (monster.Walk.Moving(now) || IsEnsnared(monster, now)) return true;
+        if (monster.Walk.Moving(now)) return true;
         if (!monster.Hostile || !BleedAreas.TryGetValue(monster, out var presence)) return false;
         var ailments = monster.Ailments;
         if (!monster.Ignites.IgnitedAt(now)
