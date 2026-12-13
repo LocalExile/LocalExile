@@ -60,14 +60,39 @@ public sealed partial class Connection(Player player)
     // Apply visibility in delivery order under the connection's send gate. A hidden object can still
     // change for other viewers. Its real removal forgets the id without a second remove on this wire.
     HashSet<uint>? hiddenObjects;
+    readonly Lock areaPublishedGate = new();
+    HashSet<uint>? areaPublishedObjects;
+
+    /// <summary>Whether this connection has delivered a shared-area create for <paramref name="id"/> that has not
+    /// been hidden for this viewer or removed.</summary>
+    public bool IsAreaObjectPublished(uint id)
+    {
+        lock (areaPublishedGate) return areaPublishedObjects?.Contains(id) == true;
+    }
+
     internal bool TakeAreaRecord(AreaDelta.Record record)
     {
         if (!record.For(player)) return false;
         if (record.Kind == AreaDelta.Kind.NpcTalk) return TakeTalk(record.Bytes);
-        if (record.Kind == AreaDelta.Kind.Hide) return (hiddenObjects ??= []).Add(record.Entity);
-        if (hiddenObjects is not { Count: > 0 } || !hiddenObjects.Contains(record.Entity)) return true;
-        if (record.Kind is AreaDelta.Kind.Create or AreaDelta.Kind.Remove) hiddenObjects.Remove(record.Entity);
-        return record.Kind == AreaDelta.Kind.Create;
+        if (record.Kind == AreaDelta.Kind.Hide)
+        {
+            lock (areaPublishedGate) areaPublishedObjects?.Remove(record.Entity);
+            return (hiddenObjects ??= []).Add(record.Entity);
+        }
+        if (record.Kind == AreaDelta.Kind.Create)
+        {
+            hiddenObjects?.Remove(record.Entity);
+            lock (areaPublishedGate) (areaPublishedObjects ??= []).Add(record.Entity);
+            return true;
+        }
+        if (record.Kind == AreaDelta.Kind.Remove)
+        {
+            lock (areaPublishedGate) areaPublishedObjects?.Remove(record.Entity);
+            if (hiddenObjects is { Count: > 0 } && hiddenObjects.Remove(record.Entity))
+                return false;
+            return true;
+        }
+        return hiddenObjects is not { Count: > 0 } || !hiddenObjects.Contains(record.Entity);
     }
 
     // A direct Talk (closing a panel, for example) supersedes older Talks still waiting for a world frame.

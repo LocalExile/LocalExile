@@ -183,6 +183,13 @@ public sealed class WorldOutput
         lock (sync) return objects.ContainsKey(id);
     }
 
+    /// <summary>Whether <paramref name="id"/> has a real (non-placeholder) ready incarnation that has not been queued for removal.</summary>
+    public bool IsPublished(uint id)
+    {
+        lock (sync) return !closed && objects.TryGetValue(id, out var target)
+            && !target.Placeholder && target.State == WorldObject.BirthState.Ready && !target.RemovalRequested;
+    }
+
     /// <summary>Whether this connection's own output has admitted or written a create for <paramref name="id"/>.</summary>
     public bool HasDirect(uint id)
     {

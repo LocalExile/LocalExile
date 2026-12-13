@@ -1915,12 +1915,37 @@ public static partial class Game
             "pickup inventory", restId, rest);
     }
 
+    /// <summary>Whether <paramref name="player"/> may claim ground item <paramref name="id"/> (alive, exists, visible by
+    /// origin, not allocated to another party member, and permitted by hardcore and loot rules).</summary>
+    public static bool CanClaimGroundItem(Player player, uint id)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife <= 0
+            || HardcoreProgressBlocked(player) || !GameEvents.AllowsLoot(player)) return false;
+        if (player.Instance.Ground.Get(id) is null) return false;
+        var origin = player.Instance.Ground.Origin(id);
+        if (!origin.Shared && !ReferenceEquals(origin.By, player)) return false;
+        if (player.Instance.Ground.AllocatedToOther(id, player)) return false;
+        return true;
+    }
+
+    /// <summary>Whether ground item <paramref name="id"/> is currently published and visible to <paramref name="player"/>
+    /// (covering both direct per-connection output and per-connection shared-area creates, excluding uncreated reservations,
+    /// placeholders, removals, and items hidden from this viewer).</summary>
+    public static bool IsGroundItemPublishedTo(Player player, uint id)
+    {
+        if (player.Closed || player.LeavingArea || !GameEvents.AllowsLoot(player)) return false;
+        var origin = player.Instance.Ground.Origin(id);
+        if (!origin.Shared && !ReferenceEquals(origin.By, player)) return false;
+        if (!player.Connection.WorldOutput.Started) return false;
+        return player.Connection.WorldOutput.IsPublished(id) || player.Connection.IsAreaObjectPublished(id);
+    }
+
     // A pickup whose save fails puts the item back on the ground before the error closes the connection: it left the ground
     // first, and the items are loaded again as saved (Saves).
     public static T KeepOnGroundIfNotSaved<T>(Player player, WorldItemObject ground, Func<T> pickUp, uint? originalId = null)
         => KeepOnGroundIfNotSaved(player, ground, pickUp, originalId, (null, true));
 
-    static T KeepOnGroundIfNotSaved<T>(Player player, WorldItemObject ground, Func<T> pickUp, uint? originalId,
+    public static T KeepOnGroundIfNotSaved<T>(Player player, WorldItemObject ground, Func<T> pickUp, uint? originalId,
         (object? By, bool Shared) origin, GroundAllocation? held = null)
     {
         try { return pickUp(); }
