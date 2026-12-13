@@ -615,6 +615,9 @@ public static partial class Game
                     .All(n => n is var k && stats.GetValueOrDefault(k) != 0)
                 && Stat.VirtualSelfTargetedSkillsTargetLocationInstead is var novaKey)
                 stats[novaKey] = 1;
+            if (stats.GetValueOrDefault(Stat.NovaSpellsCastAtMarkedTarget) != 0
+                && stats.GetValueOrDefault(Stat.CastingSpell) != 0 && stats.GetValueOrDefault(Stat.SkillIsNovaSkill) != 0)
+                stats[Stat.VirtualNovaSpellsCastAtMarkedTarget] = 1;
             // Parallel volley (0x141bbb460): the client reads virtual_additional_projectiles_fire_parallel_x_dist;
             // without it the distance is zero and parallel projectiles collapse onto each other.
             if (Stat.VirtualAdditionalProjectilesFireParallelXDist is var virtualParallelXKey
