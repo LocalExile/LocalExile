@@ -384,7 +384,8 @@ public sealed class PlayerElementalAilments
                 chillMod = Quantities.OfDouble("player_ailment_chill_mod", chillMod, s_playerAilmentChillModInputs,
                     [chillSelfPct, settings.ChillEffectFinalPct]);
             double chill = Math.Min(30, Math.Floor(50 * Math.Pow(chilling, .4) * chillMod));
-            if (chill >= 5) Add(Kind.Chill, chill, 2 * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal));
+            if (chill >= 5) Add(Kind.Chill, chill, MonsterElementalAilments.ChillBaseSeconds
+                * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal));
             if (!settings.NeverFreeze && (forced || RandomRolls.Chance(settings.FreezeChance, 100, random)))
                 Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal)
                     * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.FreezeDurationPlusPct) ?? 0) + (long)settings.FreezeDurationPlusPct) / 100d));
@@ -398,7 +399,8 @@ public sealed class PlayerElementalAilments
                     [shockSelfPct, shockSkillFinalPct]);
             double shock = Math.Min(50, Math.Floor(50 * Math.Pow(lightning, .4) * shockMod));
             if (shock >= 5 && (forced || RandomRolls.Chance(settings.ShockChance, 100, random)))
-                Add(Kind.Shock, shock, 2 * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
+                Add(Kind.Shock, shock, MonsterElementalAilments.ShockBaseSeconds
+                    * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
         }
     }
 
