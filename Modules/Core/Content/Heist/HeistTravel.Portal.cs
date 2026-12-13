@@ -6,6 +6,7 @@ sealed partial class HeistTravel
 {
     const string MissionPortal = "Metadata/Terrain/Leagues/Heist/Objects/MissionEntryPortal";
     const string OpenFlag = "HeistMissionPortalOpen";
+    const double CloseSeconds = 1.433;
     sealed record Passage(uint Id, int X, int Y, PendingTransfer Visit, Route? Trip, byte Slot, uint Item, string? Payload);
 
     // One Adiyah per Harbour view. Only an admitted, paid instance is
@@ -32,8 +33,13 @@ sealed partial class HeistTravel
         {
             if (instance != p.Instance || p.LeavingArea || p.Closed || p.PendingTransfer is not null) return true;
             if (route is not null && view.Adiyah is not null) return view.Adiyah.Trip == route;
+            // A new signature retires the standing portal: it closes, then the new one is placed and opens.
             if (view.Adiyah is not null || instance.ContentState.ContainsKey(PortalKey(p)))
-                await Dismiss(p, view);
+            {
+                await Dismiss(p, view, replacing: true);
+                await AreaDelay(p, CloseSeconds);
+                if (instance != p.Instance || p.LeavingArea || p.Closed || p.PendingTransfer is not null) return true;
+            }
 
             // MissionEntryPortal.ot drives the driver's local open_portal state
             // and the three client-only socket animations on the 0 -> 1 edge. The create sets open = 0 as the server's
@@ -78,11 +84,16 @@ sealed partial class HeistTravel
 
     // If the module reloaded, remove the old private create. Paid routes
     // are reconstructed from the instance, unpaid items remain in their slots.
-    static async Task Dismiss(Player p, Harbour view)
+    // MissionEntryPortal.ot on_state_open_0 plays animation 1 (rig.amd townportalclose, once, 1433 ms) and disables
+    // targeting; the object goes when it has played. Each viewer has a private create, so a later arrival never sees it.
+    static async Task Dismiss(Player p, Harbour view, bool replacing = false)
     {
         view.Adiyah = null;
         if (!p.Instance.ContentState.TryRemove(PortalKey(p), out var value) || !uint.TryParse(value, out var id)) return;
-        await SendPlayerQuestFlags(p, "Heist mission portal disabled");
-        await SendWorldRemoval(p, id, $"Heist close Adiyah portal 0x{id:x}");
+        await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, 3, new StateMachineData([0], 0, ["open"]).Set("open", 0)),
+            $"Heist Adiyah closes portal 0x{id:x}");
+        RemoveAfterDelay(p, id, CloseSeconds, $"Heist close Adiyah portal 0x{id:x}");
+        // The next signature's portal needs the flag at once.
+        if (!replacing) await SendPlayerQuestFlags(p, "Heist mission portal disabled");
     }
 }
