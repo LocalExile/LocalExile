@@ -673,24 +673,31 @@ public static partial class Game
         return seconds;
     }
 
-    static void RefreshRagingSpiritDurationOnHit(Player player, GolemState.Golem minion, SpawnedMonster target,
+    static void RefreshSummonDurationOnHit(Player player, GolemState.Golem minion, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> ownerStats, double now, Random random)
     {
         if (target.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)
             || !player.Summons.Definitions.TryGetValue(minion.Id, out var definition)
-            || definition.Family != "RagingSpirit"
             || !player.Summons.Until.TryGetValue(minion.Id, out double previousExpiry)
-            || !double.IsFinite(previousExpiry) || previousExpiry <= now
-            || !RandomRolls.Chance(GolemStat(ownerStats, Stat.RagingSpiritsRefreshDurationOnHitVsRareOrUniquePctChance), 100, random))
+            || !double.IsFinite(previousExpiry) || previousExpiry <= now)
             return;
+
+        int chance = definition.Family switch
+        {
+            "RagingSpirit" => GolemStat(ownerStats, Stat.RagingSpiritsRefreshDurationOnHitVsRareOrUniquePctChance),
+            "Phantasm" => GolemStat(ownerStats, Stat.PhantasmRefreshDurationOnHitVsRareOrUniquePctChance),
+            _ => 0,
+        };
+        if (!RandomRolls.Chance(chance, 100, random)) return;
 
         var gem = SupportedSkill(player, minion.Source) with { Stats = minion.Own };
         double expiry = now + SummonDuration(player, definition, gem);
-        if (expiry <= previousExpiry) return;
-        player.Summons.Until[minion.Id] = expiry;
+        if (!double.IsFinite(expiry) || expiry <= previousExpiry) return;
         foreach (var living in player.Minions.All)
         {
             if (living.Id != minion.Id || !ReferenceEquals(living.Monster, minion.Monster)) continue;
+            if (living.Until <= now || living.Until >= expiry || living.Monster.Dead || living.Monster.Life == 0) return;
+            player.Summons.Until[minion.Id] = expiry;
             living.Until = expiry;
             break;
         }

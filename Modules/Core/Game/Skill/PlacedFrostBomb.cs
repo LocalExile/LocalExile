@@ -47,7 +47,8 @@ public static partial class Game
             int Source(uint key) => caster.GetValueOrDefault(key);
             int Get(uint key) => ActorScale.Add(key, Own(key), Source(key));
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Source, Own);
-            double debuff = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Source, Own);
+            double debuff = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Source, Own,
+                SkillDurationModifiers.Kinds.Secondary);
             double steps = Math.Floor(duration * 10 + 1e-9);
             double More(uint key) => Math.Max(0, 1 + Own(key) * steps / 100);
             return new(duration, debuff, More(Stat.ActiveSkillHitDamagePlusPctFinalPer100msDuration),
