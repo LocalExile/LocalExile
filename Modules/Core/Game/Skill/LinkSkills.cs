@@ -444,8 +444,16 @@ public static partial class Game
         if (all is null && active.Length > 0 && paysMana)
         {
             uint whole = (uint)Math.Min(uint.MaxValue, Math.Floor(due));
-            if (player.PlayerMana < whole) outOfMana = true;
-            else (player.PlayerMana, links.ManaCarry, paid) = (player.PlayerMana - whole, due - whole, whole > 0);
+            bool shieldFirst = playerStats.GetValueOrDefault(Stat.KeystoneEldritchBattery) != 0
+                || playerStats.GetValueOrDefault(Stat.VirtualSpendEnergyShieldForCostsBeforeMana) != 0;
+            uint fromShield = shieldFirst ? Math.Min(whole, player.EnergyShield.Current) : 0;
+            uint fromMana = whole - fromShield;
+            if (player.PlayerMana < fromMana) outOfMana = true;
+            else
+            {
+                if (fromShield > 0) player.EnergyShield.Spend(fromShield);
+                (player.PlayerMana, links.ManaCarry, paid) = (player.PlayerMana - fromMana, due - whole, whole > 0);
+            }
         }
         foreach (var link in links.All) link.ManaPaidAt = now;
         links.PaidAt = now;
