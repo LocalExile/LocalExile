@@ -192,6 +192,7 @@ public static class MonsterKits
     {
         var template = TemplateFor(player, variety, level);
         if (template.BaseKit.Count == 0 || (template.BaseKit.Count == 1 && template.BaseKit[0].Effect == defaultEffect
+            && !IsIncursionPipe(variety)
             && template.BaseKit[0].Attack.Use is null && template.BaseKit[0].Attack.ComboSteps is null))
             return ([], template.AuraStats, template.AuraRows);
         var effectiveMods = applyAuraStats && template.AuraStats.Count > 0 ? mods.Combine(template.AuraStats) : mods;
@@ -331,6 +332,15 @@ public static class MonsterKits
                 || variety.Row == 10675 && effect is 7728 or 7729
                 || variety.Row == 10450 && effect == 12732
                 || variety.Row == 10468 && effect is 12779 or 12780) continue;
+            if (IsIncursionPipe(variety) && effect == IncursionPipeGround) continue;
+            if (variety.Row == 6869 && effect == IncursionSummonPipe || IsIncursionPipe(variety) && effect == IncursionPipeSpark)
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                if (BuildIncursionPipeSkill(player, variety, level, effect, raw) is { } pipe)
+                    primaries.Add((0, new MonsterKitSkill(effect, pipe,
+                        catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
             if (variety.Row == 10652 && effect == PitAbominationZap) continue;
             if (variety.Row == 10652 && effect == PitAbominationCrystal)
             {

@@ -364,6 +364,7 @@ public static class BossKits
         {
             if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect))) continue;
             if ((IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
+                    || variety.Row == 6869 && effect == IncursionSummonPipe
                     || UsesBreachSniperLaser(variety, effect)
                     || UsesMonsterIceCrash(variety, effect)
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
@@ -1177,6 +1178,7 @@ public static class BossKits
                 Release = new("attack_01", .470752507 / 1.333,
                     new ContactPoint(-1.929189f, 12.707891f, -77.187797f).Scaled(variety.ModelScale), false),
             };
+        if (BuildIncursionPipeSkill(player, variety, level, effect, attack) is { } pipe) return pipe;
         if (variety.Row == TempleQueen.Row && TempleQueen.Shape(player, variety, effect, level, attack, Get) is { } queen)
             return queen;
         if (Game.DefiledExtractorSawblade.Handles(variety, effect))

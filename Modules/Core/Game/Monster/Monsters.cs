@@ -3435,6 +3435,8 @@ public static partial class Game
         Func<uint, (int X, int Y), Task>? onSpawn, bool exactAim = false)
     {
         summon = ResolveMonsterSummon(player, m, summon);
+        if (m.Variety?.Row == 6869 && summon.Variety == 6962)
+            summon = summon with { Variety = 6962 + AreaRng(player).Next(3) };
         if (Monsters.Find(summon.Variety) is not { Supported: true } variety)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) summons MonsterVarieties row {summon.Variety}: it cannot be created");

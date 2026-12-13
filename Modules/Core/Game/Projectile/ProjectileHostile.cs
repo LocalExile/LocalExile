@@ -344,7 +344,8 @@ public static partial class Game
                         ? PlaceHostileGround(player, id, fire, groundStats, at, fire.ArtCells, fireMs / 1000d)
                         : Task.CompletedTask);
         }
-        if (m.Variety?.Row == 6588 && nativeEffect == 1688
+        bool pipeSpark = IsIncursionPipe(m.Variety) && nativeEffect == IncursionPipeSpark;
+        if ((m.Variety?.Row == 6588 && nativeEffect == 1688 || pipeSpark)
             && SkillStat(Stat.ProjectilesDropCausticCloud) != 0
             && SkillStat(Stat.BaseProjectileGroundEffectDuration) is > 0 and var causticMs
             && SkillStat(Stat.ProjectileGroundCausticCloudRadius) is > 0 and var causticRadius
@@ -357,7 +358,7 @@ public static partial class Game
                     ? PlaceHostileGround(player, id, causticTrail, stats, at, causticRadius, causticMs / 1000d)
                     : Task.CompletedTask);
         }
-        if (hellionSpark && SkillStat(Stat.BaseSkillEffectDuration) is > 0 and var sparkMs)
+        if ((hellionSpark || pipeSpark) && SkillStat(Stat.BaseSkillEffectDuration) is > 0 and var sparkMs)
         {
             double duration = sparkMs / 1000d;
             profile = profile with
