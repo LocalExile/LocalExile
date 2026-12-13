@@ -36,10 +36,7 @@ public static class ChestAnimations
     /// callers/tests. Callers must roll and commit items into <c>instance.Ground</c> before calling this method so leaving,
     /// disconnecting, or hot-reloading during the clip never loses loot. When <paramref name="personal"/> is true, wire
     /// presentation targets only the original opener (never another party member).</summary>
-    public static Task DropAfterOpen(Player player, double delaySeconds, Func<Player, Task> present, bool personal = false) =>
-        DropAfterOpen(player, delaySeconds, present, personal, null);
-
-    internal static Task DropAfterOpen(Player player, double delaySeconds, Func<Player, Task> present, bool personal, Action? noViewer)
+    public static Task DropAfterOpen(Player player, double delaySeconds, Func<Player, Task> present, bool personal = false)
     {
         if (!player.HasClient || !player.Frames.Running || delaySeconds <= 0)
             return present(player);
@@ -51,7 +48,7 @@ public static class ChestAnimations
                 ? (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance) && player.Connection.PlayerSent ? player : null)
                 : instance.PlayersExcept(player.Id).Prepend(player)
                     .FirstOrDefault(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance) && p.Connection.PlayerSent);
-            if (viewer is null) { noViewer?.Invoke(); return; }
+            if (viewer is null) return;
             if (personal)
             {
                 var previousView = Program.ViewOf.Value;

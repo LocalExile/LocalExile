@@ -5392,9 +5392,36 @@ public static partial class Game
             try { await open(); }
             catch { Retain(); throw; }
         }
-        if (drops.Count > 0)
-            await ChestAnimations.DropAfterOpen(player, delaySeconds, viewer => PresentDrops(viewer, drops),
-                personal: false, noViewer: Retain);
+        if (drops.Count == 0) return;
+        if (delaySeconds > 0 && player.HasClient && player.Frames.Running
+            && Program.ViewOf.Value is null && QuestKillCommitOutput is null
+            && GameEvents.AllowsLoot(player) && drops.All(d => player.Instance.Ground.Origin(d.Id).Shared))
+        {
+            var ground = player.Instance.Ground;
+            InArea(player, area => ScheduleSharedDrops(area, ground, drops, delaySeconds));
+            return;
+        }
+        await ChestAnimations.DropAfterOpen(player, delaySeconds, viewer => PresentDrops(viewer, drops));
+    }
+
+    // An ordinary delay loses its continuation on rules unload. Finish the committed batch on
+    // cancellation too, without retaining a connection or re-rolling its allocation.
+    internal static void ScheduleSharedDrops(GameArea area, InstanceGround ground,
+        List<(uint Id, WorldItemObject Item, string Log)> drops, double seconds)
+    {
+        void Publish()
+        {
+            foreach (var (id, item, log) in drops) RecordSharedDrop(area, ground, id, item, log);
+        }
+
+        if (CombatLifetime is not { IsActive: true } source) { Publish(); return; }
+        area.Timers.Add(new AreaTimer
+        {
+            EndFrame = area.Frame + AreaDelayFrames(seconds),
+            Source = source,
+            OnEnd = _ => Publish(),
+            OnCancel = Publish,
+        }, area.Frame);
     }
 
     static async Task PresentSharedDrop(Player viewer, uint id, WorldItemObject item, string log, bool framed)
@@ -5411,8 +5438,7 @@ public static partial class Game
             if (!framed && viewer.Instance.PlayersSnapshot.Length > 1)
                 ShareDrop(viewer, id, item, log, direct: true);
         }
-        else if (viewer.Closed || viewer.LeavingArea || viewer.Connection.WorldOutput.Closed)
-            ShareDrop(viewer, id, item, log);
+        else ShareDrop(viewer, id, item, log);
     }
 
     // Presentation alone is repeatable: delayed drops may already have been shown on re-entry, or picked up.
@@ -5450,22 +5476,26 @@ public static partial class Game
     // the others, and any still unpresented drops with everyone, without rolling or allocating again.
     static void ShareDrop(Player viewer, uint id, WorldItemObject item, string log, bool direct = false)
     {
-        if (Program.ViewOf.Value != null || QuestKillCommitOutput != null || !CurrentGameWork || !GameEvents.AllowsLoot(viewer)) return;
+        if (Program.ViewOf.Value != null || QuestKillCommitOutput != null || !GameEvents.AllowsLoot(viewer)) return;
         var area = viewer.Area;
+        var ground = viewer.Instance.Ground;
+        var recipient = direct ? viewer : null;
         if (area.Driven && !area.Owned) area.Defer(Share);
         else Share(area);
 
-        void Share(GameArea here)
-        {
-            var ground = viewer.Instance.Ground;
-            if (!ReferenceEquals(ground.Get(id), item) || !ground.Origin(id).Shared) return;
-            bool retained = here.Objects.Has(id);
-            if (retained && !direct) return;
-            var except = retained ? viewer : null;
-            var create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),
-                GroundBlob(viewer, id, item, justDropped: true));
-            here.Delta.Add(id, create, log, AreaDelta.Kind.Create, except);
-            here.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), except: except);
-        }
+        void Share(GameArea here) => RecordSharedDrop(here, ground, id, item, log, recipient);
+    }
+
+    static void RecordSharedDrop(GameArea area, InstanceGround ground, uint id, WorldItemObject item, string log,
+        Player? directRecipient = null)
+    {
+        if (!ReferenceEquals(ground.Get(id), item) || !ground.Origin(id).Shared) return;
+        bool retained = area.Objects.Has(id);
+        if (retained && directRecipient is null) return;
+        var except = retained ? directRecipient : null;
+        var create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),
+            GroundBlob(ground, id, item, justDropped: true));
+        area.Delta.Add(id, create, log, AreaDelta.Kind.Create, except);
+        area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), except: except);
     }
 }
