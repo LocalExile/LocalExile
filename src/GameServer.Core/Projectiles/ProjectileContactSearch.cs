@@ -110,6 +110,11 @@ public sealed partial class ProjectileRuntime
             void TakeActor(int i, ProjectileActor actor)
             {
                 var taken = new ActorMotion(actor, actor.Position(now), actor.Position(horizon));
+                // Most bodies hold still through thousands of consecutive hits. Keep asking each
+                // time, but avoid rewriting the record and its actor reference when identical.
+                ref readonly var prior = ref Motion[i];
+                if (ReferenceEquals(prior.Actor, actor) && Identical(prior.From, taken.From)
+                    && Identical(prior.To, taken.To)) return;
                 if (sameActors && !Same(in Motion[i], in taken))
                 {
                     if (reuseFlights) SaveActors();
@@ -117,6 +122,11 @@ public sealed partial class ProjectileRuntime
                 }
                 Motion[i] = taken;
             }
+
+            // Even a signed-zero flip can be observed by a later callback.
+            static bool Identical(ProjectileVector a, ProjectileVector b) =>
+                BitConverter.DoubleToInt64Bits(a.X) == BitConverter.DoubleToInt64Bits(b.X)
+                && BitConverter.DoubleToInt64Bits(a.Y) == BitConverter.DoubleToInt64Bits(b.Y);
 
             // Save on the first change. All already replaced entries compare equal, and a static
             // crowd pays no array copy for the thousands of contacts within the same tick.
