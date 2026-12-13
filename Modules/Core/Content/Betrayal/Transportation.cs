@@ -127,11 +127,10 @@ public sealed partial class BetrayalEncounter
                 var state = BetrayalWire.CartStates.Set("movement", finish ? 0 : 1).Set("cart_finished", finish ? 1 : 0);
                 records.Add(InstanceEntities.StateMachineUpdate(id, BetrayalWire.CartStateMachine, state));
             }
+            // A returning viewer never saw the leg that set the stopped cart's facing.
+            records.Add(InstanceProtocol.Orientation(id, (float)Math.Atan2(leg.To.X - leg.From.X, leg.From.Y - leg.To.Y)));
             if (!finish)
-            {
-                records.Add(InstanceProtocol.Orientation(id, (float)Math.Atan2(leg.To.X - leg.From.X, leg.From.Y - leg.To.Y)));
                 records.Add(InstanceProtocol.MoveTo(id, leg.To.X, leg.To.Y, (float)Math.Max(.05, leg.Duration - leg.Seconds), InstanceProtocol.FollowTerrain));
-            }
             // Retain the shared create and wake, never a time-relative MoveTo. A
             // joining viewer gets its own position without restarting a peer's leg.
             viewers ??= join ? [player] : Clients(player);
