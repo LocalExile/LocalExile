@@ -674,7 +674,7 @@ public static class BossKits
                     Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Damage = DamagePacket.Empty,
                     Range = 55, Spell = true, Projectile = null, Use = null,
                 };
-                kit.Add(new(effect, wall, Math.Max(cooldown, 12)));
+                kit.Add(new(effect, ScaleNewNativeAction(wall), Math.Max(cooldown, 12)));
                 continue;
             }
             if (ErsiVolatileRing.Handles(variety, effect))
@@ -688,16 +688,16 @@ public static class BossKits
                 {
                     Effect = ErsiVolatileRing.Impact, AreaRadius = 28, AreaHitsAllPlayers = true,
                 };
-                kit.Add(new(effect, modifiers is null ? cast : ScaleAttack(cast), Math.Max(cooldown, 6)));
-                kit.Add(new(ErsiVolatileRing.Impact, modifiers is null ? impact : ScaleAttack(impact), 0)
+                kit.Add(new(effect, ScaleNewNativeAction(cast), Math.Max(cooldown, 6)));
+                kit.Add(new(ErsiVolatileRing.Impact, ScaleNewNativeAction(impact), 0)
                     { ContinuationOnly = true });
                 continue;
             }
             if (variety.Row == 9413 && effect == BeidatProjectiles.Snipe)
             {
                 if (BeidatProjectiles.SnipeAttacks(player, variety, level, id) is not { } snipe) continue;
-                kit.Add(new(effect, modifiers is null ? snipe.Shot : ScaleAttack(snipe.Shot), Math.Max(cooldown, 6)));
-                kit.Add(new(BeidatProjectiles.SnipeImpact, modifiers is null ? snipe.Impact : ScaleAttack(snipe.Impact), 0)
+                kit.Add(new(effect, ScaleNewNativeAction(snipe.Shot), Math.Max(cooldown, 6)));
+                kit.Add(new(BeidatProjectiles.SnipeImpact, ScaleNewNativeAction(snipe.Impact), 0)
                     { ContinuationOnly = true });
                 continue;
             }
@@ -741,9 +741,9 @@ public static class BossKits
                 {
                     Effect = effect, Damage = DamagePacket.Empty, Projectile = null, Ranged = true, Range = 55,
                 };
-                kit.Add(new(effect, modifiers is null ? cast : ScaleAttack(cast), Math.Max(cooldown, 5)));
+                kit.Add(new(effect, ScaleNewNativeAction(cast), Math.Max(cooldown, 5)));
                 foreach (var child in children)
-                    kit.Add(new(child.Effect!.Value, modifiers is null ? child : ScaleAttack(child), 0) { ContinuationOnly = true });
+                    kit.Add(new(child.Effect!.Value, ScaleNewNativeAction(child), 0) { ContinuationOnly = true });
                 continue;
             }
 

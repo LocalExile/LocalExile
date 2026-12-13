@@ -11,6 +11,36 @@ internal static class ErsiVolatileRing
     const string SeedArt = "Metadata/Effects/Spells/monsters_effects/LeagueHarvest/harvest_monsters/seed_volatiles/seed_thorn.ao";
     const string BlastArt = "Metadata/Effects/Spells/monsters_effects/LeagueHarvest/harvest_monsters/seed_volatiles/blast_thorn.ao";
 
+    // Area timers can be discarded on unload without resuming the watcher.
+    static readonly RuleTable<InstanceState, Dictionary<uint, List<CampaignBossHelpers.TimedEffect>>> Seeds = new();
+
+    static void Retire(InstanceState instance, uint id, Dictionary<uint, List<CampaignBossHelpers.TimedEffect>> seeds)
+    {
+        var area = instance.World.Area;
+        void Remove(GameArea world)
+        {
+            if (!seeds.Remove(id, out var effects)) return;
+            ArenaHazards.RetireObjects(world, [.. effects.Select(effect => effect.Id)]);
+            CampaignBossHelpers.RetireMonsters(world, instance.World, [id]);
+        }
+        if (area.Driven && !area.Owned) area.Defer(Remove);
+        else Remove(area);
+    }
+
+    internal static void CleanupOnUnload()
+    {
+        foreach (var (instance, seeds) in Seeds)
+        {
+            var area = instance.World.Area;
+            void Clear(GameArea world)
+            {
+                foreach (uint id in seeds.Keys.ToArray()) Retire(instance, id, seeds);
+            }
+            if (area.Driven && !area.Owned) area.Defer(Clear);
+            else Clear(area);
+        }
+    }
+
     internal static bool Handles(MonsterCatalog.Variety? variety, int? effect) => variety?.Row == 8637 && effect == Slam;
     internal static bool IsChild(int effect) => effect is Impact or 11220 or 10180 or Summon or 11189;
 
@@ -31,13 +61,8 @@ internal static class ErsiVolatileRing
         var instance = player.Instance;
         bool Current() => ReferenceEquals(player.Instance, instance) && MonsterPresent(player, id, boss);
         var blast = BossKits.AttackFor(player, variety, boss.Level, Detonate, SkillCatalog.FirstSkillId);
-        var conversion = GolemData.Skill(SkillsFor(player), Detonate, boss.Level).Stats
-            .GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire);
-        blast = blast with
-        {
-            Effect = Detonate, AreaRadius = 13, AreaHitsAllPlayers = true,
-            Damage = blast.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, conversion)).Round(),
-        };
+        blast = BossKits.ApplyNativeConversion(blast) with { Effect = Detonate, AreaRadius = 13, AreaHitsAllPlayers = true };
+        var seeds = Seeds.GetOrCreateValue(instance);
         var sites = new HashSet<(int X, int Y)>();
         for (int i = 0; i < 9 && Current(); i++)
         {
@@ -57,42 +82,47 @@ internal static class ErsiVolatileRing
             if (daemon == 0) continue;
             var effects = new List<CampaignBossHelpers.TimedEffect>();
             double deadline = AreaTime(player) + DaemonLifetime;
-            await CampaignBossHelpers.SpawnTimedEffect(player, effects, at, SeedArt, deadline);
-            SendAfter(player, .05, () => Watch(daemon, at, deadline, effects));
+            seeds.Add(daemon, effects);
+            try
+            {
+                await CampaignBossHelpers.SpawnTimedEffect(player, effects, at, SeedArt, deadline, still: Current);
+                SendAfter(player, .05, () => Watch(daemon, at, deadline, effects));
+            }
+            catch
+            {
+                Retire(instance, daemon, seeds);
+                throw;
+            }
         }
 
         async Task Watch(uint daemon, (int X, int Y) at, double deadline, List<CampaignBossHelpers.TimedEffect> effects)
         {
+            bool Active() => Current() && instance.World.Area.Monsters.TryGetValue(daemon, out var seed)
+                && !seed.Dead && seed.Life > 0 && seed.SummonerId == id;
             try
             {
-                while (Current() && AreaTime(player) < deadline)
+                while (Active() && AreaTime(player) < deadline)
                 {
                     double now = AreaTime(player);
                     if (Peers().Any(peer => ArenaHazards.Distance(at, peer.Walk.Position(now)) <= 10))
                     {
                         await AreaDelay(player, .55);
-                        if (!Current()) return;
+                        if (!Active()) return;
                         await CampaignBossHelpers.ExpireEffects(player, effects, double.PositiveInfinity);
                         await CampaignBossHelpers.SpawnTimedEffect(player, effects, at, BlastArt, AreaTime(player) + 1);
                         await Task.WhenAll(Peers().Select(peer => ArenaHazards.Hit(peer, id, boss, blast,
-                            spot => ArenaHazards.Distance(at, spot) <= blast.AreaRadius, Current)));
+                            spot => ArenaHazards.Distance(at, spot) <= blast.AreaRadius, Active)));
                         await AreaDelay(player, 1);
                         return;
                     }
                     await AreaDelay(player, .05);
                 }
             }
-            finally
-            {
-                if (ReferenceEquals(player.Instance, instance))
-                {
-                    await CampaignBossHelpers.ExpireEffects(player, effects, double.PositiveInfinity);
-                    await CampaignBossHelpers.RetireMonsters(player, [daemon]);
-                }
-            }
+            finally { Retire(instance, daemon, seeds); }
         }
 
         IEnumerable<Player> Peers() => instance.Presence.PlayersExcept(player.Id).Prepend(player)
-            .Where(peer => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance) && peer.PlayerLife > 0);
+            .Where(peer => InstancePresence.IsInGame(peer) && ReferenceEquals(peer.Instance, instance)
+                && peer.PendingTransfer is null && !peer.Paused && !peer.Immune && peer.PlayerLife > 0 && !InGracePeriod(peer));
     }
 }

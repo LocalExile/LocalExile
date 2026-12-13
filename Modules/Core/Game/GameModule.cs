@@ -62,6 +62,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RemoveMemoryGroundsOnUnload();
         global::SyntheteMark.CleanupOnUnload();
         global::SyntheteVolatiles.CleanupOnUnload();
+        global::ErsiVolatileRing.CleanupOnUnload();
         global::TrialmasterTether.CleanupOnUnload();
         Rules.RetireSpectreSpecialAuras();
         global::MonsterKitHooks.Clear();

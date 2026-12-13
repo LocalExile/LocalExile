@@ -641,7 +641,8 @@ sealed partial class ShaperFight(uint id, SpawnedMonster boss, Player player) : 
     }
 
     uint[] TemporaryMonsters() => [.. anomalies.Select(a => a.Id), .. clones.Select(c => c.Id),
-        .. portalMinions, .. gauntletPacks, .. standinId == 0 ? Array.Empty<uint>() : new[] { standinId }];
+        .. portalMinions, .. gauntletPacks, .. fragmentId == 0 ? Array.Empty<uint>() : new[] { fragmentId },
+        .. standinId == 0 ? Array.Empty<uint>() : new[] { standinId }];
 
     protected override void OnStop()
     {

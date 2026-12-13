@@ -21,8 +21,8 @@ sealed partial class ShaperFight
 
     bool TrySummonFragment(Player target, double now)
     {
-        if (Variety.Id != AtlasBosses.Shaper || Phases is not { NextPercent: 0 }
-            || fragmentId != 0 || fragmentReadyAt != 0 || now < nextFragment || InGracePeriod(target))
+        if (!realm || Variety.Id != AtlasBosses.Shaper || Phases is not { NextPercent: 0 }
+            || fragmentId != 0 || fragmentReadyAt != 0 || now < nextFragment || !FragmentTarget(target))
             return false;
 
         const int effect = AtlasBosses.ShaperSummonFragmentEffect;
@@ -37,9 +37,14 @@ sealed partial class ShaperFight
         return true;
     }
 
+    bool FragmentTarget(Player peer) =>
+        ReferenceEquals(peer.Instance?.World, world) && InstancePresence.IsInGame(peer) && peer.PendingTransfer is null
+        && !peer.Paused && !peer.Immune && !InGracePeriod(peer);
+
     async Task StepFragment(Player player, double now)
     {
-        if (fragmentId != 0 && (now >= fragmentLeavesAt || Watchers().Length == 0))
+        if (fragmentId != 0 && (now >= fragmentLeavesAt || InArena(now).Length == 0
+            || !area.Monsters.TryGetValue(fragmentId, out var body) || body.Dead || body.Life == 0))
             await RetireFragment(player);
 
         if (fragmentReadyAt != 0 && now >= fragmentReadyAt)
@@ -51,7 +56,7 @@ sealed partial class ShaperFight
 
         if (fragmentBeamDamage.IsZero || now < fragmentBeamTick) return;
         fragmentBeamTick = now + 0.5;
-        foreach (var peer in Watchers())
+        foreach (var peer in InArena(now).Where(FragmentTarget))
         {
             if (!fragmentBeamExposure.TryGetValue(peer, out var exposure))
                 fragmentBeamExposure[peer] = exposure = new();
@@ -63,7 +68,7 @@ sealed partial class ShaperFight
     async Task SummonFragment(Player player, double now)
     {
         var from = boss.Walk.Position(now);
-        var target = Watchers().Where(p => !InGracePeriod(p)).MinBy(p => Distance(from, p.Walk.Position(now)));
+        var target = InArena(now).Where(FragmentTarget).MinBy(p => Distance(from, p.Walk.Position(now)));
         if (target is null || !MonsterActionCurrent(target, id, boss, fragmentCastGeneration)) return;
 
         var (row, effect) = Fragments[AreaRng(player).Next(Fragments.Length)];
@@ -82,7 +87,7 @@ sealed partial class ShaperFight
 
         fragmentId = await SpawnMonster(player, variety, boss.Level, MonsterRarity.Normal, at.X, at.Y,
             scripted: true, nonBlocking: true, ownedSkills: skills,
-            ownedAdmission: () => MonsterActionCurrent(target, id, boss, fragmentCastGeneration),
+            ownedAdmission: () => Running && FragmentTarget(target) && MonsterActionCurrent(target, id, boss, fragmentCastGeneration),
             extraStats: [(Stat.BaseCannotBeDamaged, 1)],
             shape: obj => obj with { IsMinion = true },
             owned: (_, body) =>
@@ -91,7 +96,12 @@ sealed partial class ShaperFight
                 body.NoRewards = true;
                 body.DamageImmune = true;
             });
-        if (fragmentId == 0 || !player.Area.Monsters.TryGetValue(fragmentId, out var fragment)) return;
+        if (fragmentId == 0) return;
+        if (!Running || !area.Monsters.TryGetValue(fragmentId, out var fragment) || !FragmentTarget(target))
+        {
+            await RetireFragment(player);
+            return;
+        }
         at = fragment.Walk.Position(now);
         await Effect(player, at, FragmentArrival, 0.5);
         fragmentLeavesAt = now + Math.Max(attack.Seconds, effect == FragmentBeamEffect ? 3 : 2);

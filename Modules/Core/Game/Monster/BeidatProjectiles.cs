@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -15,12 +14,10 @@ internal static class BeidatProjectiles
         var damage = attack.Damage;
         if (damage.IsZero && Monsters.BaseDamage(variety, level) is { } baseDamage)
             damage = DamagePacket.Of(DamageType.Physical, baseDamage.Min, baseDamage.Max).Scale(native.Multiplier);
-        var conversion = new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
-            native.Stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire));
         return attack with
         {
             Effect = effect, ReleaseEffect = effect, Ranged = true, Range = reach, Projectile = shot,
-            Damage = damage.Convert(conversion).Round(),
+            Damage = damage,
         };
     }
 
@@ -28,7 +25,7 @@ internal static class BeidatProjectiles
     const double SnipeClipSeconds = 3.166, SnipeRange = 75;
     const int LeftAxe = 3843, RightAxe = 3844, AxeImpact = 7332;
     const double GroundSeconds = 3;
-    static readonly ConditionalWeakTable<SpawnedMonster, long[]> ThrowGenerations = new();
+    static readonly RuleTable<SpawnedMonster, long[]> ThrowGenerations = new();
 
     sealed record Axe(int Effect, string Path, string State, double Contact, double Forward, double Side);
     static readonly Axe[] Axes =
@@ -105,24 +102,20 @@ internal static class BeidatProjectiles
         var info = new SkillCatalog.MonsterProjectileInfo(path, projectile.Speed, false, 2);
         var shot = HellscapeProjectile(player, variety, level, Snipe, skillId, info, SnipeRange);
         var impact = BossKits.AttackFor(player, variety, level, SnipeImpact, (ushort)(skillId + 1));
-        shot = ConvertLightning(shot, Snipe) with { Seconds = SnipeClipSeconds };
-        impact = ConvertLightning(impact, SnipeImpact) with
+        shot = shot with { Seconds = SnipeClipSeconds };
+        impact = WithBaseDamage(impact, SnipeImpact) with
         {
             Effect = SnipeImpact, AreaRadius = 13, AreaHitsAllPlayers = true,
         };
         return (shot, impact);
 
-        MonsterAttack ConvertLightning(MonsterAttack attack, int effect)
+        MonsterAttack WithBaseDamage(MonsterAttack attack, int effect)
         {
             var native = GolemData.Skill(SkillsFor(player), effect, level);
-            int conversion = native.Stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToLightning);
             var damage = attack.Damage;
             if (damage.IsZero && Monsters.BaseDamage(variety, level) is { } baseDamage)
                 damage = DamagePacket.Of(DamageType.Physical, baseDamage.Min, baseDamage.Max).Scale(native.Multiplier);
-            return attack with
-            {
-                Damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning, conversion)).Round(),
-            };
+            return attack with { Damage = damage };
         }
     }
 
@@ -171,8 +164,13 @@ internal static class BeidatProjectiles
         bool Current() => latestThrow() && ReferenceEquals(player.Instance, instance) && MonsterPresent(player, id, boss);
         if (!Current()) return;
         await SetMonsterStateAsync(player, id, boss, axe.State, 0);
-        SendAfter(player, GroundSeconds, () => Current()
-            ? SetMonsterStateAsync(player, id, boss, axe.State, 1) : Task.CompletedTask);
+        SendAfter(player, GroundSeconds, () =>
+        {
+            var viewer = instance.PlayersSnapshot.FirstOrDefault(p => ReferenceEquals(p.Instance, instance)
+                && InstancePresence.IsInGame(p) && MonsterPresent(p, id, boss));
+            return viewer is not null && latestThrow()
+                ? SetMonsterStateAsync(viewer, id, boss, axe.State, 1) : Task.CompletedTask;
+        });
         await Impact(player, instance, id, boss, impact, at, sequence, Current);
     }
 
@@ -184,7 +182,7 @@ internal static class BeidatProjectiles
             at.X, at.Y, at, targetObjectId: 0, sequence: sequence, triggered: true), null, still: current);
         double radius = impact.AreaRadius * boss.Effects.AreaScaleFactor;
         await Task.WhenAll(instance.Presence.PlayersExcept(player.Id).Prepend(player)
-            .Where(peer => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance))
+            .Where(peer => InstancePresence.IsInGame(peer) && peer.PendingTransfer is null && ReferenceEquals(peer.Instance, instance))
             .Select(peer => ArenaHazards.Hit(peer, id, boss, impact, point => ArenaHazards.Distance(at, point) <= radius, current)));
     }
 }

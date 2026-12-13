@@ -75,7 +75,8 @@ public static class MapVaultMechanism
     sealed class VaultHide(double firstCast, double castSeconds, double cooldown, double duration, int blasts)
     {
         public double CastAt = firstCast, HideAt, ReturnAt;
-        public int WarnedSlot = -1;
+        public int WarnedSlot = -1, CastGeneration;
+        public MonsterAttack? Blast;
         public double CastSeconds { get; } = castSeconds;
         public double Cooldown { get; } = cooldown;
         public double Duration { get; } = duration;
@@ -273,29 +274,43 @@ public static class MapVaultMechanism
                 double angle = rng.NextDouble() * Math.Tau, distance = Math.Sqrt(rng.NextDouble()) * ScatterRadius;
                 var cell = player.Layout.Near(((int)Math.Round(at.X + Math.Cos(angle) * distance),
                     (int)Math.Round(at.Y + Math.Sin(angle) * distance)));
-                var hit = BossKits.AttackFor(player, boss.Variety!, boss.Level, DelayedBlastEffect, 0x4000)
-                    with { Effect = DelayedBlastEffect, AreaRadius = BlastRadius };
-                await PlaceMonsterMarker(player, id, boss, hit, BlastWarning, cell);
+                await PlaceMonsterMarker(player, id, boss, hide.Blast!, BlastWarning, cell);
             }
             else if (hide.HideAt > 0)
             {
                 if (now < hide.HideAt) continue;
                 hide.HideAt = 0;
+                if (hide.CastGeneration != boss.ActionGeneration || boss.StageRunning || now < boss.FlinchUntil
+                    || MonsterActionFactor(boss, now) == 0)
+                {
+                    hide.CastAt = now + hide.Cooldown;
+                    continue;
+                }
+                var blast = BossKits.AttackFor(player, boss.Variety!, boss.Level, DelayedBlastEffect, 0x4000);
+                hide.Blast = blast with
+                {
+                    Effect = DelayedBlastEffect,
+                    AreaRadius = BlastRadius * boss.Effects.AreaScaleFactor,
+                    Damage = boss.Effects.Hit(blast.Damage, boss.Level, blast.SkillPhysicalToFire,
+                        blast.SkillPhysicalToCold, blast.SkillPhysicalToLightning),
+                };
                 hide.ReturnAt = now + hide.Duration;
                 hide.WarnedSlot = -1;
                 CampaignBossHelpers.SetInvulnerable(player, id, boss, true);
                 await SetWorldHidden(player, id, boss, true);
                 continue;
             }
-            else if (now >= hide.CastAt && boss.Aggro && !boss.Asleep && !boss.WorldHidden
+            else if (now >= hide.CastAt && player.AiEnabled && boss.Aggro && !boss.Asleep && !boss.WorldHidden
+                && MonsterActionFactor(boss, now) > 0
                 && now >= boss.BusyUntil && now >= boss.FlinchUntil && !boss.StageRunning
                 && !RuntimeFor(world).Cadence.SwingPending(boss)
-                && Members(player).Any(member => member.PlayerLife > 0 && !InGracePeriod(member)
+                && Members(player).Any(member => InstancePresence.IsInGame(member) && member.PendingTransfer is null
+                    && !member.Paused && !member.Immune && member.PlayerLife > 0 && !InGracePeriod(member)
                     && CampaignBossHelpers.Distance(member.Walk.Position(now), at) <= boss.AggroRange))
             {
                 // A completed swing can still own SwingGeneration after its contact has settled.
                 CancelMonsterAction(world, boss);
-                boss.ActionGeneration++;
+                hide.CastGeneration = ++boss.ActionGeneration;
                 hide.HideAt = boss.BusyUntil = now + hide.CastSeconds;
                 boss.Walk.StopAt(now);
                 boss.Leg = boss.LastTarget = null;
