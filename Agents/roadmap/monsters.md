@@ -26,6 +26,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Solaris/Lunaris have celestial fire/cold hazards; calibrate original handoff timing, target distribution and radii.
   Verify Shaper projectile acceleration, bubble coverage, portal timing and Uber ring cadence in live co-op.
   Check late joins during the Caer Blaidd revival and after Renkarr changes stance in Silo.
+  Compare Lioneye's flare placement and Carnage Pillar spike spacing with encounter footage.
   Check Tower and Iceberg after party handoff and Distant Memory shields after a game module reload on a live client.
   Check Betrayal combo impacts, wheel state on re-entry and Malice's death spikes in both client networking modes.
   Verify normal and Uber Sirus storm radii and projection timing in co-op, then calibrate AI and reward weights.
