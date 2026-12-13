@@ -116,16 +116,7 @@ public static partial class Game
             if (staffRedBlue && staffLifeMana != 0) { extraLifePct += staffLifeMana; extraManaPct += staffLifeMana; }
             if (mainRedGreen && mainArmourEvasion != 0) { extraArmourPct += mainArmourEvasion; extraEvasionPct += mainArmourEvasion; }
         }
-        int omniRes = 0;
-        if (get(Stat.ModifiersToAttributesInsteadApplyToAscendance) != 0)
-        {
-            var cls = SkillsFor(player).ClassFor(player.Character.ClassRow);
-            (omniRes, _) = ComputeOmniscienceBonuses(get,
-                ActorScale.Saturate((long)cls.Strength + get(Stat.BaseStrength) + bonus.Strength),
-                ActorScale.Saturate((long)cls.Dexterity + get(Stat.BaseDexterity) + bonus.Dexterity),
-                ActorScale.Saturate((long)cls.Intelligence + get(Stat.BaseIntelligence) + bonus.Intelligence));
-        }
-        if (multiplier == 0 && maximum == 0 && omniRes == 0 && !alt.AnyArmour
+        if (multiplier == 0 && maximum == 0 && !alt.AnyArmour
             && extraLifePct == 0 && extraManaPct == 0 && extraArmourPct == 0 && extraEvasionPct == 0)
             return bonus;
         return bonus with
@@ -139,9 +130,9 @@ public static partial class Game
             Strength = ActorScale.Saturate((long)bonus.Strength + alt.Strength),
             Dexterity = ActorScale.Saturate((long)bonus.Dexterity + alt.Dexterity),
             Intelligence = ActorScale.Saturate((long)bonus.Intelligence + alt.Intelligence),
-            FireResistance = ActorScale.Saturate((long)bonus.FireResistance + alt.FireResistance + omniRes),
-            ColdResistance = ActorScale.Saturate((long)bonus.ColdResistance + alt.ColdResistance + omniRes),
-            LightningResistance = ActorScale.Saturate((long)bonus.LightningResistance + alt.LightningResistance + omniRes),
+            FireResistance = ActorScale.Saturate((long)bonus.FireResistance + alt.FireResistance),
+            ColdResistance = ActorScale.Saturate((long)bonus.ColdResistance + alt.ColdResistance),
+            LightningResistance = ActorScale.Saturate((long)bonus.LightningResistance + alt.LightningResistance),
             CriticalStrikeMultiplier = bonus.CriticalStrikeMultiplier + multiplier,
             SpellCriticalStrikeMultiplier = bonus.SpellCriticalStrikeMultiplier + multiplier,
             FireMaxResistance = bonus.FireMaxResistance + maximum,

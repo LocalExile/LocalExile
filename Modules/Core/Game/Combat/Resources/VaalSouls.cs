@@ -74,6 +74,7 @@ public static partial class Game
         public VaalSourceInputs? Inputs;
         public IReadOnlyDictionary<uint, int>? FrameStats;
         public bool HasCandidates;
+        public HashSet<uint>? AttackRows;
         public bool Shepherd;
         public int RecentUses;
     }
@@ -108,6 +109,7 @@ public static partial class Game
         var skills = SkillsFor(player);
         var sources = new List<(uint, uint)>();
         bool hasCandidates = false;
+        cache.AttackRows?.Clear();
         foreach (var gem in PlayerSkillSourcesAt(character.Name, requirements.Equipment, requirements.Inactive, league,
             GrantedSkillsOf(player), WornGrantedSkillsOf(player, requirements.Equipment)))
         {
@@ -122,6 +124,7 @@ public static partial class Game
             if (skills.IsAttack(gem.Effect)
                 && VaalSoulInput(player, playerStats, own, Stat.VaalAttackRageCostInsteadOfSoulsPerUse) != 0)
                 required = 0;
+            if (skills.IsAttack(gem.Effect)) (cache.AttackRows ??= []).Add(definition.ActiveSkillsRow);
             sources.Add((definition.ActiveSkillsRow, VaalSoulCost.Capacity(required, definition.StoredUses)));
         }
         player.VaalSouls.Reconcile(sources);

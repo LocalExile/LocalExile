@@ -50,7 +50,9 @@ public static partial class Game
 
     /// <summary>One more Spirit Charge, up to the character's limit, its time starting again: what the effect rules'
     /// "spirit_charge" calls on kill.</summary>
-    internal static void GainSpiritChargeLocked(Player player, double at)
+    internal static void GainSpiritChargeLocked(Player player, double at) => GainSpiritChargeLocked(player, at, 1);
+
+    static void GainSpiritChargeLocked(Player player, double at, int count)
     {
         var stats = StatSourceValues(player);
         int cap = SpiritChargeLimit(stats);
@@ -59,7 +61,7 @@ public static partial class Game
         if (state.Held > 0 && at >= state.Until) ChangeSpiritCharges(player, state, 0, at, stats);
         int held = state.Held;
         state.Until = at + SpiritChargeSeconds;
-        ChangeSpiritCharges(player, state, Math.Min(cap, held + 1), at);
+        ChangeSpiritCharges(player, state, Math.Min(cap, held + count), at);
     }
 
     static void SpiritChargeOnKill(Player player, double at)

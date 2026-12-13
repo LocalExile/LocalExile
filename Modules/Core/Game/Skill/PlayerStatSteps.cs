@@ -291,22 +291,6 @@ public static partial class Game
                     stats[NonInstantAttackMore] = (int)Math.Clamp((long)attackMorePerCast * casts.Total, -100, 30);
                 if (casts.Expiry is double pastCast) StatsChangeIn(pastCast - now);
             }
-            if (GetIn(stats, Stat.ChanceToBlockAttackDamageIfStunnedAnEnemyRecentlyPlusPct) is int stunBlock and not 0
-                && player.RecentEvents.Happened(StatConditions.StunnedEnemy, now))
-                AddTo(stats, Stat.AdditionalBlockPct, stunBlock);
-            if (GetIn(stats, Stat.DamageOverTimeMultiplierPlusIfEnemyKilledRecently) is int killDot and not 0
-                && player.RecentEvents.Happened(StatConditions.KilledEnemy, now))
-                AddTo(stats, Stat.DotMultiplierPlus, killDot);
-            if (GetIn(stats, Stat.SpellSuppressionChancePctPerEquippedDagger) is int daggerSupp and not 0)
-            {
-                var catalog = ItemsFor(player);
-                int daggers = 0;
-                foreach (var (row, equipped) in EquipmentForStats(player))
-                    if (row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
-                        && !IsInactive(player, equipped.Id) && catalog.ByHash(equipped.Item.TypeHash)?.Class is "Dagger" or "Rune Dagger")
-                        daggers++;
-                if (daggers > 0) AddTo(stats, Stat.BaseSpellSuppressionChancePct, (long)daggers * daggerSupp);
-            }
             ApplyCombatNotablePlayerStats(player, stats, now);
             ApplyUniqueKeystonePlayerStats(player, stats, now);
             // The pools carry these two bonuses (BuildPoolsFor), and ClassAttributes overwrites both increases with the

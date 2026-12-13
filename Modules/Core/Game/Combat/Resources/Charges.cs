@@ -67,7 +67,10 @@ public static partial class Game
             TryGainElusiveLocked(player, critical: true, kill: false, ProjectileWorldTime(player),
                 random: null, skillStats: spell ? null : skillStats);
         if (m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
+        {
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.RareHit);
+            if (m.Hostile) VaalCarnageOnHit(player, effect);
+        }
         Func<uint, int>? skill = null;
         if (skillStats is { Count: > 0 })
         {

@@ -3856,7 +3856,7 @@ public static partial class Game
                 ? range.Scale(1 + phaseRunMore / 100d) : range);
             MonsterSkills.ConsumePhaseRunMeleeLocked(player, id, m, now);
         }
-        var hitDamage = ApplyKalandraIncomingDamageMods(baseDamage, stats, attackHit, player);
+        var hitDamage = damageSuppressed ? baseDamage : ApplyKalandraIncomingDamageMods(baseDamage, stats, attackHit, player);
         if (KingInMists.IsBoss(m.Variety) && player.KingPortentStacks > 0 && now < player.KingPortentUntil)
             hitDamage = hitDamage.Scale(1 + 0.1 * player.KingPortentStacks);
         var suppression = spellHit && !a.CannotBeBlockedDodgedOrSuppressed && (map?.Get(Stat.MapPlayerCannotSuppressSpellDamage) ?? 0) == 0

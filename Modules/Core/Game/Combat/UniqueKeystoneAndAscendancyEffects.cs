@@ -9,7 +9,8 @@ public static partial class Game
         public double DivinityUntil = double.NegativeInfinity;
         public double NextSpiritChargeAt = double.NegativeInfinity;
         public double HerBlessingUntil = double.NegativeInfinity;
-        public bool HadTemporalChains;
+        public double BlessingTakenCarry, BlessingBypassCarry;
+        public double BlessingStart;
         public double NextVaalCarnageSoulAt = double.NegativeInfinity;
         public double NextVaalDominionAt = double.NegativeInfinity;
         public double NextSoulRegenTickAt = double.NegativeInfinity;
@@ -17,38 +18,69 @@ public static partial class Game
     }
 
     static readonly Store<Player, UniqueKeystonePlayerState> UniqueKeystoneStates = new();
-    static UniqueKeystonePlayerState UniqueKeystoneStateOf(Player player) => UniqueKeystoneStates.GetValue(player, static _ => new());
+    static UniqueKeystonePlayerState UniqueKeystoneStateOf(Player player) =>
+        UniqueKeystoneStates.TryGetValue(player, out var state) ? state : UniqueKeystoneStates.GetOrCreateValue(player);
 
-    static readonly string[] OmniTotalInputs = ["base_omni", "added_omni", "str", "dex", "intel"],
-        OmniStepInputs = ["total_omni", "per_15"];
+    static readonly string[] OmniTotalInputs = ["flat", "increased"],
+        OmniStepInputs = ["total_omni", "per_15"],
+        OmniRequirementInputs = ["omniscience", "percent"];
 
-    public static int ComputeOmniscienceTotal(int baseOmni, int addedOmni, int str, int dex, int intel)
+    // Each hybrid or all-attribute modifier converts once, before class starting values are added.
+    internal static int ComputeOmniscienceTotal(IReadOnlyDictionary<uint, long> attributes, int baseOmni, LeagueRuntime league)
     {
-        long omni = Math.Max(0L, (long)baseOmni + addedOmni + Math.Max(0, str) + Math.Max(0, dex) + Math.Max(0, intel));
-        int code = (int)Math.Clamp(omni, 0, int.MaxValue);
-        return !Quantities.HasOverrides ? code
-            : (int)Math.Clamp(Quantities.Of("omniscience_total_value", code, OmniTotalInputs, [baseOmni, addedOmni, str, dex, intel]), 0, int.MaxValue);
+        decimal flat = baseOmni, increased = 0;
+        foreach (var (key, value) in attributes)
+        {
+            if (key is Stat.StrengthPlusPct or Stat.DexterityPlusPct or Stat.IntelligencePlusPct or Stat.AllAttributesPlusPct)
+                increased += value;
+            else if (key != Stat.IntelligenceIs0 && AttributeModifiers.IsInput(key)) flat += value;
+        }
+        decimal code = decimal.Floor(flat * (100 + increased) / 100 + .5m);
+        decimal valueOfStat = !Quantities.HasOverrides ? code
+            : Quantities.Of("omniscience_total_value", code, OmniTotalInputs, [flat, increased], league);
+        return (int)Math.Clamp(valueOfStat, 0, int.MaxValue);
     }
 
-    public static int ComputeOmniscienceStepBonus(int totalOmni, int per15)
+    internal static int ComputeOmniscienceStepBonus(int totalOmni, int per15, LeagueRuntime league)
     {
         int code = ActorScale.Saturate((long)(totalOmni / 15) * per15);
         return !Quantities.HasOverrides ? code
-            : (int)Math.Clamp(Quantities.Of("omniscience_step_bonus", code, OmniStepInputs, [totalOmni, per15]), int.MinValue, int.MaxValue);
+            : (int)Math.Clamp(Quantities.Of("omniscience_step_bonus", code, OmniStepInputs, [totalOmni, per15], league),
+                int.MinValue, int.MaxValue);
     }
 
-    /// <summary>Crystallised Omniscience: computes all elemental resistance and penetration bonuses per 15 Omniscience.</summary>
-    public static (int ElementalResistPct, int ElementalPenPct) ComputeOmniscienceBonuses(
-        Func<uint, int> get, int baseStr, int baseDex, int baseInt)
+    static int OmniscienceRequirement(int total, int percent, LeagueRuntime league)
     {
-        if (get(Stat.ModifiersToAttributesInsteadApplyToAscendance) == 0)
-            return (0, 0);
-        int totalOmni = ComputeOmniscienceTotal(
-            get(Stat.BaseAscendance), get(Stat.Ascendance),
-            baseStr, baseDex, baseInt);
-        return (
-            ComputeOmniscienceStepBonus(totalOmni, get(Stat.ElementalResistancePlusPctPer15Ascendance)),
-            ComputeOmniscienceStepBonus(totalOmni, get(Stat.PenetrateElementalResistancePctPer15Ascendance)));
+        if (percent <= 0) return 0;
+        long code = (long)total * percent / 100;
+        return !Quantities.HasOverrides ? ActorScale.Saturate(code)
+            : (int)Math.Clamp(Quantities.Of("omniscience_attribute_requirement", code, OmniRequirementInputs,
+                [total, percent], league), 0, int.MaxValue);
+    }
+
+    static void ConvertOmniscience(Dictionary<uint, int> sources, Dictionary<uint, long> raw, LeagueRuntime league)
+    {
+        int total = ComputeOmniscienceTotal(raw, ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseAscendance)
+            + sources.GetValueOrDefault(Stat.Ascendance)), league);
+        foreach (uint key in raw.Keys.ToArray())
+            if (key != Stat.IntelligenceIs0 && AttributeModifiers.IsInput(key))
+            {
+                sources.Remove(key);
+                raw.Remove(key);
+            }
+        sources.Remove(Stat.BaseAscendance);
+        sources[Stat.Ascendance] = total;
+        sources[Stat.OmniscienceForAttributeRequirements] = OmniscienceRequirement(total,
+            sources.GetValueOrDefault(Stat.AttributeRequirementsCanBeSatisfiedByPctOfAscendance), league);
+        Add(Stat.BaseResistAllElementsPct, Stat.ElementalResistancePlusPctPer15Ascendance);
+        Add(Stat.BasePenetrateElementalResistancesPct, Stat.PenetrateElementalResistancePctPer15Ascendance);
+
+        void Add(uint key, uint coefficient)
+        {
+            int per15 = sources.GetValueOrDefault(coefficient);
+            if (per15 != 0) sources[key] = ActorScale.Saturate((long)sources.GetValueOrDefault(key)
+                + ComputeOmniscienceStepBonus(total, per15, league));
+        }
     }
 
     /// <summary>Xoph's Inception / Pierce Fire: added fire attack damage per enemy pierced by the arrow.</summary>
@@ -61,71 +93,73 @@ public static partial class Game
         return new DamageRange((long)min * piercedEnemies, (long)max * piercedEnemies);
     }
 
-    /// <summary>Dyadus: main-hand ignite chance and off-hand local added cold damage.</summary>
-    static (int MainIgniteChancePct, int OffMinCold, int OffMaxCold) DyadusHandBonuses(Player player)
-    {
-        int ignite = 0, minCold = 0, maxCold = 0;
-        var mods = ItemsFor(player).Mods;
-        if (ActiveMainHand(player) is { } main)
-            ignite = ItemModStats.Local(main.Item, mods).GetValueOrDefault(Stat.UniqueIgniteChancePctWhenInMainHand);
-        if (ActiveOffHand(player) is { } off)
-        {
-            var local = ItemModStats.Local(off.Item, mods);
-            minCold = local.GetValueOrDefault(Stat.UniqueLocalMinimumAddedColdDamageWhenInOffHand);
-            maxCold = local.GetValueOrDefault(Stat.UniqueLocalMaximumAddedColdDamageWhenInOffHand);
-        }
-        return (ignite, minCold, Math.Max(minCold, maxCold));
-    }
-
     /// <summary>Player hits an enemy: Garb of the Ephemeral (Divine Charges -> Divinity) &amp; Vaal Carnage / Vaal Dominion.</summary>
     internal static void OnUniqueKeystonePlayerHitEnemyLocked(Player player, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> stats, double now)
     {
-        if (!target.Hostile) return;
-        var st = UniqueKeystoneStateOf(player);
-
+        if (!target.Hostile || player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
         int divChance = stats.GetValueOrDefault(Stat.GainDivineChargeOnHitPct);
+        int regen = stats.GetValueOrDefault(Stat.GainSoulRegenerationForXSecondsOnHitEvery500Ms);
+        if (divChance <= 0 && regen <= 0) return;
+        var st = UniqueKeystoneStateOf(player);
         int divMax = stats.GetValueOrDefault(Stat.MaximumDivineCharges);
         int divMs = stats.GetValueOrDefault(Stat.GainDivinityMsWhenReachingMaximumDivineCharges);
-        if (divChance > 0 && divMax > 0 && st.DivinityUntil <= now && RandomRolls.Chance(divChance, 100, AreaRng(player)))
+        if (divChance > 0 && divMax > 0 && divMs > 0 && st.DivinityUntil <= now
+            && stats.GetValueOrDefault(Stat.CannotGainDivineCharges) == 0
+            && RandomRolls.Chance(divChance, 100, AreaRng(player)))
         {
-            st.DivineCharges++;
-            if (st.DivineCharges >= divMax)
+            if (++st.DivineCharges >= divMax)
             {
                 st.DivineCharges = 0;
-                st.DivinityUntil = now + (divMs > 0 ? divMs / 1000.0 : 10.0);
-                MarkPlayerStats(player, PlayerStatStep.Sources);
+                st.DivinityUntil = now + divMs / 1000d;
+                player.Area.Buffs.Clear(player.Id, 34, player.Id);
+                player.Area.Buffs.Set(player.Id, new(1292, player.Id, U68: Buff.Seconds(divMs / 1000d)));
             }
+            else player.Area.Buffs.Set(player.Id, new(34, player.Id, Stacks: (ushort)Math.Min(st.DivineCharges, ushort.MaxValue)));
+            MarkPlayerStats(player, PlayerStatStep.Sources);
         }
-
-        if (target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
-        {
-            int vaalInterval = stats.GetValueOrDefault(Stat.GrantVaalAttackSoulOnHittingRareOrUniqueWithNonVaalSkillEveryXMs);
-            if (vaalInterval > 0 && (double.IsNegativeInfinity(st.NextVaalCarnageSoulAt) || now >= st.NextVaalCarnageSoulAt))
-            {
-                st.NextVaalCarnageSoulAt = now + vaalInterval / 1000.0;
-                if (stats.GetValueOrDefault(Stat.HasSoulGainPrevention) == 0 && player.VaalSouls.CanGain)
-                    player.VaalSouls.Gain();
-            }
-        }
-
-        int soulRegenSecs = stats.GetValueOrDefault(Stat.GainSoulRegenerationForXSecondsOnHitEvery500Ms);
-        if (soulRegenSecs > 0 && (double.IsNegativeInfinity(st.NextVaalDominionAt) || now >= st.NextVaalDominionAt))
+        if (regen > 0 && now >= st.NextVaalDominionAt)
         {
             st.NextVaalDominionAt = now + 0.5;
-            st.SoulRegenerationUntil = Math.Max(st.SoulRegenerationUntil, now + soulRegenSecs);
+            if (now > st.SoulRegenerationUntil) st.NextSoulRegenTickAt = now + 1;
+            st.SoulRegenerationUntil = Math.Max(st.SoulRegenerationUntil, now + regen);
         }
+    }
+
+    static bool CanGainUniqueSoul(Player player, double now, IReadOnlyDictionary<uint, int> stats) =>
+        !player.Closed && !player.LeavingArea && !player.VaalSoulsRetired && !player.Paused
+        && player.PlayerLife > 0 && !InTown(player) && player.VaalPreventionUntil <= VaalResourceTime(player)
+        && !VaalImmortalCallActive(player, now) && !SoulGainPreventedByStats(stats);
+
+    static void VaalCarnageOnHit(Player player, int effect)
+    {
+        if (!player.VaalSouls.HasSources) return;
+        int interval = PlayerStat(player, Stat.GrantVaalAttackSoulOnHittingRareOrUniqueWithNonVaalSkillEveryXMs);
+        if (interval <= 0 || effect >= 0 && SkillsFor(player).IsVaal(effect)) return;
+        double now = ProjectileWorldTime(player);
+        var state = UniqueKeystoneStateOf(player);
+        if (now < state.NextVaalCarnageSoulAt) return;
+        var stats = PlayerStatValues(player);
+        if (!CanGainUniqueSoul(player, now, stats) || stats.GetValueOrDefault(Stat.PreventVaalSoulsOnHit) != 0) return;
+        RefreshVaalSouls(player, onlyWhenChanged: true);
+        if (!VaalRefreshCaches.TryGetValue(player, out var cache) || cache.AttackRows is not { Count: > 0 } rows
+            || !player.VaalSouls.GainEligible(rows)) return;
+        state.NextVaalCarnageSoulAt = now + interval / 1000d;
+        QueueVaalSoulPresentationLocked(player, "Vaal Carnage");
     }
 
     /// <summary>The Goddess Unleashed: chance on ignite to gain Her Blessing for 3s and optionally blind nearby enemies.</summary>
     internal static void OnUniqueKeystoneIgniteLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now)
     {
         int blessChance = stats.GetValueOrDefault(Stat.GainHerBlessingFor3SecondsOnIgnitePct);
-        if (blessChance <= 0 || !RandomRolls.Chance(blessChance, 100, AreaRng(player))) return;
+        if (player.PlayerLife == 0 || blessChance <= 0 || !RandomRolls.Chance(blessChance, 100, AreaRng(player))) return;
         var st = UniqueKeystoneStateOf(player);
         bool fresh = st.HerBlessingUntil <= now;
         st.HerBlessingUntil = now + 3.0;
-        if (fresh) MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (fresh) st.BlessingStart = now;
+        player.Area.Buffs.Set(player.Id, new(512, player.Id, U68: Buff.Seconds(3)));
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (!fresh) return;
         int blindChance = stats.GetValueOrDefault(Stat.BlindNearbyEnemiesWhenGainingHerBlessingPct);
         if (blindChance > 0)
         {
@@ -152,7 +186,7 @@ public static partial class Game
         int lifePct = stats.GetValueOrDefault(Stat.GainPctLifeWhenSpiritChargeExpiresOrConsumed);
         if (lifePct > 0 && !LifeRecovery.NonLeechBlocked(stats.GetValueOrDefault))
         {
-            long heal = (long)player.PlayerMaxLife * lifePct * lostCharges / 100L;
+            double heal = (double)player.PlayerMaxLife * lifePct * lostCharges / 100d;
             if (heal > 0)
             {
                 double carry = 0;
@@ -167,71 +201,91 @@ public static partial class Game
         }
     }
 
-    /// <summary>Advances periodic unique/keystone timers: Chains of Emancipation Temporal Chains loss -> max Rage, Hale Negator generation.</summary>
+    static void LostTemporalChains(Player player, double now)
+    {
+        if (player.RageRetired || player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || HasPlayerDebuff(player, TemporalChainsPlayerBuffRow)) return;
+        var stats = PlayerStatValues(player);
+        if (stats.GetValueOrDefault(Stat.GainMaxRageOnLosingTemporalChainsDebuff) == 0) return;
+        var inputs = RageStats.Inputs(player, stats.GetValueOrDefault);
+        if (player.Rage.Gain(inputs.Maximum, now, inputs, stats.GetValueOrDefault(Stat.HasSoulGainPrevention) != 0))
+            MarkPlayerStats(player, PlayerStatStep.Rage);
+    }
+
     internal static void AdvanceUniqueKeystoneEffectsLocked(Player player, double from, double now, IReadOnlyDictionary<uint, int> stats)
     {
-        if (now <= from || player.PlayerLife == 0) return;
-        var st = UniqueKeystoneStateOf(player);
-
-        bool hasTc = HasPlayerDebuff(player, TemporalChainsPlayerBuffRow);
-        if (st.HadTemporalChains && !hasTc
-            && stats.GetValueOrDefault(Stat.GainMaxRageOnLosingTemporalChainsDebuff) != 0
-            && !player.RageRetired)
+        if (now <= from || player.PlayerLife == 0 || player.Closed || player.LeavingArea || InTown(player)) return;
+        int interval = stats.GetValueOrDefault(Stat.GainSpiritChargeEveryXMs);
+        if (!UniqueKeystoneStates.TryGetValue(player, out var st))
         {
-            var inputs = RageStats.Inputs(player, stats.GetValueOrDefault);
-            player.Rage.Gain(inputs.Maximum, now, inputs, stats.GetValueOrDefault(Stat.HasSoulGainPrevention) != 0);
+            if (interval <= 0) return;
+            st = UniqueKeystoneStateOf(player);
         }
-        st.HadTemporalChains = hasTc;
 
-        int spInterval = stats.GetValueOrDefault(Stat.GainSpiritChargeEveryXMs);
-        if (spInterval > 0)
+        if (interval <= 0) st.NextSpiritChargeAt = double.NegativeInfinity;
+        else
         {
-            if (double.IsNegativeInfinity(st.NextSpiritChargeAt)) st.NextSpiritChargeAt = now + spInterval / 1000.0;
+            double step = interval / 1000d;
+            if (double.IsNegativeInfinity(st.NextSpiritChargeAt)) st.NextSpiritChargeAt = from + step;
             if (now >= st.NextSpiritChargeAt)
             {
-                st.NextSpiritChargeAt = now + spInterval / 1000.0;
-                GainSpiritChargeLocked(player, now);
+                double ticks = Math.Floor((now - st.NextSpiritChargeAt) / step) + 1;
+                st.NextSpiritChargeAt += ticks * step;
+                GainSpiritChargeLocked(player, st.NextSpiritChargeAt - step, (int)Math.Min(ushort.MaxValue, ticks));
             }
         }
 
-        if (st.SoulRegenerationUntil > now
-            && (double.IsNegativeInfinity(st.NextSoulRegenTickAt) || now >= st.NextSoulRegenTickAt))
+        if (st.HerBlessingUntil > from)
         {
-            st.NextSoulRegenTickAt = now + 1.0;
-            if (stats.GetValueOrDefault(Stat.HasSoulGainPrevention) == 0 && player.VaalSouls.CanGain)
-                player.VaalSouls.Gain();
+            // BuffDefinitions[512] burns for 33% of maximum Life plus ES per second.
+            double seconds = Math.Min(now, st.HerBlessingUntil) - Math.Max(from, st.BlessingStart);
+            if (seconds > 0 && stats.GetValueOrDefault(Stat.GainHerBlessingFor3SecondsOnIgnitePct) > 0)
+                TakeSelfFireDamage(player, now, stats, seconds * .33 * (player.PlayerMaxLife + (double)player.Pools.EnergyShield),
+                    ref st.BlessingTakenCarry, ref st.BlessingBypassCarry);
+            if (now >= st.HerBlessingUntil) player.Area.Buffs.Clear(player.Id, 512, player.Id);
+        }
+        if (st.DivinityUntil > from && now >= st.DivinityUntil) player.Area.Buffs.Clear(player.Id, 1292, player.Id);
+        if (stats.GetValueOrDefault(Stat.GainSoulRegenerationForXSecondsOnHitEvery500Ms) <= 0)
+            st.SoulRegenerationUntil = double.NegativeInfinity;
+        if (st.NextSoulRegenTickAt <= Math.Min(now, st.SoulRegenerationUntil) && double.IsFinite(st.NextSoulRegenTickAt))
+        {
+            double ticks = Math.Floor(Math.Min(now, st.SoulRegenerationUntil) - st.NextSoulRegenTickAt) + 1;
+            st.NextSoulRegenTickAt += ticks;
+            if (CanGainUniqueSoul(player, now, stats) && player.VaalSouls.Gain())
+            {
+                while (--ticks > 0 && player.VaalSouls.Gain()) { }
+                QueueVaalSoulPresentationLocked(player, "Vaal Dominion");
+            }
         }
     }
 
-    /// <summary>Applies derived and timed unique/keystone player stats (Omniscience pen, Dyadus, Garb Divinity, Goddess Blessing) in PlayerStatStep.Sources.</summary>
+    /// <summary>Applies derived and timed unique/keystone player stats (Garb Divinity, Goddess Blessing) in PlayerStatStep.Sources.</summary>
     internal static void ApplyUniqueKeystonePlayerStats(Player player, StatMap stats, double now)
     {
         static int Get(StatMap s, uint k) => s.GetValueOrDefault(k);
 
-        if (Get(stats, Stat.ModifiersToAttributesInsteadApplyToAscendance) != 0)
-        {
-            var (_, omniPen) = ComputeOmniscienceBonuses(
-                k => Get(stats, k),
-                Get(stats, Stat.BaseStrength), Get(stats, Stat.BaseDexterity), Get(stats, Stat.BaseIntelligence));
-            if (omniPen != 0) AddTo(stats, Stat.BasePenetrateElementalResistancesPct, omniPen);
-        }
-
-        var (dyadusIgnite, dyadusMinCold, dyadusMaxCold) = DyadusHandBonuses(player);
-        if (dyadusIgnite != 0) AddTo(stats, Stat.BaseChanceToIgnitePct, dyadusIgnite);
-        if (dyadusMinCold != 0) AddTo(stats, Stat.AttackMinimumAddedColdDamage, dyadusMinCold);
-        if (dyadusMaxCold != 0) AddTo(stats, Stat.AttackMaximumAddedColdDamage, dyadusMaxCold);
-
         if (!UniqueKeystoneStates.TryGetValue(player, out var st)) return;
 
-        if (st.DivinityUntil > now)
+        if (st.DivineCharges > 0 && Get(stats, Stat.MaximumDivineCharges) > 0)
+            stats[Stat.CurrentDivineCharges] = st.DivineCharges;
+        if (st.DivinityUntil > now && Get(stats, Stat.GainDivinityMsWhenReachingMaximumDivineCharges) > 0)
         {
-            AddTo(stats, Stat.ActiveSkillDamagePlusPctFinal, 15);
-            AddTo(stats, Stat.DamageTakenPlusPctFinal, -10);
+            // BuffDefinitions[1292], Divinity. Both final modifiers apply only to elemental damage.
+            AddTo(stats, Stat.BaseActorScalePlusPct, 20);
+            stats[Stat.ImmuneToCurses] = 1;
+            stats[Stat.CannotGainDivineCharges] = 1;
+            stats[Stat.DivinityElementalDamagePlusPctFinal] = 75;
+            stats[Stat.DivinityElementalDamageTakenPlusPctFinal] = -25;
+            stats[Stat.CombinedElementalDamagePlusPctFinal] = ActorScale.Saturate(
+                Math.Max(0, 100L + Get(stats, Stat.CombinedElementalDamagePlusPctFinal)) * 175 / 100 - 100);
+            stats[Stat.ElementalDamageTakenPlusPctFinal] = ActorScale.Saturate(
+                Math.Max(0, 100L + Get(stats, Stat.ElementalDamageTakenPlusPctFinal)) * 75 / 100 - 100);
             StatsChangeIn(st.DivinityUntil - now);
         }
 
-        if (st.HerBlessingUntil > now)
+        if (st.HerBlessingUntil > now && Get(stats, Stat.GainHerBlessingFor3SecondsOnIgnitePct) > 0)
         {
+            stats[Stat.HaveHerBlessing] = 1;
             int speed = Get(stats, Stat.AttackAndMovementSpeedPlusPctWithHerBlessing);
             int avoid = Get(stats, Stat.AvoidFreezeChillIgnitePctWithHerBlessing);
             if (speed != 0)

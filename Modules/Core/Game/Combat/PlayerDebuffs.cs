@@ -171,6 +171,7 @@ public static partial class Game
             (removed ??= []).Add(debuff);
             set.Active.RemoveAt(i);
             set.ActiveCurses.Remove(debuff.Row);
+            if (debuff.Row == TemporalChainsPlayerBuffRow) LostTemporalChains(player, AreaTime(player));
         }
         if (removed is null) return;
         foreach (var debuff in removed)
@@ -761,6 +762,7 @@ public static partial class Game
             if (winner is null)
             {
                 set.ActiveCurses.Remove(row);
+                if (row == TemporalChainsPlayerBuffRow && previous is not null) LostTemporalChains(player, now);
                 continue;
             }
             set.ActiveCurses[row] = winner;

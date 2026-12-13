@@ -19,7 +19,12 @@ public static partial class Game
         CombatNotableStates.Remove(player);
         HierophantManaSpendStates.Remove(player);
         KalandraDegenStates.Remove(player);
-        UniqueKeystoneStates.Remove(player);
+        if (UniqueKeystoneStates.Remove(player) && player.Frames.Area is { } area)
+        {
+            area.Buffs.Clear(player.Id, 34, player.Id);
+            area.Buffs.Clear(player.Id, 512, player.Id);
+            area.Buffs.Clear(player.Id, 1292, player.Id);
+        }
     }
 
     static readonly string[] BloodPhylMaxInputs = ["max_life", "max_pct"],
