@@ -107,7 +107,8 @@ static class LegionSkillHooks
             ("sandstorm", "LegionMarakethSandstorm2"));
         Bind("EmptyActionMarakethRangedDashLeft", ("contact", "LegionMarakethRangedDashProjectile"));
         Bind("EmptyActionMarakethRangedDashRight", ("contact", "LegionMarakethRangedDashProjectile"));
-        Bind("EmptyActionMarakethRangedMultiShot", ("trigger_proj", "LegionMarakethRangedDashProjectile"));
+        // maloney_multiple_01 uses OnAct_Decelerating and releases five shots, unlike either dash.
+        Bind("EmptyActionMarakethRangedMultiShot", ("trigger_proj", "DeceleratingProjectileLegionMarakethSergeant"));
         Bind("EmptyActionLegionMultipleShoot", ("trigger_proj", "LegionMarakethGeneralMultishot"));
         Bind("EmptyActionMarakethGeneralScreech", ("screech", "LegionMarakethGeneralScreechGeometrySpell"));
         Bind("LegionMarakethGeneralEmptyActionCleave",
@@ -180,6 +181,8 @@ static class LegionSkillHooks
     static bool AllowEffect(MonsterCatalog.Variety variety, int effect, string? effectId)
     {
         if (Loaded is not { } table) return true;
+        // GeometryAttack 266 plays on impact. The Sergeant has no GroundSlam action.
+        if (effectId == "LegionMarakethSergeantRangedDeceleratingProjectileExplode") return false;
         if (table.HyrriRiderRows.Contains(variety.Row) && table.HyrriRiderBlockedEffects.Contains(effect))
             return false;
         if (table.HyrriBodyRows.Contains(variety.Row) && effect == table.HyrriRocketJumpEffect)

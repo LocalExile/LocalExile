@@ -741,6 +741,18 @@ public static class MonsterCombos
             // straight-mortar targeting and publishes the projectile without starting the child on the client.
             var shaped = BossKits.Shaped(player, variety, level, childEffect, raw);
             var projectileAttack = shaped is { Projectile: not null } ? shaped : raw;
+            // Maraketh's decelerating arrow carries a separate geometry attack. Resolve its
+            // damage once through the terminal area instead of starting a second actor action.
+            if (childEffect == 8893 && BossKits.ArtShot(catalog, childEffect, level) is { } arrow
+                && catalog.EffectRow("LegionMarakethSergeantRangedDeceleratingProjectileExplode") is int impact and >= 0
+                && ClientTables.TableOrNull("GeometryAttack")?.By("Id")[catalog.BehaviourVariation(impact)].FirstOrDefault() is { } geometry
+                && geometry.Int("__col6") is > 0 and int radius && geometry.Ints("Animation") is [int visual]
+                && ClientTables.TableOrNull("MiscAnimated")?.Row(visual)?.TextOrNull("AOFile") is { } art)
+                return BossKits.AttackFor(player, variety, level, impact, childSkillId) with
+                {
+                    Effect = childEffect, Ranged = true, Range = projectileAttack.Range,
+                    Projectile = arrow with { AreaRadius = radius, LandingArt = art },
+                };
             if (MonsterCandidateCues.IsDisgustMortar(variety, childEffect))
                 return projectileAttack.Projectile is { } mortar
                     ? projectileAttack with { Damage = DamagePacket.Empty, Projectile = mortar }
