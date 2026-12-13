@@ -843,6 +843,8 @@ public static class MonsterCombos
                 .Select(static row => row.IntOrNull("__col6")).FirstOrDefault() is > 0 and int radiusCells)
             return raw with { AreaRadius = SkillArea.Radius(radiusCells, stats.GetValueOrDefault, raw.Spell) };
 
+        if (ArchitectStomps.IsStomp(childEffect))
+            return ArchitectStomps.Attack(catalog, variety, level, childEffect, raw);
         var shapedTrig = BossKits.Shaped(player, variety, level, childEffect, raw);
         if (shapedTrig is not null)
         {
@@ -891,7 +893,11 @@ public static class MonsterCombos
         MonsterCatalog.Variety variety,
         byte level,
         IReadOnlyList<MonsterKitSkill> kit,
-        IReadOnlyList<GrantedSkill> skills)
+        IReadOnlyList<GrantedSkill> skills) =>
+        WithChildSkills(player, variety, level, kit, skills, null);
+
+    internal static IReadOnlyList<GrantedSkill> WithChildSkills(Player player, MonsterCatalog.Variety variety,
+        byte level, IReadOnlyList<MonsterKitSkill> kit, IReadOnlyList<GrantedSkill> skills, MonsterModEffects? effects)
     {
         if (kit.Count == 0) return skills;
         List<GrantedSkill>? copy = null;
@@ -908,7 +914,7 @@ public static class MonsterCombos
         }
         if (needed is null) return skills;
         copy = [.. skills];
-        AppendChildSkills(player, variety, level, kit, copy);
+        AppendChildSkills(player, level, kit, copy, effects);
         return copy;
     }
 
@@ -921,7 +927,11 @@ public static class MonsterCombos
         MonsterCatalog.Variety variety,
         byte level,
         IReadOnlyList<MonsterKitSkill> kit,
-        List<GrantedSkill> skills)
+        List<GrantedSkill> skills) =>
+        AppendChildSkills(player, level, kit, skills, null);
+
+    static void AppendChildSkills(Player player, byte level, IReadOnlyList<MonsterKitSkill> kit,
+        List<GrantedSkill> skills, MonsterModEffects? effects)
     {
         SortedDictionary<ushort, (int Effect, MonsterAttack Attack)>? needed = null;
         for (int i = 0; i < kit.Count; i++)
@@ -942,7 +952,8 @@ public static class MonsterCombos
         {
             if (!existingIds.Add(skillId)) continue;
             int effectLevel = catalog.MaxLevelAt(childEffect, level);
-            var stats = MonsterActionSkillStats(player, childEffect, effectLevel, childAttack);
+            var stats = MonsterActionSkillStats(player, childEffect, effectLevel, childAttack,
+                ArchitectStomps.IsStomp(childEffect) ? effects : null);
             if (catalog.FindByRow(skillId, childEffect, effectLevel, stats) is { } granted)
                 skills.Add(granted);
         }
@@ -1189,12 +1200,17 @@ public static class MonsterCombos
                         : null)) return;
 
                 var hitCenter = child.AreaAtSelf ? eventOrigin : (customOrigin ?? stepAim);
-                if (step.ChildEffect is 7451 or 7452 && MonsterCandidateCues.IsLycia(m.Variety))
+                if (step.ChildEffect == ArchitectStomps.Chaos)
+                    await MonsterAreaHit(player, id, m, child, action, eventOrigin,
+                        child.AreaRadius * (100 + GeometryRadiusPercent(m.Effects)) / 100, seq);
+                else if (step.ChildEffect is 7451 or 7452 && MonsterCandidateCues.IsLycia(m.Variety))
                 {
                     // GeometryAttack 1006/1007 place a rectangle along this pulse's facing.
                     // The aim fixes the direction of the 110-cell tunnel.
                     await MonsterAreaHit(player, id, m, child, action, stepAim, child.AreaRadius, seq, pathFrom: eventOrigin);
                 }
+                else if (step.ChildEffect is ArchitectStomps.Fire or ArchitectStomps.Lightning)
+                    ArchitectStomps.Release(player, id, m, child, seq, eventOrigin, stepAim);
                 else if (DaggerSweep(step.ChildEffect))
                 {
                     // Sweep from the same contact point towards the same aim as the triggered action.

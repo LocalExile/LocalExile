@@ -124,7 +124,7 @@ public static partial class Game
             : stats;
 
     // GeometryAttack +0x45 enables the final radius stat (0x1591) in 14196dde0.
-    static int GuardConeRadiusPercent(MonsterModEffects effects) =>
+    internal static int GeometryRadiusPercent(MonsterModEffects effects) =>
         (int)Math.Floor(100 * effects.AreaScaleFactor) - 100;
 
     // Native projectile actions read final counts from the actor record. The raw base/additional stats alone do
@@ -151,8 +151,8 @@ public static partial class Game
             var (speed, radius) = MonsterRainStats(rain, effects ?? MonsterModEffects.None);
             stats = [.. stats, (Stat.ArrowRainFallSpeedPlusPct, speed), (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, radius)];
         }
-        if (MonsterCombos.GuardConeArrow(effect) && effects is not null
-            && GuardConeRadiusPercent(effects) is int percent and not 0)
+        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect)) && effects is not null
+            && GeometryRadiusPercent(effects) is int percent and not 0)
             stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, percent)];
         if (!attack.Proxy) return stats;
         var totem = TotemFlags.ToHashSet();
@@ -1095,7 +1095,7 @@ public static partial class Game
             : kitSkills is not null ? (stageSkill is null ? kitSkills : [.. kitSkills, stageSkill])
             : skill is null ? null : stageSkill is null ? [skill] : [skill, stageSkill];
         if (ownedSkills is not null) skills = ownedSkills;
-        if (skills is not null) skills = MonsterCombos.WithChildSkills(player, variety, level, kit, skills);
+        if (skills is not null) skills = MonsterCombos.WithChildSkills(player, variety, level, kit, skills, mods.Effects);
         if (skills is not null) skills = Yugul.AddSkills(player, variety, level, skills);
         if (skills is not null) skills = SolarisLunaris.AddSkills(player, variety, level, skills);
         // The effect behind each actor skill id, so a mod's command can play one of the monster's own skills by the
@@ -2951,7 +2951,7 @@ public static partial class Game
             if (MonsterCombos.GuardConeArrow(a.Effect))
             {
                 var (origin, aim) = MonsterCombos.GuardConeCells(beamOrigin, beamAim, a.Release?.Point);
-                double reach = a.AreaRadius * (100 + GuardConeRadiusPercent(m.Effects)) / 100;
+                double reach = a.AreaRadius * (100 + GeometryRadiusPercent(m.Effects)) / 100;
                 await MonsterAreaHit(player, id, m, a, action, aim, reach, seq, pathFrom: origin);
                 return false;
             }
@@ -3366,13 +3366,14 @@ public static partial class Game
 
     static Task MonsterPeerAreaHit(Player peer, GameArea area, uint id, SpawnedMonster monster, MonsterAttack attack,
         (int X, int Y) aim, double radius, ushort sequence, (int X, int Y)? pathFrom = null,
-        (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null)
+        (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null,
+        Func<object, (int X, int Y), bool>? covers = null)
     {
         bool InSameArea() => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area);
         if (!InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
             return Task.CompletedTask;
         return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, id, monster, attack with { Ground = null },
-            aim, radius, sequence, InSameArea, pathFrom, reaveFrom, hitOnce));
+            aim, radius, sequence, InSameArea, pathFrom, reaveFrom, hitOnce, covers));
     }
 
     /// <summary>The ground a monster skill leaves where it landed (MonsterAttack.Ground), unless its own action draws
@@ -3515,7 +3516,8 @@ public static partial class Game
 
     internal static async Task<bool> MonsterDetachedAreaHit(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, (int X, int Y) aim, double radius, ushort sequence, Func<bool> still,
-        (int X, int Y)? pathFrom, (int X, int Y)? reaveFrom, HashSet<uint>? hitOnce)
+        (int X, int Y)? pathFrom, (int X, int Y)? reaveFrom, HashSet<uint>? hitOnce,
+        Func<object, (int X, int Y), bool>? covers = null)
     {
         if (a.Damage.IsZero)
         {
@@ -3531,7 +3533,7 @@ public static partial class Game
                 using (ProjectileMutation(player, phase: "send"))
                 {
                     if (!still() || player.Paused || player.PlayerLife == 0) return null;
-                    var bytes = (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence, pathFrom, reaveFrom, hitOnce))?.HitPacket;
+                    var bytes = (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence, pathFrom, reaveFrom, hitOnce, covers: covers))?.HitPacket;
                     return bytes;
                 }
             });
@@ -3554,7 +3556,8 @@ public static partial class Game
     // At the send gate: every golem and the player within radius of aim take the hit; the player's outcome, or null.
     static MonsterHitOutcome? AreaHitLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a,
         (int X, int Y) aim, double radius, ushort sequence, (int X, int Y)? pathFrom = null,
-        (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null, bool includePeerAllies = false)
+        (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null, bool includePeerAllies = false,
+        Func<object, (int X, int Y), bool>? covers = null)
     {
         if (InGracePeriod(player)) return null;
         double now = AreaTime(player);
@@ -3601,6 +3604,7 @@ public static partial class Game
         }
         bool Inside((int X, int Y) at, (double X, double Y) centre, SpawnedMonster? target = null)
         {
+            if (covers is not null) return covers((object?)target ?? player, at);
             if (tunnel is { } beam)
                 return beam.Covers(new(at.X - start.X, at.Y - start.Y), radius,
                     target is null ? LivingCollision.PlayerSize : Math.Max(0, LivingCollision.Size(target)));

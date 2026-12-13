@@ -85,7 +85,8 @@ public static class MonsterCandidateCues
         : parentEffect == SewerCascade ? SewerSlam
         : parentEffect == 8287 && IsLycia(variety) ? LyciaWindTunnel
         : parentEffect == RikerJump && IsRiker(variety) ? RikerJumpBindings
-        : IsDisgustVomit(variety, parentEffect) ? DisgustVomitBindings : null;
+        : IsDisgustVomit(variety, parentEffect) ? DisgustVomitBindings
+        : Game.ArchitectStomps.Bindings(variety, parentEffect);
 
     internal static bool IsDirectCombo(MonsterCatalog.Variety? variety, int effect) =>
         effect == SewerCascade || IsDisgustVomit(variety, effect);
