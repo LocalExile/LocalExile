@@ -10,6 +10,15 @@ using DamageOverTime = GameServer.Core.World.DamageOverTime;
 
 public static partial class Game
 {
+    static readonly string[] FortifyExpiryInputs = ["per_stack", "stacks_lost"];
+
+    static double ComputeFortifyExpireLifeRecovery(int perStack, int lost)
+    {
+        double code = (double)perStack * lost;
+        return !Quantities.HasOverrides ? code
+            : Math.Max(0, Quantities.OfDouble("wave12_fortify_expire_life_recovery", code, FortifyExpiryInputs, [perStack, lost]));
+    }
+
     /// <summary>Whether a stash tab goes out on area entry, so shop prices see the currency in it: a currency or grid tab
     /// (the only ones that hold shop currency) with currency (class StackableCurrency) in it.</summary>
     public static bool PreloadsForPrices(byte? tabType, IEnumerable<InventoryItem> inside, ItemCatalog catalog) =>
@@ -2041,7 +2050,7 @@ public static partial class Game
                     double fortificationExpiryLife = expiredFortification > 0
                         && !LifeRecovery.NonLeechBlocked(RecoveryStat)
                         && RecoveryStat(Stat.RecoverXLifeWhenFortificationExpiresPerFortificationLost) is int perLost and > 0
-                        ? (double)perLost * expiredFortification : 0;
+                        ? ComputeFortifyExpireLifeRecovery(perLost, expiredFortification) : 0;
                     double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen + defenceRegenLife
                         + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor)
                         + leeched.Life + recoupLife + lifeRecharge + fortificationExpiryLife + corpseRecovery + masteryRecovery;

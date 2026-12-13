@@ -41,13 +41,16 @@ public static class ImpaleStats
         long extraHits = Get(Stat.ImpaledDebuffNumberOfReflectedHits);
         long durPct = Get(Stat.ImpaledDebuffDurationPlusPct);
         int chanceCapped = (int)Math.Clamp(chance, 0, 100);
-        int hitsTotal = (int)Math.Clamp(ImpaleState.HitsPerStack + extraHits, 0, int.MaxValue);
-        double duration = ImpaleState.BaseDuration * Math.Max(0, 1 + durPct / 100.0);
-        if (Quantities.HasOverrides)
+        bool hasOverrides = Quantities.HasOverrides;
+        int baseHits = !hasOverrides ? ImpaleState.HitsPerStack : (int)Math.Clamp(Quantities.Constant("impale_hits_per_stack", ImpaleState.HitsPerStack), 0, int.MaxValue);
+        double baseDur = !hasOverrides ? ImpaleState.BaseDuration : Quantities.Constant("impale_duration_seconds", ImpaleState.BaseDuration);
+        int hitsTotal = (int)Math.Clamp(baseHits + extraHits, 0, int.MaxValue);
+        double duration = baseDur * Math.Max(0, 1 + durPct / 100.0);
+        if (hasOverrides)
         {
             chanceCapped = (int)Math.Clamp(Quantities.Of("impale_chance_capped", chanceCapped, ChanceInputs, [chance]), 0, 100);
-            hitsTotal = (int)Math.Clamp(Quantities.Of("impale_hits_total", hitsTotal, HitsInputs, [ImpaleState.HitsPerStack, extraHits]), 0, int.MaxValue);
-            duration = Quantities.OfDouble("impale_duration_scaled", duration, DurationInputs, [ImpaleState.BaseDuration, durPct]);
+            hitsTotal = (int)Math.Clamp(Quantities.Of("impale_hits_total", hitsTotal, HitsInputs, [baseHits, extraHits]), 0, int.MaxValue);
+            duration = Quantities.OfDouble("impale_duration_scaled", duration, DurationInputs, [baseDur, durPct]);
         }
         return new(chanceCapped, (int)Math.Clamp(effect, int.MinValue, int.MaxValue), hitsTotal, duration);
     }
