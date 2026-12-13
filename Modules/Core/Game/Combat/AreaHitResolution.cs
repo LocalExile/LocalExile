@@ -104,7 +104,7 @@ public static partial class Game
         }
         bool? hitArea = forceArea ? true
             : overlay.Boneshatter?.Pulse ?? (overlay.InfernalBlast is not null ? true
-                : state.InfernalStrike || state.PestilentStrike ? false
+                : state.InfernalStrike || state.PestilentStrike || state.EffectId == "StaticStrike" ? false
                 : IsSmite(gem.Effect) ? overlay.SingleStrikeTarget is null : (bool?)null);
         var capturedInputs = overlay.SuspendedSpell?.HitInputs ?? SupportedHitInputsFor(player, skillId, area: hitArea,
             weapon: sourceWeapon, charges: state.Discharge?.Charges, capturedGem: state.AdmittedGem,
