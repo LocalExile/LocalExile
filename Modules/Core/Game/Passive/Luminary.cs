@@ -457,10 +457,15 @@ public static partial class Game
         if (!attack.Spell && m.Effects[Stat.CannotBlockAttacks] != 0) block = 0;
         if (!attack.Secondary && random.Next(100) < Math.Clamp(block, 0, maxBlock))
         {
-            if (linkDef.ProtectiveRecoverLifeOnBlock > 0 && m.Life < m.MaxLife && m.Effects[Stat.CannotRecoverLife] == 0)
+            if (m.Life < m.MaxLife && m.Effects[Stat.CannotRecoverLife] == 0)
             {
-                m.Life = (uint)Math.Min(m.MaxLife, m.Life + (long)linkDef.ProtectiveRecoverLifeOnBlock);
-                player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                long recover = (long)m.MaxLife * Math.Max(0, m.Effects[Stat.RecoverPctOfMaximumLifeOnBlock]) / 100
+                    + Math.Max(0, linkDef.ProtectiveRecoverLifeOnBlock);
+                if (recover > 0)
+                {
+                    m.Life = (uint)Math.Min(m.MaxLife, m.Life + recover);
+                    player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                }
             }
             return false;
         }
