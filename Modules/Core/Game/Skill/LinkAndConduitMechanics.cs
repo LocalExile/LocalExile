@@ -289,7 +289,7 @@ public static partial class Game
     /// (players, companions, or damageable minions) when casting a Link skill.</summary>
     public static void LinkAdditionalRandomAlliesLocked(Player player, ushort skillId, string effectId,
         SupportedGem gem, (ushort Source, ushort Target) rows, IReadOnlyDictionary<uint, int> playerStats,
-        double now, bool infinite, double seconds, bool paysLife, int costPerMinute, List<byte> bytes)
+        double now, bool infinite, double seconds, double lifePerMinute, int costPerMinute, List<byte> bytes)
     {
         int cap = 1 + Math.Max(0, playerStats.GetValueOrDefault(Stat.LinkToXAdditionalRandomAllies));
         if (cap <= 1) return;
@@ -378,7 +378,7 @@ public static partial class Game
                 SkillStats = gem.Stats, BreakGraceSeconds = grace, PlayerTarget = candidate.Peer,
                 StartedAt = now, Until = infinite ? double.PositiveInfinity : now + seconds,
                 HalfAt = infinite ? double.PositiveInfinity : now + seconds / 2,
-                ManaPerMinute = paysLife ? 0 : costPerMinute, LifePerMinute = paysLife ? costPerMinute : 0,
+                ManaPerMinute = costPerMinute - lifePerMinute, LifePerMinute = lifePerMinute,
                 LifePaidAt = now, ManaPaidAt = now, SourceBuff = player.NextBuff++, TargetBuff = player.NextBuff++,
                 SourceRow = rows.Source, TargetRow = rows.Target,
             };

@@ -110,6 +110,8 @@ public static partial class Game
         }
         bool paysLife = Lifetap.ConvertsCostToLife(gem.Stats, playerStats);
         int costPerMinute = EffectiveLinkCostPerMinute(Own(Stat.ManaCostPerMinute), Player, Own, paysLife);
+        int lifeShare = paysLife ? 100 : ManaRecoveryRules.LifeCostSplitPct(Player, isAttack: false);
+        double lifePerMinute = (double)costPerMinute * lifeShare / 100;
         link = new(target, skillId, effectId)
         {
             SkillStats = gem.Stats,
@@ -118,8 +120,8 @@ public static partial class Game
             StartedAt = now,
             Until = infinite ? double.PositiveInfinity : now + seconds,
             HalfAt = infinite ? double.PositiveInfinity : now + seconds / 2,
-            ManaPerMinute = paysLife ? 0 : costPerMinute,
-            LifePerMinute = paysLife ? costPerMinute : 0, LifePaidAt = now, ManaPaidAt = now,
+            ManaPerMinute = costPerMinute - lifePerMinute,
+            LifePerMinute = lifePerMinute, LifePaidAt = now, ManaPaidAt = now,
             SourceBuff = player.NextBuff++, TargetBuff = player.NextBuff++, SourceRow = rows.Source, TargetRow = rows.Target,
         };
         if (recipient.Peer is { } peer)
@@ -141,12 +143,12 @@ public static partial class Game
         uint? buffDuration = infinite ? null : Buff.Seconds(seconds);
         player.Area.Buffs.Set(player.Id, new(rows.Source, player.Id, skillId, U68: buffDuration, Tag: link.SourceBuff));
         player.Area.Buffs.Set(target, new(rows.Target, player.Id, skillId, U68: buffDuration, Tag: link.TargetBuff));
-        LinkAdditionalRandomAlliesLocked(player, skillId, effectId, gem, rows, playerStats, now, infinite, seconds, paysLife, costPerMinute, bytes);
+        LinkAdditionalRandomAlliesLocked(player, skillId, effectId, gem, rows, playerStats, now, infinite, seconds, lifePerMinute, costPerMinute, bytes);
         if (!SkillsFor(player).IsInstant(gem.Effect))
             RecordNonInstantSpellUseLocked(player, gem.Effect, now);
         LinksChangedLocked(player);
         string durationLabel = infinite ? "infinite duration" : $"{seconds:0.##} s";
-        await Send(player, [.. bytes], $"0x01c1 {effectId} links 0x{link.Target:x} for {durationLabel} at level {gem.Level}, {(link.ManaPerMinute + link.LifePerMinute) / 60.0:0.#} {(link.LifePerMinute > 0 ? "life" : "mana")} per second");
+        await Send(player, [.. bytes], $"0x01c1 {effectId} links 0x{link.Target:x} for {durationLabel} at level {gem.Level}, {link.ManaPerMinute / 60:0.##} mana and {link.LifePerMinute / 60:0.##} life per second");
         await SendCharacterStats(player, PlayerStatChange.Sources);
         return true;
     }
