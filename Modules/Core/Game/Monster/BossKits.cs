@@ -190,7 +190,8 @@ public static class BossKits
     {
         if (SareshPhase.Continuation(variety, effect)) return true;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
-        if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap) return true;
+        if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap
+            || NamharimAttacks.IsAmbush(variety, effect)) return true;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
@@ -501,7 +502,7 @@ public static class BossKits
         {
             // The first entry stays a monster's own attack whatever it is; the other entries must be something.
             bool kept = kit.Count == 0 && keepFirst;
-            if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.Entangle) continue;
+            if (NamharimAttacks.IsNamharim(variety) && effect is (NamharimAttacks.Entangle or NamharimAttacks.AmbushImpact)) continue;
 
             bool saresh = SareshPhase.Continuation(variety, effect);
             if (!kept && !saresh && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
@@ -671,6 +672,25 @@ public static class BossKits
                     Projectile = null, Damage = DamagePacket.Empty,
                 };
                 kit.Add(new(effect, trap, Math.Max(cooldown, 6)));
+                continue;
+            }
+            if (NamharimAttacks.IsAmbush(variety, effect))
+            {
+                var ambush = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = effect == NamharimAttacks.FirstAmbush ? 3 : 2, Range = 50,
+                    Ranged = true, Use = null, Damage = DamagePacket.Empty,
+                };
+                kit.Add(new(effect, ambush, Math.Max(cooldown, 8)));
+                if (kit.All(entry => entry.Effect != NamharimAttacks.AmbushImpact))
+                {
+                    var hit = AttackFor(player, variety, level, NamharimAttacks.AmbushImpact, (ushort)(id + 1)) with
+                    {
+                        Effect = NamharimAttacks.AmbushImpact, AreaRadius = 18, AreaHitsAllPlayers = true,
+                    };
+                    kit.Add(new(NamharimAttacks.AmbushImpact, modifiers is null ? hit : ScaleAttack(hit), 0)
+                        { ContinuationOnly = true });
+                }
                 continue;
             }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)

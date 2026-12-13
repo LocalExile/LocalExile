@@ -2433,6 +2433,11 @@ public static partial class Game
         // A walk-up swing is the chase's melee clip: it hits as the kit's plain attack, not as the skill chosen since.
         if (begunAt is not null && a.Use is not null && m.Kit.Count > 0) a = m.Kit[0].Attack;
         a = MonsterFrenzyAttackDamage(m, a);
+        if (NamharimAttacks.IsAmbush(m.Variety, a.Effect))
+        {
+            await NamharimAttacks.Ambush(player, id, m, a, action);
+            return false;
+        }
         // A swing the client's own chase action began when its walk-up got there (a lockstep client, PlanMonsterAi): no
         // order goes out, the clip is the chase order's, and the contact counts from the start of the frame it began in.
         if (begunAt is { } begun && use is null && !area)
