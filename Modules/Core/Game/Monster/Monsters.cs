@@ -2705,6 +2705,11 @@ public static partial class Game
             await HarvestHatchlingBurrow.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
             return false;
         }
+        if (HarvestHoundBreath.IsCast(m.Variety, a.Effect))
+        {
+            await HarvestHoundBreath.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
         if (a.ComboSteps is { Count: > 0 })
         {
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);

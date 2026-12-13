@@ -288,6 +288,11 @@ public static class MonsterKits
                 primaries.Add((1, HarvestHatchlingBurrow.Build(player, variety, level, effect)));
                 continue;
             }
+            if (HarvestHoundBreath.Handles(variety, effect))
+            {
+                primaries.Add((1, HarvestHoundBreath.Build(player, variety, level, effect)));
+                continue;
+            }
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))
