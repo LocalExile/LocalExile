@@ -109,12 +109,25 @@ public static partial class Game
         _ => null,
     };
 
-    // The town's Stash object (Agents/docs/protocol/18-stash.md §1) where it has one.
-    public static async Task SpawnTownStash(Player player)
+    // A hideout Stash Skin replaces the default Stash (retail: the skin IS the stash). True when this account's saved
+    // decorations for the current hideout include a personal StashSkin doodad (guild skins don't replace the stash).
+    public static bool HideoutHasPersonalStashSkin(Player player)
     {
+        if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return false;
+        foreach (var d in AccountHideoutDecorations(player))
+            if (HideoutCatalog.DoodadByHash(d.Hash) is ({ } type, _)
+                && type.StartsWith("Metadata/MiscellaneousObjects/StashSkins/", StringComparison.OrdinalIgnoreCase)
+                && !type.Contains("GuildStash", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    // Creates the default personal Stash object, registers it and points the player at it. Split from SpawnTownStash so
+    // reclaiming the last Stash Skin can bring the default chest back without a full area entry.
+    public static async Task SpawnPersonalStash(Player player)
+    {
+        if (player.StashObject != 0) return;
         var scene = HideoutFurniture(player);
-        var additional = AdditionalTownStashes(player);
-        var town = additional?.Personal ?? StashCatalog.In(player.Layout.Hash);
+        var town = StashCatalog.In(player.Layout.Hash);
         var at = scene is { } furnished ? new StashCatalog.Placement(furnished.Stash.X, furnished.Stash.Y, furnished.Stash.Rotation)
             : town is not null && StashCatalog.FromArrival(player.Layout.Hash)
                 ? town with { X = player.Layout.SpawnX + town.X, Y = player.Layout.SpawnY + town.Y } : town;
@@ -129,6 +142,128 @@ public static partial class Game
         SetAreaStash(player, id, (at.X, at.Y));
         await RegisterStationaryCollision(player, id, StashObject.MetadataPath, at.X, at.Y, at.Rotation,
             scene is not null ? "stash" : null);
+    }
+
+    // A hideout Waypoint Skin replaces the hideout's default Waypoint (retail: the skin IS the waypoint).
+    public static bool HideoutHasWaypointSkin(Player player)
+    {
+        if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return false;
+        foreach (var d in AccountHideoutDecorations(player))
+            if (HideoutCatalog.DoodadByHash(d.Hash) is ({ } type, _)
+                && type.StartsWith("Metadata/MiscellaneousObjects/Waypoints/", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    // Recreates the hideout's default Waypoint object (fixed WaypointCatalog.ObjectId) after the last Waypoint Skin is
+    // reclaimed. Mirrors the object the enter-area messages create from the layout's waypoint.
+    public static async Task SpawnDefaultWaypoint(Player player)
+    {
+        if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
+        var waypoint = InstanceEvents.RunAreaWaypoint(player, player.Layout.Waypoint);
+        if (waypoint is null) return;
+        await SendWorldCreate(player, WaypointCatalog.ObjectId,
+            InstanceEntities.CreateObject(WaypointCatalog.ObjectId, InstanceEntities.ObjectTypeHash(WaypointObject.MetadataPath), waypoint.Blob()),
+            $"0x02bb restore default waypoint 0x{WaypointCatalog.ObjectId:x} at ({waypoint.GridX}, {waypoint.GridY})");
+        await SendWorldRecord(player, WaypointCatalog.ObjectId, InstanceProtocol.EnterWakeZone(WaypointCatalog.ObjectId),
+            $"0x01a9 default waypoint 0x{WaypointCatalog.ObjectId:x} enters wake zone");
+        player.HideoutEditor.Register(WaypointCatalog.ObjectId, "waypoint", waypoint.GridX, waypoint.GridY, waypoint.Rotation, -1);
+    }
+
+    // A hideout Crafting Bench Skin replaces the default Crafting Bench (retail: the skin IS the bench).
+    // Bench skins derive from the default bench type (Demonic, Arcane, Kalguuran, Vaal, Deepwater, ...) or are
+    // the Mektul Salvage Bench. HideoutDoodads marks them with IsCraftingBench=1; their InheritsFrom types share
+    // these prefixes, so the same test works for both a placed hash and a doodad's resolved type.
+    public static bool IsCraftingBenchSkinType(string? type) =>
+        type is { Length: > 0 }
+        && (type.StartsWith("Metadata/Terrain/Missions/Hideouts/Objects/HideoutCraftingBench", StringComparison.OrdinalIgnoreCase)
+            || type.StartsWith("Metadata/Terrain/HideoutDecorations/Microtransactions/MektulSalvageBench/", StringComparison.OrdinalIgnoreCase));
+
+    public static bool HideoutHasCraftingBenchSkin(Player player)
+    {
+        if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return false;
+        foreach (var d in AccountHideoutDecorations(player))
+            if (HideoutCatalog.DoodadByHash(d.Hash) is ({ } type, _) && IsCraftingBenchSkinType(type)) return true;
+        return false;
+    }
+
+    // Recreates the default Crafting Bench after the last Crafting Bench Skin is reclaimed. Binds the bench to a new
+    // object id (and its area fixture) exactly as BenchFeature.SpawnBench does when the hideout is first generated.
+    public static async Task SpawnDefaultBench(Player player)
+    {
+        if (!LeagueFor(player).Rules.CraftingBench || player.CraftingBenchObject != 0) return;
+        if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
+        if (HideoutFurniture(player)?.Bench is not { } bench) return;
+        if (HideoutCatalog.TypeOf(bench.Type!) is not var (components, states) || !HideoutObject.CanSerialize(components)) return;
+        uint id = player.TakeObjectId();
+        var obj = new HideoutObject(bench.X, bench.Y, bench.Rotation, components,
+            new HideoutDoodad(bench.Hash, (byte)bench.Variation), [.. states.Select(_ => 0)])
+        { SharedTimers = HideoutCatalog.SharedTimers(bench.Type!) };
+        await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
+            InstanceEntities.ObjectTypeHash(bench.Type!), obj.Blob()),
+            $"0x02bb restore default crafting bench 0x{id:x} at ({bench.X}, {bench.Y})", wake: true, awaitBirth: false);
+        player.CraftingBenchObject = id;
+        player.CraftingBenchAt = (bench.X, bench.Y);
+        SetAreaBench(player, id, (bench.X, bench.Y));
+        await RegisterStationaryCollision(player, id, bench.Type!, bench.X, bench.Y, bench.Rotation, "bench", bench.Model);
+    }
+
+    // A hideout Guild Stash Skin replaces the default Guild Stash (retail: the skin IS the guild chest).
+    public static bool HideoutHasGuildStashSkin(Player player)
+    {
+        if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return false;
+        foreach (var d in AccountHideoutDecorations(player))
+            if (HideoutCatalog.DoodadByHash(d.Hash) is ({ } type, _)
+                && type.StartsWith("Metadata/MiscellaneousObjects/StashSkins/", StringComparison.OrdinalIgnoreCase)
+                && type.Contains("GuildStash", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    // Recreates the default Guild Stash in the hideout after the last Guild Stash Skin is reclaimed.
+    public static async Task SpawnGuildStash(Player player)
+    {
+        if (player.GuildStashObject != 0 || player.Character.Ssf) return;
+        var scene = HideoutFurniture(player);
+        if (scene is null) return;
+        var (gx, gy) = scene.Guild;
+        float guildRotation = SavedHideoutPlacements(player)?.GetValueOrDefault("guild-stash")?.Rotation
+            ?? new StashCatalog.Placement(scene.Stash.X, scene.Stash.Y, scene.Stash.Rotation).Rotation;
+        uint guild = player.TakeObjectId();
+        await SendWorldCreate(player, guild, () => InstanceEntities.CreateObject(guild, InstanceEntities.ObjectTypeHash(StashObject.GuildMetadataPath),
+            new StashObject(gx, gy, guildRotation).Blob()),
+            $"0x02bb create guild stash 0x{guild:x} at ({gx}, {gy})", wake: true, awaitBirth: false);
+        player.GuildStashObject = guild;
+        player.GuildStashAt = (gx, gy);
+        SetAreaGuildStash(player, guild, (gx, gy));
+        await RegisterStationaryCollision(player, guild, StashObject.GuildMetadataPath, gx, gy, guildRotation, "guild-stash");
+    }
+
+    // The town's Stash object (Agents/docs/protocol/18-stash.md §1) where it has one.
+    public static async Task SpawnTownStash(Player player)
+    {
+        var scene = HideoutFurniture(player);
+        var additional = AdditionalTownStashes(player);
+        var town = additional?.Personal ?? StashCatalog.In(player.Layout.Hash);
+        var at = scene is { } furnished ? new StashCatalog.Placement(furnished.Stash.X, furnished.Stash.Y, furnished.Stash.Rotation)
+            : town is not null && StashCatalog.FromArrival(player.Layout.Hash)
+                ? town with { X = player.Layout.SpawnX + town.X, Y = player.Layout.SpawnY + town.Y } : town;
+        if (at is null || Environment.GetEnvironmentVariable("Game_STASH") == "0") return;
+        // In a hideout with a personal Stash Skin the skin replaces the default chest: skip it entirely, as retail does.
+        bool skinReplaces = HideoutHasPersonalStashSkin(player);
+        uint id = 0;
+        if (!skinReplaces)
+        {
+            id = player.TakeObjectId();
+            var stash = new StashObject(at.X, at.Y, at.Rotation);
+            await SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(StashObject.MetadataPath), stash.Blob()),
+                $"0x02bb create stash 0x{id:x} at ({at.X}, {at.Y})");
+            await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 stash 0x{id:x} enters wake zone");
+            player.StashObject = id;
+            player.StashAt = (at.X, at.Y);
+            SetAreaStash(player, id, (at.X, at.Y));
+            await RegisterStationaryCollision(player, id, StashObject.MetadataPath, at.X, at.Y, at.Rotation,
+                scene is not null ? "stash" : null);
+        }
+        else Console.WriteLine($"[gateway] hideout stash hidden: a personal Stash Skin replaces the default Stash");
         // The supplied towns and hideouts also get a guild stash, except in SSF.
         if (additional is null && HideoutCatalog.ByArea(player.Layout.Hash) is null
             && player.Layout.Hash is not (StashCatalog.DelveHub or StashCatalog.MenagerieHub or StashCatalog.SanctumHub or StashCatalog.Kingsmarch or StashCatalog.HeistHub or StashCatalog.ChayulaHub or StashCatalog.DeepwaterHub or AreaLayouts.LioneyesWatch
@@ -139,7 +274,9 @@ public static partial class Game
             townGuild = offset with { X = player.Layout.SpawnX + offset.X, Y = player.Layout.SpawnY + offset.Y };
         var (gx, gy) = scene?.Guild ?? (townGuild is { } tg ? (tg.X, tg.Y) : player.Layout.Near((at.X, at.Y)));
         float guildRotation = SavedHideoutPlacements(player)?.GetValueOrDefault("guild-stash")?.Rotation ?? townGuild?.Rotation ?? at.Rotation;
-        if (!player.Character.Ssf && (scene is null || GameEvents.ResolveGuildStorageKey(player) is not null))
+        // A Guild Stash Skin replaces the default Guild Stash in the hideout, as retail does.
+        bool guildSkinReplaces = scene is not null && HideoutHasGuildStashSkin(player);
+        if (!player.Character.Ssf && !guildSkinReplaces && (scene is null || GameEvents.ResolveGuildStorageKey(player) is not null))
         {
             uint guild = player.TakeObjectId();
             await SendWorldCreate(player, guild, () => InstanceEntities.CreateObject(guild, InstanceEntities.ObjectTypeHash(StashObject.GuildMetadataPath),
@@ -151,6 +288,8 @@ public static partial class Game
             await RegisterStationaryCollision(player, guild, StashObject.GuildMetadataPath, gx, gy, guildRotation,
                 scene is not null ? "guild-stash" : null);
         }
+        else if (guildSkinReplaces)
+            Console.WriteLine($"[gateway] hideout guild stash hidden: a Guild Stash Skin replaces the default Guild Stash");
         // The stations of the modules this league uses. One taken away is simply not placed: its spot stays free.
         player.CurrentHideoutScene = scene;
         if (scene is not null) await GameEvents.RunHideoutReady(player);
@@ -158,21 +297,28 @@ public static partial class Game
 
     // A click on the Stash (C→S 0x24): walk there, then S→C 0x7b kind 1 opens the stash panel. Its affinity argument selects
     // the tab carrying that affinity bit in the tab list, which only the account's last tab does (AccountStash.Records).
-    public static async Task OpenStash(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    // anchor/walkTo are set when the click was on a hideout Stash Skin doodad: the panel is bound to that chest and the
+    // character walks there, as on retail where the skin replaces the default Stash. Null keeps the default behaviour.
+    public static async Task OpenStash(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt,
+        uint? anchor = null, (int X, int Y)? walkTo = null)
     {
         await RefreshBenchBalance(player, clear: true);
         player.Shop = null;
         player.BenchOpen = false;
         player.ModuleWindow = null;
         player.ModuleWindowAnchor = null;
-        if (player.StashObject == 0) return;
-        var at = player.StashAt;
+        uint stashObject = anchor ?? player.StashObject;
+        if (stashObject == 0) return;
+        var at = walkTo ?? player.StashAt;
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, Player.StashBlockerSize, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 stash ({use}) from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action)) return;
         player.Shop = null;
+        // A skin click walks to and anchors the panel on the doodad, not the default Stash. InteractionClose checks
+        // StashAt on every frame; without this the panel is closed as soon as it opens and later tab requests are refused.
+        player.StashAt = at;
         player.StashOpen = true;
         player.GuildStashOpen = false;
         player.TradeStashOpen = false;
@@ -184,7 +330,7 @@ public static partial class Game
             player.StashOpened = true;
             player.StashForcedTab = stash.LastTab;
             player.StashForcedUntil = AreaTime(player) + StashForcedWindow;
-            await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, player.StashObject, StashSelectAffinity),
+            await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, stashObject, StashSelectAffinity),
                 $"0x007b open the stash on tab {stash.LastTab} \"{stash.NameOf(stash.LastTab)}\" (affinity {StashSelectAffinity})",
                 still: () => PlayerActionCurrent(player, action));
         }
@@ -197,7 +343,7 @@ public static partial class Game
                 if (tabs.Any(t => !t.Loaded && sentSnapshot.Contains(t.Index)))
                     await Send(player, InstanceStash.TabList(tabs), "0x0136 stash pages before reopen");
             }
-            await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, player.StashObject, InstanceStash.NoAffinity),
+            await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, stashObject, InstanceStash.NoAffinity),
                 "0x007b open the stash on the panel's own tab", still: () => PlayerActionCurrent(player, action));
         }
     }

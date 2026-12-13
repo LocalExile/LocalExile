@@ -209,7 +209,7 @@ public static partial class Game
         if (definition.Family == "Zombie")
             return artVariation switch
             {
-                1 => "Metadata/Monsters/RaisedZombies/RaisedZombieMummy",
+                1 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonStatueGold", // [LOCAL] zombie skin slot 1 (Mummy) uses the female gold statue
                 3 => "Metadata/Monsters/RaisedZombies/RaisedZombieCelestial",
                 5 => "Metadata/Monsters/RaisedZombies/RaisedZombieProject",
                 6 => "Metadata/Monsters/RaisedZombies/RaisedZombieOblivion",

@@ -63,6 +63,9 @@ static class BenchFeature
     // The bench in the hideout, where the league has one.
     internal static async Task SpawnBench(Player player)
     {
+        // On retail a Crafting Bench Skin IS the bench: when one is placed, the default bench is not spawned
+        // (HideoutEditing redirects CraftingBenchObject to the skin doodad instead).
+        if (global::Game.HideoutHasCraftingBenchSkin(player)) return;
         var scene = player.CurrentHideoutScene;
         if (LeagueFor(player).Rules.CraftingBench && scene?.Bench is { } bench
             && HideoutCatalog.TypeOf(bench.Type!) is var (components, states)

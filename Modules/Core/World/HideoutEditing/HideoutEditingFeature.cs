@@ -39,6 +39,215 @@ static class HideoutEditingFeature
             $"0x0214 hideout {hideout.Row} decorations inUse={inUse} ({recordIds.Length} record(s))");
     }
 
+    // A personal Stash Skin is a Hideout doodad whose object type replaces the default Stash (Crucible, Sentinel, ...).
+    static bool IsPersonalStashSkin(uint hash) =>
+        HideoutCatalog.DoodadByHash(hash) is ({ } type, _)
+        && type.StartsWith("Metadata/MiscellaneousObjects/StashSkins/", StringComparison.OrdinalIgnoreCase)
+        && !type.Contains("GuildStash", StringComparison.OrdinalIgnoreCase);
+
+    static uint FirstPersonalStashSkin(IEnumerable<uint> hashes)
+    {
+        foreach (uint hash in hashes)
+            if (IsPersonalStashSkin(hash)) return hash;
+        return 0;
+    }
+
+    // A Guild Stash Skin is the guild-flavoured doodad that replaces the default Guild Stash on retail.
+    static bool IsGuildStashSkin(uint hash) =>
+        HideoutCatalog.DoodadByHash(hash) is ({ } type, _)
+        && type.StartsWith("Metadata/MiscellaneousObjects/StashSkins/", StringComparison.OrdinalIgnoreCase)
+        && type.Contains("GuildStash", StringComparison.OrdinalIgnoreCase);
+
+    static uint FirstGuildStashSkin(IEnumerable<uint> hashes)
+    {
+        foreach (uint hash in hashes)
+            if (IsGuildStashSkin(hash)) return hash;
+        return 0;
+    }
+
+    // A Waypoint Skin is a Hideout doodad whose object type replaces the hideout's default Waypoint. Default waypoints
+    // use Metadata/MiscellaneousObjects/Waypoint (singular); skins use .../Waypoints/<Name>Waypoint (plural + suffix).
+    static bool IsWaypointSkin(uint hash) =>
+        HideoutCatalog.DoodadByHash(hash) is ({ } type, _)
+        && type.StartsWith("Metadata/MiscellaneousObjects/Waypoints/", StringComparison.OrdinalIgnoreCase);
+
+    static uint FirstWaypointSkin(IEnumerable<uint> hashes)
+    {
+        foreach (uint hash in hashes)
+            if (IsWaypointSkin(hash)) return hash;
+        return 0;
+    }
+
+    // When the last personal Stash Skin leaves the hideout, the default Stash returns (retail: no skin -> normal chest).
+    static async Task RestoreStashIfUnskinned(Player player, uint removedHash)
+    {
+        if (!IsPersonalStashSkin(removedHash) || global::Game.HideoutHasPersonalStashSkin(player)) return;
+        foreach (var member in AreaPlayers(player))
+            await global::Game.SpawnPersonalStash(member);
+    }
+
+    // Placing the first personal Stash Skin hides the default Stash at once, as on retail where the skin is the chest.
+    static async Task HideDefaultStashIfSkinned(Player player, uint placedHash)
+    {
+        if (!IsPersonalStashSkin(placedHash)) return;
+        foreach (var member in AreaPlayers(player))
+        {
+            if (member.StashObject == 0) continue;
+            uint stash = member.StashObject;
+            member.HideoutEditor.Unregister(stash);
+            member.RemoveBlocker(stash);
+            await global::Game.SendWorldRemoval(member, stash, $"0x02bd hide default stash 0x{stash:x} behind a Stash Skin");
+            member.StashObject = 0;
+            global::Game.SetAreaStash(member, 0, (0, 0));
+        }
+    }
+
+    // When the last Guild Stash Skin leaves the hideout, the default Guild Stash returns.
+    static async Task RestoreGuildStashIfUnskinned(Player player, uint removedHash)
+    {
+        if (!IsGuildStashSkin(removedHash) || global::Game.HideoutHasGuildStashSkin(player)) return;
+        foreach (var member in AreaPlayers(player))
+            await global::Game.SpawnGuildStash(member);
+    }
+
+    // Placing the first Guild Stash Skin hides the default Guild Stash at once.
+    static async Task HideDefaultGuildStashIfSkinned(Player player, uint placedHash)
+    {
+        if (!IsGuildStashSkin(placedHash)) return;
+        foreach (var member in AreaPlayers(player))
+        {
+            if (member.GuildStashObject == 0) continue;
+            uint guild = member.GuildStashObject;
+            member.HideoutEditor.Unregister(guild);
+            member.RemoveBlocker(guild);
+            await global::Game.SendWorldRemoval(member, guild, $"0x02bd hide default guild stash 0x{guild:x} behind a Guild Stash Skin");
+            member.GuildStashObject = 0;
+            global::Game.SetAreaGuildStash(member, 0, (0, 0));
+        }
+    }
+
+    // When the last Waypoint Skin leaves the hideout, the default Waypoint object returns.
+    static async Task RestoreWaypointIfUnskinned(Player player, uint removedHash)
+    {
+        if (!IsWaypointSkin(removedHash) || global::Game.HideoutHasWaypointSkin(player)) return;
+        foreach (var member in AreaPlayers(player))
+            await global::Game.SpawnDefaultWaypoint(member);
+    }
+
+    // The default Waypoint is created unconditionally in the enter-area messages, on every entry (Player.cs). The
+    // previous hook ran from AreaGenerated, which only fires when this player generates the area; re-entering an
+    // already-generated hideout instance skipped it and left both the default and the skin visible. Decide from the
+    // decorations actually present in the area (the same source SpawnDecorations/SyncAreaDecorations populate, so it
+    // cannot disagree with the skin that is visibly there) and run on every PlayerEntered, after the create.
+    internal static async Task HideDefaultWaypointOnEntry(Player player)
+    {
+        if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
+        bool hasSkin = false;
+        lock (DecorationsOf(player))
+            foreach (var d in DecorationsOf(player).Values)
+                if (HideoutCatalog.DoodadByHash(d.Hash) is ({ } type, _)
+                    && type.StartsWith("Metadata/MiscellaneousObjects/Waypoints/", StringComparison.OrdinalIgnoreCase))
+                { hasSkin = true; break; }
+        if (!hasSkin) return;
+        foreach (var member in AreaPlayers(player))
+        {
+            if (member.Layout.Waypoint is null) continue;
+            member.HideoutEditor.Unregister(WaypointCatalog.ObjectId);
+            member.RemoveBlocker(WaypointCatalog.ObjectId);
+            await global::Game.SendWorldRemoval(member, WaypointCatalog.ObjectId,
+                "0x02bd hide default waypoint behind a Waypoint Skin (on entry)");
+        }
+    }
+
+    // Removes the hideout's default Waypoint object (fixed id) so the Waypoint Skin stands in its place. Layout.Waypoint
+    // is kept for arrival positioning, activation and respawn; only the world object and its editor registration go.
+    static async Task HideDefaultWaypointIfSkinned(Player player, uint placedHash)
+    {
+        if (!IsWaypointSkin(placedHash)) return;
+        foreach (var member in AreaPlayers(player))
+        {
+            if (member.Layout.Waypoint is null) continue;
+            member.HideoutEditor.Unregister(WaypointCatalog.ObjectId);
+            member.RemoveBlocker(WaypointCatalog.ObjectId);
+            await global::Game.SendWorldRemoval(member, WaypointCatalog.ObjectId,
+                "0x02bd hide default waypoint behind a Waypoint Skin");
+        }
+    }
+
+    // A Crafting Bench Skin is a hideout doodad whose type derives from the default bench (Demonic, Arcane, Vaal,
+    // Deepwater, Mektul Salvage, ...). It replaces the hideout's default bench on retail: the skin IS the bench.
+    static bool IsCraftingBenchSkin(uint hash) =>
+        HideoutCatalog.DoodadByHash(hash) is ({ } type, _) && global::Game.IsCraftingBenchSkinType(type);
+
+    static uint FirstCraftingBenchSkin(IEnumerable<uint> hashes)
+    {
+        foreach (uint hash in hashes)
+            if (IsCraftingBenchSkin(hash)) return hash;
+        return 0;
+    }
+
+    // When the last Crafting Bench Skin leaves the hideout, the default Crafting Bench returns.
+    static async Task RestoreBenchIfUnskinned(Player player, uint removedHash)
+    {
+        if (!IsCraftingBenchSkin(removedHash) || global::Game.HideoutHasCraftingBenchSkin(player)) return;
+        foreach (var member in AreaPlayers(player))
+            await global::Game.SpawnDefaultBench(member);
+    }
+
+    // A Crafting Bench Skin replaces the default bench's object. Rather than clear CraftingBenchObject (crafting needs
+    // it non-zero), bind it to the skin doodad itself: clicks then hit BenchModule's existing 0x24 handler, which
+    // walks to CraftingBenchAt, opens kind 0x33 and crafts with CraftingBenchObject. Moving/importing the skin already
+    // syncs CraftingBenchAt via the shared `objId == CraftingBenchObject` branches.
+    static async Task RedirectBenchToSkin(Player player, uint skinHash)
+    {
+        if (!IsCraftingBenchSkin(skinHash)) return;
+        foreach (var member in AreaPlayers(player))
+        {
+            uint skinId = 0;
+            (int X, int Y) at = (0, 0);
+            lock (member.HideoutDoodads)
+                foreach (var (id, d) in member.HideoutDoodads)
+                    if (d.Hash == skinHash && d.Type is { } type && global::Game.IsCraftingBenchSkinType(type))
+                    {
+                        skinId = id;
+                        at = (d.X, d.Y);
+                        break;
+                    }
+            if (skinId == 0) continue;
+            uint old = member.CraftingBenchObject;
+            if (old != 0 && old != skinId)
+            {
+                member.HideoutEditor.Unregister(old);
+                member.RemoveBlocker(old);
+                await global::Game.SendWorldRemoval(member, old,
+                    $"0x02bd hide default crafting bench 0x{old:x} behind a Crafting Bench Skin");
+            }
+            member.CraftingBenchObject = skinId;
+            member.CraftingBenchAt = at;
+            global::Game.SetAreaBench(member, skinId, at);
+        }
+    }
+
+    // After decorations spawn on entry, bind the bench to an already-placed skin (the default bench was skipped on
+    // HideoutReady when a skin exists), as on retail where the skin replaces the bench.
+    internal static async Task HideDefaultBenchOnEntry(Player player)
+    {
+        if (!global::Game.HideoutHasCraftingBenchSkin(player)) return;
+        uint skinHash = 0;
+        var saved = global::Game.AccountHideoutDecorations(player);
+        foreach (var d in saved)
+            if (HideoutCatalog.DoodadByHash(d.Hash) is ({ } type, _) && global::Game.IsCraftingBenchSkinType(type))
+            {
+                skinHash = d.Hash;
+                break;
+            }
+        if (skinHash != 0) await RedirectBenchToSkin(player, skinHash);
+    }
+
+    // Placing the first Crafting Bench Skin hides/redirects the default bench at once.
+    static async Task HideDefaultBenchIfSkinned(Player player, uint placedHash) =>
+        await RedirectBenchToSkin(player, placedHash);
+
     static bool PlacementInBounds(AreaLayout layout, int x, int y)
     {
         if (HideoutEditing.Cells(layout) is { } cells) return cells(x, y);
@@ -238,6 +447,10 @@ static class HideoutEditingFeature
             return;
         }
         await SendInUseDecorations(player, inUse: true, [hash]);
+        await HideDefaultStashIfSkinned(player, hash);
+        await HideDefaultGuildStashIfSkinned(player, hash);
+        await HideDefaultWaypointIfSkinned(player, hash);
+        await HideDefaultBenchIfSkinned(player, hash);
         await BroadcastRebuildCollision(player, $"rebuild hideout collision after placing {key} (0x{id:x})");
         await PushOutOfCollision(player);
     }
@@ -289,6 +502,13 @@ static class HideoutEditingFeature
             $"0x02bd reclaim hideout decoration {entry.Key} (0x{objectId:x})");
         if (removedHash is uint cleared && !hashStillInUse)
             await SendInUseDecorations(player, inUse: false, [cleared]);
+        if (removedHash is uint skin)
+        {
+            await RestoreStashIfUnskinned(player, skin);
+            await RestoreGuildStashIfUnskinned(player, skin);
+            await RestoreWaypointIfUnskinned(player, skin);
+            await RestoreBenchIfUnskinned(player, skin);
+        }
         await BroadcastRebuildCollision(player, "rebuild hideout collision after decoration reclaim");
     }
 
@@ -374,6 +594,13 @@ static class HideoutEditingFeature
             clearedHashes.Remove(keptDevice);
         player.Furniture = null;
         if (clearedHashes.Count > 0) await SendInUseDecorations(player, inUse: false, clearedHashes);
+        foreach (var h in clearedHashes)
+        {
+            if (IsPersonalStashSkin(h)) await RestoreStashIfUnskinned(player, h);
+            if (IsGuildStashSkin(h)) await RestoreGuildStashIfUnskinned(player, h);
+            if (IsWaypointSkin(h)) await RestoreWaypointIfUnskinned(player, h);
+            if (IsCraftingBenchSkin(h)) await RestoreBenchIfUnskinned(player, h);
+        }
         await BroadcastRebuildCollision(player, $"rebuild hideout collision after 0x5e mode {mode}");
         if (player.Commands is { } commands)
             await commands.Reply(resetPlacements
@@ -411,6 +638,57 @@ static class HideoutEditingFeature
         await Send(player, InstanceWaypoints.OpenUi(InstanceHideoutEditing.DisplayCaseUi, use.TargetId),
             $"0x007b open Item Display Case 0x{use.TargetId:x} (kind 0x{InstanceHideoutEditing.DisplayCaseUi:x2})",
             still: () => PlayerActionCurrent(player, action));
+        return true;
+    }
+
+    /// <summary>A Stash Skin doodad replaces the default Stash on retail: clicking the chest opens the account's stash.
+    /// The panel is bound to the skin object itself and the character walks to it. Returns false for every other object
+    /// so other ObjectUse handlers still run.</summary>
+    internal static async Task<bool> UseStashSkin(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        HideoutCatalog.Doodad? doodad;
+        lock (player.HideoutDoodads)
+            doodad = player.HideoutDoodads.GetValueOrDefault(use.TargetId);
+        if (doodad?.Type is not { } type
+            || !type.StartsWith("Metadata/MiscellaneousObjects/StashSkins/", StringComparison.OrdinalIgnoreCase)
+            || type.Contains("GuildStash", StringComparison.OrdinalIgnoreCase)) return false;
+        await global::Game.OpenStash(player, use, requestedAt, use.TargetId, (doodad.X, doodad.Y));
+        return true;
+    }
+
+    /// <summary>A Guild Stash Skin doodad replaces the default Guild Stash on retail: clicking it opens the guild stash,
+    /// bound to the skin object, walking to it. Returns false for every other object so other handlers still run.</summary>
+    internal static async Task<bool> UseGuildStashSkin(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        HideoutCatalog.Doodad? doodad;
+        lock (player.HideoutDoodads)
+            doodad = player.HideoutDoodads.GetValueOrDefault(use.TargetId);
+        if (doodad?.Type is not { } type
+            || !type.StartsWith("Metadata/MiscellaneousObjects/StashSkins/", StringComparison.OrdinalIgnoreCase)
+            || !type.Contains("GuildStash", StringComparison.OrdinalIgnoreCase)) return false;
+        await global::Game.OpenGuildStash(player, use, requestedAt, use.TargetId, (doodad.X, doodad.Y));
+        return true;
+    }
+
+    /// <summary>A Waypoint Skin doodad replaces the hideout's default Waypoint: clicking it walks over, activates the
+    /// area's waypoint and opens the World travel panel, exactly like the default waypoint. Returns false otherwise.</summary>
+    internal static async Task<bool> UseWaypointSkin(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        HideoutCatalog.Doodad? doodad;
+        lock (player.HideoutDoodads)
+            doodad = player.HideoutDoodads.GetValueOrDefault(use.TargetId);
+        if (doodad?.Type is not { } type
+            || !type.StartsWith("Metadata/MiscellaneousObjects/Waypoints/", StringComparison.OrdinalIgnoreCase)) return false;
+        var at = (doodad.X, doodad.Y);
+        if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, global::Game.WaypointObjectSize, out var objectWalk)) return true;
+        var (action, now, _, stop, arrive) = objectWalk;
+        if (arrive > now) await AreaDelay(player, arrive - now);
+        if (player.Closed || !PlayerActionCurrent(player, action)) return true;
+        if (!PlayerWalk.InWalkUpRange(stop, at, global::Game.WaypointObjectSize)) return true;
+        await global::Game.ActivateWaypoint(player, "waypoint skin clicked");
+        // Kind 0 ignores its u32 args (16-waypoints.md §0x7b); the skin object's id is a harmless anchor.
+        await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.WorldPanelUi, use.TargetId),
+            "0x007b open the World panel for waypoint travel (Waypoint Skin)", still: () => PlayerActionCurrent(player, action));
         return true;
     }
 
@@ -828,6 +1106,47 @@ static class HideoutEditingFeature
             removedHashes.Remove(keptDev);
         if (removedHashes.Count > 0) await SendInUseDecorations(player, inUse: false, removedHashes);
         if (spawnedHashes.Count > 0) await SendInUseDecorations(player, inUse: true, spawnedHashes);
+        // Keep the default Stash in sync with the imported layout's Stash Skin, as on retail.
+        if (global::Game.HideoutHasPersonalStashSkin(player))
+        {
+            uint skinHash = FirstPersonalStashSkin(importedDecorations.Select(d => d.Hash));
+            await HideDefaultStashIfSkinned(player, skinHash);
+        }
+        else
+        {
+            uint wasSkin = FirstPersonalStashSkin(removedHashes);
+            if (wasSkin > 0) await RestoreStashIfUnskinned(player, wasSkin);
+        }
+        if (global::Game.HideoutHasGuildStashSkin(player))
+        {
+            uint skinHash = FirstGuildStashSkin(importedDecorations.Select(d => d.Hash));
+            await HideDefaultGuildStashIfSkinned(player, skinHash);
+        }
+        else
+        {
+            uint wasSkin = FirstGuildStashSkin(removedHashes);
+            if (wasSkin > 0) await RestoreGuildStashIfUnskinned(player, wasSkin);
+        }
+        if (global::Game.HideoutHasWaypointSkin(player))
+        {
+            uint skinHash = FirstWaypointSkin(importedDecorations.Select(d => d.Hash));
+            await HideDefaultWaypointIfSkinned(player, skinHash);
+        }
+        else
+        {
+            uint wasSkin = FirstWaypointSkin(removedHashes);
+            if (wasSkin > 0) await RestoreWaypointIfUnskinned(player, wasSkin);
+        }
+        if (global::Game.HideoutHasCraftingBenchSkin(player))
+        {
+            uint skinHash = FirstCraftingBenchSkin(importedDecorations.Select(d => d.Hash));
+            if (skinHash != 0) await RedirectBenchToSkin(player, skinHash);
+        }
+        else
+        {
+            uint wasSkin = FirstCraftingBenchSkin(removedHashes);
+            if (wasSkin > 0) await RestoreBenchIfUnskinned(player, wasSkin);
+        }
 
         player.Furniture = null;
         await BroadcastRebuildCollision(player, $"rebuild hideout collision after 0x0213 import ({spawned} decoration(s))");

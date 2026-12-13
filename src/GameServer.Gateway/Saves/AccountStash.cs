@@ -92,6 +92,15 @@ public sealed partial class AccountStash
         new("Divination", 6, 0x3c, 0x78, 0xc8, []), new("Ultimatum", 14, 0xb4, 0x8c, 0x3c, []),
     ];
 
+    /// <summary>Extra general-purpose large (Quad 24x24) tabs given to every account that does not yet have them.
+    /// Matched by name so the grant is done once: a later login sees the names and adds nothing.</summary>
+    static readonly SavedTab[] ExtraQuadTabs =
+    [
+        new("Storage 1", 7, 0x8a, 0x2b, 0xe2, []),
+        new("Storage 2", 7, 0x8a, 0x2b, 0xe2, []),
+        new("Storage 3", 7, 0x8a, 0x2b, 0xe2, []),
+    ];
+
     sealed class TabState(SavedTab saved)
     {
         public SavedTab Saved = saved;
@@ -290,6 +299,10 @@ public sealed partial class AccountStash
             var added = save is null ? [] : starter.Where(s => s.Type is not (0 or 1 or 2 or 7) ? headers.All(h => h.Type != s.Type)
                 : s.Type == 0 && headers.All(h => h.Type != 0 || h.Name != s.Name)).ToList();
             if (added.Count > 0) headers = [.. headers, .. added];
+            // Give every account a few extra large general-purpose tabs once, matched by name so a relog adds nothing.
+            var existingNames = headers.Select(h => h.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var extraQuads = ExtraQuadTabs.Where(q => existingNames.Add(q.Name)).ToList();
+            if (extraQuads.Count > 0) { headers = [.. headers, .. extraQuads]; added.AddRange(extraQuads); }
             for (int i = 0; i < headers.Count; i++)
             {
                 // A merchant tab is always Public (retail); one saved before that rule gets the flag here.

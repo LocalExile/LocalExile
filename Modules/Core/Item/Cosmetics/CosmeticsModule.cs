@@ -14,15 +14,16 @@ public sealed class CosmeticsModule : IModule
     public void Load(IModuleContext module)
     {
         LocalShopFeature.LoadData();
-        GameEvents.PlayerEntered.Add(module.Manifest.Id, player =>
+        GameEvents.PlayerEntered.Add(module.Manifest.Id, async player =>
         {
-            return CosmeticsFeature.SpawnPets(player);
+            await CosmeticsFeature.SpawnPets(player);
+            await CosmeticsFeature.RefreshApparition(player); // [APPARITION-FIX] re-create the worn apparition on entry
         });
-        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) =>
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, async (player, _) =>
         {
             // A transfer request can fail. Remove the old area's pets once the connection actually closes.
             if (player.Closed) CosmeticsFeature.RemoveDepartedPets(player);
-            return Task.CompletedTask;
+            await CosmeticsFeature.RemoveApparition(player); // [APPARITION-FIX]
         });
         GameEvents.LocalGateUsed.Add(module.Manifest.Id, CosmeticsFeature.FollowThroughGate);
         // A worn finisher's art where the rare or unique monster died (CosmeticFinishers.cs).
@@ -288,6 +289,7 @@ public static class CosmeticsFeature
         await SendMorph(player, morph);
         RefreshFlaskEffectCosmetic(player, pick.Slot);
         if (pick.Slot is 18 or 19) await SpawnPets(player);
+        await RefreshApparition(player); // [APPARITION-FIX] refresh stat + effect after any pick
         if (pick.Slot == PortraitSlot)
         {
             ushort portrait = WornPortrait(player);
@@ -698,6 +700,130 @@ public static class CosmeticsFeature
             }
         }
     }
+
+    // [APPARITION-FIX] A cosmetic apparition sets imp_variation (stat 321). The client normally draws the variation's
+    // periodic character effect on the player's own model: it turns with the bone, rises, fades, then comes back. A bare
+    // stat spawns nothing here (the same as pets), so we create the effect ourselves — attached to the player's root
+    // bone with the bone's rotation (kind 0 / flags 3, exactly how Izaro's goddess and the Arrow Nova arrow ride their
+    // owner; the previous kind 4 dropped the turn and left it frozen facing one way). Crucially we create it with the
+    // cosmetic's own object type from MiscObjects.EffectVirtualPath (e.g. EmpyreanDemonApparition), not the generic
+    // PermanentServerEffect: that .ot's client Animated handlers apply fadein.epk / fadeout.epk on the AO's 0.7 / 2.4 /
+    // 6.15 s events, which is what makes the model dissolve into particles rather than freeze on its last frame.
+    // Force the stat out too, on pick and on area entry.
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, System.Runtime.CompilerServices.StrongBox<uint>> ApparitionEntities = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, System.Runtime.CompilerServices.StrongBox<long>> ApparitionEpochs = new();
+
+    // Seconds the apparition stays before it is removed, and the gap before it rises again. The AO's own events add
+    // fadein at 0.7 s (removed at 2.4 s) and fadeout at 6.15 s; with the cosmetic's real object type the client plays
+    // those EPKs, so the model dissolves gradually. Removing at 8 s happens after that fadeout, then a fresh create
+    // replays the rise animation.
+    const double ApparitionVisibleSeconds = 8.25, ApparitionHiddenSeconds = 3.75;
+
+    static int WornApparition(Player player) =>
+        global::Game.CosmeticStats(player).FirstOrDefault(s => s.Stat == Stat.ImpVariation).Value;
+
+    // EffectObject.Blob writes only object flags, zero base-data entries, Positioned and Animated. An object type whose
+    // read component list contains anything that deserializes extra bytes (StateMachine, Stats, Actor, ...) makes the
+    // client read past the blob -> 0x02fc "Buffer Underflow" and a hard crash on entry. Only the EmpyreanDemon-style
+    // components that consume no extra bytes are safe; everything else must fall back to PermanentServerEffect.
+    static bool ApparitionTypeIsSafe(string typePath)
+    {
+        var row = global::GameServer.Core.ClientTables.TableOrEmpty("object_types")
+            .FirstOrDefault(r => r.TextOrNull("type") == typePath);
+        if (row.Table is null) return false;
+        int read = row.IntOrNull("read") ?? int.MaxValue;
+        var components = row.Texts("components").Take(read).ToArray();
+        return components.Length > 0 && components.All(c =>
+            c is "Positioned" or "BaseEvents" or "Animated" or "LimitedLifespan" or "Functions");
+    }
+
+    static long NextApparitionEpoch(Player player)
+    {
+        if (!ApparitionEpochs.TryGetValue(player, out var box))
+            ApparitionEpochs.Add(player, box = new System.Runtime.CompilerServices.StrongBox<long>(0));
+        return ++box.Value;
+    }
+
+    static bool ApparitionStopped(Player player, long epoch, object layout) =>
+        player.Closed || player.LeavingArea || !ReferenceEquals(player.Layout, layout)
+        || !ApparitionEpochs.TryGetValue(player, out var box) || box.Value != epoch;
+
+    internal static async Task RemoveApparition(Player player)
+    {
+        if (!ApparitionEntities.TryGetValue(player, out var box)) return;
+        ApparitionEntities.Remove(player);
+        // A crashed/disconnected client has already released its WorldOutput; a removal packet then throws
+        // ObjectDisposedException. Nothing to remove for a closed player anyway.
+        if (player.Closed) return;
+        await global::Game.SendWorldRemoval(player, box.Value, $"0x02bd remove apparition 0x{box.Value:x}");
+    }
+
+    internal static async Task RefreshApparition(Player player)
+    {
+        long epoch = NextApparitionEpoch(player); // any rise/fade cycle from an earlier pick now stops
+        await RemoveApparition(player);
+        int variation = WornApparition(player);
+        if (variation == 0 || player.Closed || player.LeavingArea) return;
+        await global::Game.ForceCosmeticStatSnapshot(player);
+        await SpawnApparition(player, epoch, variation);
+    }
+
+    static async Task SpawnApparition(Player player, long epoch, int variation)
+    {
+        object layout = player.Layout;
+        if (ApparitionEntities.TryGetValue(player, out _)) await RemoveApparition(player);
+        var artRow = global::GameServer.Core.ClientTables.TableOrEmpty("MicrotransactionPeriodicCharacterEffectVariations")
+            .FirstOrDefault(r => r.LongOrNull("__col3") == variation);
+        string? ao = artRow.Table is not null ? artRow.TextOrNull("AOFile") : null;
+        if (ao is null)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} apparition variation {variation}: no AO row, stat only");
+            return;
+        }
+        // Use the cosmetic's own object type, not the generic PermanentServerEffect. The real .ot extends ServerEffect
+        // and its client Animated handlers apply fadein.epk / fadeout.epk on the AO's events (6.15 s fadeout here),
+        // which is what dissolves the model instead of freezing it on the last animation frame.
+        string typePath = EffectObject.TypePath;
+        if (artRow.LongOrNull("MiscObject") is { } objectRow
+            && objectRow >= 0 && objectRow < global::GameServer.Core.ClientTables.TableOrEmpty("MiscObjects").Count)
+        {
+            var miscRow = global::GameServer.Core.ClientTables.TableOrEmpty("MiscObjects")[(int)objectRow];
+            string candidate = miscRow.TextOrNull("EffectVirtualPath") ?? typePath;
+            // [APPARITION-FIX] Only use the cosmetic's own type if its blob shape matches what EffectObject writes.
+            // Types adding StateMachine/Functions (e.g. ScourgeApparition / "Lysia's Shadow", variation 200) make the
+            // client read past the blob -> 0x02fc "Buffer Underflow" and a hard crash, locking the player out on every
+            // login. Those fall back to the safe PermanentServerEffect type.
+            if (ApparitionTypeIsSafe(candidate)) typePath = candidate;
+            else Console.WriteLine($"[gateway] apparition variation {variation}: type {candidate} has unsupported components, using {EffectObject.TypePath}");
+        }
+        var (x, y) = player.Walk.Position(AreaTime(player));
+        uint id = player.TakeObjectId();
+        var fx = new EffectObject(x, y, ao)
+        {
+            Parent = player.Id, AttachKind = 0, AttachFlags = 3, Awake = true
+        };
+        if (!await global::Game.SendWorldCreate(player, id,
+            InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(typePath), fx.Blob()),
+            $"0x02bb create apparition 0x{id:x} variation {variation} {typePath} {ao}")) return;
+        if (player.Closed) { await RemoveApparition(player); return; }
+        ApparitionEntities.Add(player, new System.Runtime.CompilerServices.StrongBox<uint>(id));
+        Console.WriteLine($"[gateway] {player.Connection.Remote} <= apparition 0x{id:x} variation {variation} {typePath} {ao}");
+        _ = CycleApparition(player, epoch, variation, layout);
+    }
+
+    // Rise, fade, wait, rise again. Removing the entity makes it disappear; re-creating it replays the rise. The epoch
+    // and layout checks make an older cycle bow out after a pick, an area change or a departure.
+    static async Task CycleApparition(Player player, long epoch, int variation, object layout)
+    {
+        await global::Game.AreaDelay(player, ApparitionVisibleSeconds);
+        if (ApparitionStopped(player, epoch, layout)) return;
+        await RemoveApparition(player);
+        await global::Game.AreaDelay(player, ApparitionHiddenSeconds);
+        if (ApparitionStopped(player, epoch, layout)) return;
+        if (WornApparition(player) != variation) return;
+        await SpawnApparition(player, epoch, variation); // re-creating chains the next cycle
+    }
+    // [/APPARITION-FIX]
 
     // The worn pets (Pet slots 18 and 19): one PetObject each beside the player, owned by it (PetAi). A pick removes the
     // old ones first. StepPetFollow walks them after the player.
