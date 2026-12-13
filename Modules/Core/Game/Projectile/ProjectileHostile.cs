@@ -312,6 +312,19 @@ public static partial class Game
                         ? PlaceHostileGround(player, id, fire, groundStats, at, fire.ArtCells, fireMs / 1000d)
                         : Task.CompletedTask);
         }
+        if (m.Variety?.Row == 6588 && nativeEffect == 1688
+            && SkillStat(Stat.ProjectilesDropCausticCloud) != 0
+            && SkillStat(Stat.BaseProjectileGroundEffectDuration) is > 0 and var causticMs
+            && SkillStat(Stat.ProjectileGroundCausticCloudRadius) is > 0 and var causticRadius
+            && SkillStat(Stat.BaseProjectileGroundCausticCloudDamagePerMinute) is > 0 and var causticDamage
+            && GroundKindOf("CausticCloud", SkillStat(Stat.GroundCausticArtVariation)) is { } causticTrail)
+        {
+            var stats = new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = causticDamage };
+            profile = LeaveGroundDuringFlight(profile, causticRadius, at =>
+                CurrentGameWork && session.Active && !player.LeavingArea && player.PendingTransfer is null
+                    ? PlaceHostileGround(player, id, causticTrail, stats, at, causticRadius, causticMs / 1000d)
+                    : Task.CompletedTask);
+        }
         if (hellionSpark && SkillStat(Stat.BaseSkillEffectDuration) is > 0 and var sparkMs)
         {
             double duration = sparkMs / 1000d;

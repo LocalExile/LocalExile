@@ -1382,6 +1382,14 @@ public static class BossKits
                 ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, spear),
             };
+        if (variety.Row == 6588 && effect == 1688 && ArtShot(catalog, effect, level) is { } platedShot)
+        {
+            var conversion = new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
+                Get(Stat.SkillPhysicalDamagePctToConvertToChaos));
+            return attack with { Ranged = true, Projectile = platedShot,
+                Damage = attack.Damage.Convert(conversion), ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, platedShot) };
+        }
         if (effect == 5215 && catalog.MonsterProjectile(effect) is { } mortar)
         {
             var causticVolley = mortar with { SpreadRadians = Math.PI / 6 };
