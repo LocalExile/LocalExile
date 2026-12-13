@@ -2561,7 +2561,10 @@ public static partial class Game
                 m.ClientActionWalkStop = null;
                 m.Walk.Slide(beamAim.X, beamAim.Y, seconds, startedAt);
             }
-            bool groundAim = namharimProwl;
+            bool janaarDash = JanaarAttacks.IsDash(m.Variety, a.Effect);
+            if (janaarDash) beamAim = ArenaHazards.Landing(player, m, from,
+                ArenaHazards.Toward(from, playerAt, Math.Min(60, ArenaHazards.Distance(from, playerAt))));
+            bool groundAim = namharimProwl || janaarDash;
             var aim = groundAim ? beamAim : a.AreaAtSelf ? from : playerAt;
             uint? aimedObject = groundAim ? null : a.AreaAtSelf ? id : player.Id;
             byte[]? stopTeleport = null;
@@ -2675,6 +2678,11 @@ public static partial class Game
         if (NamharimAttacks.IsProwl(m.Variety, a.Effect))
         {
             await NamharimAttacks.Prowl(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (JanaarAttacks.IsDash(m.Variety, a.Effect))
+        {
+            await JanaarAttacks.Dash(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
             return false;
         }
         if (a.ComboSteps is { Count: > 0 })

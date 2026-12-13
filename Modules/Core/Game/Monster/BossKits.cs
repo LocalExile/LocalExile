@@ -192,6 +192,7 @@ public static class BossKits
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
         if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap
             || NamharimAttacks.IsAmbush(variety, effect) || NamharimAttacks.IsProwl(variety, effect)) return true;
+        if (JanaarAttacks.IsDash(variety, effect)) return true;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
@@ -504,6 +505,7 @@ public static class BossKits
             bool kept = kit.Count == 0 && keepFirst;
             if (NamharimAttacks.IsNamharim(variety) && effect is (NamharimAttacks.Entangle or NamharimAttacks.AmbushImpact
                 or NamharimAttacks.ProwlTrigger or NamharimAttacks.ProwlSpike)) continue;
+            if (JanaarAttacks.IsDashChild(variety, effect)) continue;
 
             bool saresh = SareshPhase.Continuation(variety, effect);
             if (!kept && !saresh && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
@@ -708,6 +710,15 @@ public static class BossKits
                 kit.Add(new(effect, prowl, Math.Max(cooldown, 6)));
                 kit.Add(new(NamharimAttacks.ProwlSpike, modifiers is null ? spike : ScaleAttack(spike), 0)
                     { ContinuationOnly = true });
+                continue;
+            }
+            if (JanaarAttacks.IsDash(variety, effect))
+            {
+                kit.Add(new(effect, AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Range = 60, Ranged = true,
+                    Use = null, Damage = DamagePacket.Empty,
+                }, Math.Max(cooldown, 7)));
                 continue;
             }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
