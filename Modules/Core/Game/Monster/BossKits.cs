@@ -667,6 +667,12 @@ public static class BossKits
                 kit.Add(new(effect, summonVipers, cooldown));
                 continue;
             }
+            if (variety.Row == 7696 && effect is 9130 or 9266 or 9267) continue;
+            if (KaruiDashSlam.Handles(variety, effect))
+            {
+                kit.Add(new(effect, KaruiDashSlam.Build(player, variety, level, id), cooldown));
+                continue;
+            }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;

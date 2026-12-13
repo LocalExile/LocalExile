@@ -271,6 +271,14 @@ public static class MonsterKits
             if (!seen.Add(effect)) continue;
             string? id = catalog.EffectId(effect);
             bool comboParent = MonsterCombos.HasCombo(catalog, variety, effect);
+            if (variety.Row == 7696 && effect is 9130 or 9266 or 9267) continue;
+            if (KaruiDashSlam.Handles(variety, effect))
+            {
+                var dash = KaruiDashSlam.Build(player, variety, level, 0x4000);
+                primaries.Add((1, new MonsterKitSkill(effect, dash,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))

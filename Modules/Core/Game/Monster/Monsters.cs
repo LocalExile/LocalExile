@@ -2549,8 +2549,10 @@ public static partial class Game
                 };
                 return InstanceProtocol.ActorAnimation(id, (float)seconds, anim);
             }
-            var aim = a.AreaAtSelf ? from : playerAt;
-            uint aimedObject = a.AreaAtSelf ? id : player.Id;
+            bool karuiDash = KaruiDashSlam.Handles(m.Variety, a.Effect);
+            if (karuiDash) beamAim = KaruiDashSlam.Landing(player, m, from, playerAt);
+            var aim = karuiDash ? beamAim : a.AreaAtSelf ? from : playerAt;
+            uint aimedObject = karuiDash ? 0 : a.AreaAtSelf ? id : player.Id;
             byte[]? stopTeleport = null;
             if (a.StationaryAttack)
             {
@@ -2618,6 +2620,11 @@ public static partial class Game
         if (NapuatziSpectralVipers.Handles(m.Variety, a.Effect) && a.Summon is { } vipers)
         {
             await NapuatziSpectralVipers.Play(player, id, m, vipers, action, beamAim, startedAt, seconds);
+            return false;
+        }
+        if (KaruiDashSlam.Handles(m.Variety, a.Effect))
+        {
+            await KaruiDashSlam.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
             return false;
         }
 // A clip-only action (a dev command's NoContact) lands nothing: its hit or area belongs to the caller, which

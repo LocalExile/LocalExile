@@ -6,6 +6,18 @@ using static Program;
 /// <summary>Arena ground contacts: typed degeneration, ordinary hit defences and shared native actors.</summary>
 public static class ArenaHazards
 {
+    internal static (int X, int Y) Landing(Player player, SpawnedMonster boss, (int X, int Y) from, (int X, int Y) aim)
+    {
+        var end = from;
+        int size = Math.Max(0, LivingCollision.Size(boss));
+        foreach (var cell in ClientPathfinder.Line(from, aim).Skip(1))
+        {
+            if (!player.Layout.WalkableFor(cell.X, cell.Y, size) || player.Barrier.Contains(cell)) break;
+            end = cell;
+        }
+        return end;
+    }
+
     internal static bool Untargetable(Player c, SpawnedMonster m) =>
         c.Layout.Id == Yugul.Area && m.Variety?.Id is "Metadata/Monsters/Frog/FrogGod/SilverOrb" or "Metadata/Monsters/Frog/FrogGod/SilverPoolTurret"
         || c.Layout.Id == SolarisLunaris.Area && SolarisLunaris.IsCelestial(m.Variety);
