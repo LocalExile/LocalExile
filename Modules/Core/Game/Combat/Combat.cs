@@ -4980,6 +4980,12 @@ public static partial class Game
             await Send(player, InstanceNpcs.TextAudio(id, 7, line),
                 $"0x01c7 Brutus intro dialogue {line}");
         }
+        // Act 4's Harvest guardians and Daresso greet the player as the fight starts (NPCTextAudio *FightIntro*, Daresso3Intro).
+        else if (BossIntroLines(m.Variety?.Id) is { } intro)
+        {
+            ushort line = intro.Length == 1 ? intro[0] : intro[AreaRng(player).Next(intro.Length)];
+            await Send(player, InstanceNpcs.TextAudio(id, 7, line), $"0x01c7 {m.Label} intro dialogue {line}");
+        }
         else if (m.Variety?.Id == "Metadata/Monsters/seawitchillusion/BossMerveil")
         {
             // Hold Merveil invulnerable and idle while her Transitionable 1 -> 2 speech_intro + MerveilStartFight
@@ -4992,6 +4998,14 @@ public static partial class Game
                 $"0x02bc Merveil 0x{id:x} fight intro Transitionable → 2");
         }
     }
+
+    static ushort[]? BossIntroLines(string? variety) => variety switch
+    {
+        "Metadata/Monsters/Maligaro/Maligaro" => [881, 882, 883],      // MaligaroFightIntroRandom, 2, 3
+        "Metadata/Monsters/Shavronne/Shavronne" => [887, 888, 889],    // ShavronneFightIntroRandom, 2, 3
+        "Metadata/Monsters/Daresso/DaressoBoss" => [896],              // Daresso3Intro
+        _ => null,
+    };
 
     internal static byte[]? BossLifeBarRecord(Player player, uint id, SpawnedMonster m)
     {
