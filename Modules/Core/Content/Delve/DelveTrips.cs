@@ -87,7 +87,8 @@ public sealed partial class DelveModule
             catch (ArgumentException ex) { await PublishChart(module, modPlayer); await modPlayer.Tell(ex.Message); return; }
             if (ServerLevels.PrepareDelve(candidate.SceneSeed, DelveMine.MonsterLevel(plan.Depth), candidate.Terrain!) is not { } scene) continue;
             var rails = DelveRailRoute.Load("Delve_Main", candidate.SceneSeed);
-            if (rails is null || (mine.SeenTerrain ?? []).Contains(scene.TileHash))
+            if (rails is null || (mine.SeenTerrain ?? []).Contains(scene.TileHash)
+                || IsAzuriteVault(candidate.DestinationFeature) && VaultSite(scene, rails.Points[^1]) is null)
             { ServerLevels.ForgetDelve(candidate.SceneSeed); continue; }
             string shape = rails.Shape();
             if (shapes.Any(old => DelveRailRoute.Similar(old, shape))) { ServerLevels.ForgetDelve(candidate.SceneSeed); continue; }
@@ -166,6 +167,7 @@ public sealed partial class DelveModule
         var sulphite = SulphiteAccount(player, WorldOf(modPlayer));
         int epoch = player.ProjectileEpoch;
         var spawned = new HashSet<int>();
+        bool vaultDestination = IsAzuriteVault(attempt.Plan.DestinationFeature);
         // Ordinary tier-one Azurite rooms leave their spawn names empty. Reuse the native Mines quest-room
         // Weta/Spider pool there; both the route and its defence draw from this same supported pool.
         var questPacks = encounters.Select(e => e.Pack).Where(n => n.Length > 0).Distinct()
@@ -267,7 +269,8 @@ public sealed partial class DelveModule
                 for (int encounterIndex = 0; encounterIndex < encounters.Count; encounterIndex++)
                 {
                     var encounter = encounters[encounterIndex];
-                    if (spawned.Contains(encounterIndex) || DelveRailRoute.Distance(target, (encounter.X, encounter.Y)) > 60) continue;
+                    if (vaultDestination && encounter.Destination || spawned.Contains(encounterIndex)
+                        || DelveRailRoute.Distance(target, (encounter.X, encounter.Y)) > 60) continue;
                     spawned.Add(encounterIndex);
                     spawnQueue.Enqueue(encounter);
                 }
@@ -323,9 +326,17 @@ public sealed partial class DelveModule
                         await SetQuestFlags(player, [DelveInProgressFlag], on: false);
                     if (!ClientHasQuestFlag(player, DelvePathCompleteFlag))
                         await SetQuestFlags(player, [DelvePathCompleteFlag]);
+                    if (vaultDestination)
+                    {
+                        var vault = await OpenVaultEncounter(modPlayer, state, target, valid);
+                        while (valid() && player.PlayerLife > 0 && !vault.Started.Task.IsCompleted)
+                            await AreaDelay(player, .1, module.Lifetime.Stopping);
+                        if (!valid() || player.PlayerLife == 0) return;
+                        await SetVaultState(player, vault, 3, valid);
+                    }
                     int queuedWaves = 0;
                     previous = AreaTime(player);
-                    // Arrival starts a timed defence, not a save. All three waves must finish spawning before any
+                    // All three waves must finish spawning before any
                     // last-kill check can commit; a gap between waves must never look like a completed encounter.
                     while (valid() && player.PlayerLife > 0)
                     {
@@ -419,6 +430,7 @@ public sealed partial class DelveModule
         await EnsureDestinationLight(modPlayer, state, state.CrawlerCell);
         await CreateCrawlerBody(modPlayer, state, state.CrawlerCell.X, state.CrawlerCell.Y, trip.Heading(trip.Length), roaming: false);
         await PlayCompletionEffect(modPlayer, state, state.CrawlerCell);
+        if (state.Vault is { } vault) await SetVaultState(player, vault, 4, valid);
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete))
             await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
         List<string>? clearSession = null;
