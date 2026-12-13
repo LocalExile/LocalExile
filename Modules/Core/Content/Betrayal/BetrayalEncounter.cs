@@ -99,8 +99,7 @@ public sealed partial class BetrayalEncounter
         // active rune reapplies both effects as appropriate on its next frame.
         foreach (var instance in lives.Select(pair => pair.Key))
             if (instance.ContentState.ContainsKey(GardenKey))
-                foreach (var player in instance.PlayersSnapshot)
-                    if (ReferenceEquals(player.Instance, instance)) _ = ClearRitual(player);
+                _ = ClearGardenRitual(instance);
         lives.Clear();
     }
 

@@ -108,6 +108,11 @@ public sealed partial class BetrayalEncounter
     static readonly Dictionary<uint, int> FlameStats = new() { [Stat.BaseFireDamageTakenPerMinute] = 1000 };
     static readonly Dictionary<uint, int> RitualStats = [];
 
+    // Clear the two personal effects for this instance, including peers leaving during teardown.
+    // The rune and totem state changes are broadcast once by the encounter.
+    static Task ClearGardenRitual(InstanceState instance) => Task.WhenAll(instance.PlayersSnapshot
+        .Where(player => ReferenceEquals(player.Instance, instance)).Select(ClearRitual));
+
     static Task ClearRitual(Player player)
     {
         if (!HasPlayerDebuff(player, Blackflame) && !HasPlayerDebuff(player, Ritual)) return Task.CompletedTask;
@@ -173,7 +178,7 @@ public sealed partial class BetrayalEncounter
             garden.Save(p);
             return;
         }
-        foreach (var player in Clients(p)) await ClearRitual(player);
+        await ClearGardenRitual(p.Instance);
         await SendWorldRecord(p, corner.Totem, InstanceEntities.StateMachineUpdate(corner.Totem, 5, Totem.Set("fire_engaged", 1)),
             $"0x02bc Graveyard totem {garden.Active + 1} destroyed");
         await SetMonsterStateAsync(p, run.Member, body, "totem_channel", 0);
@@ -343,7 +348,7 @@ public sealed partial class BetrayalEncounter
 
     static async Task EndGarden(Player p, BetrayalRun run, SpawnedMonster body, GardenFight garden)
     {
-        foreach (var player in Clients(p)) await ClearRitual(player);
+        await ClearGardenRitual(p.Instance);
         garden.Active = -1;
         await EndWarning(p, garden);
         foreach (var c in garden.Corners)
