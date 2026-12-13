@@ -18,7 +18,7 @@ sealed class OmnitectWalls
         public readonly string Key = key;
         public readonly (int X, int Y) Aim = aim;
         public readonly double Delay = delay;
-        public double Next;
+        public double Next, ResetAt;
         public bool Charging;
     }
 
@@ -69,8 +69,9 @@ sealed class OmnitectWalls
                     }
                     var source = new SpawnedMonster("Wall Turret", new PlayerWalk(from.X, from.Y, 0), 0, 0, 1)
                         { ObjectId = id, Scripted = true, Level = boss.Level };
-                    // [ESTIMATE] Cascade from each initiator, alternating opposite banks.
-                    double delay = 1 + lane * .5 + (horizontal ? 0 : 1.5) + (from == start ? 0 : 4);
+                    // IncursionRoomBossFightEvents 8 transitions both initiators together.
+                    // [ESTIMATE] Cascade down each bank, alternating opposite sides.
+                    double delay = lane * .5 + (from == start ? 0 : 4);
                     walls.Add(new(source, key, (to.X, to.Y), delay));
                 }
                 lane++;
@@ -105,9 +106,15 @@ sealed class OmnitectWalls
             if (restart)
             {
                 wall.Next = now + wall.Delay;
-                if (wall.Charging)
+                if (wall.Charging || wall.ResetAt > 0)
                     await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, 2, 1), "Omnitect wall reset");
                 wall.Charging = false;
+                wall.ResetAt = 0;
+            }
+            if (wall.ResetAt > 0 && now >= wall.ResetAt)
+            {
+                wall.ResetAt = 0;
+                await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, 2, 1), "Omnitect wall release");
             }
             if (wall.Next > now || boss.Dead) continue;
             if (!wall.Charging)
@@ -121,8 +128,10 @@ sealed class OmnitectWalls
                 continue;
             }
             wall.Charging = false;
+            // WallTurret.ot untransitions on_end_cast. IncursionWallLightning/rig.amd
+            // gives the 533 ms cast length, WallTurret.ao its 250 ms contact.
+            wall.ResetAt = wall.Next + (.533 - .250);
             wall.Next = now + 6.25;
-            await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, 2, 1), "Omnitect wall release");
             var area = player.Area;
             var from = source.Walk.Position(now);
             int dx = wall.Aim.X - from.X, dy = wall.Aim.Y - from.Y;
