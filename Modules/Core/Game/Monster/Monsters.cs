@@ -1167,11 +1167,10 @@ public static partial class Game
             states = MonsterKitHooks.ApplyStateTransitions(variety, states);
         bool carriesBoulder = MonsterNativeCombatCues.IsBoulderCarrier(variety);
         if (carriesBoulder) states = states?.Set(MonsterNativeCombatCues.BoulderState, 1);
-        // MonsterObject.Blob() omits Actor's two dead-on-birth bytes, so a create packet must carry life >= 1;
-        // a dead-on-arrival owned spawn is born with life 1 and immediately zeroed by LifeUpdate(id, 0).
+        // Owned corpses carry Actor's dead pose (first clip) in the create. A living start followed by a
+        // life update would play a fresh death, including for corpses placed from items.
         uint initialLife = Math.Min(damagedLife ?? life, life);
-        bool initialDeath = ownedInitialDeath || (owned is not null && initialLife == 0);
-        uint wireLife = Math.Max(1u, owned is null ? life : initialLife);
+        uint wireLife = owned is null ? Math.Max(1u, life) : ownedInitialDeath ? 0 : initialLife;
         ushort animationSeed = (ushort)(((id * 2654435761u) ^ ((uint)variety.Hash16 << 16)) >> 16);
         if (animationSeed == 0) animationSeed = 1;
         bool isAlliedMinion = friendly && !instanceOwned && !scripted && owned is not null;
@@ -1240,7 +1239,7 @@ public static partial class Game
                     return create;
                 }
             }, createLog, wake: !asleep && (monster.ObjectFlags & 0x02) == 0,
-                awaitBirth: !bulk, afterCreation: initialDeath ? () => [InstanceProtocol.LifeUpdate(id, 0)] : null);
+                awaitBirth: !bulk);
             if (!admitted) return 0;
         }
         else

@@ -480,7 +480,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   into ordinary monster creation.
   The combined object-types format retains the stationary collision footprints and models alongside Life data.
   Explicit false, native defaults, missing inheritance and the Player veto have focused extraction and Core tests.
-  The ordinary corpse path requires zero Life; a life-1 boss stage remains alive, with sinking handled independently.
+  Desecrate and itemised corpses start at zero Life in the dead pose. A boss stage at one Life stays alive.
   Six integrated native cases at source `dbfe717`, recorded by `53edc77`, cover ordinary alive/dead, Raised Zombie
   false, Hillock life 1, sinking and an owned Spectral Wolf forced false by that source's separate summon runtime.
   This branch preserves the ordinary flag math and fields; it has no independent native pass or owned-actor runtime.
