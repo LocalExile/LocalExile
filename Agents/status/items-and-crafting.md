@@ -132,7 +132,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Tsoatha's rolled slot supports (Helmet, Gloves, Boots, Passive Tree skills); most uniques' own mechanics are missing.
   Bino's spreads the strongest poison and regenerates nearby players and allied monsters. Client checks are pending.
   Every client unique has a definition (from Path of Building, or the PoE wiki for those it lacks) but the maps,
-  Impossible Escape, watchstones and the six unique Heist contracts. Docs: [13](../docs/protocol/13-items.md) §2e, §8a.
+  watchstones and the six unique Heist contracts. Uber Maven can drop Impossible Escape with a random keystone.
+  Docs: [13](../docs/protocol/13-items.md) §2e, §8a.
 - Ruthless items, flasks, drops and vendors. Docs: [league modes](../docs/game/league-modes.md).
 - Essence crafting. Docs: [13](../docs/protocol/13-items.md), "Essence crafting".
 - Essence stash tab Upgrade (`C→S 0x01d8`): 3 essences to 1 of the next tier. Only upgrades that fit are charged
