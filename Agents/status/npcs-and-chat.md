@@ -9,8 +9,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   and via `WorldOutput` framing outside owned frames for lockstep clients, despawning NPCs send `Talk(0)`, Identify All
   emits `PlaySoundEffect` (`0x01c9` row 704), and Divination MTX wells pass `NPCDivinationWindowVisuals` plus `0x015c`
   turn-in reveal ([31](../docs/protocol/31-presentation-audio-and-polish.md) §2–3).
-- Ordinary vendors/Kirac persist stock with retail-sized inventory and level-up refresh; hideout Lilly serves new
-  characters; campaign Lilly saves her account shop unlock after her introduction: [17](../docs/protocol/17-npcs.md).
+- Ordinary vendors rotate saved stock on level-up. Kirac shares stock by account and league and restocks on tier gains.
+  Hideout Lilly serves new characters. Campaign Lilly saves her account unlock after her introduction
+  ([17](../docs/protocol/17-npcs.md)).
 - Gold gambling at the gamble NPCs (black-market window, 3.29 prices and rolls): [17](../docs/protocol/17-npcs.md) §5.
 - `/played` saves online character time across area changes, relog and module reload: [10](../docs/protocol/10-chat-and-commands.md).
   Retail commands `/remaining`, `/deaths`, `/kills`, `/age`, `/itemlevel`, `/whois`, `/ladder`, `/invite`, `/afk`,
@@ -83,7 +84,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Party rows carry each member's area; campaign travel and quest-gate refusal were checked through the native client.
   Native map travel arrives outside the owner's device, spends its shared portals on entry and returns to that source ([28](../docs/protocol/28-player-trade.md)).
   Public party descriptions (`C→S 0x98`) and disconnect cleanup on drop or stale accept are implemented.
-  Declining an invitation clears it and rejects stale accepts.
+  Declined invitations expire. A pending invitation follows a character through an area change.
+  Campaign downscaling uses the lowest active member in the instance through area level 67.
   Live verification of disconnect and public party handling is pending.
   See [28](../docs/protocol/28-player-trade.md) §5.
   Mode integration refuses SSF, different leagues and terminal/departing owners at admission and settlement.

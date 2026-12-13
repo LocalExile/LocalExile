@@ -119,6 +119,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- A survivor can claim the remaining Voyage lanterns without taking map ownership. The handoff trigger is estimated.
+
 - Mao Kun: Fairgraves starts the crew and eight Booty Chests. The first seven summon temporary ghosts.
   The last summons guards and Fairgraves, Never Dying. Placement, timings and currency rolls are estimates.
 - An exploding barrel (Chests ModsKeys: ChestBarrelExplosion) hits the players within 12 cells with its BarrelExplosion

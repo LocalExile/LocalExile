@@ -143,7 +143,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
      Locker / charted storage (`Inventories.__col6` = 1) once an account-wide inventory store exists.
      Presentation left: dynamic placement weights for barnacle/sea-mine traps, altars, shrines, and brine coral
      (server-only spawn weights), miniboss burrow states, rowboat animation, encounter chest open-clip loot waits,
-     and live checks of Cressie's pool leap and the party cases.
+     and live checks of Cressie's pool leap, lantern handoff on death and cleanup on reload.
   3. Deferred niche crafting orbs: Resonator leftovers, Orb of Intention, Orb of Unravelling.
   4. Global `NPCTalk` league-flag enforcement for the other 139 non-Deepwater NPCs (currently opt-in via
      `GameEvents.NpcUsesLeagueFlags` for NPCs 789–795).
@@ -268,7 +268,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Several players** in one instance: player presence, poses, life, departure and body blockers are published.
   Verify two authenticated connections together, then add party admission to private instances and shared combat.
   Trade between players and party invite / accept / decline / leave work.
-  Next: friend requests (C→S 0x80), the friend list and live checks of kicks and disconnects
-  ([28](../docs/protocol/28-player-trade.md) "Open").
+  Check kicks, disconnects and invitations across area transfers with two clients. Compare campaign downscaling
+  against retail damage and reward curves ([28](../docs/protocol/28-player-trade.md) "Open").
   The native remote-player body and normal/unique monster clearance have single-client checks.
   See [status/world.md](../status/world.md) and [07](../docs/protocol/07-latency-visibility-movement.md).
