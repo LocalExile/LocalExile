@@ -60,7 +60,9 @@ static class LegionEnshroud
             (context.Refusal, context.ErrorCode) = ($"{name} needs a unique with empty sockets", ItemErrorSocketsNotEmpty);
         else if (target.Vestigial)
             (context.Refusal, context.ErrorCode) = ($"{name} cannot enshroud a Vestigial item", ItemErrorCannotApplyToVestigialItem);
-        else if (items.ById(rule.Enshrouded) is not { } enshrouded)
+        else if (target.Mirrored || !EnshroudedItems.Implicits(items, definition.Name).Any())
+            context.Refusal = $"{name} cannot enshroud this unique";
+        else if (items.ById(rule.Enshrouded) is not { Supported: true } enshrouded)
             context.Refusal = $"{rule.Enshrouded} is not in the item catalog";
         else context.Result = EnshroudedItems.Create(enshrouded, target, definition.Name);
         return Task.CompletedTask;

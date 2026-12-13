@@ -3,6 +3,16 @@ using GameServer.Core.Protocol.Instance;
 /// <summary>Legion crystals and Vagan's safehouse use the same fresh Enshrouded item.</summary>
 public static class EnshroudedItems
 {
+    // Both sources must be able to produce a usable donor. A missing mapping must never consume a unique.
+    public static IEnumerable<ModCatalog.Mod> Implicits(ItemCatalog catalog, string name)
+    {
+        if (!GameDataCatalog.VestigialMods.TryGetValue(UniqueCatalog.NameKey(name), out var ids)) yield break;
+        foreach (string id in ids)
+            if (id.StartsWith("Divergent", StringComparison.Ordinal)
+                && catalog.Mods.ById(id) is { Domain: 1, GenerationType: 3 } mod)
+                yield return mod;
+    }
+
     public static Item Create(ItemCatalog.BaseType enshrouded, Item target, string name)
     {
         uint word = target.NameWords.Count > 0 ? target.NameWords[0] : 0;

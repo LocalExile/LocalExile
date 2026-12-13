@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Legion;
@@ -84,7 +85,6 @@ static partial class LegionDomain
         /// <summary>The ids of the 100 reward-tracker crystals (<see cref="CrystalCount"/>; empty when the type is unsupported).
         /// CrystalId is the old single crystal of earlier saves and is no longer used.</summary>
         public uint[] Crystals = s.Crystals ?? [];
-        public int CrystalPower;
         public uint[] Permutations = s.Permutations ?? [];
         /// <summary>Reward units banked, times the emblems' progress bonus (<see cref="CrystalCount"/>).</summary>
         public double RewardProgress = s.RewardProgress;
@@ -221,7 +221,7 @@ static partial class LegionDomain
         // The client binds the cocoon inventory when it attaches the area HUD (0x140599870).
         GameEvents.AreaRuleset.Add(id, player => IsDomainArea(player.Layout.Id) && LegionData.Current.RulesetRow is { } row
             ? (row, null) : null);
-        RegisterPermutation(id);
+        RegisterPermutation(module, id);
         GameEvents.PlayerEntered.Add(id, player => Enter(module, player));
         GameEvents.AreaTick.Add(id, player => IsDomainArea(player.Layout.Id) ? (p, _) => Tick(module, p) : null);
         GameEvents.ObjectUse.Add(id, (player, use, requestedAt) => Use(module, player, use, requestedAt));
@@ -983,13 +983,16 @@ static partial class LegionDomain
             var sites = PermutationSites(player);
             if (slot >= sites.Length || !player.Area.Objects.Has(use.TargetId)) return true;
             var (x, y, _) = sites[slot];
+            CloseCrystal(player);
             if (player.Closed || player.LeavingArea || player.PlayerLife == 0
-                || !await WorldOf(player).WalkUpTo(x, y, 13, requestedAt)
-                || player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+                || !await WorldOf(player).WalkUpTo(x, y, CrystalSize, requestedAt)) return true;
+            await ChargeCrystals(player);
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || !player.Area.Objects.Has(use.TargetId)
+                || !PlayerWalk.InWalkUpRange(player.Walk.Position(global::Game.AreaTime(player)), (x, y), CrystalSize)) return true;
             var stored = CrystalItem(player, slot);
             if (stored is not null && Inserted(stored.Item))
             {
-                await Redeem(player, stored, use.TargetId, x, y);
+                await Redeem(player, stored, use.TargetId, x, y, state.Level);
                 return true;
             }
             if (state.Phase == DomainPhase.Finished && stored is null) return true;
@@ -999,6 +1002,7 @@ static partial class LegionDomain
                     "0x0017 crystal needs an enshrouded item");
                 return true;
             }
+            CrystalSessions.GetOrCreateValue(player).OpenId = use.TargetId;
             player.ModuleWindow = CocoonWindow;
             player.ModuleWindowAnchor = (CocoonWindow, x, y);
             // 0x140ddd330, 0x140599b60: two inventory columns per slot. Insert echoes the second argument.
@@ -1019,9 +1023,7 @@ static partial class LegionDomain
     {
         if (player.Closed || player.LeavingArea || StateOf(player) is not { } state) return;
         double now = global::Game.AreaTime(player);
-        int power;
-        lock (state) { power = state.CrystalPower; state.CrystalPower = 0; }
-        if (power > 0) await ChargeCrystals(player, power);
+        await ChargeCrystals(player);
         int action = 0; // 1 = start, 2 = finish, 3 = revival wave
         List<int>? wave = null;
         ReviveWork? work = null;
@@ -1460,8 +1462,9 @@ static partial class LegionDomain
         return kept ? id : 0;
     }
 
-    static bool RecordKill(Player player, DomainState state, uint monsterId, out FighterSlot? killedSlot)
+    static bool RecordKill(Player player, DomainState state, uint monsterId, out FighterSlot? killedSlot, out int power)
     {
+        power = 0;
         killedSlot = null;
         if (LegionGenerals.IsMount(player, monsterId)) return false;   // the slot's general fights on, on foot (LegionGenerals)
         lock (state)
@@ -1476,8 +1479,8 @@ static partial class LegionDomain
             // Its corpse becomes its ghost on the next tick (not here: the kill is still being committed).
             if (state.Phase == DomainPhase.Active) state.Fallen.Enqueue((idx, monsterId));
             state.TotalKills++;
-            if (state.Phase == DomainPhase.Active)
-                state.CrystalPower += global::Game.WarcryPower((MonsterRarity)slot.Rarity);
+            if (state.Phase == DomainPhase.Active && state.Slots[idx].DeadAt < state.EndsAt)
+                power = global::Game.WarcryPower((MonsterRarity)slot.Rarity);
             if (slot.Tier == 3)
             {
                 state.GeneralKills[slot.FactionId] = state.GeneralKills.GetValueOrDefault(slot.FactionId) + 1;
@@ -1511,15 +1514,17 @@ static partial class LegionDomain
         if (!IsDomainArea(drop.Player.Layout.Id) || StateOf(drop.Player) is not { } state) return;
         // Whichever of Killed/Drops runs first records the kill; this one takes the slot it left, so the loot is cancelled either way.
         FighterSlot? slot;
+        int power = 0;
         lock (state)
         {
             if (!state.RecentKills.Remove(drop.Monster.ObjectId, out var seen))
             {
-                if (!RecordKill(drop.Player, state, drop.Monster.ObjectId, out slot) || slot is null) return;
+                if (!RecordKill(drop.Player, state, drop.Monster.ObjectId, out slot, out power) || slot is null) return;
                 state.RecentKills.Remove(drop.Monster.ObjectId);
             }
             else slot = seen;
         }
+        CreditCrystalPower(drop.Player, power);
         // Domain of Timeless Conflict holds all item rewards until 00:00; only Generals drop boosted gold during combat.
         drop.Cancel = true;
         if (slot.Tier == 3 && GameEvents.AllowsLoot(drop.Player) && Environment.GetEnvironmentVariable("Game_DROPS") != "0")
@@ -1537,7 +1542,8 @@ static partial class LegionDomain
     static Task Killed(MonsterKill kill)
     {
         if (!IsDomainArea(kill.Player.Layout.Id) || StateOf(kill.Player) is not { } state) return Task.CompletedTask;
-        RecordKill(kill.Player, state, kill.Monster.ObjectId, out _);
+        if (RecordKill(kill.Player, state, kill.Monster.ObjectId, out _, out int power))
+            CreditCrystalPower(kill.Player, power);
         return Task.CompletedTask;
     }
 
