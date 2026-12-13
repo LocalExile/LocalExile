@@ -174,15 +174,29 @@ public static partial class Game
                 {
                     player.Area.Objects.RecordDirect(id, created, AreaDelta.Kind.Create, player, log);
                     if (wakeBytes is not null) player.Area.Objects.RecordDirect(id, wakeBytes, AreaDelta.Kind.World, player);
-                    if (after is { Count: > 0 })
-                        foreach (var record in after.Where(r => r.Length > 0))
-                            player.Area.Objects.RecordDirect(id, record, AreaDelta.Kind.World, player);
+                    if (after is not null)
+                        for (int i = 0; i < after.Count; i++)
+                            if (after[i] is { Length: > 0 } record)
+                                player.Area.Objects.RecordDirect(id, record, AreaDelta.Kind.World, player);
                 }
-                bytes = created;
-                if (wakeBytes is not null) bytes = [.. bytes, .. wakeBytes];
-                if (after is { Count: > 0 })
-                    bytes = [.. bytes, .. after.SelectMany(r => r)];
-                return bytes;
+                // The common flight has a create and a glide. Size the wire buffer once without
+                // enumerating every byte through SelectMany or changing the retained records.
+                int length = created.Length + (wakeBytes?.Length ?? 0);
+                if (after is not null)
+                    for (int i = 0; i < after.Count; i++) length = checked(length + after[i].Length);
+                if (length == created.Length) return created;
+                var packet = new byte[length];
+                created.CopyTo(packet, 0);
+                wakeBytes?.CopyTo(packet, created.Length);
+                int offset = created.Length + (wakeBytes?.Length ?? 0);
+                if (after is not null)
+                    for (int i = 0; i < after.Count; i++)
+                    {
+                        var record = after[i];
+                        record.CopyTo(packet, offset);
+                        offset += record.Length;
+                    }
+                return packet;
             });
             return sent;
         }
@@ -204,8 +218,9 @@ public static partial class Game
             List<OutputRecord> batch = [OutputRecord.Create(birth, bytes, log)];
             if (wake && !wakeInBlob) batch.Add(OutputRecord.AfterBirth(birth, WorldOrder.First, InstanceProtocol.EnterWakeZone(id)));
             if (afterCreation?.Invoke() is { Count: > 0 } after)
-                foreach (var record in after.Where(r => r.Length > 0))
-                    batch.Add(OutputRecord.AfterBirth(birth, RecordOrder(record, id), record));
+                for (int i = 0; i < after.Count; i++)
+                    if (after[i] is { Length: > 0 } record)
+                        batch.Add(OutputRecord.AfterBirth(birth, RecordOrder(record, id), record));
             return new([.. batch]);
         }, still, creates: reservations);
         // A producer may only start an action after the create's delimiter. No gameplay lock is held here.
