@@ -544,8 +544,13 @@ public static partial class Game
         if (done.Merged)
             await SendTabChange(player, stash, tab, [inTab.Id], [inTab], $"0x00bf stash tab {tab}: stack {inTab.Id} now {inTab.Item.StackSize}");
         else
-            await SendTabChange(player, stash, tab, done.Displaced is null ? [] : [done.Displaced.Id], [inTab],
-                $"0x00bf stash tab {tab}: add item {inTab.Id} at ({inTab.X}, {inTab.Y})" + (done.Displaced is null ? "" : $", remove item {done.Displaced.Id}"));
+        {
+            uint[] removed = done.Displaced is null ? [] : [done.Displaced.Id];
+            inTab = AssemblePrimordialRow(player, inTab, ref removed, stash: stash, tab: tab);
+            await SendTabChange(player, stash, tab, removed, [inTab],
+                $"0x00bf stash tab {tab}: add item {inTab.Id} at ({inTab.X}, {inTab.Y})"
+                + (removed.Length == 0 ? "" : $", remove {string.Join(", ", removed)}"));
+        }
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
             items.NextRevision(PlayerInventories.Cursor), [before.Id], done.Held is null ? [] : [done.Held]),
             "0x00bf cursor: " + (done.Held is null ? $"remove item {before.Id}" : done.Displaced is null ? $"stack {before.Id} now {done.Held.Item.StackSize}" : $"remove item {before.Id}, hold item {done.Held.Id}"));

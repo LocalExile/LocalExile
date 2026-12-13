@@ -49,7 +49,6 @@ Corruption are gone since 3.27: Vaal Orbs corrupt imprisoned monsters instead.)
   uniques and The Eternal Struggle lack their random implicits; uniques with a choice of variants are one fixed choice, and the variable mods of the 34 uniques the
   generator lists stay out, `{crafted}` lines too (Cinderswallow Urn's enchant-like rolls).
   Doryani's Delusion's generated variants are its corrupted ones.
-  Combining the four Primordial Fragments into The Utmost is still missing.
   poedb differs from PoB's current variant on the base of Twyzel, Replica Twyzel, Kitava's Feast and Dissolution of the
   Flesh, and on Timetwist's roll and Night's Hold's corruption; PoB is kept, and none was seen in the client.
   Divine and Blessed Orbs find a unique by its name and base, so an item with no matching definition rerolls in Mods.dat.

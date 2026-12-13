@@ -1043,6 +1043,36 @@ public sealed partial class PlayerInventories
         return null;
     }
 
+    /// <summary>Exchange unchanged single-cell inputs for one item at the first input's cell in a single save.</summary>
+    public InventoryItem? CombineCells(byte row, InventoryItem[] inputs, Item result, Func<Item, Shape?> shapeOf)
+    {
+        InventoryItem? added;
+        lock (_lock)
+        {
+            if (row is not (MainInventory or ExpandedInventory) || !_items.TryGetValue(row, out var items)
+                || inputs.Any(i => _offered.ContainsKey(i.Id))) return null;
+            added = CombineCells(items, inputs, result, shapeOf, ref _nextItemId);
+        }
+        if (added is not null) Persist();
+        return added;
+    }
+
+    internal static InventoryItem? CombineCells(List<InventoryItem> items, InventoryItem[] inputs, Item result,
+        Func<Item, Shape?> shapeOf, ref uint nextId)
+    {
+        if (inputs.Length < 2 || inputs.DistinctBy(i => i.Id).Count() != inputs.Length
+            || shapeOf(result) is not { Width: 1, Height: 1 }) return null;
+        foreach (var input in inputs)
+            if (input.Item.MercenaryLocked || input.Item.StackSize != 1
+                || shapeOf(input.Item) is not { Width: 1, Height: 1 }
+                || !items.Any(i => ReferenceEquals(i, input))) return null;
+
+        var added = new InventoryItem(nextId++, inputs[0].X, inputs[0].Y, result);
+        foreach (var input in inputs) items.Remove(input);
+        items.Add(added);
+        return added;
+    }
+
     /// <summary>Removes every item from <paramref name="row"/> in one save, returning the removed item ids.</summary>
     public IReadOnlyList<uint> ClearRow(byte row)
     {

@@ -134,6 +134,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Every client unique has a definition (from Path of Building, or the PoE wiki for those it lacks) but the maps,
   watchstones and the six unique Heist contracts. Uber Maven can drop Impossible Escape with a random keystone.
   The four Primordial Fragments drop from Uber Exarch, Uber Eater, Uber Maven and Uber Uber Elder.
+  Place Absorption, Decay, Potential and Consumption left to right in a bag or personal grid stash to form The Utmost.
   Docs: [13](../docs/protocol/13-items.md) §2e, §8a.
 - Ruthless items, flasks, drops and vendors. Docs: [league modes](../docs/game/league-modes.md).
 - Essence crafting. Docs: [13](../docs/protocol/13-items.md), "Essence crafting".

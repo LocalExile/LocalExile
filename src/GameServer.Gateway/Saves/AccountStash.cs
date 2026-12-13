@@ -1430,6 +1430,21 @@ public sealed partial class AccountStash
         return fill is null ? null : fill with { Skipped = fill.Skipped + uniqueEntries.Count(i => i is null) };
     }
 
+    /// <summary>Exchange unchanged single-cell inputs in one grid tab without exposing partial removals.</summary>
+    public InventoryItem? CombineCells(int tab, InventoryItem[] inputs, Item result, Func<Item, PlayerInventories.Shape?> shapeOf)
+    {
+        InventoryItem? added;
+        lock (_lock)
+        {
+            if (tab < 0 || tab >= _tabs.Count || !StashRules.IsGrid(_tabs[tab].Saved.Type)) return null;
+            added = PlayerInventories.CombineCells(_tabs[tab].Items, inputs, result, shapeOf, ref _nextItemId);
+            if (added is null) return null;
+            if (inputs.Any(i => i.Item.Note is { Length: > 0 }) || result.Note is { Length: > 0 }) _itemNotesDirty = true;
+        }
+        Persist(tab);
+        return added;
+    }
+
     /// <summary>The tab's StashType row, or null for no such tab.</summary>
     public byte? TabType(int tab) { lock (_lock) return tab >= 0 && tab < _tabs.Count ? _tabs[tab].Saved.Type : null; }
 
