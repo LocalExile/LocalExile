@@ -758,7 +758,9 @@ public static class MonsterCombos
             return ArchitectProjectiles.Attack(player, variety, level, childEffect, raw);
         if (childEffect == ChaosUpheaval && variety.GrantedEffects?.Contains(ChaosCascade) == true)
             return IncursionUpheaval(catalog, level, raw);
-        if (childEffect == ChaosCascade)
+        if (childEffect == SparkDaemon && variety.GrantedEffects?.Contains(LightningCascade) == true)
+            return raw with { Damage = DamagePacket.Empty };
+        if (childEffect is ChaosCascade or LightningCascade)
             return raw with
             {
                 Ranged = true, Spell = true, Seconds = catalog.CastTimeMs(childEffect) / 1000d,
@@ -816,11 +818,15 @@ public static class MonsterCombos
             if (!subRaw.Damage.IsZero || subRaw.Projectile is not null || subRaw.Summon is not null || subRaw.Ground is not null)
                 return subRaw with { AreaRadius = subRaw.AreaRadius > 0 ? subRaw.AreaRadius : BossKits.AreaRadius(catalog, geoChild, level) ?? 16.0 };
         }
-        if (childEffect is MonsterCandidateCues.SewerNova or MonsterCandidateCues.SewerBurst)
+        if (childEffect is MonsterCandidateCues.SewerNova or MonsterCandidateCues.SewerBurst or LightningTrigger)
         {
-            int radius = childEffect == MonsterCandidateCues.SewerNova ? 30 : 10;
+            int radius = childEffect switch { MonsterCandidateCues.SewerNova => 30, LightningTrigger => 20, _ => 10 };
             if (NativeMonsterSkillStats(catalog, childEffect, level) is not { } modifiers) return null;
-            return raw with { AreaRadius = SkillArea.Radius(radius, modifiers.GetValueOrDefault, spell: true), AreaAtSelf = false };
+            return raw with
+            {
+                AreaRadius = SkillArea.Radius(radius, modifiers.GetValueOrDefault, spell: true),
+                AreaAtSelf = false, AreaHitsAllPlayers = true,
+            };
         }
         if (DaggerSweep(childEffect))
         {
@@ -962,6 +968,13 @@ public static class MonsterCombos
     {
         var steps = parent.ComboSteps;
         if (steps is not { Count: > 0 }) return;
+        if (parent.Effect == ArchitectLightning && steps is
+            [{ ChildEffect: LightningCascade } trigger, { ChildEffect: LightningTrigger } bolt, { ChildEffect: SparkDaemon } summon])
+        {
+            await IncursionLightningCascade(player, id, m, action, seq, startedAt + seconds * trigger.Fraction,
+                initialOrigin, initialAim, trigger.ChildAttack, bolt.ChildAttack, summon.ChildAttack);
+            return;
+        }
         if (parent.Effect == MonsterCandidateCues.SewerCascade && steps is
             [{ ChildEffect: MonsterCandidateCues.SewerNova } nova, { ChildEffect: MonsterCandidateCues.SewerBurst } burst])
         {

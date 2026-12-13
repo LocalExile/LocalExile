@@ -24,6 +24,11 @@ public static class MonsterCandidateCues
     internal const byte MaliceDeathStance = 1; // AfflictionMinion4.act's second stance overrides only the death clips.
 
     internal const int SewerCascade = 8434, SewerNova = 6896, SewerBurst = 6444;
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> LightningSlam =
+        [
+            new("contact", Game.LightningCascade, MonsterComboDispatch.TriggeredAction) { AlsoTrigger = [Game.LightningTrigger, Game.SparkDaemon] },
+            new("lightning", Game.LightningCascade, MonsterComboDispatch.TriggeredAction) { AlsoTrigger = [Game.LightningTrigger, Game.SparkDaemon] },
+        ];
     static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> SewerSlam =
         [new("contact", SewerNova) { AlsoTrigger = [SewerBurst], AreaHitsAllPlayers = true }];
 
@@ -75,6 +80,8 @@ public static class MonsterCandidateCues
         : parentEffect == ArchitectProjectiles.Ruckus && variety.GrantedEffects?.Contains(Game.ChaosCascade) == true
             ? ArchitectProjectiles.Bindings(variety, new("cascade", Game.ChaosCascade, MonsterComboDispatch.TriggeredAction)
                 { AlsoTrigger = [Game.ChaosUpheaval] })
+        : parentEffect == Game.ArchitectLightning && variety.GrantedEffects?.Contains(Game.LightningCascade) == true
+            ? LightningSlam
         : parentEffect == SewerCascade ? SewerSlam
         : parentEffect == 8287 && IsLycia(variety) ? LyciaWindTunnel
         : parentEffect == RikerJump && IsRiker(variety) ? RikerJumpBindings
@@ -105,6 +112,8 @@ public static class MonsterCandidateCues
         // CastOnTriggerCascadeEventPct = 100. Neither child is a second cast.
         || ArchitectProjectiles.Child(variety, effect ?? -1)
         || (effect is Game.ChaosCascade or Game.ChaosUpheaval && variety?.GrantedEffects?.Contains(ArchitectProjectiles.Ruckus) == true)
+        || (effect is Game.LightningCascade or Game.LightningTrigger or Game.SparkDaemon
+            && variety?.GrantedEffects?.Contains(Game.ArchitectLightning) == true)
         || (effect is SewerNova or SewerBurst && variety?.GrantedEffects?.Contains(SewerCascade) == true)
         || (effect == RikerCarrier && IsRiker(variety))
         || (effect == VividMortar && variety?.Id == VividSapsucker)

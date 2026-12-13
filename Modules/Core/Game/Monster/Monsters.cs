@@ -138,9 +138,14 @@ public static partial class Game
         // the storm (Frida, Fire Fury 2026-12-03), so the storm was invisible while the server's 30 falls hit.
         if (attack.Storm is { DurationMs: > 0 } storm && stats.All(s => s.Item1 != Stat.SkillEffectDuration))
             stats = [.. stats, (Stat.SkillEffectDuration, storm.DurationMs)];
-        if (effect == MonsterCandidateCues.SewerNova && NativeMonsterSkillStats(SkillsFor(player), effect, (byte)level) is { } native
-            && stats.All(s => s.Item1 != Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal))
-            stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, SkillArea.RadiusPercent(native.GetValueOrDefault, spell: true))];
+        if (effect is MonsterCandidateCues.SewerNova or LightningTrigger
+            && NativeMonsterSkillStats(SkillsFor(player), effect, (byte)level) is { } native)
+        {
+            if (stats.All(s => s.Item1 != Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal))
+                stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, SkillArea.RadiusPercent(native.GetValueOrDefault, spell: true))];
+            if (effect == LightningTrigger && stats.All(s => s.Item1 != Stat.SkillEffectDuration))
+                stats = [.. stats, (Stat.SkillEffectDuration, native.GetValueOrDefault(Stat.BaseSkillEffectDuration))];
+        }
         if (MonsterBlastRain(effect) && NativeMonsterSkillStats(SkillsFor(player), effect, (byte)level) is { } rain)
         {
             var (speed, radius) = MonsterRainStats(rain, effects ?? MonsterModEffects.None);

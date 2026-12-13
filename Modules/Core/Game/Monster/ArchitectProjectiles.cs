@@ -67,6 +67,29 @@ internal static class ArchitectProjectiles
         }
     }
 
+    // SummonedSparkDaemonLightningEpic places UseSkillOnceDaemon 5723. The
+    // daemon grants only 7844. Emit its nova from the marker, independently
+    // of the Architect's current action, without another visible actor.
+    internal static void Spark(Player player, uint id, SpawnedMonster monster, (int X, int Y) at, ushort sequence)
+    {
+        const int daemon = 5723, effect = 7844;
+        var catalog = SkillsFor(player);
+        if (daemon >= Monsters.All.Count || Monsters.All[daemon] is not { GrantedEffects: [effect] } body
+            || catalog.ActionHash(effect) is not ushort hash
+            || BossKits.ArtShot(catalog, effect, monster.Level) is not { } shot) return;
+        var stats = GolemData.Skill(catalog, effect, monster.Level).Stats;
+        double life = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+        int variation = stats.GetValueOrDefault(Stat.SparkRandomDurationPct);
+        var attack = BossKits.AttackFor(player, body, monster.Level, effect, (ushort)(hash & 0x3fff))
+            with { Effect = effect, Projectile = shot };
+        Launch(player, id, monster, attack, shot, monster.ActionGeneration, (at.X + 150, at.Y), sequence, at,
+            use => use with { Profile = use.Profile with
+            {
+                Legs = i => new SparkLegs(sequence, i, id, life, variation, use.Profile.Speed),
+                LegLeash = 150,
+            } });
+    }
+
     // Each session tests its own player. Keep the same aim, seed and release
     // point on every copy, with just one session publishing the visuals.
     internal static void Launch(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
@@ -76,7 +99,7 @@ internal static class ArchitectProjectiles
         var area = player.Area;
         var from = origin ?? monster.Walk.Position(AreaTime(player));
         bool Current(Player p) => p.Area == area && p.PlayerLife > 0 && !InGracePeriod(p)
-            && MonsterActionCurrent(p, id, monster, action);
+            && (attack.Effect == 7844 ? MonsterPresent(p, id, monster) : MonsterActionCurrent(p, id, monster, action));
         var peers = player.Instance.PlayersExcept(player.Id).Prepend(player)
             .Where(p => Current(p) && InWakeZone(from, p.Walk.Position(AreaTime(p)))).ToArray();
         ProjectileSession? visible = null;
