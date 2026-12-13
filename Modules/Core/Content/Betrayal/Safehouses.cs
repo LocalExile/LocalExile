@@ -11,7 +11,10 @@ internal static partial class Safehouses
 {
     public const ushort OpenId = 0x024f;
     const string Key = "Betrayal.safehouse";
-    internal sealed record Raid(Guid Token, Job Job, int Leader, Member[] Members, bool Invited = false);
+    internal sealed record Raid(Guid Token, Job Job, int Leader, Member[] Members, bool Invited = false)
+    {
+        public int Level { get; init; }
+    }
 
     // AtlasNode 174–177 point to the same WorldAreas as BetrayalJobs. The invitation
     // substitutes for intelligence. Freeze the division before a guest can enter first.
@@ -26,7 +29,7 @@ internal static partial class Safehouses
         board.AddIntel(job, 100);
         if (!board.Free(board.Leaders.GetValueOrDefault(job))) board = BetrayalBoard.Read(null, null);
         return Snapshot(board, job) is { } raid
-            ? new() { [Key] = JsonSerializer.Serialize(raid with { Invited = true }) } : null;
+            ? new() { [Key] = JsonSerializer.Serialize(raid with { Invited = true, Level = level }) } : null;
     }
 
     static Raid? Snapshot(BetrayalBoard board, Job job)
@@ -38,12 +41,12 @@ internal static partial class Safehouses
         return new(Guid.NewGuid(), job, leader, members);
     }
 
-    internal static MapDevice.MapArea? Area(Job job)
+    internal static MapDevice.MapArea? Area(Job job, int progressLevel = 0)
     {
         if (ClientTables.TableOrEmpty("BetrayalJobs").Row((int)job)?.IntOrNull("WorldAreasKey") is not int row
             || ClientTables.TableOrEmpty("WorldAreas").Row(row) is not { } area
             || area.Text("Id") is not { } id || area.Text("Name") is not { } name || !ServerLevels.Supported.Contains(id)) return null;
-        int level = area.Int("AreaLevel");
+        int level = progressLevel > 0 ? progressLevel : area.Int("AreaLevel");
         return new((ushort)area.Int("HASH16"), id, name, Math.Clamp(level - 67, 1, 16))
         {
             Level = level, UsesAtlas = false, TierStats = false, IsMapArea = false,
@@ -106,11 +109,12 @@ internal static partial class Safehouses
         var access = await Location(player);
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
         if (access != Access.Ready) return await Reply(access);
-        if (Area(job) is not { } area)
-            return await Reply(Access.Locked);
         var board = BetrayalBoard.Load(player);
+        if (Area(job, board.AreaLevel(job, LeagueFor(player).HardMode)) is not { } area)
+            return await Reply(Access.Locked);
         if (!Eligible(board, job)) return await Reply(Access.Insufficient);
         if (Snapshot(board, job) is not { } raid) return await Reply(Access.Locked);
+        raid = raid with { Level = area.Level };
         var gates = MapDevices.IsMapArea(player.Layout.Hash) ? Positions(player) : null;
         if (gates is { Length: 0 }) return await Reply(Access.NoRoom);
         if (!BetrayalBoard.Change(player, b =>

@@ -28,6 +28,8 @@ internal sealed partial class BetrayalBoard
     public Dictionary<int, Target> Roster { get; init; } = [];
     public List<Prisoner> Prison { get; init; } = [];
     public Dictionary<Job, int> Intelligence { get; init; } = [];
+    public sealed record DivisionProgress(int Highest, long Total, int Count);
+    public Dictionary<Job, DivisionProgress> Areas { get; init; } = [];
     public Dictionary<Job, int> Leaders { get; init; } = [];
     public Dictionary<int, Relationship> Relationships { get; init; } = [];
     public int Revision { get; set; }
@@ -45,6 +47,7 @@ internal sealed partial class BetrayalBoard
         RaidTokens.Remove(raid.Job);
         RaidToken = null;
         Intelligence[raid.Job] = 0;
+        Areas.Remove(raid.Job);
         foreach (var m in raid.Members)
             if (Roster.TryGetValue(m.Row, out var current)) Roster[m.Row] = current with { Known = true };
         // The raid freezes the roster at opening. A second field encounter can move, replace or
@@ -102,6 +105,34 @@ internal sealed partial class BetrayalBoard
     public static BetrayalBoard ForInstance(Player player) => Load(InstanceOwner(player));
     public static bool ChangeForInstance(Player player, Func<BetrayalBoard, bool> apply) => Change(InstanceOwner(player), apply);
     public static bool Change(Player owner, Func<BetrayalBoard, bool> apply) => Change(CharacterName(owner), apply);
+
+    // Safehouses follow the division's highest completed encounter. Ruthless
+    // averages the areas contributing progress instead (3.24). Count one area
+    // once per division even when a prisoner, several choices and map completion
+    // pay into the same bar. Older saves without history keep the WorldAreas level.
+    public int AreaLevel(Job job, bool ruthless)
+    {
+        if (Areas.GetValueOrDefault(job) is not { Count: > 0 } p) return 0;
+        return (int)Math.Clamp(ruthless ? p.Total / p.Count : p.Highest, 1, 84);
+    }
+
+    public static bool RecordProgress(Player owner, int level, Job completed, Func<BetrayalBoard, bool> apply) =>
+        Change(owner, b =>
+        {
+            var previous = new Dictionary<Job, int>(b.Intelligence);
+            if (!apply(b)) return false;
+            if (level <= 0) return true;
+            level = Math.Min(level, 84);
+            for (var job = Job.Fortification; job <= Job.Research; job++)
+            {
+                int before = previous.GetValueOrDefault(job);
+                if (before >= 100 || (job != completed && b.Intelligence.GetValueOrDefault(job) <= before)
+                    || !owner.Instance.ContentState.TryAdd($"Betrayal.progress.{job}", "1")) continue;
+                var p = b.Areas.GetValueOrDefault(job) ?? new(0, 0, 0);
+                b.Areas[job] = new(Math.Max(level, p.Highest), p.Total + level, p.Count + 1);
+            }
+            return true;
+        });
 
     static bool Change(string owner, Func<BetrayalBoard, bool> apply)
     {

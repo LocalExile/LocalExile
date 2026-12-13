@@ -890,7 +890,7 @@ public sealed partial class BetrayalEncounter
                 await Safehouses.CreateChest(Owner(player) ?? player, run);
                 break;
             case BetrayalRun.Due.Medallion:
-                await BetrayalRewards.Medallion(Owner(player) ?? player, run);
+                await BetrayalRewards.DropLeader(Owner(player) ?? player, run);
                 break;
             case BetrayalRun.Due.RemovePortal:
                 await SendWorldRemoval(player, run.Portal, $"0x02bd entrance portal 0x{run.Portal:x}");
@@ -930,7 +930,7 @@ public sealed partial class BetrayalEncounter
         // Before the term was saved, existing instances held a list of rows, all with Started = 0.
         var pending = text.StartsWith('[') ? (JsonSerializer.Deserialize<int[]>(text) ?? []).ToDictionary(r => r, _ => 0)
             : JsonSerializer.Deserialize<Dictionary<int, int>>(text) ?? [];
-        if (!BetrayalBoard.Change(owner, b => b.Advance(pending,
+        if (!BetrayalBoard.RecordProgress(owner, all[0].Run.Level, all[0].Run.Plan.Job, b => b.Advance(pending,
             all.Where(l => l.Run.Member != 0).Select(l => l.Run.Plan.Member.Row))))
             state.TryRemove("Betrayal.interrogation.turn", out _);
     }
@@ -1053,9 +1053,13 @@ public sealed partial class BetrayalEncounter
             {
                 if (choice != Choice.ExecuteSafehouse || invitation.Leader != run.Plan.Member.Row) return true;
             }
-            else if (!BetrayalBoard.Change(player, board => run.Plan.Raid is { } raid
-                ? choice == Choice.ExecuteSafehouse && pending.Offer.Revision == board.Revision && board.Finish(raid)
-                : board.Apply(pending.Offer, choice, id => mods?.Get(id) ?? 0,
+            else if (run.Plan.Raid is { } raid)
+            {
+                if (choice != Choice.ExecuteSafehouse || !BetrayalBoard.Change(player, board =>
+                    pending.Offer.Revision == board.Revision && board.Finish(raid))) return true;
+            }
+            else if (!BetrayalBoard.RecordProgress(player, run.Level, Job.Unassigned, board =>
+                board.Apply(pending.Offer, choice, id => mods?.Get(id) ?? 0,
                     new Random(unchecked((int)player.Seed ^ pending.Offer.Row * 7919))))) return true;
             var departure = (Departure)ClientTables.Table("BetrayalChoiceActions")[(int)choice].Int("BetrayalChoicesKey");
             if (run.Choose(departure, AreaTime(player)))

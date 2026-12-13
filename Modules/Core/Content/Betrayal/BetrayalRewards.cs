@@ -80,14 +80,48 @@ internal static class BetrayalRewards
 
     internal const string Key = "Metadata/Items/MapFragments/CurrencyMastermindsLair";
 
-    // MapDeviceRecipes.MastermindsLair consumes a single Syndicate Medallion. The rate is server calibration.
-    public static async Task Medallion(Player player, BetrayalRun run)
+    // The unique leader grants +2 item levels. The Medallion base requires 80 (area 78).
+    // Rates are local estimates: rank 3 roughly 50% Veiled Chaos and 5% division unique,
+    // and 15% Medallion after the 3.27 increase. 3.29 removed leader Allflame Embers.
+    internal static IEnumerable<Item> LeaderLoot(ItemCatalog items, UniqueCatalog uniques, Member leader, int level, Random rng)
     {
-        if (!GameEvents.AllowsLoot(player) || ItemsFor(player).ById(Key) is not { Supported: true } type) return;
+        byte itemLevel = (byte)Math.Clamp(level + 2, 1, 100);
+        int rank = Math.Clamp(leader.Rank, 1, 3);
+        if (items.ById(Key) is { Supported: true } key && itemLevel >= key.DropLevel && rng.Next(20) < rank)
+            yield return ItemCatalog.Create(key) with { ItemLevel = itemLevel };
+        if (items.ById("Metadata/Items/Currency/CurrencyRerollRareVeiledChaos") is { Supported: true } orb
+            && itemLevel >= orb.DropLevel && rng.Next(6) < rank)
+            yield return ItemCatalog.Create(orb) with { ItemLevel = itemLevel };
+        if (level < 78 || rng.Next(60) >= rank) yield break;
+        string? name = leader.Job switch
+        {
+            Job.Transportation => "Hyperboreus",
+            Job.Intervention => "Paradoxica",
+            Job.Fortification => "The Crimson Storm",
+            Job.Research => "Vivinsect",
+            _ => null,
+        };
+        if (name == null || uniques.Find(name) is not { } basis) yield break;
+        // Paradoxica's generic catalog roll groups preselect its two crafts.
+        // A safehouse copy instead carries the actual veils for the owner to unveil.
+        string[] mods = leader.Job == Job.Intervention
+            ? [.. basis.Mods, "VeiledPrefix", "VeiledSuffix"] : [.. basis.Mods, "VeiledSuffix"];
+        var veiled = basis with { ItemLevel = itemLevel, RollGroups = null, Mods = mods };
+        if (uniques.Create(veiled, rng) is { } unique) yield return unique with { Identified = false };
+    }
+
+    internal static Task DropLeader(Player player, BetrayalRun run)
+    {
+        if (run.ExecutedAt == null || run.Failed || run.Plan.Raid is not { } raid || raid.Leader != run.Plan.Member.Row
+            || !GameEvents.AllowsLoot(player)
+            || !player.Instance.SetState("Betrayal.leaderLoot")) return Task.CompletedTask;
         var cell = run.ChoiceCell ?? run.Plan.MemberCell;
-        var ground = new WorldItemObject(cell.X, cell.Y, GameEvents.PrepareGroundItem(player, ItemCatalog.Create(type)));
-        uint id = player.Instance.Ground.Add(ground, player);
-        await SendGroundItem(player, id, ground, $"0x02bb Syndicate Medallion 0x{id:x}", justDropped: true);
+        var rng = AreaRng(player);
+        var items = ItemsFor(player);
+        List<Placed> placed = [];
+        foreach (var item in LeaderLoot(items, UniquesFor(player), run.Plan.Member, run.Level, rng))
+            placed.Add(PlaceItem(player, run, items, item, cell, rng));
+        return Present(player, placed);
     }
 
     internal static QuestObjectTypes.Info? Chest(Member member, bool hardMode = false)
@@ -318,15 +352,20 @@ internal static class BetrayalRewards
                 Console.WriteLine($"[betrayal] no eligible reward for {run.Plan.Member.Id} at level {run.Level}");
                 continue;
             }
-            var at = ScatterDropPosition(player, cell, rng);
-            if (player.Barrier.Contains(at)) at = cell;
-            var ground = new WorldItemObject(at.X, at.Y, GameEvents.PrepareGroundItem(player, item));
-            uint id = player.Instance.Ground.Add(ground, player);
-            string label = $"{run.Plan.Member.Id} rewards {items.ByHash(item.TypeHash)?.Name} 0x{id:x} at ({at.X}, {at.Y})";
-            Console.WriteLine($"[betrayal] {label}");
-            placed.Add(new(id, ground, label));
+            placed.Add(PlaceItem(player, run, items, item, cell, rng));
         }
         return placed;
+    }
+
+    static Placed PlaceItem(Player player, BetrayalRun run, ItemCatalog items, Item item, (int X, int Y) cell, Random rng)
+    {
+        var at = ScatterDropPosition(player, cell, rng);
+        if (player.Barrier.Contains(at)) at = cell;
+        var ground = new WorldItemObject(at.X, at.Y, GameEvents.PrepareGroundItem(player, item));
+        uint id = player.Instance.Ground.Add(ground, player);
+        string label = $"{run.Plan.Member.Id} rewards {items.ByHash(item.TypeHash)?.Name} 0x{id:x} at ({at.X}, {at.Y})";
+        Console.WriteLine($"[betrayal] {label}");
+        return new(id, ground, label);
     }
 
     internal static async Task Present(Player viewer, List<Placed> placed)

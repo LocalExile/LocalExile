@@ -182,7 +182,7 @@ internal static class Investigation
         if (MapRunOf(player) is not { Atlas: true } map || !string.Equals(map.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)
             || MapModsOf(player)?.Get(Stat.MapBetrayalGainXIntelligenceForRandomSafehouseOnMapCompletion) is not int amount || amount <= 0
             || !player.Instance.SetState("Betrayal.mapCompleted")) return;
-        if (Change(player, board =>
+        if (RecordProgress(player, map.Area.Level, Job.Unassigned, board =>
         {
             var jobs = Enum.GetValues<Job>().Where(j => j != Job.Unassigned && board.Intelligence.GetValueOrDefault(j) < 100).ToArray();
             if (jobs.Length == 0) return false;

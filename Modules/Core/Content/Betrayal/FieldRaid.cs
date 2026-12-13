@@ -147,7 +147,7 @@ internal static partial class Safehouses
         void Release() => state.TryRemove(new KeyValuePair<string, string>(InFlight, claim));
         try
         {
-            if (FieldOf(p) is not { } current || !current.Gates.Contains(gate) || Area(current.Raid.Job) is not { } area) return true;
+            if (FieldOf(p) is not { } current || !current.Gates.Contains(gate) || Area(current.Raid.Job, current.Raid.Level) is not { } area) return true;
             bool expired = current.Instance != 0 && await AreaInstances.Gone(p, area.Hash16, current.Instance);
             if (!OwnsClaim() || p.Closed || p.LeavingArea || p.Instance != instance) return true;
             if (expired)
