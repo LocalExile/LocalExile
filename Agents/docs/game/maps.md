@@ -118,6 +118,10 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
     Decayed: 25% chance for maps to have Shaper or Elder influence when opened; Eldritch: 25% chance for Eldritch
     Altars to have an extra downside and an upside from the other Eldritch influence; Originator: Atlas bosses can drop
     Astrolabes and Exceptional Support Gems, and equipment can drop with Memory Strands).
+    For a Nightmare boss the opener's Originator Voidstone unlocks its specific exceptional support
+    and, in Sanctuary, Pact of Lycia. The opener can leave or unsocket the stone after opening.
+    Each gem uses Sanctuary's estimated 5% rate. Map-specific uniques roll independently of the stone.
+    Unholy Accomplice uses a 0.5% estimate for the reported rate below 1%.
 
 ## In this server today
 
@@ -148,7 +152,11 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
   size, monster life/damage). A recipe with no map (`MapDeviceRecipes`: Writ, invitations, four Sacrifice fragments)
   opens that boss area (Atziri, Shaper, Elder, Maven, Sirus, Eater, Exarch and the rest of `MapDeviceRecipes`).
   Those areas place their WorldAreas bosses without a captured room point; a multi-boss recipe arena holds the last
-  one back until the others die (Maven's Nucleus, Sirus, Atziri). A Maven invitation stands its `MavenFights`
+  one back until the others die (Maven's Nucleus, Sirus, Atziri). The Vessels of the Vaal in Atziri's
+  first arena awaken independently after 27 seconds. The Apex and Alluring Abyss use four- and
+  three-second dives with seven and eight summons respectively. Killing one hastens the other.
+  The timing and damage bonuses on enrage are estimates.
+  A Maven invitation stands its `MavenFights`
   witness bosses in MavenHub. Killing the last WorldAreas boss completes the Atlas node. The first Maven / Uber
   Elder / Eater+Exarch / Incarnation of Dread kill drops that `AtlasVoidstoneSlots` Voidstone, sets the
   GrantAtlasUpgrade quest flag, and socketed stones scale found map tier upgrades (`+25%`/stone), `<T16` gold

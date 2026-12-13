@@ -438,8 +438,8 @@ The client supplies chest weights, Ruthless pools and implicit modifiers, includ
 on cursed treasure. Base item counts and the contents of each themed pool remain estimates.
 The six architect chests roll a unique, or a magic item on a miss, plus two or three rares.
 In Ruthless a miss gives a Sacrifice fragment and these chests omit the modifier gear.
-The [Roomba log](https://docs.google.com/spreadsheets/d/11R83C1Fe88CVMWLRjlfX_IyNcPLSrhkx9HAo6pO2EXU/edit#gid=69235479)
-records 446 uniques from 1,647 chests. This is an estimate across room types and versions.
+The Roomba log cited in the Omnitect reward SQL records 446 uniques from 1,647 chests.
+The resulting estimate combines room types and versions.
 The Omnitect's primary roll awards one unique or level-eligible Vial. A room can add a second
 Vial, even below level 50. The nine tier III weights total 9,932. The estimated scale of 100,000
 reflects 45 bonuses from 1,623 runs with unknown room compositions. Ambition rolls independently
@@ -510,8 +510,9 @@ disabled. `0x0253` returns the one-byte result of the request. Zero means succes
 The map owner's board supplies the roster and receives Atlas equipment upgrades even if a guest
 triggers the fight while the owner is in town. Only the owner decides. A member already imprisoned
 or replaced in another area leaves without another choice or reward.
-BetrayalChoiceActions 0–23 cover field choices. Removing a member brings in a reserve, preserving
-the 14 slots. The character's first board imports
+The last captive bargains. A trusted final pair can offer Betray. Other groups offer Execute,
+even at rank three. Bargains omit scarabs below level 68 and only end rivalries by division.
+Removing a member brings in a reserve, preserving the 14 slots. The first board imports
 `Betrayal.ranks.v1`. Unassigned prisoners from that save lack a division and earn no retroactive intelligence.
 
 The 3.29.3d choice text at `0x1424b7550` uses the partner's division for Befriend and Steal Intelligence.
@@ -586,7 +587,9 @@ the owner can also open them near Jun. The map keeps its own portals and the par
 entries. The first successful transfer fixes the instance for later entries. Executing its leader
 spends the intelligence once. Each division has its own claim, so opening a second division
 keeps the first raid playable. A later leadership change leaves the opening roster intact for this raid
-and spares the successor on completion. Reopening the same division supersedes its previous claim.
+and spares the successor on completion. In a two-member raid the sole survivor leads temporarily.
+The next field encounter draws a rank-one leader from the available unassigned members.
+Reopening the same division supersedes its previous claim.
 QuestStates 445 supersedes “Execute the Leader” for an abandoned raid. A completed raid keeps its
 unopened rewards. Atlas invitations have no claim on Jun’s investigation.
 Caravan uses seed 3 instead of 1 (client and server tile hash 2924078193).
