@@ -674,6 +674,42 @@ public static class BossKits
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
             ushort id = (ushort)(0x4000 + kit.Count);
+            if (NapuatziSpectralVipers.Handles(variety, effect)
+                && NapuatziSpectralVipers.Build(player, variety, level, id) is { } summonVipers)
+            {
+                kit.Add(new(effect, ScaleNewNativeAction(summonVipers), cooldown));
+                continue;
+            }
+            if (KaruiDashSlam.Handles(variety, effect))
+            {
+                kit.Add(new(effect, ScaleNewNativeAction(KaruiDashSlam.Build(player, variety, level, id)), cooldown));
+                continue;
+            }
+            if (ScorpionBackstab.Handles(variety, effect))
+            {
+                var backstab = ScorpionBackstab.Build(player, variety, level, effect, id);
+                kit.Add(new(effect, ScaleNewNativeAction(backstab), cooldown)
+                {
+                    ContinuationOnly = effect == ScorpionBackstab.Strike,
+                });
+                continue;
+            }
+            if (SinPurgerGroundBeams.Handles(variety, effect))
+            {
+                kit.Add(new(effect, ScaleNewNativeAction(SinPurgerGroundBeams.Build(player, variety, level, id)), cooldown));
+                continue;
+            }
+            if (DropBearAmbush.Handles(variety, effect))
+            {
+                var fall = AttackFor(player, variety, level, effect, id) with { Effect = effect };
+                kit.Add(new(effect, ScaleNewNativeAction(fall), 0) { ContinuationOnly = true });
+                continue;
+            }
+            if (effect == MonsterSkills.BirdmanConsumeCorpse)
+            {
+                kit.Add(MonsterSkills.BirdmanCorpseSkill(player, variety, level, id));
+                continue;
+            }
             if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap)
             {
                 var trap = AttackFor(player, variety, level, effect, id) with
@@ -1032,6 +1068,19 @@ public static class BossKits
         return true;
     }
 
+    // A scripted secondary hit bypasses kit construction. Apply permanent modifiers once here.
+    // MonsterTemporaryHit adds the current auras and encounter bonuses at contact.
+    internal static MonsterAttack TriggeredHit(Player player, SpawnedMonster source, MonsterCatalog.Variety variety, int effect)
+    {
+        var raw = AttackFor(player, variety, source.Level, effect, 0);
+        return raw with
+        {
+            Effect = effect,
+            Damage = source.Mods.Effects.Hit(raw.Damage, source.Level, raw.SkillPhysicalToFire,
+                raw.SkillPhysicalToCold, raw.SkillPhysicalToLightning),
+        };
+    }
+
     // Raw AttackFor payloads used by scripted encounters bypass the normal kit conversion.
     public static MonsterAttack ApplyNativeConversion(MonsterAttack action)
     {
@@ -1123,6 +1172,8 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
         }
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
+        if (BestiaryFireSpray.Handles(variety, effect) && ArtShot(catalog, effect, level) is { } fireSpray)
+            return attack with { Projectile = fireSpray, Ranged = true, ReleaseEffect = null, Release = BestiaryFireSpray.Contact };
         var kind = ActionClasses.OfEffect(effect);
         // The Sentry's Blast Rain uses the action radius and delayed ground impacts, not a direct weapon contact.
         if (effect == Game.KraitynSentryBlastRain && kind?.BaseRadius is int blastRainRadius && blastRainRadius > 0)

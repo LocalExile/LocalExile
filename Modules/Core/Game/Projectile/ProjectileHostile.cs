@@ -100,8 +100,10 @@ public static partial class Game
         var release = a.Release;
         double ahead = releasedFrom is not null ? 0
             : release?.Point is { } point ? point.ForwardCells * (release.FacesAway ? -1 : 1) : OrdinaryRangedAttack.ReleaseAheadCells;
-        ahead = Math.Min(ahead, distance / 2);
+        bool fireSpray = BestiaryFireSpray.Handles(m.Variety, grantedEffect);
+        if (!fireSpray) ahead = Math.Min(ahead, distance / 2);
         var origin = from + toward * ahead;
+        if (fireSpray) aim += origin - from;
         ProjectileVector[]? nativeTargets = null;
         if (projectile is { Variation: > 0, Lobbed: false })
         {
@@ -354,6 +356,12 @@ public static partial class Game
             profile = profile with { ContactCells = SkillsFor(player).ProjectileContactCells(projectile.Metadata) };
         bool defiledSaw = DefiledExtractorSawblade.Handles(m.Variety, a.Effect);
         if (defiledSaw) profile = DefiledExtractorSawblade.Flight(profile);
+        bool scoutSnipe = ScoutQuicksand.Handles(m, a.Effect);
+        if (scoutSnipe)
+            profile = profile with { Range = Math.Max(.5, (target - origin).Length), Pierce = -1, StopOnEnemy = false };
+        bool rocMarker = m.Variety?.Row == 7750 && a.Effect == RocMortarMarker.Arrow;
+        if (rocMarker)
+            profile = profile with { DirectDamage = false, EndArea = null, HideVisual = false };
         var projectileArea = player.Area;
         var owner = session.ActorKey(id, m);
         double flightCells = projectile.Lobbed ? landing : (aim - origin).Length;
@@ -382,6 +390,11 @@ public static partial class Game
                         PointBlank = !a.Spell && !a.Secondary && effects[Stat.KeystonePointBlank] != 0,
                         SecondFormCriticalIncreasePct = secondFormCritical,
                         OnEnd = defiledSaw ? at => DefiledExtractorSawblade.Land(player, projectileArea, id, m, a, at)
+                            : SanctusShatterShield.Handles(m, a.Effect)
+                                ? at => SanctusShatterShield.Land(player, projectileArea, id, m, at)
+                            : scoutSnipe ? at => ScoutQuicksand.Land(player, projectileArea, id, m, at,
+                                ((int)Math.Round(target.X), (int)Math.Round(target.Y)))
+                            : rocMarker ? at => RocMortarMarker.Land(player, projectileArea, id, m, at)
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
                             : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
     }
@@ -390,7 +403,16 @@ public static partial class Game
         [ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance, ProjectileEndReason.Lifetime];
 
     static bool StagedMortar(SpawnedMonster monster, MonsterAttack attack) =>
-        (monster.Variety?.Row, attack.Effect) is (8543, 4514) or (8546, 11204) or (7723, 10688);
+        (monster.Variety?.Row, attack.Effect) is (8543, 4514) or (8546, 11204) or (7723, 10688)
+            or (7696, 4480) or (7699, ValakoMoltenArrows.Rain) or (7750, RocMortarMarker.Mortar)
+        || SanctusShatterShield.Handles(monster, attack.Effect);
+
+    static bool StagedShot(SpawnedMonster monster, MonsterAttack attack) =>
+        monster.Variety?.Row == 7723 && (LioneyeRetractArrows.IsSnipe(attack.Effect)
+            || LioneyeRetractArrows.Handles(monster.Variety, attack.Effect))
+        || ScoutQuicksand.Handles(monster, attack.Effect)
+        || BestiaryFireSpray.Handles(monster.Variety, attack.Effect)
+        || SanctusShatterShield.Handles(monster, attack.Effect);
 
     // Each connection simulates its own player. Mirror a piercing arrow without
     // drawing it twice. For mortars use the actual area event, so a late arrival
@@ -569,6 +591,10 @@ public static partial class Game
             () => MonsterActionCurrent(player, id, m, action) && !InGracePeriod(player),
             () => MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence,
                 turn: turn, releasedFrom: releasedFrom, hideVisual: hideVisual));
+        if (m.Variety?.Row == 7750 && a.Effect == RocMortarMarker.Mortar)
+            RocMortarMarker.Release(player, id, m, a, action, orderedAim,
+                releaseAt ?? session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond,
+                sequence, releasedFrom);
     }
 
     static void LaunchMonsterFireballSpiral(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
@@ -611,9 +637,9 @@ public static partial class Game
     public static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot)
     {
         var player = session.Player;
-        if ((shot.Monster.Variety?.Row == 7723 || StagedMortar(shot.Monster, shot.Attack))
+        if ((shot.Monster.Variety?.Row == 7723 || StagedMortar(shot.Monster, shot.Attack) || StagedShot(shot.Monster, shot.Attack))
             && (!MonsterPresent(player, shot.MonsterId, shot.Monster) || StagedAttack.HeldGeneral(shot.Monster)
-                || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
+                || shot.Monster.ScriptHeld || shot.Monster.EntranceGrace || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,

@@ -26,6 +26,26 @@ public static partial class Game
     const double HinderAuraRadius = 30.0;
     const double ManaSiphonInnerRadius = 12.0;
     const double ManaSiphonOuterRadius = 35.0;
+    const int EmpireBannerVariety = 4874;
+    // LegionMonsterVarieties[13] is the Imperial Bannerman.
+    static readonly Lazy<HashSet<int>> ImperialAllies = new(() =>
+    {
+        var rows = ClientTables.TableOrEmpty("LegionMonsterVarieties");
+        int? faction = rows.Where(row => row.Int("MonsterVarietiesKey") == 7712)
+            .Select(row => (int?)row.Int("LegionFactionsKey")).FirstOrDefault();
+        if (faction is null) return [];
+        return rows.Where(row => row.Int("LegionFactionsKey") == faction)
+            .Select(row => row.Int("MonsterVarietiesKey")).ToHashSet();
+    });
+    const ushort EmpireBannerBuff = 1323;
+    // shortcut: use the ordinary allied aura radius and provisional magnitudes until these are measured in the native encounter.
+    static readonly IReadOnlyDictionary<uint, int> EmpireBannerStats = new Dictionary<uint, int>
+    {
+        [Stat.DamagePlusPct] = 30,
+        [Stat.BaseActorScalePlusPct] = 10,
+        [Stat.AttackAndCastSpeedPlusPct] = 20,
+        [Stat.BaseDamageTakenPlusPct] = -20,
+    };
     const double HatredBannerRadius = AuraCatalog.BaseRadius * 1.25;
     const int TemporalChainsTotemVariety = 2392;
     const int TemporalChainsTotemEffect = 1155;
@@ -66,11 +86,13 @@ public static partial class Game
         DamageTaken = 1 << 19,     // Endless Pain pop-up totem: increased damage taken in its aura
         MovementHazard = 1 << 20,  // Endless Hazard pop-up totem: the icon of its movement-skill damage aura
         Executioner = 1 << 21,     // Executioner's Presence: nearby players cannot recover Life or ES above 50%
+        EmpireBanner = 1 << 23,
     }
 
     sealed class MonsterAuraState
     {
         public bool Checked;
+        public GameArea? BannerArea;
         public MonsterAuraFlags CarrierFlags;
         public MonsterAuraFlags AppliedAlliedFlags;
         public bool HasTemporalShield;
@@ -173,6 +195,7 @@ public static partial class Game
             1066 => MonsterAuraFlags.TotemSpeed,
             UndyingTotemRow => MonsterAuraFlags.TotemUndying,
             4872 => MonsterAuraFlags.HatredBanner,
+            EmpireBannerVariety => MonsterAuraFlags.EmpireBanner,
             _ => MonsterAuraFlags.None,
         };
         if (m.Effects[Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPct] > 0)
@@ -253,7 +276,7 @@ public static partial class Game
         var to = m.Walk.Position(now);
         double dx = from.X - to.X, dy = from.Y - to.Y;
         if (temporal && radius > 0 && dx * dx + dy * dy > (double)radius * radius) return true;
-        if (!cast || !m.Hostile) return false;
+        if (!cast || !CanShareMonsterAura(m)) return false;
         foreach (var (id, shield) in shields!)
         {
             if (!MonsterCastShieldCurrent(player.Area, id, shield, now)) continue;
@@ -300,7 +323,7 @@ public static partial class Game
             {
                 flags = st.CarrierFlags;
             }
-            else if (m.Rarity is MonsterRarity.Magic or MonsterRarity.Rare || m.Variety?.Row == UndyingTotemRow || m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
+            else if (m.Rarity is MonsterRarity.Magic or MonsterRarity.Rare || m.Variety?.Row is UndyingTotemRow or EmpireBannerVariety || m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
                 || m is { Scripted: true, Rarity: MonsterRarity.Unique } && EmbezzlerAura is not null
                 || m.Effects[Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPct] > 0
                 || m.Effects[Stat.MaximumLifePctToAddAsMaximumEnergyShield] > 0 || HazardTotemRow(m.Variety?.Row))
@@ -352,11 +375,16 @@ public static partial class Game
         const MonsterAuraFlags alliedMask = MonsterAuraFlags.Speed | MonsterAuraFlags.Damage | MonsterAuraFlags.AccuracyCrit
             | MonsterAuraFlags.EnergyShield40 | MonsterAuraFlags.EnergyShield35
             | MonsterAuraFlags.TotemSpeed | MonsterAuraFlags.TotemDamage | MonsterAuraFlags.TotemRegen
-            | MonsterAuraFlags.TotemUndying | MonsterAuraFlags.HatredBanner;
+            | MonsterAuraFlags.TotemUndying | MonsterAuraFlags.HatredBanner | MonsterAuraFlags.EmpireBanner;
         for (int i = 0; i < living.Count; i++)
         {
             var (id, m) = living[i];
-            if (!m.Hostile || m.Dead || m.Life == 0 || m.EntranceGrace || m.OnNonLethalZero is not null) continue;
+            if (!m.Hostile || m.Dead || m.Life == 0 || m.EntranceGrace || m.OnNonLethalZero is not null)
+            {
+                if (MonsterAuraStates.TryGetValue(m, out var inactive) && inactive.BannerArea is not null)
+                    ClearEmpireBanner(area, m, inactive);
+                continue;
+            }
             var received = MonsterAuraFlags.None;
             if (carriers is not null || grounds is { Count: > 0 })
             {
@@ -386,6 +414,11 @@ public static partial class Game
                         received |= cf & MonsterAuraFlags.TotemUndying;
                     if (d2 <= HatredBannerRadius * HatredBannerRadius)
                         received |= cf & MonsterAuraFlags.HatredBanner;
+                    if ((cf & MonsterAuraFlags.EmpireBanner) != 0 && d2 <= AlliedAuraRadius * AlliedAuraRadius
+                        && !carrier.Monster.ScriptHeld && !m.ScriptHeld
+                        && m.Variety is { } recipient
+                        && ImperialAllies.Value.Contains(recipient.Row))
+                        received |= MonsterAuraFlags.EmpireBanner;
                 }
             }
 
@@ -395,6 +428,15 @@ public static partial class Game
             state ??= MonsterAuraStates.GetValue(m, _ => new MonsterAuraState());
             state.AppliedAlliedFlags = received;
             ApplyAlliedAuraStatsLocked(area, id, m, received);
+            if (((prev ^ received) & MonsterAuraFlags.EmpireBanner) != 0)
+            {
+                state.BannerArea = (received & MonsterAuraFlags.EmpireBanner) != 0 ? area : null;
+                if (state.BannerArea is not null)
+                    area.Buffs.Set(id, BuffRows.Spec(EmpireBannerBuff, 0, EmpireBannerStats));
+                else
+                    area.Buffs.Clear(id, EmpireBannerBuff);
+                m.PresentationChanged?.Invoke();
+            }
             if (((prev ^ received) & MonsterAuraFlags.Consecrated) != 0)
             {
                 if ((received & MonsterAuraFlags.Consecrated) != 0)
@@ -744,6 +786,16 @@ public static partial class Game
         }
     }
 
+    static void ClearEmpireBanner(GameArea area, SpawnedMonster monster, MonsterAuraState state)
+    {
+        if (!ReferenceEquals(state.BannerArea, area)) return;
+        state.BannerArea = null;
+        state.AppliedAlliedFlags &= ~MonsterAuraFlags.EmpireBanner;
+        area.Buffs.Clear(monster.ObjectId, EmpireBannerBuff);
+        ApplyAlliedAuraStatsLocked(area, monster.ObjectId, monster, state.AppliedAlliedFlags);
+        monster.PresentationChanged?.Invoke();
+    }
+
     static void ApplyAlliedAuraStatsLocked(GameArea area, uint id, SpawnedMonster m, MonsterAuraFlags flags)
     {
         if (flags == MonsterAuraFlags.None)
@@ -769,6 +821,9 @@ public static partial class Game
                 stats[Stat.BaseCastSpeedPlusPct] = stats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) + 35;
                 stats[Stat.BaseMovementVelocityPlusPct] = stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + 75;
             }
+            if ((flags & MonsterAuraFlags.EmpireBanner) != 0)
+                foreach (var (stat, value) in EmpireBannerStats)
+                    stats[stat] = stats.GetValueOrDefault(stat) + value;
             if ((flags & MonsterAuraFlags.HatredBanner) != 0)
                 stats[Stat.PhysicalDamagePctToAddAsCold] = 30;
             if ((flags & MonsterAuraFlags.TotemUndying) != 0)
@@ -929,7 +984,11 @@ public static partial class Game
     /// <summary>Removes the monster's aura sources from the area when it dies or retires.</summary>
     public static void ClearMonsterAuraCarrier(GameArea area, SpawnedMonster m)
     {
+        if (MonsterCastShields.TryGetValue(area, out var shields) && shields.TryGetValue(m.ObjectId, out var shield)
+            && ReferenceEquals(shield.Source, m) && shields.Remove(m.ObjectId))
+            ClearCastShield(area, m.ObjectId, shield);
         if (!MonsterAuraStates.TryGetValue(m, out var state)) return;
+        if (state.BannerArea is not null) ClearEmpireBanner(area, m, state);
         if ((state.CarrierFlags & MonsterAuraFlags.TotemUndying) != 0 && AreaUndyingTotems.TryGetValue(area, out var sources))
             sources.Remove(m);
         if (state.HasTemporalShield)

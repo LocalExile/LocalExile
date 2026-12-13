@@ -718,8 +718,9 @@ public static partial class Game
                 player.MonsterPlacementBlockers(id), moverSize: bodySize) is { } clear) (x, y) = clear;
         }
         // A monster that rises from the ground starts waiting to rise, unless it was kept after rising (MonsterEmerge.cs).
-        var emerge = Emerges.Kind(variety, rarity);
+        var emerge = friendly && DropBearAmbush.IsUrsa(variety) ? EmergeKind.None : Emerges.Kind(variety, rarity);
         bool waits = emerge != EmergeKind.None && (unrisen ?? true);
+        bool dropBear = DropBearAmbush.IsUrsa(variety) && !friendly;
         // Its mods (MonsterMods.cs): the kept ones, else rolled for its rarity. They set its life, hit, speed and defences.
         bool freshMods = mods is null || revivedFrom is not null;
         if (mods is null || (revivedFrom is null && (!friendly || ownedSkills is null)))
@@ -1231,9 +1232,11 @@ public static partial class Game
                 KitSource = !refreshKit ? null : fromOrdinaryKit ? new(effect, null, DamagePacket.Empty, 0, null)
                     : new(effect, attack, baseDamage, swing, nativeStats),
                 OwnedSkillEffects = ownKit ? kit.Select(k => k.Effect).ToArray() : null,
-                SkillIds = skillIds, Hostile = !friendly, Variety = variety, Level = level, Rarity = rarity, Movement = movement,
+                SkillIds = skillIds, Hostile = !friendly, Level = level, Rarity = rarity, Movement = movement,
+                // The native Transitionable makes this actor collidable once its descent completes.
+                Variety = dropBear ? variety with { PositionedBlocking = true } : variety,
                 Scripted = scripted || !friendly && atlas,
-                NonBlocking = nonBlocking || noBodyUntilReleased,
+                NonBlocking = nonBlocking || noBodyUntilReleased || (dropBear && waits),
                 AlliedMinion = isAlliedMinion,
                 OwnerId = isAlliedMinion ? player.Id : null,
                 Life = initialLife, Stage = stageSkill is null ? null : stage, States = monster.StateMachine,
@@ -2566,6 +2569,8 @@ public static partial class Game
                 };
                 return InstanceProtocol.ActorAnimation(id, (float)seconds, anim);
             }
+            bool karuiDash = KaruiDashSlam.Handles(m.Variety, a.Effect);
+            if (karuiDash) beamAim = KaruiDashSlam.Landing(player, m, from, playerAt);
             bool namharimProwl = NamharimAttacks.IsProwl(m.Variety, a.Effect);
             if (namharimProwl) beamAim = NamharimAttacks.ProwlEnd(player, m, from, playerAt);
             if (namharimProwl && from != beamAim)
@@ -2576,7 +2581,7 @@ public static partial class Game
             bool janaarDash = JanaarAttacks.IsDash(m.Variety, a.Effect);
             if (janaarDash) beamAim = ArenaHazards.Landing(player, m, from,
                 ArenaHazards.Toward(from, playerAt, Math.Min(60, ArenaHazards.Distance(from, playerAt))));
-            bool groundAim = namharimProwl || janaarDash || LioneyeDelayedBarrage.Handles(m.Variety, a.Effect);
+            bool groundAim = karuiDash || namharimProwl || janaarDash || LioneyeDelayedBarrage.Handles(m.Variety, a.Effect);
             var aim = groundAim ? beamAim : a.AreaAtSelf ? from : playerAt;
             uint? aimedObject = groundAim ? null : a.AreaAtSelf ? id : player.Id;
             byte[]? stopTeleport = null;
@@ -2635,7 +2640,7 @@ public static partial class Game
                 return Task.CompletedTask;
             });
         }
-        if (a.Summon is null && (a.Effect == TempleScholarIncinerate && a.Projectile is not null
+        if (a.Summon is null && ((a.Effect == TempleScholarIncinerate || BestiaryFireSpray.Handles(m.Variety, a.Effect)) && a.Projectile is not null
             || BossKits.EffectOf(m, a) is int channelEffect && channelEffect >= 0 && SkillsFor(player).IsChannelled(channelEffect)))
         {
             double remaining = Math.Max(0, startedAt + seconds - AreaTime(player));
@@ -2643,17 +2648,47 @@ public static partial class Game
                 ? SendWorldRecord(player, id, InstanceProtocol.ChannelFinished(id, seq), $"0x01ae monster 0x{id:x} channel 0x{seq:x4} ended")
                 : Task.CompletedTask);
         }
-// A clip-only action (a dev command's NoContact) lands nothing: its hit or area belongs to the caller, which
+        // A clip-only action (a dev command's NoContact) lands nothing: its hit or area belongs to the caller, which
         // sends it on its own clock. A zero-damage contact here would only play the clip's hit effect.
         if (a.NoContact) return true;
         // A module that owns this contact lands the hit itself; returning here still runs the swing's normal completion
         // (a clip-only action would leave the AI cadence waiting).
         if (MonsterKitHooks.HasContactOwners && MonsterKitHooks.OwnsContact(player, id, m, a)) return false;
+        if (NapuatziSpectralVipers.Handles(m.Variety, a.Effect) && a.Summon is { } vipers)
+        {
+            await NapuatziSpectralVipers.Play(player, id, m, vipers, action, beamAim, startedAt, seconds);
+            return false;
+        }
+        if (ScoutQuicksand.Handles(m, a.Effect) && a.Projectile is { } snipe)
+        {
+            await ScoutQuicksand.Play(player, id, m, a, snipe, action, beamAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (KaruiDashSlam.Handles(m.Variety, a.Effect))
+        {
+            await KaruiDashSlam.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
+        if (SinPurgerGroundBeams.Handles(m.Variety, a.Effect))
+        {
+            await SinPurgerGroundBeams.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
+        if (m.Variety?.Row == 7747 && a.Effect == ScorpionBackstab.Teleport)
+        {
+            await ScorpionBackstab.Play(player, id, m, action, startedAt, seconds);
+            return false;
+        }
         if (a.Effect == TempleScholarIncinerate && a.Projectile is not null)
         {
             using (ProjectileMutation(player))
                 if (MonsterActionCurrent(player, id, m, action))
                     ScheduleTempleIncinerate(player, id, m, a, action, beamAim, seq, startedAt, seconds);
+            return false;
+        }
+        if (BestiaryFireSpray.Handles(m.Variety, a.Effect) && a.Projectile is { } fireSpray)
+        {
+            BestiaryFireSpray.Launch(player, id, m, a, fireSpray, action, beamAim, startedAt, seconds, seq);
             return false;
         }
         if (a.Effect == BossMoves.GreustSpearBarrageEffect && a.Projectile is { } spear)
@@ -3177,7 +3212,7 @@ public static partial class Game
 
     internal static async Task MonsterSummon(Player player, uint id,
         SpawnedMonster m, SkillCatalog.MonsterSummonInfo summon, (int X, int Y)? aim,
-        Func<(int X, int Y), Task>? onSpawn)
+        Func<uint, (int X, int Y), Task>? onSpawn, bool exactAim = false)
     {
         summon = ResolveMonsterSummon(player, m, summon);
         if (Monsters.Find(summon.Variety) is not { Supported: true } variety)
@@ -3192,7 +3227,7 @@ public static partial class Game
         double now = AreaTime(player);
         var (from, playerAt) = (m.Walk.Position(now), player.Walk.Position(now));
         double dx = playerAt.X - from.X, dy = playerAt.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy), ahead = summon.Offset / WorldUnits.PerCell;
-        at = aim is { } landing ? player.Layout.Near(landing) : summon.AtTarget ? player.Layout.Near(playerAt)
+        at = aim is { } landing ? (exactAim ? landing : player.Layout.Near(landing)) : summon.AtTarget ? player.Layout.Near(playerAt)
             : length < 1 ? from : ((int)Math.Round(from.X + dx / length * ahead), (int)Math.Round(from.Y + dy / length * ahead));
         surplus = SurplusMinionsLocked(player, id, summon, summon.Count);
         expires = now + summon.Lifetime;
@@ -3241,12 +3276,14 @@ public static partial class Game
                     spot = candidate;
             }
             var spawnedAt = spot;
-            if (await SpawnMonster(player, member, m.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: true,
-                placement: summon.Count > 1 && summon.PlacementRadiusPercent.HasValue
+            uint spawnedId = await SpawnMonster(player, member, m.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: true,
+                placement: (exactAim || summon.Count > 1 && summon.PlacementRadiusPercent.HasValue)
                     && player.Layout.WalkableFor(spot.X, spot.Y, 0) && !player.Barrier.Contains(spot)
                     ? MonsterPlacement.Established : MonsterPlacement.Proposed,
                 extraMods: modifiers,
                 ownedSkills: skills,
+                shape: member.Row == EmpireBannerVariety ? body => body with { StateMachine = body.StateMachine?.Set("banner_state", 1) } : null,
+                scripted: member.Row == EmpireBannerVariety,
                 extraKit: summon.Effect >= 0 || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
                 ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
                 owned: (childId, summoned) =>
@@ -3256,9 +3293,10 @@ public static partial class Game
                     RegisterProtectorTotemLocked(player, m, id, summoned, childId, summon);
                     if (acts is not null) summoned.Attack = acts;
                     spawnedAt = summoned.Walk.Position(now);
-                }) == 0) continue;
+                });
+            if (spawnedId == 0) continue;
             created++;
-            if (onSpawn is not null) await onSpawn(spawnedAt);
+            if (onSpawn is not null) await onSpawn(spawnedId, spawnedAt);
         }
         string label = summon.Groups is null ? variety.Name : "army members";
         Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) summons {created}/{summon.Count} {label} at ({at.X}, {at.Y})");

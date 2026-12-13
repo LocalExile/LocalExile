@@ -427,10 +427,9 @@ public static partial class Game
                 targetSplit = curseTargetSplit ??= SplitFromCurse;
             var seeded = use with { Seed = ++seed, TargetSplit = targetSplit };
             long useId = Runtime.Release(seeded);
-            if (seeded.Payload is HostileProjectileOffense { Monster.Variety.Row: 7723 } lioneye && !seeded.Profile.Lobbed
-                && (LioneyeRetractArrows.IsSnipe(lioneye.Attack.Effect)
-                    || LioneyeRetractArrows.Handles(lioneye.Monster.Variety, lioneye.Attack.Effect)))
-                ShareStagedProjectile(this, seeded, lioneye);
+            if (seeded.Payload is HostileProjectileOffense hostile && !seeded.Profile.Lobbed
+                && StagedShot(hostile.Monster, hostile.Attack))
+                ShareStagedProjectile(this, seeded, hostile);
             if (seeded.Payload is ProjectileOffense { ForbiddenRite: { } rite } shot)
                 ReleaseForbiddenRite(seeded, shot, rite);
             if (notifyWisps) SacredWispsOnRelease(seeded);

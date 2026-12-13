@@ -380,7 +380,8 @@ public static class MonsterCombos
                 var ev = deduped[i];
                 if (TryParseControlEvent(ev, clip.LengthMs, out var ctrl))
                     controls.Add(ctrl);
-                else if (!IsNonCombatEvent(ev))
+                // Napuatzi's move_daemons releases the wave pair, unlike ordinary move_* controls.
+                else if (!IsNonCombatEvent(ev) || (effect == NapuatziSoulWaves.Parent && NormalizeEventName(ev.Name) == "move_daemons"))
                     combat.Add(ev);
             }
             bool utility = IsUtilityParent(id, clip.Animation);
@@ -716,6 +717,7 @@ public static class MonsterCombos
 
         if (dispatch == MonsterComboDispatch.ServerSpawn)
         {
+            if (NapuatziSoulWaves.IsDispatch(variety, childEffect)) return raw;
             if (raw.Summon is not null) return raw;
             if (BossKits.Shaped(player, variety, level, childEffect, raw) is { } shapedSpawn && BossKits.Acts(shapedSpawn))
                 return shapedSpawn;
@@ -907,6 +909,8 @@ public static class MonsterCombos
         var aim = initialAim;
         double facingAngle = Math.Atan2(initialAim.Y - initialOrigin.Y, initialAim.X - initialOrigin.X);
 
+        ValakoMoltenArrows? moltenArrows = parent.Effect == ValakoMoltenArrows.Parent && m.Variety?.Row == 7699
+            ? new(player, id, m) : null;
         (int X, int Y)? lioneyeRing = null;
         for (int t = 0; t < timeline.Count; t++)
         {
@@ -967,6 +971,21 @@ public static class MonsterCombos
             }
 
             var stepAim = trackingFace ? playerPos : aim;
+            if (moltenArrows is not null && step.ChildEffect == ValakoMoltenArrows.Snipe)
+            {
+                await moltenArrows.Detonate(action, eventOrigin, stepAim);
+                continue;
+            }
+            if (parent.Effect == NapuatziSoulWaves.Parent && NapuatziSoulWaves.IsDispatch(m.Variety, step.ChildEffect))
+            {
+                await NapuatziSoulWaves.Release(player, id, m, eventOrigin, stepAim);
+                continue;
+            }
+            if (parent.Effect == SanctusHolyBlast.Parent && SanctusHolyBlast.Handles(step.ChildEffect))
+            {
+                await SanctusHolyBlast.Fire(player, id, m, action, step.ChildEffect, eventOrigin, stepAim);
+                continue;
+            }
             if (step.Dispatch == MonsterComboDispatch.Projectile && step.ChildAttack.Projectile is { } shot)
             {
                 // Thane uses the cast bearing and each numbered cue's own scatter.
@@ -985,6 +1004,18 @@ public static class MonsterCombos
             }
 
             await FireComboStepAsync(player, id, m, parent.Effect ?? -1, action, seq, step, monsterPos, eventOrigin, stepAim);
+            if (moltenArrows is not null && step.ChildEffect == ValakoMoltenArrows.Rain
+                && MonsterActionCurrent(player, id, m, action))
+                await moltenArrows.Deploy(stepAim);
+            if (m.Variety?.Row == 7816 && parent.Effect == 8051 && step.ChildEffect == 9265
+                && MonsterActionCurrent(player, id, m, action))
+                await NapuatziSoulWaves.ReleaseQuad(player, id, m, eventOrigin, stepAim);
+            if (m.Variety?.Row == 7696 && parent.Effect == 8046 && step.ChildEffect is 9128 or 9129
+                && MonsterActionCurrent(player, id, m, action))
+                KaruiAxeMortars.Release(player, id, m, action, seq, step.ChildEffect == 9128, eventOrigin, monsterPos, stepAim);
+            if (AukunaLightningLine.IsDash(m.Variety, parent.Effect, step.ChildEffect)
+                && MonsterActionCurrent(player, id, m, action))
+                await AukunaLightningLine.Place(player, id, m, eventOrigin, stepAim, seq, action);
         }
     }
 
@@ -1074,6 +1105,32 @@ public static class MonsterCombos
         var child = step.ChildAttack;
         (int X, int Y)? customOrigin = eventOrigin != monsterPos ? eventOrigin : null;
 
+        if (parentEffect == 8038 && m.Variety?.Row == 7686 && step.ChildEffect is >= 9246 and <= 9248
+            && ClientTables.TableOrNull("GeometryAttack")?.Row(216 + step.ChildEffect - 9246) is { } attackShape)
+        {
+            double radius = attackShape.Int("__col6") * m.Effects.AreaScaleFactor;
+            int angle = attackShape.Int("__col23");
+            if (angle == 0)
+            {
+                await MonsterAreaHit(player, id, m, child with { AreaHitsAllPlayers = true }, action, eventOrigin, radius, seq);
+                return;
+            }
+            double facing = Math.Atan2(stepAim.Y - monsterPos.Y, stepAim.X - monsterPos.X)
+                + (step.ChildEffect == 9246 ? Math.PI / 4 : -Math.PI / 4);
+            double cos = Math.Cos(facing), sin = Math.Sin(facing);
+            double edge = Math.Cos(angle * Math.PI / 360);
+            bool InCleave((int X, int Y) at)
+            {
+                double x = at.X - eventOrigin.X, y = at.Y - eventOrigin.Y;
+                double distance = Math.Sqrt(x * x + y * y);
+                return distance <= radius && x * cos + y * sin >= distance * edge;
+            }
+            var instance = player.Instance;
+            bool Current() => MonsterActionCurrent(player, id, m, action);
+            await StagedAttack.HitPlayers(instance, id, m, child, InCleave, Current);
+            return;
+        }
+
         switch (step.Dispatch)
         {
             case MonsterComboDispatch.TriggeredAction:
@@ -1112,7 +1169,13 @@ public static class MonsterCombos
             case MonsterComboDispatch.ServerSpawn:
             {
                 if (child.Summon is { } summon)
-                    await MonsterSummon(player, id, m, summon);
+                {
+                    if (m.Variety?.Row == 7717 && step.ChildEffect == HeavyGuardStampede.Summon)
+                        await MonsterSummon(player, id, m, summon, null, onSpawn: (daemon, at) =>
+                            HeavyGuardStampede.Arm(player, daemon, at, stepAim));
+                    else
+                        await MonsterSummon(player, id, m, summon);
+                }
                 else if (child.Ground is not null)
                     await LeaveSkillGround(player, id, child, customOrigin ?? stepAim);
                 break;
