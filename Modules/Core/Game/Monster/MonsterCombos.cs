@@ -1154,7 +1154,13 @@ public static class MonsterCombos
             case MonsterComboDispatch.ServerSpawn:
             {
                 if (child.Summon is { } summon)
-                    await MonsterSummon(player, id, m, summon);
+                {
+                    if (m.Variety?.Row == 7717 && step.ChildEffect == HeavyGuardStampede.Summon)
+                        await MonsterSummon(player, id, m, summon, null, onSpawn: (daemon, at) =>
+                            HeavyGuardStampede.Arm(player, daemon, at, stepAim));
+                    else
+                        await MonsterSummon(player, id, m, summon);
+                }
                 else if (child.Ground is not null)
                     await LeaveSkillGround(player, id, child, customOrigin ?? stepAim);
                 break;
