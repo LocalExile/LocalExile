@@ -64,6 +64,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Missing passive nodes refund on load when both graph and table agree. Incomplete Atlas presets stay protected.
+
 - All 23 timeless keystone rows have consumers. Legacy creation and unmapped cluster cells await in-game checks.
 
 - Hidden Potential counts qualified magic gear in offline checks. [Unique jewels](../roadmap/unique-jewels.md)

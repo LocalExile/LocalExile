@@ -21,8 +21,8 @@ public static partial class Game
         var ordinary = save?.Passives ?? [];
         var ascendancy = save?.MainAscendancy ?? new();
         AscendancyPolicies.RequireAvailable(player, ascendancy.Selection);
-        if (ordinary.Any(n => PassivesFor(player).Find(n) is not { IsAscendancy: false }))
-            throw new UnknownSavedItemException("unknown or ascendancy nodes in the ordinary passive allocation; the save was retained");
+        if (ordinary.Any(n => PassivesFor(player).Find(n) is { IsAscendancy: true }))
+            throw new UnknownSavedItemException("ascendancy nodes in the ordinary passive allocation; the save was retained");
         Game.AscendancyRules.Validate((byte)SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId, ascendancy);
         if (save?.Descendancy is { } descRow && descRow != 0)
         {
@@ -42,6 +42,23 @@ public static partial class Game
     internal static List<ushort> SavedOrdinaryPassives(Player player, List<ushort> saved, AscendancyProgress ascendancy, bool log)
     {
         var tree = PassivesFor(player);
+        if (saved.Any(id => tree.Find(id) is null))
+        {
+            byte baseClass = (byte)SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId;
+            var family = ascendancy.Selection?.Family ?? AscendancyFamily.Normal;
+            var known = new List<ushort>(saved.Count);
+            foreach (var id in saved)
+            {
+                if (tree.Find(id) is not null) known.Add(id);
+                else if (!OrdinaryPassives.Removed(baseClass, family, id))
+                    throw new UnknownSavedItemException($"incomplete passive graph at {id}; the save was retained");
+            }
+            var providers = AllocationBypassNodes(player, known);
+            var unreachable = OrdinaryPassives.Detached(baseClass, family, known, ascendancy.Allocated,
+                providers.Keys.ToHashSet(), providers);
+            known.RemoveAll(id => Array.IndexOf(unreachable, id) >= 0);
+            return known;
+        }
         // No allocated socket, no Passage jewel: and a save-less character must not load (and so build) its items here.
         if (!saved.Any(id => tree.Find(id) is { IsJewelSocket: true })) return saved;
         var mods = ItemsFor(player).Mods;
@@ -111,7 +128,7 @@ public static partial class Game
         AscendancyPolicies.SelectionChanged(player);
         player.Character.Passives = [.. ordinary];
         EnsureAccountAtlasMigrated(player);
-        var accountAtlas = LoadAccountAtlasPassives(PersonalStashOf(player));
+        var accountAtlas = RecoverAccountAtlas(player);
         var atlasPresets = accountAtlas?.Presets ?? save?.AtlasPassivePresets ?? [];
         IncompleteAtlasPresetsOnEntry.AddOrUpdate(player,
             [.. Enumerable.Range(0, atlasPresets.Count).Where(i => HasUnavailableAtlasPassives(atlasPresets[i]))]);
@@ -186,7 +203,9 @@ public static partial class Game
         player.Character.TattooRevision++;
         player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy, player.Character.Passives, player.Character.MasteryEffects, player.Character.RefundPoints);
         // Persist the pre-existing ordinary level/mastery normalization once. The compare protects a newer connection.
-        if (!player.Character.SavedPassiveProgress.Matches(save ?? new CharacterSaves.Save([])))
+        if (save?.Passives is { } original && original.Any(id => PassivesFor(player).Find(id) is null))
+            RecoverSavedPassives(player, save, original.Except(ordinary).ToArray());
+        else if (!player.Character.SavedPassiveProgress.Matches(save ?? new CharacterSaves.Save([])))
             CharacterSaves.SetMainAscendancy(CharacterName(player), player.Character.MainAscendancy, player.Character.Passives, player.Character.MasteryEffects,
                 expected: CharacterSaves.PassiveProgressSnapshot.From(save));
         player.Pools = PoolsFor(player, level);
