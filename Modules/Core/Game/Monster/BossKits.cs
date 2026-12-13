@@ -1256,6 +1256,26 @@ public static class BossKits
             return attack with { Projectile = magma, Ranged = true, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, magma) };
         }
+        string? thrownWeapon = (variety.Row, effect) switch
+        {
+            (4316, 4800) => "Metadata/Projectiles/GladiatorSword",
+            (4184, 4802 or 4803) => "Metadata/Projectiles/HandfingerHammer",
+            _ => null,
+        };
+        if (thrownWeapon is not null && catalog.Projectile(thrownWeapon) is { } weapon)
+        {
+            int count = 1 + Math.Max(0, Get(Stat.NumberOfAdditionalProjectiles));
+            var shot = new SkillCatalog.MonsterProjectileInfo(weapon.Id, weapon.Speed, false,
+                catalog.ProjectileContactCells(weapon.Id) ?? 2)
+            {
+                AnimationKey = "Throw",
+                Count = count,
+                SpreadRadians = count > 1 ? Math.PI / 6 : 0,
+                MinimumRange = Get(Stat.ProjectileMinimumRange),
+            };
+            return attack with { Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = shot,
+                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot) };
+        }
         if (IsToruulSpectralThrow(effect) && catalog.Projectile("Metadata/Projectiles/HandfingerHammer") is { } hammer)
         {
             var projectile = new SkillCatalog.MonsterProjectileInfo(hammer.Id, hammer.Speed, false, 2)
