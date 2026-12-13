@@ -74,14 +74,14 @@ static partial class Game
         (int X, int Y)? from, int actorSize)
     {
         if (!(radius > 0) || !double.IsFinite(radius)) return;
-        foreach (var m in player.Area.Monsters.Values)
+        foreach (var (id, m) in player.Area.Monsters)
         {
-            if (!KnockbackAllowed(m)) continue;
+            if (m.WorldHidden || m.Invulnerable || m.OwnerId is not null || !KnockbackAllowed(m)) continue;
             var at = m.Walk.Position(now);
             double dx = (double)at.X - landing.X, dy = (double)at.Y - landing.Y;
             double distance = Math.Sqrt(dx * dx + dy * dy);
             int size = Math.Max(0, LivingCollision.Size(m));
-            double separation = actorSize + size + 2;
+            double separation = Math.Max(0, actorSize) + (double)size + 2;
             if (distance > radius || distance >= separation) continue;
             double directionLength = distance;
             if (directionLength == 0)
@@ -96,6 +96,7 @@ static partial class Game
                 Y: (int)Math.Round(landing.Y + dy / directionLength * separation));
             if (to == at || !player.Layout.WalkableFor(to.X, to.Y, size) || player.Barrier.Contains(to)) continue;
             KnockbackCommitLocked(m, to, now, player.Area);
+            player.Area.Grid.Set(new(id), to, m.StopRange);
         }
     }
 
