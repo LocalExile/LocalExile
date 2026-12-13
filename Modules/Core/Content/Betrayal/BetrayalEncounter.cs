@@ -54,6 +54,7 @@ public sealed partial class BetrayalEncounter
         public Rage? Rage;
         public Arrival? Callout;
         public int[]? CartLegs;
+        public Caravan[]? Caravans;
         public Healing? Fort;
         public bool CheckWalls;
         public Wave[] Waves = [];
@@ -70,6 +71,7 @@ public sealed partial class BetrayalEncounter
     {
         public bool FailurePending { get; init; }
         public Wave[]? Waves { get; init; }
+        public Caravan[]? Caravans { get; init; }
         public Revival? Revive { get; init; }
         public Reflectors? Beams { get; init; }
         public Rage? Rage { get; init; }
@@ -85,6 +87,7 @@ public sealed partial class BetrayalEncounter
             FailurePending = live.Run.Failed && live.Run.Current != BetrayalRun.Stage.Done,
             Revive = live.Revive,
             Beams = live.Beams,
+            Caravans = live.Caravans,
             Rage = live.Rage,
             Callout = live.Callout,
             Waves = live.Waves.Length == 0 ? null : [.. live.Waves]
@@ -121,7 +124,7 @@ public sealed partial class BetrayalEncounter
                     ? s.Run with { Stage = BetrayalRun.Stage.Chosen, Failed = true } : s.Run))
                 {
                     Reinforcement = s.Reinforcement, Kneel = s.Kneel, Revive = s.Revive, Beams = s.Beams,
-                    Rage = s.Rage, Callout = s.Callout, Waves = s.Waves ?? [], Snapshot = s,
+                    Rage = s.Rage, Callout = s.Callout, Waves = s.Waves ?? [], Caravans = s.Caravans, Snapshot = s,
                     CheckWalls = s.Run.Plan is { Job: Job.Fortification, MastermindStage: 0 }
                 })];
             });
@@ -268,6 +271,7 @@ public sealed partial class BetrayalEncounter
             if (defenders.Count > 0)
             {
                 await PlaceApproach(player, defenders[0].Run);
+                if (raid.Job == Job.Transportation) await PlaceCaravans(player, defenders[0]);
                 if (raid.Job == Job.Fortification) await PlaceFort(player, area.Level, raid: true);
             }
             lives.AddOrUpdate(instance, defenders);
@@ -378,7 +382,7 @@ public sealed partial class BetrayalEncounter
             await FailureFlags(player, all[0].Run.Plan.Job, owner);
             return;
         }
-        if (all[0].Run.Carts.Count != 0) ShowCarts(player, all[0]);
+        if (all[0].Run.Carts.Count != 0 || all[0].Caravans != null) ShowCarts(player, all[0]);
         bool complete = MissionComplete(all);
         bool ready = all.All(l => l.Run.Current >= BetrayalRun.Stage.Defeated) && all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated);
         var flags = new Dictionary<string, bool>
@@ -499,8 +503,10 @@ public sealed partial class BetrayalEncounter
                     double now = AreaTime(player);
                     if (!live.Reinforcement && run.Plan.Raid?.Job is Job.Fortification or Job.Intervention)
                         await GuardApproach(player, live, now);
-                    if (Clients(player).Any(c => CanStart(c, run.Plan, now))
-                        && run.Advance(BetrayalRun.Stage.Waiting))
+                    var viewers = Clients(player);
+                    bool starting = viewers.Any(c => CanStart(c, run.Plan, now));
+                    if (live.Caravans != null && await AdvanceCaravans(player, live, viewers, now, starting)) saveStep = true;
+                    if (starting && run.Advance(BetrayalRun.Stage.Waiting))
                         await Start(player, live);
                     break;
                 case BetrayalRun.Stage.Chosen when run.ExecutedAt is double start:
@@ -998,7 +1004,7 @@ public sealed partial class BetrayalEncounter
             var remaining = all.Where(l => l.Run.Current == BetrayalRun.Stage.Defeated).Select(l => l.Run.Plan.Member.Row);
             int row = run.Plan.Member.Row;
             var offer = run.Plan.Raid is { } raid
-                ? board.Owns(raid) && raid.Leader == row
+                ? (raid.Invited || board.Owns(raid)) && raid.Leader == row
                     ? new BetrayalBoard.Offer(board.Revision, row, raid.Job, Choice.ExecuteSafehouse) : null
                 : board.Propose(row, run.Plan.Job, remaining, new Random(unchecked((int)player.Seed ^ row * 7919)),
                     MapModsOf(player)?.Get(Stat.MapBetrayalItemRewardOptionChancePlusPct) ?? 0);
@@ -1041,7 +1047,13 @@ public sealed partial class BetrayalEncounter
                 || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), run.ChoiceCell ?? run.Plan.MemberCell, ChoiceReach)
                 || !state.TryRemove(new KeyValuePair<string, string>(key, saved))) return true;
             var mods = MapModsOf(player);
-            if (!BetrayalBoard.Change(player, board => run.Plan.Raid is { } raid
+            // An Atlas invitation consumes its own discovery on entry. The instance's
+            // choice gate owns this execution, not a claim on Jun's Investigation.
+            if (run.Plan.Raid is { Invited: true } invitation)
+            {
+                if (choice != Choice.ExecuteSafehouse || invitation.Leader != run.Plan.Member.Row) return true;
+            }
+            else if (!BetrayalBoard.Change(player, board => run.Plan.Raid is { } raid
                 ? choice == Choice.ExecuteSafehouse && pending.Offer.Revision == board.Revision && board.Finish(raid)
                 : board.Apply(pending.Offer, choice, id => mods?.Get(id) ?? 0,
                     new Random(unchecked((int)player.Seed ^ pending.Offer.Row * 7919))))) return true;

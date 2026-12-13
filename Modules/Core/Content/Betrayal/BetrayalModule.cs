@@ -31,6 +31,7 @@ public sealed class BetrayalModule : IModule
         LoadData();
         string id = module.Manifest.Id;
         GameEvents.MapOpening.Add(id, Opening);
+        GameHooks.PlanSafehouseAnomaly.Add(id, Safehouses.Invitation);
         GameHooks.AreaStatsComposed.Add(id, PlanTerrain);
         GameEvents.FeatureFilled.Add(id, (_, feature) => feature == BetrayalTables.LaboratoryFeature);
         module.Lifetime.Own(new Cleanup(encounter.Clear));

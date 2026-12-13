@@ -11,7 +11,32 @@ internal static partial class Safehouses
 {
     public const ushort OpenId = 0x024f;
     const string Key = "Betrayal.safehouse";
-    internal sealed record Raid(Guid Token, Job Job, int Leader, Member[] Members);
+    internal sealed record Raid(Guid Token, Job Job, int Leader, Member[] Members, bool Invited = false);
+
+    // AtlasNode 174–177 point to the same WorldAreas as BetrayalJobs. The invitation
+    // substitutes for intelligence. Freeze the division before a guest can enter first.
+    internal static Dictionary<string, string>? Invitation(Player owner, int area, int level)
+    {
+        var division = ClientTables.TableOrEmpty("BetrayalJobs").FirstOrDefault(j => j.IntOrNull("WorldAreasKey") == area);
+        if (division.Index is < 1 or > 4) return null;
+        var job = (Job)division.Index;
+        var board = BetrayalBoard.Load(owner);
+        // Run the board's ordinary succession rules on the private snapshot only.
+        // If the whole division is imprisoned, use its authored opening roster.
+        board.AddIntel(job, 100);
+        if (!board.Free(board.Leaders.GetValueOrDefault(job))) board = BetrayalBoard.Read(null, null);
+        return Snapshot(board, job) is { } raid
+            ? new() { [Key] = JsonSerializer.Serialize(raid with { Invited = true }) } : null;
+    }
+
+    static Raid? Snapshot(BetrayalBoard board, Job job)
+    {
+        int leader = board.Leaders.GetValueOrDefault(job);
+        var members = board.Available().Where(m => m.Job == job).OrderByDescending(m => m.Row == leader).ToArray();
+        if (members.Length == 0 || members[0].Row != leader || members.Any(m => Monsters.Find(m.Variety) is not { Supported: true }))
+            return null;
+        return new(Guid.NewGuid(), job, leader, members);
+    }
 
     internal static MapDevice.MapArea? Area(Job job)
     {
@@ -85,13 +110,9 @@ internal static partial class Safehouses
             return await Reply(Access.Locked);
         var board = BetrayalBoard.Load(player);
         if (!Eligible(board, job)) return await Reply(Access.Insufficient);
-        int leader = board.Leaders[job];
-        var members = board.Available().Where(m => m.Job == job).OrderByDescending(m => m.Row == leader).ToArray();
-        if (members.Length == 0 || members[0].Row != leader || members.Any(m => Monsters.Find(m.Variety) is not { Supported: true }))
-            return await Reply(Access.Locked);
+        if (Snapshot(board, job) is not { } raid) return await Reply(Access.Locked);
         var gates = MapDevices.IsMapArea(player.Layout.Hash) ? Positions(player) : null;
         if (gates is { Length: 0 }) return await Reply(Access.NoRoom);
-        var raid = new Raid(Guid.NewGuid(), job, leader, members);
         if (!BetrayalBoard.Change(player, b =>
         {
             if (b.Revision != board.Revision) return false;

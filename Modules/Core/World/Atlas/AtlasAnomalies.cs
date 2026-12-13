@@ -215,13 +215,24 @@ public static partial class AtlasAnomalies
         });
     }
 
-    // The same Mansion hosts Adiyah's own contracts and blueprints. They are not Atlas encounters.
+    static bool Safehouse(AnomalyDef anomaly) =>
+        anomaly.Id.StartsWith("RandomContentBetrayalSafeHouse", StringComparison.Ordinal);
+
+    // Adiyah's contracts and Jun's raids use these same areas without an Atlas invitation.
+    static GameEvent<Func<Player, int, int, Dictionary<string, string>?>>? Planner(AnomalyDef anomaly) =>
+        anomaly.Id == HeistBlueprintRolls.AnomalyId ? HeistBlueprintRolls.PlanAnomaly
+        : Safehouse(anomaly) ? GameHooks.PlanSafehouseAnomaly
+        : null;
+
     static bool IsAnomalyArea(Player player) =>
         _byAreaId.TryGetValue(player.Layout.Id, out var entries)
-        && (!entries.Any(a => a.Id == HeistBlueprintRolls.AnomalyId) || RunAnomalyLqf(player) is not null);
+        && (!entries.Any(a => Planner(a) != null)
+            || RunAnomalyLqf(player) is int flag && entries.Any(a => a.UnlockLqf == flag));
 
     static IReadOnlyList<string> TransientAnomalyFlags(Player player) =>
         IsAnomalyArea(player) && (player.Layout.Id != PerandusArea || PerandusOwner(player))
+            && (!_byAreaId[player.Layout.Id].Any(Safehouse)
+                || string.Equals(MapDevice.ForInstance(player)?.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
             ? FlagMapOwner : FlagNone;
 
     // ---- Discovery / Unlocking on Map Completion -----------------------------------------------------------------------
@@ -231,7 +242,7 @@ public static partial class AtlasAnomalies
     public const int MinMapTier = 16;
 
     static bool Playable(Player p, AnomalyDef anomaly) => ServerLevels.Supported.Contains(anomaly.AreaId)
-        && (anomaly.Id != HeistBlueprintRolls.AnomalyId || HeistBlueprintRolls.PlanAnomaly.For(p).Any());
+        && (Planner(anomaly) is not { } plan || plan.For(p).Any());
 
     /// <summary>Atlas Anomalies manifest after a T16+ map completes in a quadrant a socketed Voidstone elevates.</summary>
     public static bool CanManifest(Player player, int mapTier, int region)
@@ -366,10 +377,11 @@ public static partial class AtlasAnomalies
 
         Dictionary<string, string>? content = null;
         bool blueprint = anomaly.Id == HeistBlueprintRolls.AnomalyId;
-        if (blueprint)
+        var planner = Planner(anomaly);
+        if (planner != null)
         {
-            foreach (var (owner, prepare) in HeistBlueprintRolls.PlanAnomaly.Subscribers(request.Player))
-                if (GameEventOwners.Guard(owner, nameof(HeistBlueprintRolls.PlanAnomaly),
+            foreach (var (owner, prepare) in planner.Subscribers(request.Player))
+                if (GameEventOwners.Guard(owner, nameof(Planner),
                     () => content = prepare(request.Player, anomaly.WorldAreaRow, anomaly.AreaLevel)) && content is not null) break;
             if (content is null) { request.Reason = ServerLevels.UnsupportedMessage; return; }
         }
@@ -388,7 +400,7 @@ public static partial class AtlasAnomalies
             content[BoxKey] = discovery;
         request.Opening = new MapDevice.Opening(area, mods)
         {
-            PortalVariation = blueprint ? MapDevices.RecipePortalVariation(anomaly.WorldAreaRow) : (ushort)0,
+            PortalVariation = planner != null ? MapDevices.RecipePortalVariation(anomaly.WorldAreaRow) : (ushort)0,
             ContentData = content,
         };
         request.ConsumeSlots = [];
@@ -500,7 +512,9 @@ public static partial class AtlasAnomalies
             if (string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
             {
                 state.EntryConsumed = true;
-                if (!RewardAreas.Contains(player.Layout.Id)) await ConsumeAnomaly(player, runLqf);
+                // A reloaded instance must not consume another discovery of the same node.
+                if (!RewardAreas.Contains(player.Layout.Id) && instance.ContentState.TryAdd("atlas.anomalyEntered", runLqf.ToString()))
+                    await ConsumeAnomaly(player, runLqf);
             }
         }
         if (player.Layout.Id == PerandusArea)
