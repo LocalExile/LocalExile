@@ -296,8 +296,15 @@ static class HeistBarriers
     // "open" animation's when that one has none, else at once.
     static int OpenEventMs(Site site, bool blasted)
     {
+        int type = site.Shape.States.Names is { } names && Array.IndexOf([.. names], "heist_lock_type") is >= 0 and var at
+            ? site.Shape.States.SharedStates[at] : -1;
+        // Door_NPCStrength.ot plays smash, Door_NPCStrengthSlide.ot str_door_end_01, Door_NPCBase.ot demolition (3) or
+        // engineer (8), otherwise open.
         string animation = site.Shape.Components == Vault ? (blasted ? "detonate_01" : "open")
-            : site.Shape.Components == Door ? site.Shape.Job switch { 3 => "demolition", 8 => "engineer", _ => "open" } : "open";
+            : site.Shape.Components == Door ? type switch
+            {
+                1 => "smash", 12 => "str_door_end_01", 3 => "demolition", 8 => "engineer", _ => "open",
+            } : "open";
         return HeistAnimations.EventMs(site.Tile.Model, animation, "remove_blocking")
             ?? HeistAnimations.EventMs(site.Tile.Model, "open", "remove_blocking") ?? 0;
     }
