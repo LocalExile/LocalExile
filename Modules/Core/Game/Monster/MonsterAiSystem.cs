@@ -427,6 +427,8 @@ public static partial class Game
         SpawnedMonster monster, int action, double until)
     {
         var frames = player.Frames;
+        if (monster.ActionGeneration != action) return null;
+        monster.SharedActionGeneration = action;
         while (CurrentGameRules)
         {
             try
