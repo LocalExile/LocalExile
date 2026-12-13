@@ -1458,21 +1458,6 @@ public static partial class Game
         ApplyJewelRound5Sources(sources, rawAttributes, sourcesKey.Nodes, tree,
             HasJewelRound5WeaponStanceStat(sources)
                 ? WeaponProfileFrom(items.Items, inactive.Contains, catalog, activeSet: true, () => false) : null);
-        // Hidden Potential counts equipped slots. The qualified list also contains passive jewels,
-        // while the physical equipment snapshot excludes jewels, flasks and the inactive weapon set.
-        if (sources.GetValueOrDefault(Stat.DamagePlusPctPerEquippedMagicItem) is int perMagic && perMagic != 0)
-        {
-            var slots = wornEquipment ?? items.EquipmentSnapshot();
-            int magic = 0;
-            for (int i = 0; i < slots.Count; i++)
-            {
-                var item = slots[i].Item;
-                if (item.Item.Rarity == ItemRarity.Magic && !inactive.Contains(item.Id) && equippedActive.Contains(item.Item))
-                    magic++;
-            }
-            if (magic > 0)
-                sources[Stat.DamagePlusPct] = ActorScale.Saturate(sources.GetValueOrDefault(Stat.DamagePlusPct) + (long)magic * perMagic);
-        }
         // Per-empty-socket modifiers (The Untouched Soul: Red -> Life, Green -> Accuracy, Blue -> Mana,
         // White -> All Elemental Resistances) multiply by empty sockets on genuine active equipped items.
         EmptySocketPools.Apply(equippedActive, sources);
@@ -1482,16 +1467,31 @@ public static partial class Game
         bool shepherd = sources.GetValueOrDefault(Stat.KeystoneShepherdOfSoulsIfAtLeast4CorruptedItemsEquipped) != 0;
         bool everlasting = sources.GetValueOrDefault(Stat.KeystoneEverlastingSacrificeIfAtLeast6CorruptedItemsEquipped) != 0;
         bool sacrifice = sources.GetValueOrDefault(Stat.KeystoneSacrificeOfBloodIfAtLeast8CorruptedItemsEquipped) != 0;
-        if (corruptedThreshold > 0 || shepherd || everlasting || sacrifice)
+        int perMagic = sources.GetValueOrDefault(Stat.DamagePlusPctPerEquippedMagicItem);
+        if (corruptedThreshold > 0 || shepherd || everlasting || sacrifice || perMagic != 0)
         {
-            // Passive jewels and module-supplied stat items can grant effects but are not worn equipment.
-            int corruptedWorn = 0;
-            foreach (var (row, equipped) in wornEquipment ?? items.EquipmentSnapshot())
+            // Hidden Potential and corruption thresholds count physical slots by id, excluding passive
+            // jewels, reflected modifiers, module-supplied items and a disabled third ring.
+            int corruptedWorn = 0, magicWorn = 0;
+            var slots = wornEquipment ?? items.EquipmentSnapshot();
+            for (int i = 0; i < slots.Count; i++)
             {
-                if (!equipped.Item.Corrupted || inactive.Contains(equipped.Id)) continue;
-                if (row == PlayerInventories.Ring3 && !equipment.Any(entry => entry.Row == row && entry.Item.Id == equipped.Id)) continue;
-                corruptedWorn++;
+                var (row, equipped) = slots[i];
+                if (inactive.Contains(equipped.Id)) continue;
+                var effective = equipped.Item;
+                if (!ReferenceEquals(slots, equipment))
+                {
+                    // Stat projections can remove a slot or replace its item (Energy Blade).
+                    int j = 0;
+                    while (j < equipment.Count && (equipment[j].Row != row || equipment[j].Item.Id != equipped.Id)) j++;
+                    if (j == equipment.Count) continue;
+                    effective = equipment[j].Item.Item;
+                }
+                if (equipped.Item.Corrupted) corruptedWorn++;
+                if (effective.Rarity == ItemRarity.Magic) magicWorn++;
             }
+            if (perMagic != 0 && magicWorn > 0)
+                sources[Stat.DamagePlusPct] = ActorScale.Saturate(sources.GetValueOrDefault(Stat.DamagePlusPct) + (long)magicWorn * perMagic);
             if (shepherd && corruptedWorn >= 4) sources[Stat.KeystoneShepherdOfSouls] = 1;
             if (everlasting && corruptedWorn >= 6) sources[Stat.KeystoneEverlastingSacrifice] = 1;
             if (sacrifice && corruptedWorn >= 8) sources[Stat.KeystoneSacrificeOfBlood] = 1;
