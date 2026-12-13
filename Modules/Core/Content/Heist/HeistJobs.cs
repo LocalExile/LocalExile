@@ -157,23 +157,33 @@ static class HeistJobs
         finally { if (!sent) orders.TryRemove(id, out _); }
     }
 
-    // The rogue walks up to the job's object and the timer starts on arrival.
-    // When the object's own body leaves no cell in its reach, it stands where
-    // the player used the object from. A search cut short walks part of the
-    // way and the next tick paths again from there; the rogue never jumps.
+    // The rogue walks up to the job's object and the timer starts on arrival,
+    // at a floor cell in the object's reach. When the object's own body leaves
+    // no cell in its reach, it stands where the player used the object from.
+    // A search cut short walks part of the way and the next tick paths again
+    // from there. A rogue on a blocked cell is first put on the nearest floor
+    // cell; one beyond the follow's catch-up range (120 cells), or still short
+    // after the third walk, is put once beside the spot the player used the object
+    // from, as the follow puts a far rogue beside the player.
     static byte[] Approach(Player p, uint id, SpawnedMonster ally, Order order, double now)
     {
         var from = ally.Walk.Position(now);
+        ally.BusyUntil = order.BusyUntil = double.PositiveInfinity;
+        order.Retry = now + 0.5;
+        int dx = from.X - order.Stand.X, dy = from.Y - order.Stand.Y;
+        var place = HeistWingGuards.Unstick(p, ally, from)
+            ?? (dx * dx + dy * dy > 120 * 120 || order.Tries == 3 ? HeistWingGuards.RogueStand(p, ally, order.Stand) : null);
+        if (place is { } cell && cell != from) return HeistWingGuards.PlaceRecord(id, ally, cell, now);
         var (_, to, arrives) = ally.Walk.WalkUpTo(order.X, order.Y, order.Size, now);
-        bool there = PlayerWalk.InReach(to, (order.X, order.Y), order.Size, ally.Walk.Floor);
+        bool there = ally.Walk.Floor(to.X, to.Y) && PlayerWalk.InReach(to, (order.X, order.Y), order.Size, ally.Walk.Floor);
         if (!there)
         {
             (_, to, arrives) = ally.Walk.Approach(order.Stand.X, order.Stand.Y, 2, now);
-            there = Math.Abs(to.X - order.Stand.X) <= 4 && Math.Abs(to.Y - order.Stand.Y) <= 4;
+            there = ally.Walk.Floor(to.X, to.Y) && Math.Abs(to.X - order.Stand.X) <= 4 && Math.Abs(to.Y - order.Stand.Y) <= 4;
         }
         if (there) order.Progress.Start(Math.Max(now, arrives));
         else order.Retry = Math.Max(arrives, now + 0.5);
-        ally.BusyUntil = order.BusyUntil = there ? order.Progress.Ends : double.PositiveInfinity;
+        if (there) ally.BusyUntil = order.BusyUntil = order.Progress.Ends;
         return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, p.MonsterOrderFlags);
     }
 

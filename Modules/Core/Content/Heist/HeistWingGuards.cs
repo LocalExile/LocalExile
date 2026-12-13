@@ -455,20 +455,92 @@ static partial class HeistWingGuards
         if (dist2 <= 50 * 50) return;
         bool jump = dist2 > 120 * 120;
         if (!jump && (ally.Walk.Moving(now) || MinionTargetLocked(player, id, ally, from, at, now) is not null)) return;
-        var to = player.Layout.Near(at);
-        if (!player.Layout.WalkableFor(to.X, to.Y, 0)) return;
+        if (Unstick(player, ally, from) is { } free)
+        {
+            await PlaceRogue(player, id, ally, free, now, "is moved off a blocked cell to");
+            return;
+        }
+        if (RogueStand(player, ally, at) is not { } to) return;
         await SendWorldRecord(player, id, () =>
         {
             if (!ReferenceEquals(instance, player.Instance) || ally.Dead || player.LeavingArea) return null;
             ally.LastTarget = null;
-            if (jump)
-            {
-                ally.Walk.Teleport(to.X, to.Y, now);
-                return InstanceProtocol.Teleport(id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ);
-            }
+            if (jump) return PlaceRecord(id, ally, to, now);
             ally.Walk.Order(to.X, to.Y, now);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, player.MonsterOrderFlags);
         }, $"Heist rogue 0x{id:x} follows to ({to.X}, {to.Y})");
+    }
+
+    // The rogue's body (object_size - 1) stands on a cell its own walk grid
+    // allows: the terrain's clearance for its size and no closed door or other
+    // barrier cell, the same test its server walk uses (NewMonsterWalk).
+    static int RogueSize(SpawnedMonster ally) => Math.Max(0, LivingCollision.Size(ally));
+
+    static (int W, int H) Grid(Player player) =>
+        (player.Layout.GridW > 0 ? player.Layout.GridW : 4096, player.Layout.GridH > 0 ? player.Layout.GridH : 4096);
+
+    // The nearest cell to a spot where the rogue fits beside the objects, on the
+    // spot's side of any wall or closed door: the straight line from the spot to
+    // it stays on the rogue's floor. Null when nothing within 20 cells fits.
+    internal static (int X, int Y)? RogueStand(Player player, SpawnedMonster ally, (int X, int Y) at)
+    {
+        var (w, h) = Grid(player);
+        int size = RogueSize(ally);
+        var blockers = player.StationaryBlockers;
+        (int X, int Y)? best = null;
+        long nearest = long.MaxValue;
+        for (int r = 2; r <= 20 && (long)r * r < nearest; r++)
+            for (int o = -r; o <= r; o++)
+                foreach (var (dx, dy) in new[] { (-r, o), (r, o), (o, -r), (o, r) })
+                {
+                    long d = (long)dx * dx + (long)dy * dy;
+                    var c = (at.X + dx, at.Y + dy);
+                    if (d >= nearest || !CollisionEscape.Clear(c, w, h, ally.Walk.Floor, blockers, size)
+                        || !FloorLine(ally, at, c)) continue;
+                    best = c;
+                    nearest = d;
+                }
+        return best;
+    }
+
+    // Every cell after the first on the line from a to b is floor for the rogue.
+    static bool FloorLine(SpawnedMonster ally, (int X, int Y) a, (int X, int Y) b)
+    {
+        int dx = Math.Abs(b.X - a.X), dy = -Math.Abs(b.Y - a.Y), sx = a.X < b.X ? 1 : -1, sy = a.Y < b.Y ? 1 : -1;
+        int err = dx + dy, x = a.X, y = a.Y;
+        while (x != b.X || y != b.Y)
+        {
+            int e2 = 2 * err;
+            if (e2 >= dy) { err += dy; x += sx; }
+            if (e2 <= dx) { err += dx; y += sy; }
+            if (!ally.Walk.Floor(x, y)) return false;
+        }
+        return true;
+    }
+
+    // A rogue on a cell its walk refuses (put inside a wall or a closed door)
+    // cannot path out: the nearest floor cell, or null when it stands on floor.
+    internal static (int X, int Y)? Unstick(Player player, SpawnedMonster ally, (int X, int Y) at)
+    {
+        if (ally.Walk.Floor(at.X, at.Y)) return null;
+        var (w, h) = Grid(player);
+        return CollisionEscape.Find(at, w, h, ally.Walk.Floor, [], 40, RogueSize(ally));
+    }
+
+    // Moves the rogue on the server and the client together (0x1b7).
+    internal static byte[] PlaceRecord(uint id, SpawnedMonster ally, (int X, int Y) to, double now)
+    {
+        ally.LastTarget = null;
+        ally.Walk.Teleport(to.X, to.Y, now);
+        return InstanceProtocol.Teleport(id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+    }
+
+    static Task<bool> PlaceRogue(Player player, uint id, SpawnedMonster ally, (int X, int Y) to, double now, string why)
+    {
+        var instance = player.Instance;
+        return SendWorldRecord(player, id, () =>
+            !ReferenceEquals(instance, player.Instance) || ally.Dead || player.LeavingArea ? null : PlaceRecord(id, ally, to, now),
+            $"Heist rogue 0x{id:x} {why} ({to.X}, {to.Y})");
     }
 
     static string Posted(HeistContractPlan plan) => $"Heist.posted.{plan.WingIndex}";
