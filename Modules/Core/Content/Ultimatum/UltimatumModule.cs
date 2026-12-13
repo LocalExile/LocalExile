@@ -217,7 +217,11 @@ public sealed partial class UltimatumModule : IModule
         return runs.GetValue(instance, _ => new(saved, restored));
     }
 
-    static IReadOnlyDictionary<uint, int> Stats(Player p) => p.Instance.KeptAreaStats ?? AreaLeagueStats(p);
+    // Both Act 7 rooms place a forced NPC and an altar. Their ordinary league chance is zero.
+    static bool CampaignTrial(Player p) => p.Layout.Id is "2_7_11" or "2_7_12_1";
+    static IReadOnlyDictionary<uint, int> Stats(Player p) => CampaignTrial(p)
+        ? System.Collections.Frozen.FrozenDictionary<uint, int>.Empty
+        : p.Instance.KeptAreaStats ?? AreaLeagueStats(p);
     static int S(Player p, string id) => Stats(p).GetValueOrDefault(Stat.Of(id));
     static UltimatumTables.OfferRules OfferRules(Player p)
     {
@@ -294,9 +298,9 @@ public sealed partial class UltimatumModule : IModule
 
     const int NaturalRollSalt = 0x554c544e;
 
-    /// <summary>Whether the area may hold the trial: forced by its map stats, or a map that rolls random league content
+    /// <summary>Whether the area may hold a trial: the two Act 7 rooms, a forced map or a map rolling league content
     /// (no boss arena, vault or unique map), where <see cref="Rolls"/> decides. The tick binds on this, before population.</summary>
-    static bool CanPlace(Player p) => MapDevices.IsMapArea(p.Layout.Hash) && S(p, "map_nuke_everything") == 0
+    static bool CanPlace(Player p) => CampaignTrial(p) || MapDevices.IsMapArea(p.Layout.Hash) && S(p, "map_nuke_everything") == 0
         && S(p, "atlas_keystone_no_extra_content") == 0 && (S(p, "map_disable_leagues") & (1 << LeagueChances.Ultimatum)) == 0
         && (S(p, "map_area_contains_ultimatum") > 0 || AllowsRandomLeagueEncounters(p));
 
@@ -306,7 +310,7 @@ public sealed partial class UltimatumModule : IModule
     /// the row's own stats. Disabling the natural roll still permits forced trials.</summary>
     static bool Rolls(Player p, int seed)
     {
-        if (S(p, "map_area_contains_ultimatum") > 0) return true;
+        if (CampaignTrial(p) || S(p, "map_area_contains_ultimatum") > 0) return true;
         if (S(p, "map_disable_ultimatum_from_chance") != 0) return false;
         int natural = LeagueChances.Current.ChanceOf(p.Layout.Id, LeagueChances.Ultimatum, LeagueFor(p).HardMode).Chance;
         int baseChance = S(p, "map_extra_content_has_no_base_chance_to_spawn") > 0 || natural <= 0 ? 0 : natural;
@@ -332,7 +336,9 @@ public sealed partial class UltimatumModule : IModule
         var rng = new Random(area.Seed ^ 0x554c5449);
         if (Npcs.Find(UltimatumTables.Trialmaster) is not { Supported: true }
             || UltimatumTables.Monsters.Count == 0 || UltimatumTables.MonsterChoices.Count < 3) return;
-        if (AreaPopulation.EncounterSpot(area, area.Taken, rng) is not { } at) return;
+        var altar = CampaignTrial(p) ? p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == AltarType) : null;
+        var spot = altar is null ? AreaPopulation.EncounterSpot(area, area.Taken, rng) : (altar.X, altar.Y);
+        if (spot is not { } at) return;
         var preview = Reward(p, area.Level, 1, rng);
         var encounter = UltimatumTables.PickEncounter(rng, id => S(p, id));
         if (preview is null || encounter is null || !ObjectivesSupported()) return;
@@ -341,7 +347,8 @@ public sealed partial class UltimatumModule : IModule
             RollsTrialmaster(area.Level, stats, rng));
         // A guest can take the first portal. The map opener owns the first offer and the
         // owner-only catalyst conversion, independently of which connection runs the area.
-        var saved = new Kept(MapOwnerOf(p) ?? CharacterName(p), at.X, at.Y, area.Level, encounter.Row, 0,
+        string owner = CampaignTrial(p) ? CharacterName(p) : MapOwnerOf(p) ?? CharacterName(p);
+        var saved = new Kept(owner, at.X, at.Y, area.Level, encounter.Row, 0,
             CharacterSaves.ToSaved(preview), run.Save());
         var live = runs.GetValue(p.Instance, _ => new(saved, run));
         Keep(p, live);
@@ -392,8 +399,10 @@ public sealed partial class UltimatumModule : IModule
             view.Npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
         if (view.Npc == 0)
         {
-            var at = live.Inscription is null ? null : p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == npc.Id);
-            view.Npc = await SpawnNpc(p, npc with { StateMachine = NpcStates(npc, live) }, at?.X ?? live.X, at?.Y ?? live.Y, 0);
+            string? marker = CampaignTrial(p) ? UltimatumTables.Trialmaster + "Forced" : live.Inscription is null ? null : npc.Id;
+            var at = marker is null ? null : p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == marker);
+            view.Npc = await SpawnNpc(p, npc with { StateMachine = NpcStates(npc, live) },
+                at?.X ?? live.X, at?.Y ?? live.Y, at?.Rotation ?? 0);
         }
         view.NpcState = -1;
         await live.Gate.WaitAsync();

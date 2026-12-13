@@ -180,6 +180,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
 - [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party voting and personal rewards. Two clients verified
   Inscribed trials in Utzaal, stake recovery, owner departure and shared rune capture through a reload.
+  The Vaal City and Temple of Decay Level 1 each have one Ultimatum at the authored altar, without Atlas modifiers.
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
   through a reload. Probes covered all 18 reward categories. With forced rolls the client showed
   two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.
