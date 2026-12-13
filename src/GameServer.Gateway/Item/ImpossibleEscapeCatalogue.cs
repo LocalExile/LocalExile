@@ -5,7 +5,7 @@ using GameServer.Core;
 /// <summary>
 /// Impossible Escape (Viridian Jewel, Small, limited to 1): a generated unique whose variant is one of the client's
 /// keystones. The client's <c>MavenJewelRadiusKeystones</c> table lists the PassiveSkills.dat rows, and the item's
-/// <c>JewelUniqueAllocateDisconnectedPassivesAroundKeystone</c> mod stores the chosen row and the 800 radius.
+/// <c>JewelUniqueAllocateDisconnectedPassivesAroundKeystone</c> mod stores the keystone's graph ID and base radius of 800.
 /// The server uses that value for the allocation bypass around the keystone.
 /// </summary>
 public static class ImpossibleEscapeCatalogue
