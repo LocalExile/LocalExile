@@ -452,10 +452,10 @@ public static partial class Game
             HasProfaneGroundChance = FlaskGrounds.ProfaneChance(key => playerStats.GetValueOrDefault(key)) > 0,
             HasElusiveCrit = hasElusiveCrit,
             CachedElusiveActive = hasElusiveCrit && ElusiveFactor(player) > 0,
-            CullNormal = Cull.Of(playerStats, skillStats, critical: false, state.Spell, weaponHit: !state.Spell,
+            CullNormal = Cull.Of(playerStats, skillStats, critical: false, state.Spell, weaponHit: weaponAttack && !state.Spell,
                 bowAttack: weaponAttack && sourceWeapon.Bow && capturedInputs is { Attack: true, Secondary: false })
                 .WithWeapon(local).WithWeapon(offHandLocal).WithHand(playerStats, weaponAttack ? state.Hand : null),
-            CullCritical = Cull.Of(playerStats, skillStats, critical: true, state.Spell, weaponHit: !state.Spell,
+            CullCritical = Cull.Of(playerStats, skillStats, critical: true, state.Spell, weaponHit: weaponAttack && !state.Spell,
                 bowAttack: weaponAttack && sourceWeapon.Bow && capturedInputs is { Attack: true, Secondary: false })
                 .WithWeapon(local).WithWeapon(offHandLocal).WithHand(playerStats, weaponAttack ? state.Hand : null),
             SweepKillLoot = KillLootSupport.Read(skillStats),
