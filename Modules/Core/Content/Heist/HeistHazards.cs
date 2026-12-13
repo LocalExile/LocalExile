@@ -214,9 +214,39 @@ static partial class HeistHazards
                 instance.SetState(Ready(plan));
             }
             foreach (var site in wing.Sites.Values)
-                HeistBarriers.Block(p, site.Id, site.Tile, site.Shape.Block, site.Group.Active(instance, wing.Alarm));
+                Close(p, site, site.Group.Active(instance, wing.Alarm));
         }
         finally { area.Gate.Release(); }
+    }
+
+    // A blocking TriggerableBlockage stamps its model's Hull at the placed angle and scale (a Blocker_General is an
+    // invisible_blocker several times its size across the passage), which the small blocker at its centre does not
+    // cover: walking for every hull, sight and projectiles only for its proj shapes (invisible_blocker_projectiles).
+    static void Close(Player p, Site site, bool active, bool party = false)
+    {
+        var tile = site.Tile;
+        if (site.Shape.Block == 0) return;
+        HeistBarriers.Block(p, site.Id, tile, site.Shape.Block, active, party);
+        if (!ServerLevels.HasModelHull(tile.Model)) return;
+        var walk = ServerLevels.ModelWalkCells(tile.Model, tile.X, tile.Y, tile.Rotation, tile.Scale, tile.Flip);
+        var sight = ServerLevels.ModelSightCells(tile.Model, tile.X, tile.Y, tile.Rotation, tile.Scale, tile.Flip);
+        void Apply(Player member)
+        {
+            lock (member.DoorBarriers)
+            {
+                if (active)
+                {
+                    member.DoorBarriers[site.Id] = walk;
+                    member.SightDoorBarriers[site.Id] = sight;
+                }
+                else if (!member.DoorBarriers.Remove(site.Id) & !member.SightDoorBarriers.Remove(site.Id)) return;
+                member.UpdateBarrier();
+            }
+        }
+        Apply(p);
+        if (!party || p.Frames.MemberCount <= 1) return;
+        foreach (var peer in p.Frames.Players())
+            if (peer != p && peer.Instance == p.Instance && !peer.Closed && !peer.LeavingArea) Apply(peer);
     }
 
     static byte[] Create(Player p, HeistContractPlan plan, Site site, StateMachineData machine, bool active, bool cleared)
@@ -245,7 +275,7 @@ static partial class HeistHazards
         {
             if (site.Shape.Block > 0)
             {
-                HeistBarriers.Block(p, site.Id, site.Tile, site.Shape.Block, active, party: true);
+                Close(p, site, active, party: true);
                 await SendWorldRecord(p, site.Id, InstanceEntities.BlockageUpdate(site.Id, active), null);
                 if (site.Shape.Parts == Lever && cleared)
                     await SendWorldRecord(p, site.Id, InstanceEntities.TransitionableUpdate(site.Id,
