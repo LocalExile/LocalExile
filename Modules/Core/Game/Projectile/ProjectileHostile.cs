@@ -367,6 +367,8 @@ public static partial class Game
                         PointBlank = !a.Spell && !a.Secondary && effects[Stat.KeystonePointBlank] != 0,
                         SecondFormCriticalIncreasePct = secondFormCritical,
                         OnEnd = defiledSaw ? at => DefiledExtractorSawblade.Land(player, projectileArea, id, m, a, at)
+                            : SanctusShatterShield.Handles(m, a.Effect)
+                                ? at => SanctusShatterShield.Land(player, projectileArea, id, m, at)
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
                             : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
     }
