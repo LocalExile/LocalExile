@@ -158,6 +158,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- On entry, the map device drops expired runs before showing portals to owners or guests (live check pending).
+
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
 - Ultimatum: trials, hazards, Inscription and Tower of Ordeals. [Details](../docs/game/league-encounters.md#ultimatum).
 - Ritual favours match retail curve (tier-1 at 0/4, 100% at 3/4), 39–46 offers (cost floor 29), and
@@ -217,6 +219,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Simulacrum and mirror rewards include Labyrinth and leave out Legion and Abyss (not checked in the client).
 - One rule keeps retired Delirium Orbs out of the mirror, Simulacrum and Harvest; none drop in delirious maps.
 - Map rewards apply Skittering Darkness, Votive Hoard, Corrupted Gaze, Legion chest spreads and Unending Nightmare.
+- Ruthless Unending Nightmare keeps Mirror fog active without reward tiles or Simulacrum Splinters (checked offline).
 - The fog pauses for strongboxes, Essence fights and hurt red beasts near any living party member.
 - Fog monsters' less damage taken = deliriousness x0.8 unique, x0.9 rare, x0.96 normal, x1 magic up to 96% (poewiki).
 - The mirror's living fog monsters leave the area when the encounter ends (robot-checked).

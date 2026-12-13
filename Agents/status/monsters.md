@@ -312,6 +312,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   animation seeds (`+0x21c`) reach ordinary monster inventories/creation; explicit equipment overrides remain
   authoritative. Native appearance references resolve; rendered model parity remains unverified.
 
+- Betrayal combos, Hillock's leap and Stitched Brute wheel attacks follow their clip contacts in automated checks.
 - Native ranged actions receive final projectile counts, including `MonsterProjectileSpell` and `rolling_magma`
   server-published projectiles; other than simulated mortars and spell projectiles, flight damage remains incomplete.
 - Weapon projectile attacks with a `monster_projectile_variation` fly their `MonsterProjectileAttack` projectile through
