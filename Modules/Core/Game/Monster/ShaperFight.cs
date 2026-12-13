@@ -435,6 +435,7 @@ sealed partial class ShaperFight(uint id, SpawnedMonster boss, Player player) : 
         fallen.Remove(player);
         beamExposure.Remove(player);
         cloneBeamExposure.Remove(player);
+        fragmentBeamExposure.Remove(player);
         lock (fading) fading.Remove(player);
     }
 
