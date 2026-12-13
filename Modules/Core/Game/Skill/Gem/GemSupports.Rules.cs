@@ -691,7 +691,8 @@ public static partial class Game
         var skill = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         var scope = SkillCostScopeFor(skills, skill);
-        var costStats = WithResourcePoolCosts(player, skill, WithBlessingCost(player, skill), ManaCostPool(player, skill));
+        var costStats = WithResourcePoolCosts(player, skill, WithBlessingCost(player, skill), ManaCostPool(player, skill),
+            WarcryLifeCostPercent(scope, playerStats, skill.Stats));
         bool? shocked = LightningCostShock(player, scope, playerStats, costStats);
         MergeSkillStatsInto(playerStats.GetValueOrDefault, (key, value) => playerStats[key] = value,
             costStats, skills.IsChannelled(skill.Effect), SkillCostMore(player, skill.Stats), scope, shocked);
@@ -705,11 +706,16 @@ public static partial class Game
         return skill.Stats.GetValueOrDefault(Stat.ManaweaveCostEqualsPctUnreservedMana) > 0 ? UnreservedMana(player) : -1;
     }
 
+    static int WarcryLifeCostPercent(SkillCostScope scope, IReadOnlyDictionary<uint, int> character,
+        IReadOnlyDictionary<uint, int> own) => (scope & SkillCostScope.Warcry) == 0 ? 0
+        : ActorScale.Saturate((long)character.GetValueOrDefault(Stat.WarcriesCostPctOfLife)
+            + own.GetValueOrDefault(Stat.WarcriesCostPctOfLife));
+
     // Native percentage costs use maximum resources, before reservations.
     static IReadOnlyDictionary<uint, int> WithResourcePoolCosts(Player player, SupportedGem skill,
-        IReadOnlyDictionary<uint, int> own, int manaPool)
+        IReadOnlyDictionary<uint, int> own, int manaPool, int warcryLifePercent)
     {
-        int lifePercent = own.GetValueOrDefault(Stat.BaseLifeCostPct);
+        long lifePercent = (long)own.GetValueOrDefault(Stat.BaseLifeCostPct) + Math.Max(0, warcryLifePercent);
         var manaCosts = WithManaPoolCost(player, skill, own, manaPool);
         if (lifePercent <= 0) return manaCosts;
         int flatLife = 0;
@@ -737,7 +743,7 @@ public static partial class Game
     }
 
     [Flags]
-    enum SkillCostScope { None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64, Mine = 128, Attack = 256, Retaliation = 512 }
+    enum SkillCostScope { None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64, Mine = 128, Attack = 256, Retaliation = 512, Warcry = 1024 }
 
     static SkillCostScope SkillCostScopeFor(SkillCatalog skills, SupportedGem skill)
     {
@@ -747,6 +753,7 @@ public static partial class Game
             | (skills.HasType(skill.Effect, "AppliesCurse") ? SkillCostScope.Curse : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "Mark") ? SkillCostScope.Mark : SkillCostScope.None)
             | (skills.IsRetaliation(skill.Effect) ? SkillCostScope.Retaliation : SkillCostScope.None)
+            | (skills.IsWarcry(skill.Effect) ? SkillCostScope.Warcry : SkillCostScope.None)
             | (skills.EffectId(skill.Effect) is "RaiseSpectre" or "RaiseSpectreAltX" ? SkillCostScope.Spectre : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "Minion") ? SkillCostScope.Minion : SkillCostScope.None)
             | (placed.Trap ? SkillCostScope.Trap : SkillCostScope.None)
@@ -892,7 +899,7 @@ public static partial class Game
     public static int RangedAttackRepeats(Player player, ushort skillId)
     {
         var playerStats = CharacterPlayerStats(player);
-        if (playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount) <= 0) return 0;
+        if (playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount) <= 0 && SelfAttackRepeats(playerStats) == 0) return 0;
         var gem = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         return skills.IsMelee(gem.Effect) ? 0 : AttackRepeatCount(skills, gem, playerStats);
@@ -902,12 +909,17 @@ public static partial class Game
     public static int AttackRepeats(Player player, ushort skillId) =>
         AttackRepeatCount(SkillsFor(player), SupportedSkill(player, skillId), CharacterPlayerStats(player));
 
+    static int SelfAttackRepeats(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.DisableAttackRepeats) != 0 || stats.GetValueOrDefault(Stat.DisableSkillRepeats) != 0
+            ? 0 : Math.Clamp(stats.GetValueOrDefault(Stat.AttacksYouUseYourselfRepeatCount), 0, 4);
+
     static int AttackRepeatCount(SkillCatalog skills, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats)
     {
         int Combined(uint key) => gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
         int repeats = Math.Max(0, playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount));
         bool melee = skills.IsMelee(gem.Effect);
-        if (!melee && repeats == 0) return 0;
+        int self = SelfAttackRepeats(playerStats);
+        if (!melee && repeats == 0 && self == 0) return 0;
         if (!skills.IsAttack(gem.Effect) || skills.IsChannelled(gem.Effect)
             || Combined(Stat.DisableAttackRepeats) != 0 || Combined(Stat.DisableSkillRepeats) != 0) return 0;
         if (skills.IsTravel(gem.Effect)) repeats = 0;
@@ -918,6 +930,7 @@ public static partial class Game
                 return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseAttackRepeatCount), 0, 64);
             return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) + repeats, 0, 4);
         }
+        if (!skills.IsVaal(gem.Effect)) repeats += self;
         if (repeats == 0 || !UsesProjectileRuntime(gem.Effect)
             || IsBarrageGem(effect) || ArrowRain(effect) || effect == VaalVenomGyreEffect || gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0
             || PlacedKind(gem) is not { Trap: false, Mine: false }) return 0;
@@ -1021,6 +1034,21 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? skill, double now, double seconds = 6.0)
     {
         long magnitude = ClusterNotableMechanics.HallowingFlameMagnitudePct(playerStats, skill, player.Pools.BlockChance);
+        SetHallowingFlameLocked(player, m, now, seconds, magnitude, playerStats);
+    }
+
+    static void ReplicaHallowOnHitLocked(Player player, SpawnedMonster m, double now, IReadOnlyDictionary<uint, int>? stats)
+    {
+        if (player.PlayerLife == 0 || m is not { Hostile: true, Dead: false, Invulnerable: false, Life: > 0 }) return;
+        if (!player.FlaskGrounds.Consecrated) return;
+        stats ??= PlayerStatValues(player);
+        if (stats.GetValueOrDefault(Stat.InflictHallowingFlameOnHitWhileOnConsecratedGround) == 0) return;
+        InflictHallowingFlameLocked(player, m, stats, null, now);
+    }
+
+    static void SetHallowingFlameLocked(Player player, SpawnedMonster m, double now, double seconds, long magnitude,
+        IReadOnlyDictionary<uint, int> playerStats)
+    {
         double pct = 25 * Math.Max(0, 1 + magnitude / 100.0);
         if (Quantities.HasOverrides)
             pct = Quantities.OfDouble("hallowing_flame_added_fire_pct", pct, s_hallowingFlameAddedFirePctInputs, [magnitude]);
@@ -1113,10 +1141,15 @@ public static partial class Game
 
     // Excommunicate Support: melee hits excommunicate the enemy for its listed duration; an excommunicated monster's
     // chaos damage is suppressed (the support's physical-as-extra gains already use the conversion stats).
-    public static void ExcommunicateOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now)
+    public static void ExcommunicateOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now) =>
+        ExcommunicateOnMeleeHit(player, m, skill, now, null);
+
+    static void ExcommunicateOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
+        IReadOnlyDictionary<uint, int>? playerStats)
     {
-        int Get(uint name) => skill is not null && name is var key ? skill.GetValueOrDefault(key) : 0;
-        double milliseconds = Math.Max(0, Get(Stat.SupportExcommunicateOnMeleeAttackHitForXMs));
+        playerStats ??= CharacterPlayerStats(player);
+        double milliseconds = Math.Max(playerStats.GetValueOrDefault(Stat.ExcommunicateOnMeleeAttackHitForXMs),
+            skill?.GetValueOrDefault(Stat.SupportExcommunicateOnMeleeAttackHitForXMs) ?? 0);
         if (milliseconds > 0) m.ExcommunicatedUntil = Math.Max(m.ExcommunicatedUntil, now + milliseconds / 1000.0);
     }
 
@@ -1455,9 +1488,12 @@ public static partial class Game
         bool iceShot = GatewayProjectileSkillProfiles.IsIceShot(skills.EffectId(gem.Effect));
         int manaPool = ManaCostPool(player, gem);
         var scope = SkillCostScopeFor(skills, gem);
-        var ownCostStats = WithResourcePoolCosts(player, gem, gem.Stats, manaPool);
+        var ownCostStats = WithResourcePoolCosts(player, gem, gem.Stats, manaPool,
+            WarcryLifeCostPercent(scope, caster, gem.Stats));
         var stats = MergeSkillStats(caster, ownCostStats, skills.IsChannelled(gem.Effect), SkillCostMore(player, gem.Stats), scope,
             LightningCostShock(player, scope, caster, ownCostStats));
+        if (skills.IsMovement(gem.Effect) && stats.GetValueOrDefault(Stat.DamagePlusPctWithMovementSkills) is int movementDamage and not 0)
+            stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, stats.GetValueOrDefault(Stat.DamagePlusPct), movementDamage);
         if (gem.Stats.Count > 0 && ExpandSkillChargeStats(player, caster, gem.Stats) is { Count: > 0 } expanded)
             foreach (var (stat, bonus) in expanded)
                 stats[stat] = ActorScale.Saturate((long)stats.GetValueOrDefault(stat) + bonus);
@@ -1674,6 +1710,21 @@ public static partial class Game
             ? SupportedAttackDamage.Raw(attackWeapon, Get, new(attackAccuracy),
                 coefficients.Base, coefficients.Added, melee: types.Contains(19) && !SkillsFor(player).RequiresShield(gem.Effect))
             : DamageStats.RawAdded(extraBase ? spellBase.Add(baseExtra!) : spellBase, Get, spell: true, addedDamageEffectiveness);
+        int chaosPerManaCost = Get(Stat.AddedChaosDamagePctManaCostIfPayable);
+        if (chaosPerManaCost > 0 && !secondary
+            && SkillCostLocked(player, gem.Effect, ownCostStats, stats, out uint quotedManaCost,
+                out _, out uint shieldCost, out _, out _, quoteOnly: true))
+        {
+            ulong capacity = (uint)UnreservedMana(player);
+            if (Get(Stat.SpendEnergyShieldForCostsBeforeMana) != 0
+                || Get(Stat.VirtualSpendEnergyShieldForCostsBeforeMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0)
+                capacity += (uint)Math.Max(0L, (long)player.EnergyShield.Maximum - shieldCost);
+            if (quotedManaCost > 0 && quotedManaCost <= capacity)
+            {
+                double chaos = (long)quotedManaCost * chaosPerManaCost / 100d * addedDamageEffectiveness;
+                raw = raw.Add(DamageType.Chaos, new(chaos, chaos));
+            }
+        }
         if (attackWeapon is not null && !secondary
             && gem.Stats.GetValueOrDefault(Stat.BloodPriceGainPctMaximumLifeAsAddedPhysicalDamageWithWeaponsWhileOnLowLife)
                 is > 0 and var bloodthirst

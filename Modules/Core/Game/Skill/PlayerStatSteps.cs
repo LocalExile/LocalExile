@@ -152,6 +152,14 @@ public static partial class Game
             if (perFreshShock > 0)
                 AddTo(stats, Stat.BurnDamagePlusPct, Math.Min(120L,
                     Math.Min(120L, player.RecentEvents.Amount(ShockedUnshockedEnemy, now)) * perFreshShock));
+            int minimumPerShockedKill = GetIn(stats, Stat.MinimumAddedLightningDamagePerShockedEnemyKilledRecently);
+            int maximumPerShockedKill = GetIn(stats, Stat.MaximumAddedLightningDamagePerShockedEnemyKilledRecently);
+            if (minimumPerShockedKill != 0 || maximumPerShockedKill != 0)
+            {
+                long recentShockedKills = player.RecentEvents.Amount(KilledShockedEnemyRecently, now);
+                AddTo(stats, Stat.GlobalMinimumAddedLightningDamage, recentShockedKills * minimumPerShockedKill);
+                AddTo(stats, Stat.GlobalMaximumAddedLightningDamage, recentShockedKills * maximumPerShockedKill);
+            }
             if (GetIn(stats, Stat.ChaosDamagePlusPctPer100MaxManaUpTo80) is int chaosPerMana and not 0)
                 AddTo(stats, Stat.ChaosDamagePlusPct, Math.Min(80L, (player.Pools.Mana / 100L) * chaosPerMana));
             if (GetIn(stats, Stat.AdditiveArmourModifiersApplyToEnergyShieldRechargeRateAtPctValue) is int rechargeShare and not 0)
@@ -284,6 +292,21 @@ public static partial class Game
             if (MasteryWindowPoolsStale(player, rechargeEvasion, retaliationArmour))
                 MarkLaterStep(player, PlayerStatStep.ClassAttributes);
             if (player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
+            if (GetIn(stats, Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou) is int regenerationPerAilment and not 0)
+            {
+                var elemental = player.ElementalAilments.Snapshot(now);
+                int kinds = (elemental.Ignite ? 1 : 0) + (elemental.Chill > 0 ? 1 : 0)
+                    + (elemental.Freeze ? 1 : 0) + (elemental.Shock > 0 ? 1 : 0)
+                    + (player.IncomingAilments.Bleeding(now) ? 1 : 0) + (player.IncomingAilments.PoisonStacks(now) > 0 ? 1 : 0);
+                foreach (var alternate in AlternateAilments)
+                {
+                    int kind = (int)alternate.Kind;
+                    if (player.RuleAilments.Magnitude(kind, now) <= 0) continue;
+                    kinds++;
+                    if (player.RuleAilments.NextExpiry(kind, now) is double end) StatsChangeIn(end - now);
+                }
+                AddTo(stats, Stat.LifeRegenerationRatePerMinutePct, (long)kinds * regenerationPerAilment);
+            }
             if (player.ElementalAilments.NextChangeAt(now) is double ailment) StatsChangeIn(ailment - now);
             if (player.IncomingAilments.NextChangeAt(now) is double incoming) StatsChangeIn(incoming - now);
             if (player.UtilityFlaskEffects.NextExpiry(now) is double utilityFlask) StatsChangeIn(utilityFlask - now);
@@ -517,6 +540,8 @@ public static partial class Game
             int block = Math.Clamp(player.Pools.BlockChance, 0, player.Pools.BlockChanceMax);
             if (GetIn(stats, Stat.DamagePlusPctPer1PctBlockChance) is int perBlock and not 0)
                 AddTo(stats, Stat.DamagePlusPct, (long)perBlock * block);
+            if (GetIn(stats, Stat.SpellDamagePlusPctPer5PctBlockChance) is int spellPerBlock and not 0)
+                AddTo(stats, Stat.SpellDamagePlusPct, (long)spellPerBlock * (block / 5));
             if (GetIn(stats, Stat.CriticalStrikeMultiplierPlusPer1PctBlockChance) is int critPerBlock and not 0)
                 AddTo(stats, Stat.BaseCriticalStrikeMultiplierPlus, (long)critPerBlock * block);
         });

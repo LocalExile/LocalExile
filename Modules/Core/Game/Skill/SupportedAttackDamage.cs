@@ -55,10 +55,15 @@ public static class SupportedAttackDamage
 
     static readonly uint[] WeaponScopedStats =
     [
-        ColdPerDexterityMin, ColdPerDexterityMax, Stat.WeaponPhysicalDamagePctToAddAsEachElement,
+        // IsWeaponLocal but not IsLocal. Lightning per Dexterity already comes from ItemModStats.Local.
+        ColdPerDexterityMin, ColdPerDexterityMax,
+        Stat.AttackMinimumAddedFireDamagePer10Strength, Stat.AttackMaximumAddedFireDamagePer10Strength,
+        Stat.AttackMinimumAddedLightningDamagePer10Int, Stat.AttackMaximumAddedLightningDamagePer10Int,
+        Stat.WeaponPhysicalDamagePctToAddAsEachElement,
         Stat.WeaponPhysicalDamagePctToAddAsRandomElement, Stat.LocalPhysicalDamagePctToConvertToARandomElement,
         Stat.HitsHaveCriticalStrikeMultiplerPlusPerMonsterPower, Stat.HitsHaveLeechPctIsInstantPerMonsterPower,
         Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct, Stat.LocalHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance,
+        Stat.UniqueAttacksFireXAdditionalProjectilesWhileInOffHand,
         Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons, Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons,
         Stat.GhostCutlassMeleeDamagePlusPctFinalWhileBurning,
         Stat.MinimumAddedFireDamageToHitsVsBlindedEnemies, Stat.MaximumAddedFireDamageToHitsVsBlindedEnemies,
@@ -177,13 +182,22 @@ public static class SupportedAttackDamage
                 if (bow.Min != 0 || bow.Max != 0) weaponRanges = weaponRanges.Add(type, bow);
             }
         added = added.Add(weaponRanges);
-        long dexterityGroups = Math.Max(0, get(Stat.Dexterity)) / 10;
         if (weapon.LocalSources is { } source)
         {
-            if (dexterityGroups > 0)
-                added = added.Add(DamageType.Cold, new(
-                    dexterityGroups * (double)source.GetValueOrDefault(ColdPerDexterityMin),
-                    dexterityGroups * (double)source.GetValueOrDefault(ColdPerDexterityMax)));
+            void AddPerTen(DamageType type, uint min, uint max, uint attribute)
+            {
+                int low = source.GetValueOrDefault(min), high = source.GetValueOrDefault(max);
+                if (low == 0 && high == 0) return;
+                double groups = Math.Max(0, get(attribute)) / 10;
+                if (groups > 0) added = added.Add(type, new(groups * low, groups * high));
+            }
+            AddPerTen(DamageType.Cold, ColdPerDexterityMin, ColdPerDexterityMax, Stat.Dexterity);
+            AddPerTen(DamageType.Fire, Stat.AttackMinimumAddedFireDamagePer10Strength,
+                Stat.AttackMaximumAddedFireDamagePer10Strength, Stat.Strength);
+            AddPerTen(DamageType.Lightning, Stat.AttackMinimumAddedLightningDamagePer10Dex,
+                Stat.AttackMaximumAddedLightningDamagePer10Dex, Stat.Dexterity);
+            AddPerTen(DamageType.Lightning, Stat.AttackMinimumAddedLightningDamagePer10Int,
+                Stat.AttackMaximumAddedLightningDamagePer10Int, Stat.Intelligence);
             int esPct = source.GetValueOrDefault(EphemeralEdgeLightningFromEs);
             if (esPct > 0 && get(Stat.MaximumEnergyShield) is int maxEnergyShield and > 0)
                 added = added.Add(DamageType.Lightning, new(0, (long)maxEnergyShield * esPct / 100.0));

@@ -25,6 +25,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Queen's Hunger triggers Bone, Flesh and Spirit Offering in sequence at five-second intervals. Offerings
   from the armour affect both the wearer and their minions.
 - Relic of the Pact grants Blood Sacrament. It reserves Life in stages while channelled and releases a physical nova whose radius and damage scale with the Life reserved.
+- Shade of Solaris, The Winds of Fate and Plume of Pursuit modify hit damage according to the strike's critical roll.
+- Wrapped in Flame adds Ash chance to the burning player's own hits.
+- Replica Bones of Ullr can refresh a Phantasm when it hits a rare or unique enemy.
+- Sidhebreath limits minion hits to cold damage after conversion.
 - Black Zenith's socketed projectile spells gain hit damage, shorter skill duration, and an added cooldown.
   Triggered spells respect it, and a direct channel starts recovery when it ends.
 - Soul Splitting grants level 20 Summon Dark Effigy. Casting costs 50% of maximum Life. The effigy scales with the
@@ -203,6 +207,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Ailment prevention stops reapplication while the first chill or shock still affects speed or damage taken.
 - Combat parity (offline verified): stun thresholds, ES 50% avoid, block recovery, and boss freeze action floor.
   Dex evasion ceiling, RT/PT crit bans, dual-wield crit/reach, post-hit Melee Splash, and 33 ms cooldowns apply.
   Weapon swaps guard 250 ms cooldown, keep Vaal souls/min charges, and clear curses; MoM bleed and EB align.
@@ -216,6 +221,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   effects, aliases, per-attribute stats, slot-gated item local stats, skill-specific stats, area modifiers, projected
   bundle `fx_rules` (`Bundles.ResolveBundleRules`, `MonsterRules` / `Grants` / `AreaGrants` with `include_rules`
   guard), and 182 active built effect rules (verified against `world.db`, `ModCompat`, and Gateway tests).
+- Map stats now cover monster ailments and conversion, player fire conversion and four-second Onslaught on kill.
+- Skill modifiers extend Frost Bomb debuffs and Viper Strike poisons and scale Lightning Trap shock and sap.
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.
 - Surveillance increases damage taken around each living totem. Replacing or moving a totem updates its own affected area.
 
@@ -475,7 +482,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   [20](../docs/protocol/20-damage.md#player-energy-shield-2026-10-25).
 - Weapon-local damage and timing; wand/claw/dagger added ranges, Varunastra, Fan of Blades, Eclipse Solaris and the
   Ritual boots' accuracy lightning. Docs: [20](../docs/protocol/20-damage.md) Â§2a-2b.
-  Attack coefficients, the typed weapon passives and weapon-scoped cold per Dexterity have shared consumers.
+  Hits and panels share attack coefficients, typed weapon passives and each hand's added damage per attribute.
   Attack-only ignite chances and the bow skill's ailment multiplier act at contact;
   further skill-specific inputs and native checks remain open (#368).
 - Projectile framework: one 30 Hz runtime for gem and bow projectiles. Fork sends its two children at the client's
