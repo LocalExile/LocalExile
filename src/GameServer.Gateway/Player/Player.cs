@@ -132,6 +132,7 @@ public sealed class MonsterPlacedObjects
     public sealed record Marker(uint Id, uint Owner, SpawnedMonster Monster, int Effect, MonsterAttack Payload,
         MonsterDelayedStrike Strike, (int X, int Y) At, double StrikeAt)
     {
+        public double ReadyAt { get; init; }
         public double NextPulseAt { get; set; }
     }
     /// <summary>A ground a monster's skill left (Game.HostileGrounds): its object, its owner, the BuffDefinitions row it
@@ -197,6 +198,7 @@ public sealed record CorruptedBloodOnHit(int Stacks, double Seconds, int Physica
 
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
+    public int FireExposureChance { get; init; }
     /// <summary>The ground the skill leaves where its area lands or its projectile ends (Game.HostileGrounds); null for
     /// none.</summary>
     public MonsterGroundSpec? Ground { get; init; }
