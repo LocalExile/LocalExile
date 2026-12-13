@@ -201,6 +201,7 @@ public static class BossKits
         if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap
             || NamharimAttacks.IsAmbush(variety, effect) || NamharimAttacks.IsProwl(variety, effect)) return true;
         if (JanaarAttacks.IsDash(variety, effect) || JanaarAttacks.IsScreech(variety, effect)) return true;
+        if (variety.Row == 8697 && effect is 10193 or 1863) return effect == 10193;
         if (variety.Row == 8720 && (effect is >= 8628 and <= 8637 or 7239)) return effect != 7239;
         if (variety.Row == 8700 && effect is 9866 or 7234 or 11773) return effect == 9866;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
@@ -1601,6 +1602,8 @@ public static class BossKits
         bool nativeTrap = Get(Stat.IsTrap) != 0;
         string? effectId = catalog.EffectId(effect);
         var groundSpec = ActionGround(effectId, kind);
+        if (variety.Row == 8697 && effect == 10193)
+            return attack with { Ranged = true, Range = Math.Max(attack.Range, 55), Projectile = null };
         if (variety.Row == 8720 && effect is >= 8628 and <= 8637)
             return attack with { Ranged = true, Range = Math.Min(65, variety.AggroRange), Projectile = null };
         if (variety.Row == 8700 && effect == 9866)

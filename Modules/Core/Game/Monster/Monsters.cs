@@ -3248,6 +3248,11 @@ public static partial class Game
             ReleaseExilePerforate(player, id, m, a, action, beamAim, seq);
             return false;
         }
+        if (m.Variety is { Row: 8697 } iceSapling && a.Effect == 10193)
+        {
+            ReleaseIceSaplingPrison(player, id, m, iceSapling, a, action, seq, beamOrigin, beamAim);
+            return false;
+        }
         if (m.Variety is { Row: 8720 } shade && a.Effect is >= 8628 and <= 8637)
         {
             await ReleaseShadeCoffin(player, id, m, shade, a, beamOrigin, beamAim);
@@ -3455,6 +3460,36 @@ public static partial class Game
     /// <c>.act</c>: <c>spawn</c>, its doors opening and shutting).</summary>
     public const byte SummonAnimation = 22;
     const byte DwellerSummonAnimation = 62; // Animation.dat Taunt, assigned by EASDwellerSummon.
+
+    static void ReleaseIceSaplingPrison(Player player, uint id, SpawnedMonster monster, MonsterCatalog.Variety variety,
+        MonsterAttack cast, int action, ushort sequence, (int X, int Y) origin, (int X, int Y) aim)
+    {
+        var skills = SkillsFor(player);
+        if (ClientTables.TableOrNull("GeometryTrigger")?.Row(219) is not { } trigger
+            || trigger.Int("GrantedEffect") != 1863
+            || skills.Projectile("Metadata/Projectiles/IceSaplingIcePrisonSpike") is not { } spike) return;
+        var shot = new SkillCatalog.MonsterProjectileInfo(spike.Id, spike.Speed, false,
+            skills.ProjectileContactCells(spike.Id) ?? 2);
+        int count = Math.Clamp(trigger.Int("__col11"), 2, 20);
+        double radius = Math.Max(1, trigger.Int("__col8"));
+        double sweep = trigger.Int("__col12") * Math.PI / 180;
+        double facing = Math.Atan2(aim.Y - origin.Y, aim.X - origin.X) + Math.PI;
+        var raw = BossKits.AttackFor(player, variety, monster.Level, 1863, cast.SkillId);
+        var payload = raw with
+        {
+            Effect = 1863, Ranged = true, Range = radius, Projectile = shot,
+            Damage = monster.Effects.Hit(raw.Damage, monster.Level, raw.SkillPhysicalToCold),
+        };
+        var sources = new HashSet<(int, int)>();
+        for (int index = 0; index < count; index++)
+        {
+            double turn = facing + sweep * (index / (double)(count - 1) - .5);
+            var from = CampaignBossHelpers.RingSpot(player, aim, turn, radius);
+            if (from == aim || !sources.Add(from)) continue;
+            LaunchMonsterProjectile(player, id, monster, payload, shot, action, orderedAim: aim,
+                sequence: sequence, releasedFrom: from);
+        }
+    }
 
     static async Task ReleaseShadeCoffin(Player player, uint id, SpawnedMonster monster, MonsterCatalog.Variety variety,
         MonsterAttack cast, (int X, int Y) origin, (int X, int Y) aim)
