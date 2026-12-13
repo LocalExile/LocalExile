@@ -766,7 +766,6 @@ public static class MonsterCombos
             StationaryAttack = MonsterCandidateCues.IsDirectCombo(variety, parentEffect),
             ComboSteps = steps,
             ComboControls = parent.Controls,
-            InPlace = parentEffect == VoriciSlamParent,
         };
     }
 
