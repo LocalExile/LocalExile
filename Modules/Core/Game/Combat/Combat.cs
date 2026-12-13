@@ -5362,7 +5362,9 @@ public static partial class Game
         var stacked = RollKillLoot(player, m, at, rng, firstBossKill, award: true);
         if (stacked.Count == 0) return;
         int delay = m.Effects[Stat.MonsterDelayItemDropsMillis];
-        List<(uint Id, WorldItemObject Item, string Log)>? deferred = delay > 0 ? new(stacked.Count) : null;
+        // In a running frame these admissions are synchronous and shared. Direct output can suspend or fail
+        // between drops, so commit the whole roll (including scatter and allocation) before the first such write.
+        List<(uint Id, WorldItemObject Item, string Log)>? deferred = delay > 0 || !InAreaFrame(player) ? new(stacked.Count) : null;
         foreach (var drop in stacked)
         {
             var (x, y) = ScatterDropPosition(player, at, rng);
@@ -5370,18 +5372,130 @@ public static partial class Game
             uint id = player.Instance.Ground.Add(ground, player);
             string log = $"0x02bb create world item 0x{id:x} {drop.Type.Name} (item level {drop.Item.ItemLevel}) dropped by {m.Label} at ({x}, {y})";
             if (deferred != null) deferred.Add((id, ground, log));
-            else await SendGroundItem(player, id, ground, log, justDropped: true);
+            else await PresentSharedDrop(player, id, ground, log, framed: true);
         }
-        if (deferred != null) await PresentAfterDeath(player, delay, deferred);
+        if (deferred != null) await PresentDrops(player, deferred, delay / 1000d);
     }
 
-    // Roll and commit once at death. Only presentation waits for the animation. On
-    // re-entry an already rebuilt area may have shown these same ground objects.
-    static Task PresentAfterDeath(Player player, int delay, List<(uint Id, WorldItemObject Item, string Log)> drops) =>
-        ChestAnimations.DropAfterOpen(player, delay / 1000d, async viewer =>
+    // Committed ground may outlive everyone who saw the kill or chest. Retain the
+    // shared creates if the opening packet fails or nobody is here when the timer fires.
+    public static async Task PresentDrops(Player player, List<(uint Id, WorldItemObject Item, string Log)> drops,
+        double delaySeconds, Func<Task>? open = null)
+    {
+        void Retain()
         {
-            foreach (var (id, item, log) in drops)
-                if (!viewer.Area.Objects.Has(id) && ReferenceEquals(viewer.Instance.Ground.Get(id), item))
-                    await SendGroundItem(viewer, id, item, log, justDropped: true);
-        });
+            foreach (var (id, item, log) in drops) ShareDrop(player, id, item, log);
+        }
+
+        if (open is not null)
+        {
+            try { await open(); }
+            catch { Retain(); throw; }
+        }
+        if (drops.Count == 0) return;
+        if (delaySeconds > 0 && player.HasClient && player.Frames.Running
+            && Program.ViewOf.Value is null && QuestKillCommitOutput is null
+            && GameEvents.AllowsLoot(player) && drops.All(d => player.Instance.Ground.Origin(d.Id).Shared))
+        {
+            var ground = player.Instance.Ground;
+            InArea(player, area => ScheduleSharedDrops(area, ground, drops, delaySeconds));
+            return;
+        }
+        await ChestAnimations.DropAfterOpen(player, delaySeconds, viewer => PresentDrops(viewer, drops));
+    }
+
+    // An ordinary delay loses its continuation on rules unload. Finish the committed batch on
+    // cancellation too, without retaining a connection or re-rolling its allocation.
+    internal static void ScheduleSharedDrops(GameArea area, InstanceGround ground,
+        List<(uint Id, WorldItemObject Item, string Log)> drops, double seconds)
+    {
+        void Publish()
+        {
+            foreach (var (id, item, log) in drops) RecordSharedDrop(area, ground, id, item, log);
+        }
+
+        if (CombatLifetime is not { IsActive: true } source) { Publish(); return; }
+        area.Timers.Add(new AreaTimer
+        {
+            EndFrame = area.Frame + AreaDelayFrames(seconds),
+            Source = source,
+            OnEnd = _ => Publish(),
+            OnCancel = Publish,
+        }, area.Frame);
+    }
+
+    static async Task PresentSharedDrop(Player viewer, uint id, WorldItemObject item, string log, bool framed)
+    {
+        bool sent;
+        try
+        {
+            sent = await SendWorldCreate(viewer, id, () => GroundItemPresentation(viewer, id, true, item, includeWake: false),
+                log, wake: true);
+        }
+        catch (ObjectDisposedException) when (framed && viewer.Connection.WorldOutput.Closed) { sent = false; }
+        if (sent)
+        {
+            if (!framed && viewer.Instance.PlayersSnapshot.Length > 1)
+                ShareDrop(viewer, id, item, log, direct: true);
+        }
+        else ShareDrop(viewer, id, item, log);
+    }
+
+    // Presentation alone is repeatable: delayed drops may already have been shown on re-entry, or picked up.
+    public static async Task PresentDrops(Player viewer, List<(uint Id, WorldItemObject Item, string Log)> drops)
+    {
+        bool framed = InAreaFrame(viewer);
+        int i = 0;
+        try
+        {
+            for (; i < drops.Count; ++i)
+            {
+                var (id, item, log) = drops[i];
+                if (viewer.Area.Objects.Has(id) || !ReferenceEquals(viewer.Instance.Ground.Get(id), item)) continue;
+                if (!viewer.Instance.Ground.Origin(id).Shared)
+                    await Private(viewer, () => SendGroundItem(viewer, id, item, log, justDropped: true));
+                // One admission in a running area. A direct send followed by a deferred broadcast
+                // could also be replayed by a join in between.
+                else if (!framed && viewer.Area.Driven && Program.ViewOf.Value == null && QuestKillCommitOutput == null)
+                    ShareDrop(viewer, id, item, log);
+                else await PresentSharedDrop(viewer, id, item, log, framed);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
+        {
+            for (int j = i; j < drops.Count; j++)
+            {
+                var (id, item, log) = drops[j];
+                ShareDrop(viewer, id, item, log, direct: !framed && i == j);
+            }
+            throw;
+        }
+    }
+
+    // A direct create is retained for later entrants, but only addressed to its sender. Share it with
+    // the others, and any still unpresented drops with everyone, without rolling or allocating again.
+    static void ShareDrop(Player viewer, uint id, WorldItemObject item, string log, bool direct = false)
+    {
+        if (Program.ViewOf.Value != null || QuestKillCommitOutput != null || !GameEvents.AllowsLoot(viewer)) return;
+        var area = viewer.Area;
+        var ground = viewer.Instance.Ground;
+        var recipient = direct ? viewer : null;
+        if (area.Driven && !area.Owned) area.Defer(Share);
+        else Share(area);
+
+        void Share(GameArea here) => RecordSharedDrop(here, ground, id, item, log, recipient);
+    }
+
+    static void RecordSharedDrop(GameArea area, InstanceGround ground, uint id, WorldItemObject item, string log,
+        Player? directRecipient = null)
+    {
+        if (!ReferenceEquals(ground.Get(id), item) || !ground.Origin(id).Shared) return;
+        bool retained = area.Objects.Has(id);
+        if (retained && directRecipient is null) return;
+        var except = retained ? directRecipient : null;
+        var create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),
+            GroundBlob(ground, id, item, justDropped: true));
+        area.Delta.Add(id, create, log, AreaDelta.Kind.Create, except);
+        area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), except: except);
+    }
 }

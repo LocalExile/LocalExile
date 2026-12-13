@@ -11,14 +11,42 @@ internal static partial class Safehouses
 {
     public const ushort OpenId = 0x024f;
     const string Key = "Betrayal.safehouse";
-    internal sealed record Raid(Guid Token, Job Job, int Leader, Member[] Members);
+    internal sealed record Raid(Guid Token, Job Job, int Leader, Member[] Members, bool Invited = false)
+    {
+        public int Level { get; init; }
+    }
 
-    internal static MapDevice.MapArea? Area(Job job)
+    // AtlasNode 174–177 point to the same WorldAreas as BetrayalJobs. The invitation
+    // substitutes for intelligence. Freeze the division before a guest can enter first.
+    internal static Dictionary<string, string>? Invitation(Player owner, int area, int level)
+    {
+        var division = ClientTables.TableOrEmpty("BetrayalJobs").FirstOrDefault(j => j.IntOrNull("WorldAreasKey") == area);
+        if (division.Index is < 1 or > 4) return null;
+        var job = (Job)division.Index;
+        var board = BetrayalBoard.Load(owner);
+        // Run the board's ordinary succession rules on the private snapshot only.
+        // If the whole division is imprisoned, use its authored opening roster.
+        board.AddIntel(job, 100);
+        if (!board.Free(board.Leaders.GetValueOrDefault(job))) board = BetrayalBoard.Read(null, null);
+        return Snapshot(board, job) is { } raid
+            ? new() { [Key] = JsonSerializer.Serialize(raid with { Invited = true, Level = level }) } : null;
+    }
+
+    static Raid? Snapshot(BetrayalBoard board, Job job)
+    {
+        int leader = board.Leaders.GetValueOrDefault(job);
+        var members = board.Available().Where(m => m.Job == job).OrderByDescending(m => m.Row == leader).ToArray();
+        if (members.Length == 0 || members[0].Row != leader || members.Any(m => Monsters.Find(m.Variety) is not { Supported: true }))
+            return null;
+        return new(Guid.NewGuid(), job, leader, members);
+    }
+
+    internal static MapDevice.MapArea? Area(Job job, int progressLevel = 0)
     {
         if (ClientTables.TableOrEmpty("BetrayalJobs").Row((int)job)?.IntOrNull("WorldAreasKey") is not int row
             || ClientTables.TableOrEmpty("WorldAreas").Row(row) is not { } area
             || area.Text("Id") is not { } id || area.Text("Name") is not { } name || !ServerLevels.Supported.Contains(id)) return null;
-        int level = area.Int("AreaLevel");
+        int level = progressLevel > 0 ? progressLevel : area.Int("AreaLevel");
         return new((ushort)area.Int("HASH16"), id, name, Math.Clamp(level - 67, 1, 16))
         {
             Level = level, UsesAtlas = false, TierStats = false, IsMapArea = false,
@@ -28,9 +56,18 @@ internal static partial class Safehouses
     // The client indexes its error table by result + 1 (0x14039a820).
     enum Access : byte { Ready, Busy, NotOwner, NoJun, Town, Insufficient, NoRoom, Locked = 10 }
 
+    // WorldAreas 2_9_town grants QuestFlags 1501. Jun and device portals
+    // both check the character's first visit to Act 9 Highgate since 3.27.
+    static bool ReachedHighgate(Player player) => ClientHasQuestFlag(player, "Visited-9_town");
+    const string HighgateRequired = "You must enter Highgate in Act 9 before raiding a Safehouse.";
+
+    internal static string? PortalRefusal(Player player, MapDevice.OpenMap map) =>
+        map.ContentData?.ContainsKey(Key) == true && !ReachedHighgate(player) ? HighgateRequired : null;
+
     static async ValueTask<Access> Location(Player player)
     {
         if (InTown(player)) return Access.Town;
+        if (!ReachedHighgate(player)) return Access.Locked;
         if (MapDevices.IsMapArea(player.Layout.Hash))
         {
             var owner = MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner");
@@ -45,13 +82,7 @@ internal static partial class Safehouses
         lock (player.Npcs)
             if (!player.Npcs.Values.Any(n => n.Npc.Id == "Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout"))
                 return Access.NoJun;
-        // The previous device can be in another town. An expired run there has no visible
-        // portals here to click and clear. Preserve unopened, pending and live runs.
-        string ownerName = CharacterName(player);
-        if (MapDevice.OpenOf(ownerName) is not { PortalsLeft: > 0 } open) return Access.Ready;
-        if (open.EntryPending || open.Instance == 0 || !await AreaInstances.Gone(player, open.Area.Hash16, open.Instance))
-            return Access.Busy;
-        return ReferenceEquals(open, MapDevice.OpenOf(ownerName)) ? Access.Ready : Access.Busy;
+        return await MissionDeviceAvailable(player) ? Access.Ready : Access.Busy;
     }
 
     static bool Eligible(BetrayalBoard board, Job job) => board.Intelligence.GetValueOrDefault(job) >= 100
@@ -80,18 +111,16 @@ internal static partial class Safehouses
         }
         var access = await Location(player);
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+        if (access == Access.Locked && !ReachedHighgate(player)) await PlayerOf(player).Tell(HighgateRequired);
         if (access != Access.Ready) return await Reply(access);
-        if (Area(job) is not { } area)
-            return await Reply(Access.Locked);
         var board = BetrayalBoard.Load(player);
-        if (!Eligible(board, job)) return await Reply(Access.Insufficient);
-        int leader = board.Leaders[job];
-        var members = board.Available().Where(m => m.Job == job).OrderByDescending(m => m.Row == leader).ToArray();
-        if (members.Length == 0 || members[0].Row != leader || members.Any(m => Monsters.Find(m.Variety) is not { Supported: true }))
+        if (Area(job, board.AreaLevel(job, LeagueFor(player).HardMode)) is not { } area)
             return await Reply(Access.Locked);
+        if (!Eligible(board, job)) return await Reply(Access.Insufficient);
+        if (Snapshot(board, job) is not { } raid) return await Reply(Access.Locked);
+        raid = raid with { Level = area.Level };
         var gates = MapDevices.IsMapArea(player.Layout.Hash) ? Positions(player) : null;
         if (gates is { Length: 0 }) return await Reply(Access.NoRoom);
-        var raid = new Raid(Guid.NewGuid(), job, leader, members);
         if (!BetrayalBoard.Change(player, b =>
         {
             if (b.Revision != board.Revision) return false;
@@ -168,12 +197,22 @@ internal static partial class Safehouses
         return result;
     }
 
+    // 3.29 doubled average scarab chest quantities. Use the estimated means
+    // for each rank, including when a missing chest has to pay out directly.
+    static int ChestCount(Player player, Member member)
+    {
+        int rank = Math.Max(1, member.Rank);
+        bool scarabs = LeagueFor(player).HardMode
+            ? RuthlessRewards.Scarab(member) != null : BetrayalRewards.Scarab(member) != null;
+        return scarabs ? 2 * (Math.Min(rank, 3) + 1) : rank;
+    }
+
     internal static async Task CreateChest(Player player, BetrayalRun run)
     {
         if (run.Cache != 0) return;
         if (run.Plan.RewardCell is not { } cell || BetrayalRewards.Chest(run.Plan.Member, LeagueFor(player).HardMode) is not { } chest)
         {
-            await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank));
+            await BetrayalRewards.Drop(player, run, ChestCount(player, run.Plan.Member));
             return;
         }
         if (await Cadiro.Create(player, run, cell)) return;
@@ -186,10 +225,25 @@ internal static partial class Safehouses
         }
         var obj = new QuestObject(cell.X, cell.Y, chest.Components, Model: chest.Model) { InteractionFlags = 1 };
         var id = player.Instance.World.TakeObjectId();
-        if (await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(chest.Type), obj.Blob()),
-            $"0x02bb {run.Plan.Member.Id} reward chest 0x{id:x} at {cell}", awaitBirth: false))
-            run.Cache = id;
-        else await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank));
+        var objects = player.Area.Objects;
+        try
+        {
+            if (await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(chest.Type), obj.Blob()),
+                $"0x02bb {run.Plan.Member.Id} reward chest 0x{id:x} at {cell}", awaitBirth: false))
+            {
+                run.Cache = id;
+                return;
+            }
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException)
+        {
+            // A direct create can already be retained for re-entry when the write
+            // fails. Bind that exact chest, or let the next runner create it once.
+            if (objects.Has(id)) run.Cache = id;
+            else run.After(0, BetrayalRun.Due.Cache);
+            throw;
+        }
+        await BetrayalRewards.Drop(player, run, ChestCount(player, run.Plan.Member));
     }
 
     internal static bool Trapped(Member member, bool hardMode) =>
@@ -236,13 +290,11 @@ internal static partial class Safehouses
         if (await BetrayalEncounter.OpenCraft(player, run)) return;
         // The encounter gate covers consumption and every ground item. A disconnect
         // or module reload during the opening clip cannot lose or repeat the payout.
-        var placed = BetrayalRewards.Place(player, run, Math.Max(1, run.Plan.Member.Rank), fromChest: true);
+        var placed = BetrayalRewards.Place(player, run, ChestCount(player, run.Plan.Member), fromChest: true);
         if (placed.Count == 0) return;
         run.Cache = 0;
         persist();
-        await ChestAnimations.Open(player, id);
-        await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
-            viewer => BetrayalRewards.Present(viewer, placed));
+        await PresentDrops(player, placed, ChestAnimations.ChestDropDelaySeconds, () => ChestAnimations.Open(player, id));
         await Trap(player, run, id);
     }
 

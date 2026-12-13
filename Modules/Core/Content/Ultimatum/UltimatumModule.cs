@@ -844,12 +844,7 @@ public sealed partial class UltimatumModule : IModule
                 return;
             }
             if (live.Run.Current != UltimatumRun.Stage.Fighting) return;
-            bool changed = false;
-            foreach (var member in live.Party.Active.Where(member => member.Ruin >= 7).ToArray())
-            {
-                live.Party.Fail(member.Name); changed = true;
-                await TrialResult(p, member.Name, won: false);
-            }
+            bool changed = await FailRuined(p, live);
             foreach (uint id in live.Run.Living.ToArray())
                 if (p.Area.Monsters.TryGetValue(id, out var monster) && (monster.Dead || monster.Life == 0))
                 { live.Run.Killed(id); changed = true; }
@@ -929,6 +924,12 @@ public sealed partial class UltimatumModule : IModule
             return;
         }
         await RemoveFighters(p, live);
+        // The last kill can beat the next area tick, or the final contact can land during cleanup.
+        if (await FailRuined(p, live) && !live.CanContinue)
+        {
+            await EndFight(p, live, fightersRemoved: true);
+            return;
+        }
         if (!live.Run.Finish(live.Preview, live.Encounter, OfferRules(p))) return;
         if (live.Inscription is null)
             live.Party.Bank(name => new Random(RewardSeed(live.Run.Seed, name, live.Run.Completed)).Next(100)
@@ -1011,7 +1012,7 @@ public sealed partial class UltimatumModule : IModule
         }
     }
 
-    async Task EndFight(Player p, Live live, bool objectiveLost = false)
+    async Task EndFight(Player p, Live live, bool objectiveLost = false, bool fightersRemoved = false)
     {
         // Disconnect can reject output; the forfeiture is authoritative before any cleanup packet is awaited.
         live.Run.Fail();
@@ -1021,7 +1022,7 @@ public sealed partial class UltimatumModule : IModule
         if (objectiveLost)
             await Task.WhenAll(active.Select(member => TrialResult(p, member.Name, won: false)));
         await Pause(p, live);
-        await RemoveFighters(p, live);
+        if (!fightersRemoved) await RemoveFighters(p, live);
         await ShowAllObjectives(p, live);
     }
 

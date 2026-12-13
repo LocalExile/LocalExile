@@ -77,8 +77,8 @@ public sealed class PortalsModule : IModule
                 // A hideout's instance is gone six minutes after its last player leaves, and its device with it: a run whose
                 // portals stood there follows the character into the instance they enter now, so the portals come up below.
                 await PortalsRules.FollowDeviceToThisInstance(player, stopping);
-                // Everyone in a hideout/campaign device instance sees the same run's portals; in Karui Shores, each player sees their own.
-                var open = player.Layout.Id == MapDevice.EndgameTownArea ? MapDevice.OpenOf(CharacterName(player))
+                // Karui Shores defaults to personal portals unless this transfer requested a specific party device.
+                var open = player.Layout.Id == MapDevice.EndgameTownArea ? TownRun(player)
                     : MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber);
                 if (open is { PortalsLeft: > 0 })
                     await RestoreMapPortals(player, open, stopping);

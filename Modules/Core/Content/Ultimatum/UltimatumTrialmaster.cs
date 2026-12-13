@@ -322,7 +322,8 @@ public sealed partial class UltimatumModule
         var kit = boss.Kit.Single(k => k.Effect == BossEffect(name));
         var here = boss.Walk.Position(now); var aim = target.Walk.Position(now);
         int generation = ++boss.ActionGeneration;
-        boss.Walk.StopAt(now); boss.BusyUntil = now + kit.Attack.Seconds;
+        double seconds = kit.Attack.Seconds;
+        boss.Walk.StopAt(now); boss.BusyUntil = now + seconds;
         ushort sequence = boss.Sequence;
         if (name == "TrialmasterTetherSpike")
             _ = MonsterSwing(target, state.Id, boss, generation, use: kit.Attack);
@@ -333,9 +334,15 @@ public sealed partial class UltimatumModule
             sequence = target.NextActionSequence();
             await MonsterSwing(target, state.Id, boss, generation, use: kit.Attack, sequence: sequence);
             if (target.Connection.LockstepClient) sequence = boss.Sequence;
-            if (boss.SwingGeneration == generation) now = boss.SwingOrderedAt;
+            if (boss.SwingGeneration == generation)
+            {
+                // Escalating Speed can change the accepted swing duration. Clip contacts use that
+                // duration, without the lockstep tail. Flight and payload delays remain independent.
+                now = boss.SwingOrderedAt;
+                double duration = boss.BusyUntil - target.LockstepActionTail - now;
+                if (duration > 0) seconds = duration;
+            }
         }
-        double seconds = kit.Attack.Seconds;
         double contact = now + seconds * (name switch
         {
             "GATrialMasterBossCleave" => MeleeContact(boss, "Cleave"),
@@ -395,16 +402,17 @@ public sealed partial class UltimatumModule
                 _ = MonsterSwing(target, state.Id, boss, generation, use: orb);
                 break;
             case SummonSpearCast:
-                await RetrieveSpear(target, fight, now + seconds);
+                // The grounded spear plays its own unscaled retrieval clip.
+                await RetrieveSpear(target, fight, now + kit.Attack.Seconds);
                 var summon = SkillsFor(target).MonsterContact(boss.Variety!.Id, "SpellAreaOfEffectCold", sequence);
                 Queue("GATrialMasterBossCleave", 37, seconds * ClipEvent(summon, "cleave"), width: 270);
                 break;
             case "TrialMasterCycloneBegin":
-                for (int i = 0; i < 8; i++) Queue("TrialmasterCyclone", 24, kit.Attack.Seconds + i * .4);
+                for (int i = 0; i < 8; i++) Queue("TrialmasterCyclone", 24, seconds + i * .4);
                 break;
         }
         if (stopped || fight.Boss is not { } latest) return;
-        fight.Boss = latest with { Next = Math.Max(now + kit.Attack.Seconds + (name == "TrialMasterCycloneBegin" ? 4 : .3),
+        fight.Boss = latest with { Next = Math.Max(now + seconds + (name == "TrialMasterCycloneBegin" ? 4 : .3),
             casts.Where(c => c.Generation == generation).Select(c => c.At + .1).DefaultIfEmpty(0).Max()), Casts = [.. casts] };
     }
 
@@ -422,6 +430,11 @@ public sealed partial class UltimatumModule
         };
     }
 
+    // Scripted area hits bypass projectile resolution. ArenaHazards scales minions
+    // separately so the skill's penalty never changes player damage.
+    static double BossMinionFactor(MonsterAttack attack) =>
+        Math.Max(0, 1 + (attack.Ailments.SourceStats?.Invoke(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) ?? 0) / 100d);
+
     async Task TickBossCasts(Player p, TrialmasterFight fight, SpawnedMonster boss, double now)
     {
         if (fight.Boss is not { } state) return;
@@ -438,8 +451,11 @@ public sealed partial class UltimatumModule
                 continue;
             }
             if (name == GroundSpearImpact)
-                await AddBossZone(p, fight, "GroundSpear", (cast.AimX, cast.AimY), double.MaxValue,
-                    next: now + SpearPulseInterval(p));
+            {
+                var at = (cast.AimX, cast.AimY);
+                await AddBossZone(p, fight, "GroundSpear", at, double.MaxValue, next: now + SpearPulseInterval(p));
+                await ShowSpearContact(p, fight, name, at, cast.Radius, now);
+            }
             var attack = BossAttack(p, boss, name, boss.Kit.Single(k => k.Effect == cast.Effect).Attack.SkillId);
             if (name == "TrialMasterBossOmegaProjectile" && attack.Projectile is { } orb)
             {
@@ -469,7 +485,8 @@ public sealed partial class UltimatumModule
             }
             foreach (var peer in BossChallengers(p, fight))
                 await ArenaHazards.Hit(peer, state.Id, boss, attack, At,
-                    () => !stopped && (fight.Trial is null || fight.Trial.Run.Current == UltimatumRun.Stage.Fighting) && !boss.Dead);
+                    () => !stopped && (fight.Trial is null || fight.Trial.Run.Current == UltimatumRun.Stage.Fighting) && !boss.Dead,
+                    minionFactor: BossMinionFactor(attack));
         }
         if (fight.Boss is { } latest) fight.Boss = latest with { Casts = [.. casts.Where(c => c.At > now)] };
     }
@@ -522,6 +539,24 @@ public sealed partial class UltimatumModule
             fight.Boss = state with { Zones = [.. state.Zones ?? [], new BossZone(id, kind, at.X, at.Y, until, target, 0, next)] };
     }
 
+    // The throw orders the projectile and TrialMasterGroundSpear loops the embedded weapon.
+    // Its two triggered GeometryAttacks have no actor order to play their own contact art.
+    static async Task ShowSpearContact(Player p, TrialmasterFight fight, string name, (int X, int Y) at, double radius, double now)
+    {
+        if (fight.Boss is not { } state
+            || AttackGeometry(SkillsFor(p), BossEffect(name)).Ints("Animation") is not [int row]
+            || ClientTables.Table("MiscAnimated")[row].TextOrNull("AOFile") is not { Length: > 0 } art) return;
+
+        // trialmaster_boss/models/rig.amd: general_blast_01 and weapon_nova_01 play once.
+        double until = now + (name == GroundSpearImpact ? .5 : 1.333);
+        uint id = p.TakeObjectId();
+        var effect = new EffectObject(at.X, at.Y, art) { Scale = AreaArtScale(radius, art) };
+        fight.Boss = state with { Zones = [.. state.Zones ?? [], new(id, name, at.X, at.Y, until)] };
+        await SendWorldCreate(p, id,
+            () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob()),
+            "Trialmaster " + name, wake: true, awaitBirth: false);
+    }
+
     async Task TickBossZones(Player p, TrialmasterFight fight, SpawnedMonster boss, double now)
     {
         if (fight.Boss is not { } initial) return;
@@ -543,8 +578,10 @@ public sealed partial class UltimatumModule
                 {
                     var attack = BossAttack(p, boss, GroundSpearNova, boss.Kit.Single(k => k.Effect == BossEffect(GroundSpearNova)).Attack.SkillId);
                     double radius = GeometryRadius(p, boss, GroundSpearNova);
-                    foreach (var peer in BossChallengers(p, fight)) await ArenaHazards.Hit(peer, fight.Boss.Id, boss, attack,
-                        at => Distance(at, (zone.X, zone.Y)) <= radius, () => !stopped && !boss.Dead);
+                    await ShowSpearContact(p, fight, GroundSpearNova, (zone.X, zone.Y), radius, now);
+                    foreach (var peer in BossChallengers(p, fight)) await ArenaHazards.Hit(peer, initial.Id, boss, attack,
+                        at => Distance(at, (zone.X, zone.Y)) <= radius, () => !stopped && !boss.Dead,
+                        minionFactor: BossMinionFactor(attack));
                     if (fight.Boss is { } afterSpear)
                     {
                         double next = Math.Max(zone.Next + SpearPulseInterval(p), now);
@@ -585,7 +622,8 @@ public sealed partial class UltimatumModule
             () => InstanceEntities.CreateObject(visual, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), pulse.Blob()),
             "Trialmaster shrine pulse", wake: true, awaitBirth: false);
         foreach (var peer in BossChallengers(p, fight))
-            await ArenaHazards.Hit(peer, state.Id, boss, attack, point => Distance(point, at) <= radius, () => !stopped && !boss.Dead);
+            await ArenaHazards.Hit(peer, state.Id, boss, attack, point => Distance(point, at) <= radius, () => !stopped && !boss.Dead,
+                minionFactor: BossMinionFactor(attack));
     }
 
     async Task<bool> TakeBossCurrency(Player p, InstanceTransfer.UseSkillOnObject use, double requestedAt)

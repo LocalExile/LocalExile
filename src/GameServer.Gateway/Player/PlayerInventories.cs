@@ -1052,9 +1052,14 @@ public sealed partial class PlayerInventories
     }
 
     /// <summary>Exchange unchanged single-cell inputs for one item at the first input's cell in a single save.</summary>
-    public InventoryItem? CombineCells(byte row, InventoryItem[] inputs, Item result, Func<Item, Shape?> shapeOf)
+    public InventoryItem? CombineCells(byte row, InventoryItem[] inputs, Item result, Func<Item, Shape?> shapeOf) =>
+        CombineCells(row, inputs, result, shapeOf, allowMultiCellInputs: false);
+
+    /// <summary>The result occupies one cell at the first input’s origin, even for larger inputs.</summary>
+    public InventoryItem? CombineCells(byte row, InventoryItem[] inputs, Item result, Func<Item, Shape?> shapeOf,
+        bool allowMultiCellInputs)
     {
-        if (!CanCombineCells(inputs, result, shapeOf)) return null;
+        if (!CanCombineCells(inputs, result, shapeOf, allowMultiCellInputs)) return null;
         InventoryItem? added;
         lock (_lock)
         {
@@ -1067,13 +1072,15 @@ public sealed partial class PlayerInventories
     }
 
     // Resolve shapes outside the container lock. Items are immutable and their references are rechecked inside.
-    internal static bool CanCombineCells(InventoryItem[] inputs, Item result, Func<Item, Shape?> shapeOf) =>
+    internal static bool CanCombineCells(InventoryItem[] inputs, Item result, Func<Item, Shape?> shapeOf,
+        bool allowMultiCellInputs) =>
         inputs.Length >= 2 && inputs.DistinctBy(i => i.Id).Count() == inputs.Length
         && inputs.DistinctBy(i => (i.X, i.Y)).Count() == inputs.Length
         && result.StackSize == 1 && shapeOf(result) is { Width: 1, Height: 1 }
         && inputs.All(i => i.Item is { StackSize: 1, MercenaryLocked: false, Stolen: false, Reservation: null,
                 SkinTransferSource: null, OriginalItem: null, MercenaryContract: null }
-            && !HasSocketedGem(i.Item) && shapeOf(i.Item) is { Width: 1, Height: 1 });
+            && !HasSocketedGem(i.Item) && shapeOf(i.Item) is { Width: > 0, Height: > 0 } size
+            && (allowMultiCellInputs || size is { Width: 1, Height: 1 }));
 
     internal static InventoryItem? CombineCells(List<InventoryItem> items, InventoryItem[] inputs, Item result, ref uint nextId)
     {

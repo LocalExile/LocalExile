@@ -211,11 +211,15 @@ static partial class HeistQuest
 
     static async Task Take(Player p, HeistContractPlan plan, HeistMissionController missions)
     {
-        if (!await HeistExtraction.Take(p, plan, -1)) return;
-        if (ObjectId(p.Instance, TargetKey) is uint target and > 0)
-            await SendWorldRecord(p, target, InstanceEntities.TransitionableUpdate(target, 3, 2), "Heist quest objective completed");
-        await Acquired(p, plan);
-        await missions.RaiseAlert(p, plan, 1, target: true);
+        if (await HeistExtraction.Take(p, plan, -1) is not { } acquisition) return;
+        try
+        {
+            await acquisition.Present(p, plan);
+            if (ObjectId(p.Instance, TargetKey) is uint target and > 0)
+                await SendWorldRecord(p, target, InstanceEntities.TransitionableUpdate(target, 3, 2), "Heist quest objective completed");
+            await Acquired(p, plan);
+        }
+        finally { await missions.RaiseAlert(p, plan, 1, target: true); }
     }
 
     static int[] Bosses(ClientRow q) => ClientTables.Table("WorldAreas")[q.Int("WorldAreasKey")].Ints("Bosses_MonsterVarietiesKeys");

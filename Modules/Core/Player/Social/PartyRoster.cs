@@ -318,6 +318,13 @@ public static class PartyRoster
                 guests = Companions.TryGetValue(party, out var extra) ? [.. extra] : [];
                 description = PublicDescriptions.GetValueOrDefault(party);
             }
+            // Only the visitor's view is temporary. Leaving the party does not close the owner's run.
+            if (removed.Length != 0)
+                foreach (var c in removed.Concat(humans))
+                    if (c.MapPortalRun is { Entrance.Personal: true } run
+                        && !string.Equals(CharacterName(c), run.Owner, StringComparison.OrdinalIgnoreCase)
+                        && (!humans.Contains(c) || !humans.Any(m => string.Equals(CharacterName(m), run.Owner, StringComparison.OrdinalIgnoreCase))))
+                        await Deliver(c, () => global::Game.RemoveMapPortals(c, run));
             foreach (var c in removed)
                 await Deliver(c, async () =>
                 {

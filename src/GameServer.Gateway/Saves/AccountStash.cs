@@ -1431,9 +1431,14 @@ public sealed partial class AccountStash
     }
 
     /// <summary>Exchange unchanged single-cell inputs in one grid tab without exposing partial removals.</summary>
-    public InventoryItem? CombineCells(int tab, InventoryItem[] inputs, Item result, Func<Item, PlayerInventories.Shape?> shapeOf)
+    public InventoryItem? CombineCells(int tab, InventoryItem[] inputs, Item result, Func<Item, PlayerInventories.Shape?> shapeOf) =>
+        CombineCells(tab, inputs, result, shapeOf, allowMultiCellInputs: false);
+
+    /// <summary>The result occupies one cell at the first input’s origin, even for larger inputs.</summary>
+    public InventoryItem? CombineCells(int tab, InventoryItem[] inputs, Item result, Func<Item, PlayerInventories.Shape?> shapeOf,
+        bool allowMultiCellInputs)
     {
-        if (!PlayerInventories.CanCombineCells(inputs, result, shapeOf)) return null;
+        if (!PlayerInventories.CanCombineCells(inputs, result, shapeOf, allowMultiCellInputs)) return null;
         InventoryItem? added;
         lock (_lock)
         {

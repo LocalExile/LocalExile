@@ -2898,6 +2898,8 @@ public static partial class Game
     // maps (including campaign Vaal side areas): there the checkpoint is in the area.
     public static PendingTransfer? MapCheckpointExit(Player player)
     {
+        if (MapRunOf(player) is { DirectEntry: true, ReturnTo: { } source })
+            return new PendingTransfer(source.Area, source.Instance, false, ArriveAt: (source.X, source.Y));
         if (MapDevice.ForInstance(player) is { } map && (map.ReturnTo ?? map.Entrance) is { } origin)
         {
             if (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash) && !MapDevices.IsMapArea(origin.Area))

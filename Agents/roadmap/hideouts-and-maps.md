@@ -32,11 +32,13 @@ bench.
 
 ### Betrayal
 
+Check both players' loot labels when Game reloads between a shared chest opening and its drops appearing.
+Check leader drop rates by rank and Ruthless area-level rounding against 3.29 observations.
 Compare successor tie breaks, offer rates, dealer prices and stock, trap frequencies and timed
 crafting budgets with retail observations. Check the per-rank supplies for Haku, Cameria and the
 ten Ruthless Research gambles. Compare cart escape routes, Research loss thresholds, healing target selection,
 guard wave frequency and the spread of member mortar shots against recordings.
-Compare Catarina's life gates, grave groups, rune charge time, pillar width and attack cadence with recordings.
+Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, pillar width and attack cadence with recordings.
 
 ### Maps and the Atlas (3.29)
 
@@ -52,14 +54,9 @@ Compare Catarina's life gates, grave groups, rune charge time, pillar width and 
 - **Known:** Standard catch-up was checked live with a carried Voidstone. Check the upper tier cut-off for unique
   maps against a low-tier retail completion.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
-- **Atlas anomalies**. Compare Cadiro's stock, prices and skip count and Ventor's Lockpick odds against
-  recorded runs. Court of Chaos troves and the Caravan encounter's convoy and reward rooms need scripts.
-- **Open:** Verify Betrayal choice and failure flags after a party handoff during a convoy or ambush.
-- **Open:** Ruthless Unending Nightmare still needs a live check of the Mirror HUD after re-entry and module reload.
+- **Atlas anomalies**. Compare discovery rates, Cadiro's stock and prices, Ventor's Lockpick odds, gift
+  pools, Court of Chaos tier and quality weights, Lake reflections and safehouse invitations with recorded runs.
 - **Open:** Restore God's Chosen and The Hallowed Husk in the Shaper's Nexus once the Sceptre phase change works.
-- **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick odds and rewards for
-  the content anomalies. Planned Heist uses a generated Mansion wing. The Caravan Syndicate Hideout uses the
-  combat-only anomaly path. Its convoy and reward rooms still need scripts.
 - **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;
   the map stash tab's layout (18 A5); unique maps' own mechanics (Grandmaster build fidelity,
   Mao Kun pirate conversion and ghost damage rewards,
@@ -95,7 +92,6 @@ Compare Catarina's life gates, grave groups, rune charge time, pillar width and 
   Moving/rotating installed furniture and NPCs now saves per character/template through C→S 0x5b.
   The map device, Nessa and stash were checked live, including restored positions after reconnect.
   Live checks remain for guests using moved station skins and for waypoint and bench resets during a visit.
-  Live checks remain for a guest arriving after map expiry and two players using the Karui Shores device.
   Kingsmarch boundaries, queued configuration changes and unchanged-state publication have regression coverage (#1754).
   Other installed objects use the same handler; their individual editor interactions need manual verification.
   The seed 1 floor check covers 103 generated hideouts. Verify portal access on the three capture-only layouts when available.
@@ -107,13 +103,14 @@ Compare Catarina's life gates, grave groups, rune charge time, pillar width and 
   The dev `/statue` command creates a stone Monster Statue of any MonsterVarieties row at the player and
   saves it per character/template; C→S 0x0209 replaces a targeted hideout monster the same way. The
   statues play their idle and are recreated on entry. See [21](../docs/protocol/21-hideouts.md), Monster Statue.
-- Two clients completed Inscribed Ultimatums and tested wager recovery and forfeiture. Compare the
-  Trialmaster rotation, spear pulses, category weights and stack sizes with recorded encounters.
+- Client clips establish Trialmaster contacts. The rotation, spear pulse interval and round prize
+  weights still rely on estimates. The boss pool has 203 observations across two older versions.
+  Room Vial weights are known. Measuring their absolute chance needs runs with every room tier recorded.
 - **Start:** live-verify custom decoration placement/reclaim/reset (`0x59`/`0x5a`/`0x5d`/`0x5e`), `/save_hideout`,
   music box (`0x255`), Item Display Case (`0x67`/`0x68`) and Horticrafting `0xf9`, plus default non-station doodads;
   maps: retail calibration of Resplendent Tempest placement/decay and Wildwood Wisp selection/scaling;
   retail calibration for Ultimatum density, hazard placement, remaining boss contacts and reward weights;
-  retail calibration of Alva’s one-entry fallback, cache and Vial odds, normal Sadist’s Den possession count and boss attack timing and radii,
+  retail calibration of Alva’s one-entry fallback, cache and Vial odds, normal Sadist’s Den possession count, wall volleys, phantasm count and shield per sacrifice,
   Betrayal board calibration,
   and retail calibration of Essence enhancement scaling (#505);
   Bestiary follow-up: the recipes' two unlock groups (BestiaryRecipes `Achievements`), exact red-beast weights and

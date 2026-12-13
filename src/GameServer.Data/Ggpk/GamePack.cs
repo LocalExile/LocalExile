@@ -36,6 +36,10 @@ public sealed class GamePack : IDisposable
     /// <summary>Whether the pack holds this path when the game has it.</summary>
     public static bool Covers(string path) => Files.Contains(path) || Types.Contains(Path.GetExtension(path));
 
+    /// <summary>Named files absent from the base archive, regardless of any mod overrides.</summary>
+    public string[] MissingFiles() =>
+        [.. Files.Where(path => !_entries.TryGetValue(path, out var entry) || entry.Length == 0)];
+
     /// <summary>The schema the mods' areas are appended to WorldAreas with.</summary>
     public const string SchemaFile = "data/schema/schema.min.json";
 

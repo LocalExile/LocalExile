@@ -172,5 +172,5 @@ public sealed partial class Player
             () => size < 0 || throughBodies ? StationaryBlockers : MonsterBlockers(id), Math.Max(0, size),
             // The client's budget for this mover (0x141e50f90): 1000 expansions for a unique, 100 for any other monster.
             limit: unique ? ClientPathfinder.SearchLimit.Expansions1000 : ClientPathfinder.SearchLimit.Expansions100, sight: Layout.Sight)
-        { FrameOf = LockstepFrameOf };
+        { FrameOf = LockstepFrameOf, SkipFrameAtRest = true };
 }

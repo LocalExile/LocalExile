@@ -73,7 +73,7 @@ public static partial class Game
             if (!world.MonsterOrigins.ContainsKey(id)) continue;
             var at = m.Walk.Position(now);
             m.Walk = player.NewMonsterWalk(id, at.X, at.Y, m.Walk.Speed, Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127),
-                m.Rarity == MonsterRarity.Unique);
+                m.Rarity == MonsterRarity.Unique, m.Movement.ThroughBodies);
             (m.Aggro, m.Leg, m.LastTarget) = (m.TemporarilyAllied, null, null);
             if (MonsterBrains.Find(m) is { } brain) brain.Aggro = m.TemporarilyAllied;
             count++;

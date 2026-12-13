@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -16,8 +17,66 @@ static class PortalsFeature
 
     internal static void RegisterDeviceOpener(CancellationToken stopping)
     {
+        var visit = global::Game.PartyDeviceVisit = new(VisitDevice);
+        stopping.Register(() => Interlocked.CompareExchange(ref global::Game.PartyDeviceVisit, null, visit));
         var opener = MapDevice.OpenPortalsFromDevice = new(OpenDeviceArea);
         stopping.Register(() => Interlocked.CompareExchange(ref MapDevice.OpenPortalsFromDevice, null, opener));
+    }
+
+    // An accepted transfer to the source town may connect on another Player. Carry just that visit,
+    // never the map itself. A stale ticket, a replacement run or a party change cannot grant access.
+    // The transfer callback and the arrival can run in different module generations.
+    // Keep only primitive ticket data so neither generation pins the previous assembly.
+    static readonly ConcurrentDictionary<uint, (string Visitor, string Owner, Guid Run, uint Party, long Until)> Visits = PendingVisits();
+
+    static ConcurrentDictionary<uint, (string, string, Guid, uint, long)> PendingVisits()
+    {
+        const string key = "LocalExile.Portals.PendingVisits";
+        if (AppContext.GetData(key) is ConcurrentDictionary<uint, (string, string, Guid, uint, long)> visits) return visits;
+        var pending = new ConcurrentDictionary<uint, (string, string, Guid, uint, long)>();
+        AppContext.SetData(key, pending);
+        return pending;
+    }
+
+    internal static async Task<PendingTransfer> VisitDevice(Player player, Player member, PendingTransfer destination)
+    {
+        var run = member.Layout.Id == MapDevice.EndgameTownArea
+            ? MapDevice.OpenOf(CharacterName(member)) : MapDevice.ForInstance(member);
+        if (run is not { Entrance: { Personal: true } at } || at.Instance == 0 || player.PartyId == 0
+            || at.Area != destination.Area || at.Instance != destination.Instance
+            || !string.Equals(run.Owner, CharacterName(member), StringComparison.OrdinalIgnoreCase)
+            || MapDevice.OpenOf(run.Owner) is not { PortalsLeft: > 0 } live || live.Run != run.Run)
+            return destination;
+        if (at.Area == player.Layout.Hash && at.Instance == player.InstanceNumber)
+        {
+            if (!CanViewRun(player, live, visiting: true)) return destination;
+            if (player.MapPortalRun is { } previous && previous.Run != run.Run)
+                await PortalsRules.RemoveMapPortals(player, previous);
+            await RestoreMapPortals(player, live);
+            return destination;
+        }
+        string visitor = CharacterName(player);
+        uint party = player.PartyId;
+        return destination with { Done = Arriving };
+
+        void Arriving(ControlResponse response)
+        {
+            destination.Done?.Invoke(response);
+            if (!response.Ok || response.Ticket == 0 || response.Area != at.Area || response.Instance != at.Instance) return;
+            long now = Environment.TickCount64;
+            if (Visits.Count >= 64)
+                foreach (var pair in Visits)
+                    if (pair.Value.Until <= now) Visits.TryRemove(pair);
+            Visits[response.Ticket] = (visitor, run.Owner, run.Run, party, now + 120_000);
+        }
+    }
+
+    internal static MapDevice.OpenMap? TownRun(Player player)
+    {
+        var own = MapDevice.OpenOf(CharacterName(player));
+        return Visits.TryRemove(player.Ticket, out var visit) && visit.Until > Environment.TickCount64
+            && visit.Visitor == CharacterName(player) && MapDevice.OpenOf(visit.Owner) is { } run
+            && run.Run == visit.Run && CanViewRun(player, run, visiting: true, visit.Party) ? run : own;
     }
 
     /// <summary>Opens a map device portal ring directly around the player's current Map Device (used by modules for
@@ -52,11 +111,18 @@ static class PortalsFeature
         var origin = map?.ReturnTo ?? map?.Entrance;
         // A map opened from inside another map can have its own run without owning the hideout
         // device. Route its existing return portal to the parent, including the expiry fallback.
-        if (origin == null && MapDevices.IsMapArea(player.Layout.Hash)
-            && global::Game.MapRunOf(player)?.ReturnTo is { } parent && MapDevices.IsMapArea(parent.Area))
+        // A direct admission has an exit but no device. Its source may be a town or campaign area.
+        if (origin == null && global::Game.MapRunOf(player) is { ReturnTo: { } parent } run
+            && (run.DirectEntry || MapDevices.IsMapArea(player.Layout.Hash) && MapDevices.IsMapArea(parent.Area)))
             origin = parent;
         return IsCampaignVaalSideArea(player, origin) ? null : origin;
     }
+
+    // Use the same hideout owner in the portal label and transfer. The scroll's creator
+    // still owns the object, its cosmetic effect and the right to replace it.
+    static string? ReturnOwner(Player player, MapDevice.Origin? origin) =>
+        origin is not null && !player.Character.Ssf && HideoutCatalog.ByArea(origin.Area) is not null
+            ? global::Game.MapOwnerOf(player) : null;
 
     // A click on a portal back: at its cell by the device, in the instance the portal was opened from while that instance
     // is live, else in a new one of the area when it is gone (a hideout is always seed 1, so the cell is the same, and the
@@ -83,16 +149,19 @@ static class PortalsFeature
         // Another player's or own town portal in this map instance stands instead (SpawnTownPortals): don't place an extra one at start.
         if (ActiveMapPortal(player.Layout.Hash, player.InstanceNumber) is not null) return;
         ushort destination = origin?.Area ?? hideout?.AreaHash16 ?? fallbackTown;
-        var (x, y) = player.Layout.Near((player.Layout.SpawnX, player.Layout.SpawnY));
+        // Returning from a side area changes the player's arrival point. The default
+        // portal stays at the map entrance, clear of the gate back into the side area.
+        var (x, y) = player.Layout.Near(player.Layout.Anchor);
         uint id = player.TakeObjectId();
         ushort? variation = global::Game.MapRunOf(player) is { PortalVariation: not 0 } run ? run.PortalVariation : null;
-        await global::Game.ListStandingPortal(player, id, destination, "the return portal", variation: variation);
+        string? owner = ReturnOwner(player, origin);
+        await global::Game.ListStandingPortal(player, id, destination, "the return portal", owner, variation);
         await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
             new MapPortalObject(x, y, -1, MapPortalType, Open: 1, Rotation: player.PortalRotationRadians).Blob()),
                 $"0x02bb create the return portal 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false);
         player.ReturnPortal = (id, x, y);
         player.ReturnPortalTo = 0;
-        global::Game.ListPortal(player, id, destination, "the return portal", MapPortalEntryMs, variation: variation);
+        global::Game.ListPortal(player, id, destination, "the return portal", MapPortalEntryMs, owner: owner, variation: variation);
     }
 
     // A click on a map portal (C→S 0x24): walk there, then the portal is used up and the player goes into the open map, a new
@@ -101,7 +170,7 @@ static class PortalsFeature
         InstanceTransfer.UseSkillOnObject use, (int X, int Y, int Index) at, double requestedAt)
     {
         var run = player.MapPortalRun;
-        if (run is null || !CanViewRun(player, run)) return;
+        if (run is null || !CanViewRun(player, run, visiting: true)) return;
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, AreaTransitionObjectSize, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 map portal 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
@@ -120,18 +189,21 @@ static class PortalsFeature
         // instance, not the run this connection's portals were placed with (still 0 for a guest who saw them before the
         // first portal was taken).
         if (MapDevice.OpenOf(character) is not { } open || open.Run != run.Run) return;
-        if (open.Instance != 0)
+        bool expired = await AreaInstances.Gone(player, open.Area.Hash16, open.Instance);
+        if (!PlayerActionCurrent(player, action) || player.PendingTransfer is not null || !CanViewRun(player, run, visiting: true)) return;
+        lock (player.MapPortals)
+            if (!player.MapPortals.ContainsKey(use.TargetId) || player.MapPortalRun?.Run != run.Run) return;
+        if (expired)
         {
-            bool expired = await AreaInstances.Gone(player, open.Area.Hash16, open.Instance);
-            if (!PlayerActionCurrent(player, action) || player.PendingTransfer is not null) return;
-            lock (player.MapPortals)
-                if (!player.MapPortals.ContainsKey(use.TargetId) || player.MapPortalRun?.Run != run.Run) return;
-            if (expired)
+            await ExpireMapRun(player, open, notify: true);
+            return;
+        }
+        foreach (var check in GameHooks.MapPortalRefusal.For(player))
+            if (check(player, open) is { } refusal)
             {
-                await ExpireMapRun(player, open, notify: true);
+                await PlayerOf(player).Tell(refusal);
                 return;
             }
-        }
         bool preserve = RandomRolls.Chance(run.Mods.Get(Stat.MapPctChanceToNotConsumePortalOnEntry), 100, global::Game.AreaRng(player));
         if (MapDevice.TakePortal(character, at.Index, run.Run, preserve) is not var (map, left))
         {
@@ -446,7 +518,7 @@ static class PortalsFeature
             }
             // A guest goes back to the run owner's hideout, not to one of its own: once that instance is gone Auth keys a
             // personal area on InstanceOwner (EnterPersonal), and without it the guest got a hideout of its own.
-            string? owner = HideoutCatalog.ByArea(origin.Area) is not null && !player.Character.Ssf ? global::Game.MapOwnerOf(player) : null;
+            string? owner = ReturnOwner(player, origin);
             await ChangeArea(player, ReturnTransfer(origin, gone, owner) with { TransitionType = InstanceTransfer.TransitionMapPortal },
                 gone ? "return to the map device: its instance is gone, a new one" : "return to the map device");
         }
@@ -566,13 +638,14 @@ static class PortalsFeature
     // Auth's existence check includes solo ownership. A visitor cannot establish that another solo run expired.
     internal static async Task RestoreMapPortals(Player player, MapDevice.OpenMap open, CancellationToken stopping = default)
     {
-        if (stopping.IsCancellationRequested || player.Closed || player.LeavingArea || !CanViewRun(player, open)
+        if (stopping.IsCancellationRequested || player.Closed || player.LeavingArea || !CanViewRun(player, open, visiting: true)
             || (open.Entrance ?? open.ReturnTo) is not { } entrance
             || entrance.Area != player.Layout.Hash || entrance.Instance != player.InstanceNumber) return;
 
         bool expired = await AreaInstances.Gone(player, open.Area.Hash16, open.Instance);
 
         if (stopping.IsCancellationRequested || player.Closed || player.LeavingArea
+            || !CanViewRun(player, open, visiting: true)
             || player.Layout.Hash != entrance.Area || player.InstanceNumber != entrance.Instance
             || MapDevice.OpenOf(open.Owner) is not { PortalsLeft: > 0 } current || current.Run != open.Run
             || (current.Entrance ?? current.ReturnTo) != entrance) return;
@@ -764,6 +837,7 @@ static class PortalsFeature
         uint id = player.TakeObjectId();
         ushort variation = global::Game.PortalVariation(player, id);
         ushort leadsTo = toHideout ? mapOrigin?.Area ?? home!.AreaHash16 : town;
+        string? destinationOwner = ReturnOwner(player, mapOrigin);
         var previousView = Program.ViewOf.Value;
         Program.ViewOf.Value = player;
         try
@@ -777,7 +851,7 @@ static class PortalsFeature
                 player.ReturnPortalTo = 0;
             }
             // Standing again on entry (not replace): listed before its create, so it shows idle rather than opening.
-            if (!replace) await global::Game.ListStandingPortal(player, id, leadsTo, "the town portal", variation: variation);
+            if (!replace) await global::Game.ListStandingPortal(player, id, leadsTo, "the town portal", destinationOwner, variation);
             if (!await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
                 new MapPortalObject(x, y, -1, MapPortalType, Open: 1).Blob()), $"0x02bb create the Portal Scroll's portal 0x{id:x} at ({x}, {y})",
                 wake: true, awaitBirth: false)) return;
@@ -837,7 +911,7 @@ static class PortalsFeature
             $"the Portal Scroll's portal, to {(toHideout ? "the hideout" : "the last town")}",
             replace ? global::Game.PortalScrollListMs : global::Game.MapPortalEntryMs,
             replace ? global::Game.PortalScrollRelistMs : global::Game.MapPortalRelistMs,
-            variation: variation);
+            destinationOwner, variation);
         if (replace && player.Instance is { } instance)
         {
             foreach (var other in instance.Presence.PlayersExcept(player.Id))
@@ -1049,6 +1123,8 @@ static class PortalsFeature
             viewer.PeerPortals[id] = entry;
             if (back) viewer.PeerBackPortals[id] = (portal.Area, portal.Instance);
         }
+        string destinationOwner = !back && toHideout && MapReturnOrigin(viewer) is { } source && source.Area == leadsTo
+            ? ReturnOwner(viewer, source) ?? owner : owner;
         ushort variation = global::Game.PortalVariationForOwner(viewer, owner, id);
         bool created = false;
         var previousView = Program.ViewOf.Value;
@@ -1057,7 +1133,7 @@ static class PortalsFeature
         {
             if (oldId is uint stale) await ClosePortalObject(viewer, stale);
             if (!replace)
-                await global::Game.ListStandingPortal(viewer, id, leadsTo, back ? $"{owner}'s portal back" : $"{owner}'s town portal", owner, variation);
+                await global::Game.ListStandingPortal(viewer, id, leadsTo, back ? $"{owner}'s portal back" : $"{owner}'s town portal", destinationOwner, variation);
             if (!await global::Game.SendWorldCreate(viewer, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
                 new MapPortalObject(px, py, -1, MapPortalType, Open: 1).Blob()),
                 $"0x02bb create {owner}'s portal 0x{id:x} at ({px}, {py})", wake: true, awaitBirth: false)) return;
@@ -1078,7 +1154,7 @@ static class PortalsFeature
                 : $"{owner}'s portal, to {(toHideout ? "the hideout" : "the last town")}",
             replace ? global::Game.PortalScrollListMs : global::Game.MapPortalEntryMs,
             replace ? global::Game.PortalScrollRelistMs : global::Game.MapPortalRelistMs,
-            owner, variation: variation);
+            destinationOwner, variation);
     }
     // C→S 0x00e7: an Atlas map node picked in the hideout map device (u16 WorldAreas HASH16, u8). The layout becomes
     // what the next generic map key opens; non-layout nodes (e.g. Atlas Anomalies) are remembered in module data.

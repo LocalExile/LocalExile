@@ -155,7 +155,9 @@ public static class ExtraTerrainFeatures
                             int lo = forts.I32(f, 0xc), hi = forts.I32(f, 0x10), weight = forts.I32(f, 8), fort = forts.Ref8(f, 0x14);
                             if (fort >= 0 && lo <= area.Level && area.Level <= hi && weight != 0) list.Add((etf.String(fort, 0), weight));
                         }
-                        if (list.Count == 0) features.Add(new("BetrayalFortFallback", 1));
+                        // 0x142054070 copies stat 8898 (map_num_betrayal_fort_terrain_failures)
+                        // into the generation parameters' byte +10. At five failures skip the pick.
+                        if ((Stat(8898) & 0xff) >= 5 || list.Count == 0) features.Add(new("BetrayalFortFallback", 1));
                         else
                         {
                             uint r = rng.Next((uint)list.Sum(e => e.Weight));

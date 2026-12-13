@@ -970,12 +970,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Selected spell hit damage panel (#188). Docs: [11](../docs/protocol/11-skills.md) Â§9 and Â§14.
 - Critical strikes. Docs: [11](../docs/protocol/11-skills.md) Â§5.
 - Overcapped-resistance modifiers. Docs: [11](../docs/protocol/11-skills.md) Â§4, Â§5 and Â§12.
-- Projectiles: release, contact, lockstep client shots and monster mortars.
-  Dense volleys defer repeat sweeps until a possible contact. Returning Tornado Shot at 10 and 20 releases/s
-  in a live double-Legion Dunes fixture took 17.7 and 27.9 ms per full frame at p95. Seventy simultaneous
-  releases peaked at 189 ms. Paired offline replays preserved hit order and damage (#2134).
-  Geometry projectiles use the skill variation. All 103 effects matched the client projectile, speed and radius.
-  Docs: [framework](../docs/game/projectile-framework.md), [11](../docs/protocol/11-skills.md) Â§6 and Â§10.
+- [Projectiles](../docs/game/projectile-framework.md) support lockstep shots, returns, geometry and monster mortars.
+  All 103 geometry effects matched the client projectile, speed and radius. See [skills](../docs/protocol/11-skills.md).
+  Held Tornado Shot stayed under 33.33 ms across 2,249 server frames in double-Legion Dunes (#2134).
 - Combat: server-side damage, monster AI and player hit recovery. Real and synthetic enemy hits share recent-hit,
   attack/spell block, suppression, charge and automatic-flask event bookkeeping.
   Blocked monster hits retain flask charge gain from being hit.

@@ -12,6 +12,7 @@ internal static class Investigation
     public const ushort RequestId = 0x024c, ChooseId = 0x0249;
     const byte Window = 0x1f;
     internal const string Jun = "Metadata/Monsters/LeagueBetrayal/MasterNinjaCop";
+    internal const string CatarinaJun = Jun + "Catarina";
     const string JunKey = "Betrayal.master";
     const int SyndicateLeader = 593, Safehouse = 597;
     internal const int FirstFortInterrogated = 94, SeenJanus = 594, LeaderIntelligence = 596;
@@ -152,7 +153,8 @@ internal static class Investigation
     internal static bool RegisterJun(Player player)
     {
         if (!player.Instance.ContentState.TryGetValue(JunKey, out var text) || !uint.TryParse(text, out uint id)
-            || !player.Area.Monsters.TryGetValue(id, out var body) || body.Variety?.Id != Jun || Npcs.Find(Jun) is not { } npc)
+            || !player.Area.Monsters.TryGetValue(id, out var body) || body.Variety?.Id is not (Jun or CatarinaJun)
+            || Npcs.Find(body.Variety.Id) is not { } npc)
             return false;
         var at = body.Walk.Position(AreaTime(player));
         lock (player.Npcs) player.Npcs[id] = new SpawnedNpc(npc, at.X, at.Y)
@@ -160,27 +162,44 @@ internal static class Investigation
         return true;
     }
 
-    public static async Task BringJun(Player player, BetrayalRun run, IEnumerable<Player> clients)
+    public static async Task BringJun(Player player, BetrayalRun run)
     {
-        if (Monsters.Find(Jun) is not { Supported: true } variety || !player.Instance.ContentState.TryAdd(JunKey, "")) return;
+        string actor = run.Plan.MastermindStage == 2 ? CatarinaJun : Jun;
+        if (Monsters.Find(actor) is not { Supported: true } variety || !player.Instance.ContentState.TryAdd(JunKey, "")) return;
         var cell = run.ChoiceCell ?? run.Plan.MemberCell;
         var at = player.Layout.Near((cell.X + 8, cell.Y - 4));
-        uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Normal, at.X, at.Y,
-            friendly: true, alone: false, instanceOwned: true,
-            shape: m => m with { HasDialogue = true, InteractionFlags = 1 },
-            owned: (_, m) => { m.NonBlocking = true; m.NoRewards = true; m.DamageImmune = true; });
-        if (id == 0) { player.Instance.ContentState.TryRemove(JunKey, out _); return; }
-        player.Instance.ContentState[JunKey] = id.ToString();
-        foreach (var client in clients) RegisterJun(client);
+        // The runner may leave before spawn admission or during publication.
+        // Release an empty reservation, but retain a Jun already in the instance.
+        uint id = 0;
+        try
+        {
+            await SpawnMonster(player, variety, run.Level, MonsterRarity.Normal, at.X, at.Y,
+                friendly: true, alone: false, instanceOwned: true, scripted: actor == CatarinaJun,
+                shape: m => m with { HasDialogue = true, InteractionFlags = 1 },
+                owned: (admitted, m) => { id = admitted; m.NonBlocking = true; m.NoRewards = true; m.DamageImmune = true; });
+        }
+        finally
+        {
+            if (id == 0) player.Instance.ContentState.TryRemove(JunKey, out _);
+            else
+            {
+                player.Instance.ContentState[JunKey] = id.ToString();
+                foreach (var client in BetrayalEncounter.Clients(player)) RegisterJun(client);
+            }
+        }
     }
 
     public static async Task OnMapCompleted(Player player)
     {
+        const string completed = "Betrayal.mapCompleted";
         if (MapRunOf(player) is not { Atlas: true } map || !string.Equals(map.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)
             || MapModsOf(player)?.Get(Stat.MapBetrayalGainXIntelligenceForRandomSafehouseOnMapCompletion) is not int amount || amount <= 0
-            || !player.Instance.SetState("Betrayal.mapCompleted")) return;
-        if (Change(player, board =>
+            || player.Instance.HasState(completed)) return;
+        if (RecordProgress(player, map.Area.Level, Job.Unassigned, board =>
         {
+            var instance = player.Instance;
+            if (!instance.SetState(completed)) return false;
+            Saves.Db.OnRollback(() => instance.ClearState(completed));
             var jobs = Enum.GetValues<Job>().Where(j => j != Job.Unassigned && board.Intelligence.GetValueOrDefault(j) < 100).ToArray();
             if (jobs.Length == 0) return false;
             board.AddIntel(jobs[new Random(unchecked((int)player.Seed)).Next(jobs.Length)], amount);

@@ -695,6 +695,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // A committed release can outlive a recipient. Keep these cancellations distinct from actor interruptions.
     public int RecipientDeathInvalidations { get; internal set; }
     public int? SwingGeneration;
+    // The area owns this generation even if the connection that saw the order first goes away.
+    public int? SharedActionGeneration;
     public double SwingOrderedAt;
     public int? StunImmuneSwing;
     public DamageType? LastWildStrikeElement;
@@ -1220,10 +1222,15 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 ChaosDotBypassCarry = ChaosDotManaCarry = LightningGroundDotCarry = 0;
         }
         IncomingHitEpoch++;
-        // The action state machine replaces the old swing epoch argument. Retired work cannot
-        // resume after a failed transfer, even when admission reopens on this same connection.
+        // Retire this connection's work even if a transfer later fails. Other recipients
+        // in the instance keep their own orders and any action owned by the area.
+        bool hasPeers = (LeavingArea || Closed || PlayerLife == 0 || Resurrecting != 0)
+            && Frames.Players().Any(p => !ReferenceEquals(p, this) && p.PlayerLife > 0 && p.PendingTransfer is null);
         foreach (var monster in Area.Monsters.Values)
         {
+            if (hasPeers && (monster.SharedActionGeneration == monster.ActionGeneration
+                || monster.Target is { PlayerLife: > 0, Closed: false, LeavingArea: false } other
+                    && !ReferenceEquals(other, this) && ReferenceEquals(other.Frames, Frames))) continue;
             monster.ActionGeneration++;
             if (PlayerLife == 0 && !LeavingArea && !Closed) monster.RecipientDeathInvalidations++;
             monster.SwingGeneration = null;
