@@ -312,6 +312,7 @@ public static class BrineKing
                     // BrineKingBody/rig.amd: the native Emerge clip lasts 3333 ms.
                     emergeUntil = now + 3.333;
                     await Basic(player, "Emerge", now);
+                    await NessaIntro();
                 }
                 if (now < emergeUntil) return;
                 await State(player, "rock_mode", 1);
@@ -515,6 +516,28 @@ public static class BrineKing
                 ushort seq = player.Connection.LockstepClient ? boss.NextSequence() : player.NextActionSequence();
                 return InstanceProtocol.ActionStarted(id, here.X, here.Y, target.X, target.Y, 0x2909, seq, player.MonsterOrderFlags);
             }, "[Brine King] move");
+        }
+
+        async Task NessaIntro()
+        {
+            // NessaMermaidFightIntro1–7 are class variants. Each viewer of Emerge gets their own line.
+            foreach (var peer in players)
+            {
+                if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent || !Awake(peer)) continue;
+                ushort line = peer.Character.ClassRow switch
+                {
+                    0 => 1501, // Marauder
+                    4 => 1502, // Duelist
+                    6 => 1503, // Templar
+                    5 => 1504, // Shadow
+                    3 => 1505, // Ranger
+                    1 => 1506, // Witch
+                    2 => 1507, // Scion
+                    _ => 0,
+                };
+                if (line != 0)
+                    await Send(peer, InstanceNpcs.TextAudio(0, 205, line), $"[Brine King] Nessa NPCTextAudio {line}");
+            }
         }
 
         async Task Basic(Player player, string action, double now, Player? viewer = null)
