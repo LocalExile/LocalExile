@@ -129,7 +129,8 @@ public static partial class Game
     {
         int reserved = ReservedMana(player);
         bool radiantChanged = RadiantFaithReservationChanged(player);
-        if (radiantChanged || player.Pools.ArmourPctPer50ReservedMana != 0
+        if (radiantChanged || player.StatSourcesCache?.Sources.GetValueOrDefault(Stat.ArmourPlusPer10UnreservedMaxMana) is not (null or 0)
+            || player.Pools.ArmourPctPer50ReservedMana != 0
             && ReservedManaArmourIncrease(reserved, player.Pools.ArmourPctPer50ReservedMana) != player.Pools.ArmourPctFromReservedMana)
         {
             player.Pools = PoolsFor(player, player.Pools.Level);

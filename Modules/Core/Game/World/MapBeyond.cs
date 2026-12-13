@@ -134,25 +134,40 @@ public static partial class MapBeyond
             AreaStat(player, Stat.AtlasKeystoneEndlessTide) > 0);
     }
 
+    static readonly string[] BeyondMergeRadiusInputs = ["base_radius", "min_radius", "inc_pct", "final_pct"];
+    static readonly string[] BeyondPortalChanceInputs = ["base_chance", "inc_pct"];
+    static readonly string[] BeyondBossSpawnChanceInputs = ["packs_spawned", "boss_min_packs", "chance_step", "inc_pct"];
+
     public static double MergeRadius(int increasedPct, int finalPct, bool endlessTide)
     {
         int final = finalPct + (endlessTide ? -50 : 0);
         double radius = BaseMergeRadius
             * Math.Max(0, 100 + increasedPct) / 100.0
             * Math.Max(0, 100 + final) / 100.0;
-        return Math.Max(MinMergeRadius, radius);
+        double code = Math.Max(MinMergeRadius, radius);
+        return !Quantities.HasOverrides ? code
+            : Math.Max(MinMergeRadius, Quantities.OfDouble("beyond_merge_radius", code, BeyondMergeRadiusInputs,
+                [BaseMergeRadius, MinMergeRadius, increasedPct, final]));
     }
 
     /// <summary>Portal spawn chance on a non-Beyond kill (percent, 0..100).</summary>
-    public static double PortalChance(int increasedPct) =>
-        Math.Clamp(BasePortalChance * Math.Max(0, 100 + increasedPct) / 100.0, 0, 100);
+    public static double PortalChance(int increasedPct)
+    {
+        double code = Math.Clamp(BasePortalChance * Math.Max(0, 100 + increasedPct) / 100.0, 0, 100);
+        return !Quantities.HasOverrides ? code
+            : Math.Clamp(Quantities.OfDouble("beyond_portal_chance_pct", code, BeyondPortalChanceInputs,
+                [BasePortalChance, increasedPct]), 0, 100);
+    }
 
     /// <summary>Chance for the next merged portal to spawn a Beyond boss instead of a pack (percent, 0..100).</summary>
     public static double BossSpawnChance(int packsSpawned, int increasedPct)
     {
         if (packsSpawned < BossMinPacks) return 0;
         double baseChance = (packsSpawned - (BossMinPacks - 1)) * BossChanceStep;
-        return Math.Clamp(baseChance * Math.Max(0, 100 + increasedPct) / 100.0, 0, 100);
+        double code = Math.Clamp(baseChance * Math.Max(0, 100 + increasedPct) / 100.0, 0, 100);
+        return !Quantities.HasOverrides ? code
+            : Math.Clamp(Quantities.OfDouble("beyond_boss_spawn_chance_pct", code, BeyondBossSpawnChanceInputs,
+                [packsSpawned, BossMinPacks, BossChanceStep, increasedPct]), 0, 100);
     }
 
     /// <summary>The map's Beyond roll. CoreLeagues row 4 is a row the generator does not roll (+0xa0 set, as Expedition's),

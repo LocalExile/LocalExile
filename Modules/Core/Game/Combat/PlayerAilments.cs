@@ -434,6 +434,7 @@ public static partial class Game
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvanceCorruptedBlood(player, blood, until, stats,
                 cbImmune, cbFactor, physProfile.Weights));
         }
+        lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + SacrificialZealPhysicalDotLocked(player, from, until, stats, immunities));
         lifeDamage = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, lifeDamage, until, stats);
         int covered = lifeDamage > 0 && lifeRecoveryCover is { Value: >= 1 } cover
             ? (int)Math.Min(lifeDamage, Math.Floor(cover.Value)) : 0;

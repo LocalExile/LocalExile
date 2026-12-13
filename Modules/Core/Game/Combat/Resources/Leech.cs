@@ -288,14 +288,18 @@ public static partial class Game
     }
 
     static void LeechFromTotemHitLocked(Player player, SpawnedMonster target, int damage, double now,
-        IReadOnlyDictionary<uint, int> ownerStats, bool critical, double physicalAttackLeechRate = 0)
+        IReadOnlyDictionary<uint, int> ownerStats, bool critical, double physicalAttackLeechRate = 0, string? effectId = null)
     {
-        if (critical && ownerStats.GetValueOrDefault(Stat.CannotLeechLifeFromCriticalStrikes) != 0) return;
+        if (target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) return;
         double rate = ownerStats.GetValueOrDefault(Stat.TotemDamageLeechedAsLifeToYouPermyriad) + physicalAttackLeechRate;
-        if (rate <= 0 || damage <= 0 || !target.Hostile || target.Invulnerable || player.PlayerLife == 0
-            || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0)
+        int esRate = AncestorTotemEsLeechPermyriad(effectId, ownerStats);
+        if ((rate <= 0 && esRate <= 0) || damage <= 0 || !target.Hostile || target.Invulnerable || player.PlayerLife == 0)
             return;
-        LeechFromOwnedDamageLocked(player, target, damage * (rate / 10000d), now);
+        double life = target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0
+            || critical && ownerStats.GetValueOrDefault(Stat.CannotLeechLifeFromCriticalStrikes) != 0
+            ? 0 : damage * (Math.Max(0, rate) / 10000d);
+        double shield = damage * (esRate / 10000d);
+        LeechFromOwnedDamageLocked(player, target, life, now, shield: shield);
     }
 
     static void LeechFromOwnedDamageLocked(Player player, SpawnedMonster target, double life, double now, double shield = 0)

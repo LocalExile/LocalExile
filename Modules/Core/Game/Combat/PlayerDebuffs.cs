@@ -180,6 +180,7 @@ public static partial class Game
             (removed ??= []).Add(debuff);
             set.Active.RemoveAt(i);
             set.ActiveCurses.Remove(debuff.Row);
+            if (debuff.Row == TemporalChainsPlayerBuffRow) LostTemporalChains(player, AreaTime(player));
         }
         if (removed is null) return;
         foreach (var debuff in removed)
@@ -252,7 +253,8 @@ public static partial class Game
 
     static bool PlayerRejectsCurse(Player player, double now, IReadOnlyDictionary<uint, int> stats) =>
         PlayerCurseImmunityAt(player, now, stats.GetValueOrDefault) || player.FlaskGrounds.CurseImmune
-        || WitchbaneImmunityActive(player, now) || ElementalWardingImmunityActive(player, now);
+        || WitchbaneImmunityActive(player, now) || ElementalWardingImmunityActive(player, now)
+        || HasChainsOfEmancipationCurseImmunity(player, now, stats);
 
     static void TormentSilenceOnHitLocked(Player player, SpawnedMonster target)
     {
@@ -783,6 +785,7 @@ public static partial class Game
             if (winner is null)
             {
                 set.ActiveCurses.Remove(row);
+                if (row == TemporalChainsPlayerBuffRow && previous is not null) LostTemporalChains(player, now);
                 continue;
             }
             set.ActiveCurses[row] = winner;

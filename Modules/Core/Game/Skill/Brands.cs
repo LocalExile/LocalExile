@@ -397,6 +397,8 @@ public static partial class Game
         double attachedFraction = 0, double overchargeElapsed = 0, int overchargeFasterPctPerSec = 0) =>
         BrandActivationSeconds(player, gem, playerStats, attachedFraction, overchargeElapsed, overchargeFasterPctPerSec, null);
 
+    static readonly string[] BrandActivationRateInputs = ["increased_pct", "more_factor"];
+
     static double BrandActivationSeconds(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats,
         double attachedFraction, double overchargeElapsed, int overchargeFasterPctPerSec, double? activationAt)
     {
@@ -429,6 +431,9 @@ public static partial class Game
             more *= Math.Max(0.05, 1 + (BrandStat(playerStats, "combined_brand_activation_rate_+%_final_if_75%_attached_duration_expired")
                 + BrandStat(own, "from_quality_brand_activation_rate_+%_final_if_75%_attached_duration_expired")) / 100.0);
         double rate = Math.Max(0.05, (1 + increased / 100.0) * more);
+        if (Quantities.HasOverrides)
+            rate = Math.Max(0.05, Quantities.OfDouble("brand_activation_rate_factor", rate,
+                BrandActivationRateInputs, [increased, more], LeagueFor(player)));
         double due = BrandsurgeTimeFor(overchargeElapsed, baseMs / 1000.0 / rate, overchargeFasterPctPerSec);
         return Math.Max(BrandMinActivationSeconds, due - overchargeElapsed);
     }
@@ -1956,7 +1961,7 @@ public static partial class Game
     {
         if (m.Invulnerable) return;
         bool blocked = MonsterBlocks(m, AreaRng(player), spell: true, now, gem.Stats);
-        if (blocked && !HitReaction.CanStun(m, now, blocked: true)) return;
+        if (blocked && MonsterBlockedDamagePct(m) == 0 && !HitReaction.CanStun(m, now, blocked: true)) return;
         bool playerHit = placement is null && totem is null;
         if (SupportedHitInputsFor(player, skillId, capturedGem: gem, totem: totem is not null) is not { } inputs) return;
         if (!playerHit) inputs = inputs with { Caster = TotemCasterStats(inputs.Caster) };
@@ -2025,6 +2030,11 @@ public static partial class Game
         {
             var blockedStun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
             TryBlockedMonsterFlinchLocked(player, monsterId, m, blockedStun, now, AreaRng(player));
+            if (MonsterBlockedDamagePct(m) is > 0 and var pct)
+                ApplyMonsterBlockedDamageLocked(player, m, pct, damage, MonsterHitChaosDamage(m, mitigated, true, now, damage, takenRules),
+                    now, allyAt: totem?.At ?? placement?.Device.At, byMinion: !playerHit, byTotem: totem is not null,
+                    cannotKill: Cull.Of(playerHit ? playerStats : null, gem.Stats, critical, spell: true).CannotKill,
+                    skillStats: gem.Stats);
             return;
         }
 

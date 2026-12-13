@@ -201,6 +201,7 @@ internal static class BetrayalRewards
                     if (drops.UniqueDrop(level, rng, out string name,
                         t => t.Class is "Gloves" or "Boots" or "Helmet" or "Shield" or "Body Armour") is { } original
                         && !original.Item.Corrupted && !original.Item.Vestigial && !original.Item.Foulborn
+                        && EnshroudedItems.Implicits(items, name).Any()
                         && items.ById("Metadata/Items/Legion/Cocooned" + original.Type.Class.Replace(" ", "")) is { Supported: true } type)
                         return EnshroudedItems.Create(type, original.Item, name);
                 return null;

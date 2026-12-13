@@ -238,6 +238,7 @@ public static partial class Game
     {
         // A dead body owns no action: release the executor entry so a later body with the same identity is free.
         ForgetMonsterAction(area, m);
+        if (m.Variety?.Row == 7783) SanctusShatterShield.Retire(m);
         SettleReapMarksOnDeathLocked(area, m, reapHitOwner, reapDamageEnd);
         MaimDotTaken.Remove(m);
         TimedWitherResistances.Remove(m);

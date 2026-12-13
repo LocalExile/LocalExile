@@ -197,7 +197,11 @@ public static partial class Game
     // with a null animation set and the next action crashed (0x141c9b351, AnimationController+0x180 = 0). Frida 2026-10-25:
     // while it creates the attack action the client reads off_hand_minimum/maximum_attack_distance.
     // Each hand's local speed is already in its own duration; both receive only the character's shared speed bucket.
-    public static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon, IReadOnlyDictionary<uint, int> stats)
+    public static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon,
+        IReadOnlyDictionary<uint, int> stats) => WeaponStats(player, weapon, stats, null);
+
+    static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon,
+        IReadOnlyDictionary<uint, int> stats, int? defaultMainHandSpeed)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         var conversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), weapon, Get);
@@ -206,7 +210,9 @@ public static partial class Game
         double damageFactor = CriticalStrikePolicy.DamageFactor(stats, CriticalProhibitedBy(stats, attack: true, own: null)
             ? 0 : player.Pools.AttackCriticalStrikeChance, AttackCriticalMultiplier(player, stats), CriticalExtraRollsFor(player, stats),
             accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
-        var list = weapon.Stats(stats, mainHit, damageFactor).ToList();
+        var mainStats = defaultMainHandSpeed is int speed
+            ? new Dictionary<uint, int>(stats) { [Stat.MainHandAttackSpeedPlusPct] = speed } : stats;
+        var list = weapon.Stats(mainStats, mainHit, damageFactor).ToList();
         AddHand(mainHit, "main_hand");
         if (EquippedOffhandWeaponFor(player) is { } off)
         {
@@ -221,7 +227,7 @@ public static partial class Game
             {
                 // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand
                 // weighted by its own critical chance and chance to hit (the Off Hand rows, OffHandPanelStats).
-                var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(mainHit, weapon.AttackSeconds(stats),
+                var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(mainHit, weapon.AttackSeconds(mainStats),
                     offHit, DualWieldPanel.OffHandSeconds(off, offSpeed), damageFactor,
                     OffHandDamageFactor(player, stats, n => n is var key ? stats.GetValueOrDefault(key) : 0, own: null));
                 Put(Stat.DisplayHundredTimesDamagePerSkillUse, perUse);
@@ -1559,7 +1565,8 @@ public static partial class Game
     // The value the client's requirement checks compare (virtual_*_for_requirements, 13-items.md §2d): what /set_stat set,
     // else the character's attribute, overridable via GameEvents.RequirementAttribute.
     public static int RequirementAttribute(Player player, uint attribute, int value) =>
-        GameEvents.ResolveRequirementAttribute(player, attribute, value);
+        GameEvents.ResolveRequirementAttribute(player, attribute, Math.Max(value,
+            player.StatSourcesCache?.Sources.GetValueOrDefault(Stat.OmniscienceForAttributeRequirements) ?? 0));
 
     // Actor restrictions use the actual caster's current sources, never a skill overlay (which may replace a key).
     // CharacterPlayerStats does not build PlayerSkills or call GemDisabled, so this cannot recurse through admission.

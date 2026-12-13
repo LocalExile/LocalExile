@@ -1,0 +1,96 @@
+using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+using static Game;
+
+sealed class ValakoMoltenArrows(Player player, uint id, SpawnedMonster owner)
+{
+    internal const int Parent = 8039, Snipe = 9521, Rain = 1544;
+    const int Impact = 9249;
+    const string Type = "Metadata/Monsters/LegionLeague/Karui/MoltenRockArrow";
+    static readonly StateMachineData Idle = new([0], 0, ["status"]);
+    readonly InstanceState instance = player.Instance;
+    readonly GameArea area = player.Area;
+    readonly List<Rock> rocks = [];
+
+    sealed record Rock(uint Id, (int X, int Y) At, byte StateComponent, StagedAttack Visual);
+
+
+    internal async Task Deploy((int X, int Y) aim)
+    {
+        if (QuestObjectTypes.Find(Type) is not { } objectType
+            || !QuestObject.CanSerialize(objectType.Components, haveStateMachine: true)) return;
+        int component = objectType.Components.ToList().IndexOf("StateMachine");
+        if (component is < 0 or > byte.MaxValue) return;
+        for (int point = 0; point < 5; point++)
+        {
+            double angle = point * Math.Tau / 5;
+            var at = (X: aim.X + (int)Math.Round(12 * Math.Cos(angle)),
+                Y: aim.Y + (int)Math.Round(12 * Math.Sin(angle)));
+            if (!player.Layout.WalkableFor(at.X, at.Y, 0) || player.Barrier.Contains(at)) continue;
+
+            uint rockId = player.TakeObjectId();
+            var body = new QuestObject(at.X, at.Y, objectType.Components) { StateMachine = Idle };
+            if (!await SendWorldCreate(player, rockId, () => InstanceEntities.CreateObject(rockId,
+                InstanceEntities.ObjectTypeHash(Type), body.Blob()), null,
+                still: () => StagedAttack.Present(player, instance) && ReferenceEquals(player.Area, area)
+                    && MonsterPresent(player, id, owner), wake: true, awaitBirth: false)) continue;
+
+            var rock = new Rock(rockId, at, (byte)component, StagedAttack.Visual(player, rockId));
+            rocks.Add(rock);
+            StagedAttack.After(player, 8, async () =>
+            {
+                if (!rocks.Remove(rock)) return;
+                if (StagedAttack.Viewer(player, instance, area) is not { } viewer) { rock.Visual.Dispose(); return; }
+                rock.Visual.ExpireAfter(viewer, .35);
+                await State(viewer, rock, 2);
+            });
+        }
+    }
+
+    internal async Task Detonate(int action, (int X, int Y) from, (int X, int Y) aim)
+    {
+        var trigger = ClientTables.TableOrNull("ExecuteGEAL")?.Row(32);
+        var beam = ClientTables.TableOrNull("TriggerBeam")?.Row(2);
+        if (trigger?.TextOrNull("Id") != "33" || trigger?.Texts("MetadataIDs").Contains(Type) != true
+            || owner.Variety is not { } variety) return;
+        int art = beam?.Ints("__col2").FirstOrDefault() ?? 0;
+        var direction = GroundSlamWave.Direction(from, aim);
+        int range = beam?.Int("__col8") ?? 120;
+        var end = (X: from.X + (int)Math.Round(range * direction.X), Y: from.Y + (int)Math.Round(range * direction.Y));
+        if (art > 0)
+        {
+            uint beamId = player.TakeObjectId();
+            var link = new BeamEffectObject(from.X, from.Y, 0, end.X * BeamEffectObject.WorldPerCell,
+                end.Y * BeamEffectObject.WorldPerCell, 0, (ushort)art);
+            if (await SendWorldCreate(player, beamId, () => InstanceEntities.CreateObject(beamId,
+                InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), link.Blob()), null,
+                still: () => MonsterActionCurrent(player, id, owner, action), wake: true, awaitBirth: false))
+            {
+                StagedAttack.Visual(player, beamId).ExpireAfter(player, .4);
+            }
+        }
+
+        double delay = (trigger?.Int("__col2") ?? 250) / 1000d;
+        double selectionRadius = trigger?.Int("__col5") ?? 30;
+        var hit = BossKits.TriggeredHit(player, owner, variety, Impact) with { Ranged = true };
+        double radius = (ClientTables.TableOrNull("GeometryAttack")?.Row(219)?.Int("__col6") ?? 10)
+            * owner.Effects.AreaScaleFactor;
+        foreach (var rock in rocks.Where(r => ArenaHazards.Distance(r.At, aim) <= selectionRadius).ToArray())
+        {
+            rocks.Remove(rock);
+            rock.Visual.ExpireAfter(player, delay + .45);
+            await State(player, rock, 1);
+            StagedAttack.After(player, delay, async () =>
+            {
+                if (StagedAttack.Viewer(player, instance, area) is not { } viewer) return;
+                bool Active() => MonsterPresent(viewer, id, owner);
+                await StagedAttack.HitPlayers(instance, id, owner, hit,
+                    at => ArenaHazards.Distance(at, rock.At) <= radius, Active);
+            });
+        }
+    }
+
+    static Task State(Player viewer, Rock rock, int value) =>
+        SendWorldRecord(viewer, rock.Id, InstanceEntities.StateMachineUpdate(rock.Id, rock.StateComponent, Idle.Set("status", value)), null);
+}

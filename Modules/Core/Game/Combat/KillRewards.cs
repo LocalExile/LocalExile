@@ -23,6 +23,7 @@ public static partial class Game
     {
         if (player.PlayerLife == 0 || player.RageRetired) return false;
         var stats = PlayerStatValues(player);
+        OnCombatNotableKillLocked(player, monster, now, stats);
         if (ArcaneSurgeOnKillLocked(player, now, random, stats)) stats = PlayerStatValues(player);
         if (FortificationOnMeleeKillLocked(player, monster, meleeKill, now, stats)) stats = PlayerStatValues(player);
         return AdrenalineOnKillLocked(player, now, stats);
@@ -133,7 +134,7 @@ public static partial class Game
             ? (int)Math.Round(variety.ExperienceMultiplier * (1 + speciesXpBonus / 100.0))
             : variety.ExperienceMultiplier;
         var experience = KillExperience(PlayerOf(player), modMonster, baseXp, xpMultiplier, m.Rarity,
-            player.Pools.Level, m.Level, partyShare);
+            EffectivePartyLevel(player), m.Level, partyShare);
         // The map's own experience bonuses for this kill (Synthesised monsters, "Unique Boss gives X% increased Experience").
         if (MapKillExperienceBonus(player, m) is > 0 and var mapBonus)
             experience = ((uint)Math.Min(uint.MaxValue, experience.Character * (1 + mapBonus / 100d)), experience.Gems);
@@ -330,7 +331,7 @@ public static partial class Game
                 balance.EquipmentRarityMultiplier * (modded?.Rarity ?? 1) * synthesised.Unique,
                 mapTier, mapMods, cardArea, MapScarabQuantity(mapMods),
                 characterLevel: player.Pools.Level,
-                areaLevel: areaLevel, weights: modded?.Weights, context: killContext,
+                areaLevel: areaLevel, weights: modded?.Weights, context: MapDropContext(killContext, mapMods),
                 equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity))
                     + Math.Max(0, mapMods?.Get(Stat.MapMonsterDropHigherLevelGear) ?? 0)
                     // "Final Boss drops higher Level Items" (Olmec's Sanctum: +4 item level).
@@ -419,6 +420,7 @@ public static partial class Game
             for (int i = 0; i < drops.Count; i++)
                 if (drops[i].Item is { Rarity: ItemRarity.Magic, Identified: false } magic)
                     drops[i] = drops[i] with { Item = magic with { Identified = true } };
+        ApplyMapDropTransforms(mapMods, player, drops, rng);
         var stacked = ItemDrops.Stacked(drops);
         if (!award || modded is null) return stacked;
         if (modded.HasPlacing)

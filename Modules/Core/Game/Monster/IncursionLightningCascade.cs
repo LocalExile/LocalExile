@@ -54,7 +54,7 @@ public static partial class Game
                 // Each delayed trigger owns one independent spark nova. Keep the
                 // origin in the area when the player who drew the cast leaves.
                 ushort seed = unchecked((ushort)(sequence + i * arms + arm));
-                await PlaceMonsterMarker(player, id, monster, summon, new(delay, null, null, 0, false), cell, seed);
+                await PlaceMonsterMarker(player, id, monster, summon, new(delay, null, null, 0, false), cell, sequence: seed);
             }
         }
     }

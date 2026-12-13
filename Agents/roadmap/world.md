@@ -137,13 +137,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Start** (remaining polish and follow-ups):
   1. Encounter levels: run the levelgen gate on the seed-1 traces of `DeepwaterEncounter` and `DeepwaterEncounterVoyage`
      ([server-side level generation](#server-side-level-generation)).
-  2. Chart & Voyage polish: Friendly Jellyfish behaviour after spawning, the five unsupported chart stats
-     (Wildwood Wisps, Pantheon rare mods, rare fracture-on-death, wealthy barrel clusters, highly fishy),
+  2. Chart & Voyage polish: Friendly Jellyfish behaviour after spawning, the remaining chart stats
+     (Pantheon rare mods, rare fracture-on-death, highly fishy),
      and account+league shared Chart
      Locker / charted storage (`Inventories.__col6` = 1) once an account-wide inventory store exists.
      Presentation left: dynamic placement weights for barnacle/sea-mine traps, altars, shrines, and brine coral
      (server-only spawn weights), miniboss burrow states, rowboat animation, encounter chest open-clip loot waits,
-     and live checks of Cressie's pool leap and the party cases.
+     and live checks of Cressie's pool leap, lantern handoff on death and cleanup on reload.
   3. Deferred niche crafting orbs: Resonator leftovers, Orb of Intention, Orb of Unravelling.
   4. Global `NPCTalk` league-flag enforcement for the other 139 non-Deepwater NPCs (currently opt-in via
      `GameEvents.NpcUsesLeagueFlags` for NPCs 789–795).
@@ -231,8 +231,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 4. Server design
 
-- **Predictive desync:** Shield Charge and the map device's walk are not traced, and two monsters racing for one cell can
-  swap places between client and server ([07](../docs/protocol/07-latency-visibility-movement.md) §5, "Open").
+- **Predictive desync:** Shield Charge's first step and the map device walk need tracing. Two monsters can
+  swap places when racing for one cell ([07](../docs/protocol/07-latency-visibility-movement.md) §5, "Open").
 - **Lockstep network mode:** the server decides every action and the client plays it back by server frames, each
   action start putting the client on the server's cell, which ends the parted copies of a crowd.
   It is the default way of playing (a client is served in it until it sends predictive messages); network parity is not verified
@@ -267,7 +267,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Server-side world simulation** (monsters, combat): no project for it yet; add one when it is needed.
 - **Several players** in one instance: player presence, poses, life, departure and body blockers are published.
   Verify two authenticated connections together, then add party admission to private instances and shared combat.
-  Trade between players and party invite / accept / leave work. Next: friend requests (C→S 0x80) and the friend list,
-  and party Decline, kicks and disconnects ([28](../docs/protocol/28-player-trade.md) "Open").
+  Trade between players and party invite / accept / decline / leave work.
+  Check kicks, disconnects and invitations across area transfers with two clients. Compare campaign downscaling
+  against retail damage and reward curves ([28](../docs/protocol/28-player-trade.md) "Open").
   The native remote-player body and normal/unique monster clearance have single-client checks.
   See [status/world.md](../status/world.md) and [07](../docs/protocol/07-latency-visibility-movement.md).

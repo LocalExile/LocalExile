@@ -64,7 +64,7 @@ public static partial class Game
                 int x = start.X + (end.X - start.X) * i / steps;
                 int y = start.Y + (end.Y - start.Y) * i / steps;
                 if (placed.Add((x, y, ms)))
-                    await PlaceMonsterMarker(player, id, monster, attack, new(ms / 1000d, null, null, 0, false), (x, y), sequence, hitOnce);
+                    await PlaceMonsterMarker(player, id, monster, attack, new(ms / 1000d, null, null, 0, false), (x, y), sequence: sequence, hitOnce: hitOnce);
             }
         }
     }

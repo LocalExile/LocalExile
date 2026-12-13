@@ -19,6 +19,8 @@ public static partial class Game
         return ActorScale.Saturate(perPoison > 0 ? Math.Min(100L, pct) : pct);
     }
 
+    static readonly string[] BeastProjectileChanceInputs = ["raw_chance"];
+
     static MonsterPoisons.Settings PoisonSettingsFrom(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
         IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false,
         bool applyTriggeredSpellPoison = false, Player? player = null, bool melee = false, string? weaponClass = null)
@@ -33,6 +35,13 @@ public static partial class Game
         }
         var settings = MonsterPoisons.Settings.From(rows, hand, get, local, projectileAttack,
             UnappliedAilmentDurationPct(player, StatConditions.PoisonedEnemy, get));
+        if (projectileAttack && settings.ProjectileChance > 0 && Quantities.HasOverrides)
+        {
+            int raw = get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion);
+            int chance = (int)Math.Clamp(Quantities.Of("poison_beast_projectile_chance_clamped",
+                settings.ProjectileChance, BeastProjectileChanceInputs, [raw], player is null ? null : LeagueFor(player)), 0, 100);
+            settings = settings with { ProjectileChance = chance };
+        }
         double factor = Math.Max(0, 1 + get(Stat.UniqueVolkuursClutchPoisonDurationPlusPctFinal) / 100d);
         bool alwaysPoisons = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsPoisonOnHit) != 0;
         var duration = settings.RecentDuration is { } recent ? recent with { VolkuurFactor = factor } : (MonsterPoisons.DurationInputs?)null;
@@ -43,6 +52,10 @@ public static partial class Game
                 : settings.Seconds * factor,
             RecentDuration = duration,
             MeleeAttack = melee && !projectileAttack,
+            WeaponDoubleDamageChance = hand is "main_hand" or "off_hand"
+                ? local?.GetValueOrDefault(Stat.LocalChanceForPoisonDamagePlus100PctFinalInflictedWithThisWeapon) ?? 0 : 0,
+            WeaponChance = hand is "main_hand" or "off_hand" && local?.GetValueOrDefault(Stat.LocalPoisonOnHit) is not (null or 0)
+                ? ActorScale.Saturate(100L + settings.WeaponChance) : settings.WeaponChance,
             WeaponCriticalChance = ActorScale.Saturate((long)settings.WeaponCriticalChance + daggerChance),
             Chance = alwaysPoisons ? 100 : settings.Chance,
             TriggeredSpellPoisonsOnHit = alwaysPoisons,
@@ -183,6 +196,8 @@ public static partial class Game
         // each poison applied.
         int doubleChance = Get(Stat.PathfinderPoisonDamagePlus100PctFinalChanceDuringFlaskEffect) is var finalChance and > 0 && AnyFlaskEffect(player)
             ? Math.Min(finalChance, 100) : 0;
+        if (!spell && !settings.Secondary && settings.WeaponDoubleDamageChance > 0)
+            doubleChance = (int)Math.Clamp((long)doubleChance + settings.WeaponDoubleDamageChance, 0, 100);
         bool additionalAllowed = Get(Stat.CannotInflictAdditionalPoisons) == 0;
         int extraOnFreshTarget = additionalAllowed ? Get(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies) : 0;
         int extraWithWeapon = additionalAllowed && !spell && !settings.Secondary ? settings.AdditionalWithWeapon : 0;

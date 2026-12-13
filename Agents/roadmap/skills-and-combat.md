@@ -12,6 +12,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Verify map drops, proxy kill credit and timed unique effects in co-op across death, area changes and reloads.
 - **Fortification extensions:** other conditional sources, permanent grants and monster ailment thresholds.
   See [Fortification](../docs/game/fortification.md).
 - **Aura caster art:** confirm the received buff's top-left icon live; radius-scaled aura rings need their radius.
@@ -38,6 +39,10 @@ Each needs its sources, consumers and lifecycle traced; no completion follows fr
 matching source name.
 The issue #75 native matrices were run on the source LocalExile revisions, not repeated on this port.
 
+- Verify Bound Flesh and Hale Negator on the same Savage Hit, Soul Harvest timing, nearby ally thresholds and
+  Omniscience gear swaps on both client builds. Check combat stat CPU time with the same equipment before and after.
+- Measure Explosive Toad leap timing and acquisition range. Check its native animation, Blood Barrier display and
+  hit ordering for the eight-item Corruption’s Embrace threshold.
 - Verify Kalisa’s Grace, damage per 500 maximum Mana and Evasion-based block recovery in the live client.
 - **Accuracy and criticals:** review the remaining ordinary-bow snapshots and special repeats, complete the remaining
   accuracy conditions, correct off-hand sources and publish all chance/always-hit rows; dual-hand, multi-hit and
@@ -91,7 +96,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     the off hand's own stun threshold reduction and weapon-family modifiers; a wand beside a melee weapon (the default
     attack keeps the main hand); both-hand skills' on-hit locals and ailments from the off hand; Varunastra's hand
     eligibility; a live check that the server's hand matches the client's swing.
-  - Passive, Atlas and item pool formulas still need verified callers and parity with overrides on and off.
+  - Verify remaining passive and item pool formulas with overrides on and off, plus Atlas map rolls in co-op.
 - **Done when:** life, mana, attributes, resistances and their derived values come from the server's own calculation
   (Characters.dat base values, level, items, passives) and are sent in the Stats component.
   Open beyond that: own-item percentage retention, cascading equipment, passive refunds and swaps natively; Power of
@@ -147,8 +152,9 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   - Whisperer, Arcane Might, Steel Willed, Rampager and Behemoth's remaining scope is in their docs
     ([Whisperer](../docs/game/whisperer.md), [Arcane Might](../docs/game/arcane-might.md),
     [Steel Willed armour](../docs/game/steel-willed-armour.md), [Behemoth](../docs/game/behemoth.md)).
-  - Frostblink: moving targets and use during an active walk. Extend terrain and movement restrictions from native
-    evidence before accepting other instant movement skills.
+  - Verify Frostblink on moving targets and Predictive walks. In Lockstep, check a new Move press after the blink
+    in the same frame and Automation near enemies. Extend terrain and movement restrictions from native evidence
+    before accepting other instant movement skills.
   - Bodyswap: verify the native target search distance, overlapping hit areas and corpse explosion visuals.
   - Add support effects through `DamagePacket.Add`, `Scale`, `Convert` and `AddGain`. When owned-actor execution is
     implemented, supply the actual caster's stats to `SkillDamageContext`; do not inherit an owner's spell-damage

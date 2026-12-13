@@ -13,16 +13,15 @@ public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlock
 {
     const int Shift = 3;
     const int GridDim = 256;
-    const int GridShift = 8;
     readonly List<ClientPathfinder.Blocker> all = [];
     // Hollow arena-ring blockers (e.g., radius ~87 cells): kept outside the 2D bucket grid so a large ring does not
     // widen bucket-scan reach for every other query. Checked only when non-empty and !footprintOnly.
     readonly List<int> rings = [];
-    // Flat 2D bucket grid covering [0..2047] x [0..2047] world cells (all standard PoE areas) for O(1) array-load
-    // queries without Dictionary hashing, allocated on first in-range blocker so empty sets use no LOH buffer.
-    // Out-of-range coordinates (e.g., negative test coords) fall back to overflow.
-    List<int>?[]? grid;
-    readonly List<int> occupiedSlots = [];
+    // A new player path snapshot often touches only a few rows. Allocate those rows on
+    // demand instead of putting a 65,536-reference array on the large object heap each time.
+    // Reset keeps the rows for the next frame. Out-of-range coordinates use overflow.
+    List<int>?[]?[]? grid;
+    readonly List<(int X, int Y)> occupiedSlots = [];
     readonly Dictionary<long, List<int>> overflow = [];
     readonly Stack<List<int>> bucketPool = [];
     int reach;
@@ -45,13 +44,14 @@ public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlock
             var slots = CollectionsMarshal.AsSpan(occupiedSlots);
             for (int i = 0; i < slots.Length; i++)
             {
-                int slot = slots[i];
-                var list = grid[slot];
+                var (x, y) = slots[i];
+                var row = grid[x]!;
+                var list = row[y];
                 if (list is not null)
                 {
                     list.Clear();
                     bucketPool.Push(list);
-                    grid[slot] = null;
+                    row[y] = null;
                 }
             }
             occupiedSlots.Clear();
@@ -101,13 +101,13 @@ public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlock
         int bx = Floor(blocker.X), by = Floor(blocker.Y);
         if ((uint)bx < GridDim && (uint)by < GridDim)
         {
-            grid ??= new List<int>?[GridDim * GridDim];
-            int slot = (bx << GridShift) | by;
-            var list = grid[slot];
+            grid ??= new List<int>?[GridDim][];
+            var row = grid[bx] ??= new List<int>?[GridDim];
+            var list = row[by];
             if (list is null)
             {
-                grid[slot] = list = bucketPool.Count > 0 ? bucketPool.Pop() : [];
-                occupiedSlots.Add(slot);
+                row[by] = list = bucketPool.Count > 0 ? bucketPool.Pop() : [];
+                occupiedSlots.Add((bx, by));
             }
             list.Add(index);
             return;
@@ -152,12 +152,11 @@ public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlock
     {
         if ((uint)bx < GridDim && (uint)by < GridDim)
         {
-            if (grid is null) return;
-            int slot = (bx << GridShift) | by;
-            var list = grid[slot];
+            if (grid?[bx] is not { } row) return;
+            var list = row[by];
             if (list is not null && list.Remove(index) && list.Count == 0)
             {
-                grid[slot] = null;
+                row[by] = null;
                 bucketPool.Push(list);
             }
             return;
@@ -249,10 +248,11 @@ public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlock
         {
             for (int bx = bx0; bx <= bx1; bx++)
             {
-                int row = bx << GridShift;
+                var row = g[bx];
+                if (row is null) continue;
                 for (int by = by0; by <= by1; by++)
                 {
-                    var list = g[row | by];
+                    var list = row[by];
                     if (list is null) continue;
                     var indices = CollectionsMarshal.AsSpan(list);
                     for (int i = 0; i < indices.Length; i++)
@@ -277,7 +277,7 @@ public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlock
             for (int by = by0; by <= by1; by++)
             {
                 List<int>? list = (uint)bx < GridDim && (uint)by < GridDim
-                    ? g?[(bx << GridShift) | by]
+                    ? g?[bx]?[by]
                     : (hasOverflow && overflow.TryGetValue(Key(bx, by), out var olist) ? olist : null);
                 if (list is null) continue;
                 var indices = CollectionsMarshal.AsSpan(list);
