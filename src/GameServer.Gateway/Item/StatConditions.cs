@@ -585,7 +585,7 @@ public static class StatConditions
         out IReadOnlyList<string>? targets)
     {
         targets = null;
-        if (state is not State.Holds) return value;
+        if (state is not State.Holds || subject.DeferFold?.Invoke(statId) == true) return value;
         value = ApplyRecentAmount(statId, value, subject);
         if (exists is null || FoldAll(statId, exists, subject) is not { Count: > 0 } folded) return value;
         targets = folded;
@@ -1315,8 +1315,9 @@ public static class StatConditions
         if (counted.Success)
         {
             bool hasMinimum = long.TryParse(counted.Groups["n"].Value, out long minimum);
-            return subject => hasMinimum && subject.Amounts is { } counts && counts.TryGetValue(KilledEnemy, out long kills)
-                ? kills >= minimum ? State.Holds : State.Fails : State.NotModelled;
+            string countKeyId = counted.Groups["mana"].Success ? SpentMana : KilledEnemy;
+            return subject => hasMinimum && subject.Amounts is { } counts && counts.TryGetValue(countKeyId, out long amount)
+                ? amount >= minimum ? State.Holds : State.Fails : State.NotModelled;
         }
         if (statId.Contains(DualWield, StringComparison.Ordinal))
             return static subject => subject.DualWield is bool d ? (d ? State.Holds : State.Fails) : State.NotModelled;
@@ -1416,7 +1417,7 @@ public static class StatConditions
         new(@"_if_(?:you_)?(?:have_)?crit_in_past_8_seconds$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     static readonly System.Text.RegularExpressions.Regex RecentCountThreshold =
-        new(@"_if_(?:you_have_)?killed_at_least_(?<n>\d+)_enemies_recently$", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"_if_(?:you_have_)?(?:killed_at_least_(?<n>\d+)_enemies|(?<n>\d+)_(?<mana>mana_spent))_recently$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     static readonly System.Text.RegularExpressions.Regex EquipmentPropertyThresholdId =
         new(@"_if_(?<slot>shield)_has_(?<n>\d+)%_(?<property>block_chance)$", System.Text.RegularExpressions.RegexOptions.Compiled);
@@ -1706,7 +1707,8 @@ public static class StatConditions
         IReadOnlyDictionary<string, long>? Amounts = null,
         Func<Item, string, int?>? ItemValue = null,
         IReadOnlySet<string>? NamedConditions = null,
-        IReadOnlyCollection<Item>? InfluencedEquipment = null)
+        IReadOnlyCollection<Item>? InfluencedEquipment = null,
+        Func<string, bool>? DeferFold = null)
     {
         /// <summary>Nothing known: every condition is NotModelled and no stat changes.</summary>
         public static Subject Unknown => new();

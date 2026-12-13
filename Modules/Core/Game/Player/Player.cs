@@ -355,6 +355,7 @@ public static partial class Game
         }
         FortificationOf(player).Clear();
         LeechOf(player).Clear(AreaTime(player));
+        player.RecentEvents.Forget(StatConditions.SpentMana);
         ClearRageOnDeath(player);
         EndTimedUnholyMightLocked(player);
         ClearGhorrHunger(player);

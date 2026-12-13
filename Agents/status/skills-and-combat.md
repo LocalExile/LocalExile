@@ -220,6 +220,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Recent Mana payments scale damage, costs, Surge and curses. Indigon caps its spell bonus at 2000%.
+
 - Map charge limits, Snakepit chains and timed combat effects have offline coverage. Live checks are pending.
 - Ailment prevention stops reapplication while the first chill or shock still affects speed or damage taken.
 - Combat parity (offline verified): stun thresholds, ES 50% avoid, block recovery, and boss freeze action floor.

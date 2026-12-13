@@ -12,6 +12,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Check Indigon costs and Arcane Capacitor on the client as separate Mana payments expire.
+
 - Verify map drops, proxy kill credit and timed unique effects in co-op across death, area changes and reloads.
 - **Fortification extensions:** other conditional sources, permanent grants and monster ailment thresholds.
   See [Fortification](../docs/game/fortification.md).

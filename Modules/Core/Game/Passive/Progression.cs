@@ -1125,7 +1125,7 @@ public static partial class Game
                     _ => equipmentValues.TryGetValue(name, out int count) ? count : null,
                 }, KnownRecent: TrackedItemRecentEvents, Flags: itemFlags, Amounts: recentAmounts,
                 ItemValue: (item, key) => rings.Value(item, key) ?? hands.Value(item, key), NamedConditions: NamedItemConditionSuffixes,
-                InfluencedEquipment: influencedEquipment);
+                InfluencedEquipment: influencedEquipment, DeferFold: CappedManaCoefficient);
         }
 
         static Dictionary<uint, long>? GrantedPassiveAttributes(Player player, PassiveTree tree, HashSet<ushort> allocated,
@@ -1419,6 +1419,7 @@ public static partial class Game
             DevotionStats.Apply(sources, Stats, conditionFlags);
             GrandSpectrum.Apply(sources, Stats);
         }
+        ApplyCappedManaStats(sources, recentAmounts);
         sourcesKey = sourcesKey with { Flags = conditionFlags };
         if (sources.GetValueOrDefault(Stat.ElementalDamagePctToAddAsChaosPerShaperItemEquipped) is int perShaper and not 0
             && conditionSubject.Value?.Invoke("equipped_shaper") is int shaperItems and > 0)
@@ -1764,6 +1765,25 @@ public static partial class Game
                     if (Stats.Key(target) is uint targetKey) Add(targetKey, value);
         }
         return folded;
+    }
+
+    // These limits apply once to the combined coefficient, before adding other sources of the plain stat.
+    internal static bool CappedManaCoefficient(string name) => name is "spell_damage_+%_per_200_mana_spent_recently"
+        or "arcane_surge_effect_+%_per_200_mana_spent_recently_up_to_50%";
+
+    internal static void ApplyCappedManaStats(Dictionary<uint, int> sources, IReadOnlyDictionary<string, long> amounts)
+    {
+        Apply(Stat.SpellDamagePlusPctPer200ManaSpentRecently, Stat.SpellDamagePlusPct, 2000);
+        Apply(Stat.ArcaneSurgeEffectPlusPctPer200ManaSpentRecentlyUpTo50Pct, Stat.ArcaneSurgeEffectPlusPct, 50);
+
+        void Apply(uint key, uint target, int cap)
+        {
+            if (!sources.Remove(key, out int coefficient) || coefficient == 0) return;
+            long groups = amounts.GetValueOrDefault(StatConditions.SpentMana) / 200;
+            if (groups <= 0) return;
+            long value = Math.Min(cap, Math.Min(groups, (long)int.MaxValue + 1) * coefficient);
+            sources[target] = ActorScale.Saturate(sources.GetValueOrDefault(target) + value);
+        }
     }
 
     static int ActiveNonVaalSkillMinionCountLocked(Player player, double now)
