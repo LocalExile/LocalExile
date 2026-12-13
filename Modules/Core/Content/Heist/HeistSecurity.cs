@@ -57,7 +57,7 @@ static class HeistSecurity
     {
         var catalog = SkillsFor(p);
         int effect = type.GrantedEffects![0];
-        var attack = BossKits.AttackFor(p, type, level, effect, 0x4000) with { Effect = effect };
+        var attack = BossKits.ApplyNativeConversion(BossKits.AttackFor(p, type, level, effect, 0x4000)) with { Effect = effect };
         // The lobbed projectile runtime rolls the three landing locations
         // from the granted spread radius when the angular spread is zero.
         if (attack.Projectile is { SpreadRadius: > 0 } shot)

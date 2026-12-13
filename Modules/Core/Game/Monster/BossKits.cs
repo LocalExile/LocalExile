@@ -859,7 +859,8 @@ public static class BossKits
         return true;
     }
 
-    static MonsterAttack ApplyNativeConversion(MonsterAttack action)
+    // Raw AttackFor payloads used by scripted encounters bypass the normal kit conversion.
+    public static MonsterAttack ApplyNativeConversion(MonsterAttack action)
     {
         if (action.SkillPhysicalToFire == 0 && action.SkillPhysicalToCold == 0 && action.SkillPhysicalToLightning == 0)
             return action;
