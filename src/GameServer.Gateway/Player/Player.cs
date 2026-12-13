@@ -208,6 +208,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>Native source ailment chances and modifiers, consumed once by the ordinary incoming-hit path.</summary>
     public PlayerElementalAilments.HitSettings Ailments { get; init; }
     public int SkillPhysicalToFire { get; init; }
+    public int BlindChance { get; init; }
     public int SkillPhysicalToCold { get; init; }
     public int SkillPhysicalToLightning { get; init; }
     public int DamageMoreVsBurning { get; init; }

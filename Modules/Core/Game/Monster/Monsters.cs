@@ -2746,6 +2746,11 @@ public static partial class Game
             await LioneyeRetractArrows.Play(player, id, m, a, action, startedAt, seconds, seq);
             return false;
         }
+        if (AukunaFlickerThrust.Handles(m.Variety, a.Effect))
+        {
+            await AukunaFlickerThrust.Play(player, id, m, a, action, startedAt, seconds, seq);
+            return false;
+        }
         if (a.ComboSteps is { Count: > 0 })
         {
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
@@ -4363,7 +4368,8 @@ public static partial class Game
             IncomingImpaleContactLocked(player, id, m, attackHit, rolled[DamageType.Physical].Min, now, here, stats);
         uint life = player.PlayerLife;
         RageWhenHitLocked(player);
-        if (!blocked && player.PlayerLife > 0 && m.Effects[Stat.GlobalChanceToBlindOnHitPct] is > 0 and var blindChance
+        int blindChance = m.Effects[Stat.GlobalChanceToBlindOnHitPct] + a.BlindChance;
+        if (!blocked && player.PlayerLife > 0 && blindChance > 0
             && (blindChance >= 100 || player.IncomingHitRandom.Next(100) < blindChance))
             InflictPlayerBlind(player, 4 * Math.Max(0, 1 + m.Effects[Stat.BlindDurationPlusPct] / 100d),
                 m.Effects[Stat.BlindEffectPlusPct], stats);

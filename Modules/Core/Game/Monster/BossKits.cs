@@ -746,6 +746,12 @@ public static class BossKits
                 kit.Add(new(effect, modifiers is null ? retract : ScaleAttack(retract), Math.Max(cooldown, 5)));
                 continue;
             }
+            if (AukunaFlickerThrust.Handles(variety, effect))
+            {
+                var thrust = AukunaFlickerThrust.Build(player, variety, level, id);
+                kit.Add(new(effect, modifiers is null ? thrust : ScaleAttack(thrust), cooldown));
+                continue;
+            }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;

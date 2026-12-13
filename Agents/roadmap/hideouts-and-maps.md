@@ -77,7 +77,8 @@ Compare Catarina's life gates, grave groups, rune charge time, pillar width and 
 ### Legion: live-client tuning and Enshrouding Crystals
 
 - **Known:** the monolith, rewards, scarabs, Atlas passives and the Domain of Timeless Conflict are built
-  ([Legion](../docs/game/legion.md)); only scarab inputs, breakouts and reward drops have native verification.
+  ([Legion](../docs/game/legion.md)).
+  Client checks cover scarab inputs, breakouts, reward drops, Lioneye's volleys and fire circle, and Aukuna's thrusts.
   The Enshrouding Crystals drop from the Generals in maps (no Domain roll); the 3% General gem chance is ESTIMATED.
 - **Start:** the Crystals of Permutation (Enshrouded items, the `LegionCocoonCrystal` window); faction-vs-faction fighting;
   tuning of the GUESS numbers (count, chest, rank, reward, Domain); live checks in the client.
