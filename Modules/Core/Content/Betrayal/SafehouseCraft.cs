@@ -98,6 +98,21 @@ public sealed partial class BetrayalEncounter
             };
         }
         if (item.Sockets.Count == 0 || !type.Components.Contains("Sockets")) return null;
+        // Vorici shares the crafting bench's fixed-socket restrictions. The raw currency
+        // rolls alone can add sockets to Crest of Desire or recolour The Squire.
+        var local = ItemModStats.LocalReadOnly(item, items.Mods);
+        bool Has(uint stat) => local.GetValueOrDefault(stat) > 0;
+        if (Has(Stat.LocalHasNoSockets) || Has(Stat.LocalSixLinkedWhiteSockets) || Has(Stat.LocalSixLinkedRandomSockets)) return null;
+        if (craft.Kind switch
+        {
+            "sockets" => Has(Stat.LocalOneSocketEachColourOnly) || Has(Stat.LocalHasXSockets)
+                || Has(Stat.LocalSixLinkedSockets) || Has(Stat.LocalCannotHaveNonAbyssalSockets),
+            "links" => Has(Stat.LocalAllSocketsLinked) || Has(Stat.LocalSixLinkedSockets),
+            "colours" => Has(Stat.LocalOneSocketEachColourOnly) || Has(Stat.LocalCannotHaveNonAbyssalSockets)
+                || Has(Stat.LocalAllSocketsAreWhite) || Has(Stat.LocalAllSocketsAreRed)
+                || Has(Stat.LocalAllSocketsAreGreen) || Has(Stat.LocalAllSocketsAreBlue),
+            _ => true,
+        }) return null;
         Item? best = null;
         int score = -1;
         for (int i = 0; i < craft.Rolls; i++)
