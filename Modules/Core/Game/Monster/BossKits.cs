@@ -369,6 +369,7 @@ public static class BossKits
             if (variety.Row == 9290 && effect == ExpeditionEggBurst) continue;
             if (variety.Row == 9276 && effect is ExpeditionSnipePod or ExpeditionSnipeBurst) continue;
             if (variety.Row == 9276 && effect is ExpeditionArrowFall or ExpeditionRainCircle) continue;
+            if (variety.Row == 9299 && effect == ExpeditionScytheDashHit) continue;
             if ((IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
                     || effect == MonsterDirectedAttacks.ArchitectSawblades
                     || effect == IncursionWaterVortex
@@ -379,6 +380,7 @@ public static class BossKits
                     || variety.Row == 9290 && effect == ExpeditionEgg
                     || variety.Row == 9276 && effect == ExpeditionSnipe
                     || variety.Row == 9276 && effect == ExpeditionRain
+                    || variety.Row == 9299 && effect == ExpeditionScytheDash
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
                 && !effects.Contains(effect))
                 effects.Add(effect);
@@ -1401,6 +1403,8 @@ public static class BossKits
             return BuildExpeditionSnipe(player, attack);
         if (variety.Row == 9276 && effect == ExpeditionRain)
             return BuildExpeditionRain(catalog, attack);
+        if (variety.Row == 9299 && effect == ExpeditionScytheDash)
+            return BuildExpeditionScytheDash(catalog, attack);
         if (effect == BossMoves.GreustSpearBarrageEffect && ArtShot(catalog, effect, level) is { } spear)
             return attack with
             {
