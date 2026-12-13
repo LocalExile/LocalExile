@@ -266,7 +266,7 @@ public sealed partial class BetrayalEncounter
     {
         var player = area.Player;
         var layout = player.Layout;
-        if (player.Instance is not { } instance || layout.Walkable is not { } walkable || lives.TryGetValue(instance, out _)) return;
+        if (player.Instance is not { } instance || layout.Walkable is null || lives.TryGetValue(instance, out _)) return;
         var rng = new Random(area.Seed ^ 0x4a756e21);
         if (layout.Id == MastermindArea)
         {
@@ -313,7 +313,6 @@ public sealed partial class BetrayalEncounter
         if ((BetrayalPlan.Pick(board, rng, plannedJob) ?? BetrayalPlan.Pick(board, rng)) is not { } member) return;
         bool Floor(int x, int y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0);
         var taken = area.Taken.ToList();
-        var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
         var plan = BetrayalPlan.PlaceTerrain(member, layout.Level, Floor);
         if (plan is null && member.Job is (Job.Fortification or Job.Research))
         {
@@ -326,7 +325,6 @@ public sealed partial class BetrayalEncounter
             if (AreaPopulation.EncounterSpot(area, taken, rng)
                 is not { } spot) break;
             taken.Add(spot);
-            if (arrival is not null && !arrival[spot.Y * layout.GridW + spot.X]) continue;
             plan = BetrayalPlan.Place(member, spot, Floor, rng, area.Level);
             if (plan is { Job: Job.Transportation, CartOffset: null } && Route(layout, plan) == null)
                 plan = null;
