@@ -138,7 +138,9 @@ static class PortalsFeature
         // Another player's or own town portal in this map instance stands instead (SpawnTownPortals): don't place an extra one at start.
         if (ActiveMapPortal(player.Layout.Hash, player.InstanceNumber) is not null) return;
         ushort destination = origin?.Area ?? hideout?.AreaHash16 ?? fallbackTown;
-        var (x, y) = player.Layout.Near((player.Layout.SpawnX, player.Layout.SpawnY));
+        // Returning from a side area changes the player's arrival point. The default
+        // portal stays at the map entrance, clear of the gate back into the side area.
+        var (x, y) = player.Layout.Near(player.Layout.Anchor);
         uint id = player.TakeObjectId();
         ushort? variation = global::Game.MapRunOf(player) is { PortalVariation: not 0 } run ? run.PortalVariation : null;
         string? owner = ReturnOwner(player, origin);
