@@ -542,6 +542,7 @@ public sealed class GameModule : IModule, IDisposable
         // Curses, Withered, grounds and the other debuffs monsters put on the player (Game.PlayerDebuffs).
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, Rules.PlayerDebuffStats);
         module.Lifetime.Own(global::BrineKing.CleanupOnUnload());
+        module.Lifetime.Own(MonsterKitHooks.AddComboBindings(KorellFireWalls.Bindings));
         Rules.RegisterEncounter(Rules.VaganSwordTornadoRegistration);
         Rules.RegisterEncounter(new(EncounterRegistration.AllAreas, nameof(AtlasEncounters),
             ctx => new AtlasEncounters(ctx), CanRun: static area => area.Monsters.Count > 0));

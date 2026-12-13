@@ -410,16 +410,16 @@ public static class MonsterCombos
             var controls = new List<MonsterComboControl>();
             for (int i = 0; i < deduped.Count; i++)
             {
-                var ev = deduped[i];
-                string eventName = NormalizeEventName(ev.Name);
+                string eventName = NormalizeEventName(deduped[i].Name);
                 if (effect == VaganLeapParent && eventName is ("leave_ground" or "hit_ground"))
                 {
-                    controls.Add(new(eventName, ev.Ms, null, null, TerrainClamped: true)
-                        { Fraction = (double)ev.Ms / clip.LengthMs });
-                    if (eventName == "hit_ground") combat.Add(ev);
+                    controls.Add(new(eventName, deduped[i].Ms, null, null, TerrainClamped: true)
+                        { Fraction = (double)deduped[i].Ms / clip.LengthMs });
+                    if (eventName == "hit_ground") combat.Add(deduped[i]);
                     continue;
                 }
-                if (effect == VaganLeapParent && eventName == "donut") { combat.Add(ev); continue; }
+                if (effect == VaganLeapParent && eventName == "donut") { combat.Add(deduped[i]); continue; }
+                var ev = deduped[i];
                 if (TryParseControlEvent(ev, clip.LengthMs, out var ctrl))
                     controls.Add(ctrl);
                 // Napuatzi's move_daemons releases the wave pair, unlike ordinary move_* controls.
@@ -771,7 +771,8 @@ public static class MonsterCombos
             StationaryAttack = MonsterCandidateCues.IsDirectCombo(variety, parentEffect),
             ComboSteps = steps,
             ComboControls = parent.Controls,
-            CannotBeStunnedDuringAction = VaganCleave.IsParent(variety.Row, parentEffect),
+            CannotBeStunnedDuringAction = VaganCleave.IsParent(variety.Row, parentEffect)
+                || KorellFireWalls.IsParent(variety.Row, parentEffect),
         };
     }
 
@@ -1119,17 +1120,6 @@ public static class MonsterCombos
                 var ctrl = controls[idx];
                 switch (ctrl.Kind)
                 {
-                    case "leave_ground" when parent.Effect == VaganLeapParent:
-                    {
-                        var landing = controls.First(c => c.Kind == "hit_ground");
-                        var destination = player.Layout.Near(initialAim);
-                        double ends = startedAt + seconds * landing.Fraction;
-                        if (ends > now)
-                            m.Walk.Slide(destination.X, destination.Y, ends - now, now);
-                        else
-                            m.Walk.Teleport(destination.X, destination.Y, now);
-                        break;
-                    }
                     case "StartFaceEventType":
                         trackingFace = true;
                         aim = playerPos;
@@ -1142,6 +1132,17 @@ public static class MonsterCombos
                         aim = playerPos;
                         facingAngle = Math.Atan2(aim.Y - monsterPos.Y, aim.X - monsterPos.X);
                         break;
+                    case "leave_ground" when parent.Effect == VaganLeapParent:
+                    {
+                        var landing = controls.First(c => c.Kind == "hit_ground");
+                        var destination = player.Layout.Near(initialAim);
+                        double ends = startedAt + seconds * landing.Fraction;
+                        if (ends > now)
+                            m.Walk.Slide(destination.X, destination.Y, ends - now, now);
+                        else
+                            m.Walk.Teleport(destination.X, destination.Y, now);
+                        break;
+                    }
                     case "MoveEventType":
                         ApplyRootMotionMove(player, m, ctrl, monsterPos, facingAngle, seconds, fallbackClipLenMs, now);
                         break;
@@ -1226,7 +1227,8 @@ public static class MonsterCombos
             }
             if (parent.Effect == ArchitectProjectiles.Ruckus && step.ChildEffect == ChaosUpheaval
                 && idx > 0 && steps[idx - 1].ChildEffect == ChaosCascade) continue;
-            await FireComboStepAsync(player, id, m, parent.Effect ?? -1, action, seq, step, monsterPos, eventOrigin, stepAim, facingAngle);
+            await FireComboStepAsync(player, id, m, parent.Effect ?? -1, action, seq, step, monsterPos, eventOrigin,
+                stepAim, facingAngle);
             if (moltenArrows is not null && step.ChildEffect == ValakoMoltenArrows.Rain
                 && MonsterActionCurrent(player, id, m, action))
                 await moltenArrows.Deploy(player, stepAim);
@@ -1370,10 +1372,19 @@ public static class MonsterCombos
                 // WITHOUT interrupting the playing parent EmptyAction* on Actor+0x1b0!
                 bool selfStorm = child.Storm is not null && child.AreaAtSelf;
                 bool quakeAftershock = parentEffect == Game.ExpeditionIceQuake && step.ChildEffect == Game.ExpeditionIceQuakeAftershock;
+                bool korellWall = KorellFireWalls.IsParent(m.Variety?.Row, parentEffect)
+                    && KorellFireWalls.IsWall(m.Variety?.Row, step.ChildEffect);
+                var wallDirection = korellWall ? KorellFireWalls.Direction(facingAngle, step.ChildEffect) : default;
+                if (korellWall)
+                {
+                    customOrigin = eventOrigin;
+                    stepAim = (eventOrigin.X + (int)Math.Round(wallDirection.X * KorellFireWalls.Length),
+                        eventOrigin.Y + (int)Math.Round(wallDirection.Y * KorellFireWalls.Length));
+                }
                 var wireAim = selfStorm ? monsterPos : quakeAftershock ? eventOrigin : stepAim;
                 if (!await SendMonsterAction(player, id, m, action, () =>
                     InstanceProtocol.InstantAction(id, child.SkillId, wireAim.X, wireAim.Y, selfStorm ? null : customOrigin,
-                        targetObjectId: selfStorm ? id : quakeAftershock ? null : player.Id, sequence: seq, triggered: true),
+                        targetObjectId: selfStorm ? id : quakeAftershock || korellWall ? null : player.Id, sequence: seq, triggered: true),
                     ServerTrace.Combat || ServerTrace.Ai
                         ? $"0x01ce monster 0x{id:x} ({m.Label}) combo event '{step.EventName}' -> child 0x{child.SkillId:x4}"
                         : null)) return;
@@ -1413,6 +1424,8 @@ public static class MonsterCombos
                 else if (parentEffect == VaganLeapParent && step.ChildEffect == VaganLeapLanding)
                     await MonsterAreaHit(player, id, m, child with { AreaHitsAllPlayers = true }, action, monsterPos,
                         23 * m.Effects.AreaScaleFactor, seq);
+                else if (korellWall)
+                    StartKorellFireWall(player, id, m, child, seq, eventOrigin, wallDirection);
                 else if (VaganCleave.IsParent(m.Variety?.Row, parentEffect))
                     await StagedAttack.HitPlayers(player.Instance, id, m, child,
                         at => VaganCleave.InFan(monsterPos, at, facingAngle),
