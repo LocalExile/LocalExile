@@ -2564,7 +2564,7 @@ public static partial class Game
             bool janaarDash = JanaarAttacks.IsDash(m.Variety, a.Effect);
             if (janaarDash) beamAim = ArenaHazards.Landing(player, m, from,
                 ArenaHazards.Toward(from, playerAt, Math.Min(60, ArenaHazards.Distance(from, playerAt))));
-            bool groundAim = namharimProwl || janaarDash;
+            bool groundAim = namharimProwl || janaarDash || LioneyeDelayedBarrage.Handles(m.Variety, a.Effect);
             var aim = groundAim ? beamAim : a.AreaAtSelf ? from : playerAt;
             uint? aimedObject = groundAim ? null : a.AreaAtSelf ? id : player.Id;
             byte[]? stopTeleport = null;
@@ -2734,6 +2734,11 @@ public static partial class Game
         if (HarvestLanternSporeBlast.IsCast(m.Variety, a.Effect))
         {
             await HarvestLanternSporeBlast.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (LioneyeDelayedBarrage.Handles(m.Variety, a.Effect))
+        {
+            await LioneyeDelayedBarrage.Play(player, id, m, a, action, beamOrigin, beamAim, startedAt, seconds, seq);
             return false;
         }
         if (a.ComboSteps is { Count: > 0 })

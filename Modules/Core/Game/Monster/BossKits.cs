@@ -734,6 +734,12 @@ public static class BossKits
                     { ContinuationOnly = true });
                 continue;
             }
+            if (LioneyeDelayedBarrage.Handles(variety, effect))
+            {
+                var barrage = LioneyeDelayedBarrage.Build(player, variety, level, id);
+                kit.Add(new(effect, modifiers is null ? barrage : ScaleAttack(barrage), Math.Max(cooldown, 6)));
+                continue;
+            }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;
