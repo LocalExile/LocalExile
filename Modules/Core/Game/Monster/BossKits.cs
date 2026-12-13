@@ -250,7 +250,9 @@ public static class BossKits
 
     internal static bool IsLeapDamagePayload(string id, int effect) =>
         id.StartsWith("GA", StringComparison.Ordinal) && id.Contains("Leap", StringComparison.Ordinal)
-        && id.EndsWith("Damage", StringComparison.Ordinal) && SkillCatalog.ActionTypeId(effect) == "GeometryAttack";
+        // GemFrogLeapSlam pairs with GAGemFrogLeapSlam. Playing the latter alone asks the frog for GroundSlam.
+        && (id.EndsWith("Damage", StringComparison.Ordinal) || id == "GAGemFrogLeapSlam")
+        && SkillCatalog.ActionTypeId(effect) == "GeometryAttack";
 
     static bool CellsGhostBrutus(MonsterCatalog.Variety variety, int effect) =>
         variety.Row == 6171 && effect == 8514;
