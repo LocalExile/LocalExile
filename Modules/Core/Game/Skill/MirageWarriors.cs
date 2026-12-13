@@ -873,7 +873,7 @@ public static partial class Game
                             SupportedCriticalChanceVsGround(player, skillId, release: false, offWeaponCrit)));
                         var effectiveOffAccuracy = AccuracyAgainst(player, id, now, offAccuracy!.Value);
                         int offHitChance = AttackHitChanceAt(player, id, m, now, effectiveOffAccuracy, playerStats, ownerAttack: false);
-                        critical = !m.Effects.CannotBeCrit && RollDualWieldBothHandsCriticalStrike(player,
+                        critical = CanCritTarget(m, playerStats, now) && RollDualWieldBothHandsCriticalStrike(player,
                             WeaponCriticalChanceOverride(mainCrit, local), WeaponCriticalChanceOverride(offCrit, off.LocalSources),
                             out _, skillStats, mainHitChance: hitChance, offHitChance: offHitChance, skillRoll: criticalRoll, playerStats: playerStats);
                     }
@@ -883,12 +883,13 @@ public static partial class Game
                         int critChance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId, w.Hand),
                             SupportedCriticalChanceVsBlinded(player, skillId, release: false, swingCrit),
                             SupportedCriticalChanceVsGround(player, skillId, release: false, swingCrit));
-                        critical = !m.Effects.CannotBeCrit && RollCriticalStrike(player,
+                        critical = CanCritTarget(m, playerStats, now) && RollCriticalStrike(player,
                             WeaponCriticalChanceOverride(fullLifeStrike.CriticalChance(critChance), local), skillStats,
                             attack: true, skillRoll: criticalRoll, playerStats: playerStats)
                             && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
                     }
                     rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
+                    rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
                     int sourceMultiplier = CriticalMultiplierWithWeapon(critMult, m, local);
                     int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now, resMods,

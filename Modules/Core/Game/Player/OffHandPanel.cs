@@ -78,6 +78,9 @@ public static partial class Game
             criticalIncrease += AttackBaseCriticalStrike.IncreasedSum(profile, n => Own(n));
         int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, criticalIncrease, Player, own is null ? null : Own,
             meleeMore: offWeapon.Melee ? meleeCriticalMore : 0);
+        if (CriticalProhibitedBy(player, attack: true, own)) chance = 0;
+        else if (chance > 0 && Player(Stat.AlwaysCrit) != 0) chance = 10_000;
+        else if (LimitedCriticalChance(player, own)) chance = Math.Min(chance, 5_000);
         int multiplier = CriticalHitMultiplier((long)attackCriticalMultiplier()
             + Own(Stat.BaseCriticalStrikeMultiplierPlus) + extraCriticalMultiplier
             + JewelRound5HandCriticalMultiplierBonus(player, AttackHand.Off), player, own);
