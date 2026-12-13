@@ -19,6 +19,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Act 2's Oversoul uses its native burrow and rise during the campaign encounter. Calibrate its attack weights
   and cooldowns against an official encounter ([status](../status/monsters.md#partly-working)).
   Act 10 has three heart intervals and the allied finale; calibrate HP thresholds, AI weights and hazard geometry.
+  Check Malachai’s two Act 4 cleanses, estimated heart thresholds and recovery against a reference fight.
   Act 5 Kitava has the body/heart and rescue sequence; calibrate phase thresholds and AI weights against a reference.
   Arakaali has the Silk/stance transition and linked turret rails; corner travel and laser/HP calibration remain.
   Yugul has mirror intervals, pool chill, Fearful orbs and turret volleys; calibrate Fearful magnitudes and orb AI.
