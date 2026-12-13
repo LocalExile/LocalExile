@@ -1,6 +1,7 @@
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core;
 using static GameServer.Modules.Betrayal.BetrayalTables;
+using Placed = (uint Id, GameServer.Core.Protocol.Instance.WorldItemObject Ground, string Log);
 
 namespace GameServer.Modules.Betrayal;
 
@@ -323,8 +324,6 @@ internal static class BetrayalRewards
         _ => null,
     };
 
-    internal sealed record Placed(uint Id, WorldItemObject Ground, string Label);
-
     public static Task Drop(Player player, BetrayalRun run, int count, BetrayalRun.Due reward = BetrayalRun.Due.Reward) =>
         Present(player, Place(player, run, count, fromChest: false, reward));
 
@@ -365,13 +364,8 @@ internal static class BetrayalRewards
         uint id = player.Instance.Ground.Add(ground, player);
         string label = $"{run.Plan.Member.Id} rewards {items.ByHash(item.TypeHash)?.Name} 0x{id:x} at ({at.X}, {at.Y})";
         Console.WriteLine($"[betrayal] {label}");
-        return new(id, ground, label);
+        return (id, ground, $"0x02bb {label}");
     }
 
-    internal static async Task Present(Player viewer, List<Placed> placed)
-    {
-        foreach (var (id, ground, label) in placed)
-            if (!viewer.Area.Objects.Has(id) && ReferenceEquals(viewer.Instance.Ground.Get(id), ground))
-                await SendGroundItem(viewer, id, ground, $"0x02bb {label}", justDropped: true);
-    }
+    internal static Task Present(Player viewer, List<Placed> placed) => PresentDrops(viewer, placed);
 }
