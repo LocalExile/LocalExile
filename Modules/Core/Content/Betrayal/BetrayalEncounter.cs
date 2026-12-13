@@ -670,7 +670,7 @@ public sealed partial class BetrayalEncounter
             if (MapModsOf(player) is { } mods)
                 effects = effects.Plus(Stat.BaseItemFoundRarityPlusPct, mods.Get(Stat.MapBetrayalTargetItemDropRarityPlusPct)
                     + upgrades.Length * mods.Get(Stat.MapBetrayalItemRarityPlusPctPerUpgrade));
-            if (plan.Job == Job.Transportation && variety.GrantedEffects.Contains(WalkEmergeEffect)
+            if (plan.Job == Job.Transportation && variety.GrantedEffects?.Contains(WalkEmergeEffect) == true
                 && variety.StateMachine is { } states && states.IndexOf("post_emerge") >= 0
                 && states.IndexOf("walk_emerge_ended") >= 0)
             {
