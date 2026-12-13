@@ -79,6 +79,7 @@ public sealed partial class MercenaryModule : IModule
         public bool Approached { get; set; }
         public bool RetreatSpoken { get; set; }
         [System.Text.Json.Serialization.JsonIgnore] public bool Busy;
+        [System.Text.Json.Serialization.JsonIgnore] public bool OutcomeDispatched;
         /// <summary>The duel opponent's last swing a combat line was considered for, and when one was last called.</summary>
         [System.Text.Json.Serialization.JsonIgnore] public int VoiceSwing;
         [System.Text.Json.Serialization.JsonIgnore] public double LastCombatVoice = double.NegativeInfinity;

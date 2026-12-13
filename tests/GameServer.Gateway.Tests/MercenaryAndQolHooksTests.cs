@@ -200,4 +200,28 @@ public sealed class MercenaryAndQolHooksTests
         output.Written([created], [], frameEnded: false);
         Assert.True(output.IsPublished(101));
     }
+
+    [Fact]
+    public void ConnectionTracksPerViewerSharedAreaCreatesHidesAndRemovals()
+    {
+        const uint id = 500;
+        var player = MakePlayer("test-conn-pub");
+        var conn = player.Connection;
+
+        Assert.False(conn.IsAreaObjectPublished(id));
+        Assert.True(conn.TakeAreaRecord(new AreaDelta.Record(id, [0x02, 0xbb], null, WorldOrder.Last, AreaDelta.Kind.Create)));
+        Assert.True(conn.IsAreaObjectPublished(id));
+
+        // Hiding from this viewer retires only this connection's visibility.
+        Assert.True(conn.TakeAreaRecord(new AreaDelta.Record(id, [0x02, 0xbd], null, WorldOrder.Last, AreaDelta.Kind.Hide, Only: player)));
+        Assert.False(conn.IsAreaObjectPublished(id));
+
+        // Restoring with a viewer-specific Create makes it visible again.
+        Assert.True(conn.TakeAreaRecord(new AreaDelta.Record(id, [0x02, 0xbb], null, WorldOrder.Last, AreaDelta.Kind.Create, Only: player)));
+        Assert.True(conn.IsAreaObjectPublished(id));
+
+        // Real removal clears visibility.
+        Assert.True(conn.TakeAreaRecord(new AreaDelta.Record(id, [0x02, 0xbd], null, WorldOrder.Last, AreaDelta.Kind.Remove)));
+        Assert.False(conn.IsAreaObjectPublished(id));
+    }
 }

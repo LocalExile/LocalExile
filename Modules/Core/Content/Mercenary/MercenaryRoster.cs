@@ -882,15 +882,18 @@ public sealed partial class MercenaryModule
         lock (refreshingPlayer)
             if (refreshingPlayer.TryGetValue(player, out _)) return;
 
-        var current = CurrentPlayerSnapshot(player);
-        if (!current.CanHaveFollower && ModHost.AnyReloading)
+        PlayerMercenarySnapshot current;
+        for (int attempt = 0; ; attempt++)
         {
-            // Hot reload transiently unloads mods providing permanent-follower access; wait for the batch to finish
-            // before deciding whether access was genuinely revoked (e.g. /mod_disable or failed reload).
+            long genBefore = ModHost.ReloadGeneration;
+            bool reloadingBefore = ModHost.AnyReloading;
+            current = CurrentPlayerSnapshot(player);
+            if (current.CanHaveFollower) break;
+            if (!reloadingBefore && !ModHost.AnyReloading && ModHost.ReloadGeneration == genBefore) break;
+            if (attempt >= 8) return; // Defer destructive revocation until a stable post-reload sample is observed.
             try { await ModHost.WaitForAllReloadsAsync(); }
             catch (OperationCanceledException) { return; }
             if (player.Closed || player.LeavingArea) return;
-            current = CurrentPlayerSnapshot(player);
         }
         if (lastPlayerSnapshot.TryGetValue(player, out var previous) && previous == current)
             return;
