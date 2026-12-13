@@ -391,6 +391,8 @@ BetrayalScientistReflectionBeam. Its short_beam_01 clip connects at 600 ms. The 
 half-width and use of the secondary duration (300 ms) between reflectors are estimates, as are the
 eight-second evidence pulses and one surviving cache requirement. Carts follow walkable ground from
 their three positions, staying put without a route. Cart speed and escape distance are estimates.
+On a live party join eight seconds into a Dunes convoy, the client needed the remaining travel after
+the create frame. Replaying a retained MoveTo sent the guest back to the original cart position.
 A failed encounter leaves no choices.
 
 The Conduit's Arc has zero chains and contacts at 366 ms. Stormcell's pulse uses the cast contact

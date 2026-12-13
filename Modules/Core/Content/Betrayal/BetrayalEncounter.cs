@@ -358,8 +358,7 @@ public sealed partial class BetrayalEncounter
             await FailureFlags(player, all[0].Run.Plan.Job, owner);
             return;
         }
-        if (all[0].Run.Transport != null)
-            await MoveCarts(player, all[0], AreaTime(player), join: true);
+        if (all[0].Run.Carts.Count != 0) ShowCarts(player, all[0]);
         bool complete = MissionComplete(all);
         bool ready = all.All(l => l.Run.Current >= BetrayalRun.Stage.Defeated) && all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated);
         var flags = new Dictionary<string, bool>
@@ -446,7 +445,7 @@ public sealed partial class BetrayalEncounter
         if (primary.Run.Plan is { Job: Job.Fortification, Raid: null, MastermindStage: 0 }
             && all.Any(l => l.Run.Current == BetrayalRun.Stage.Fight))
             await HealFort(player, all, AreaTime(player));
-        if (primary.Run.Transport is { StoppedAt: null } && await MoveCarts(player, primary, AreaTime(player)))
+        if (primary.Run.Transport is { StoppedAt: null } && MoveCarts(player, primary, AreaTime(player)))
             await Retreat(player, all);
         if (primary.Run.Research is { } lab)
         {
@@ -756,7 +755,7 @@ public sealed partial class BetrayalEncounter
             if (convoy.Run.Transport is { } route)
             {
                 convoy.Run.Transport = route with { StoppedAt = AreaTime(player) };
-                await MoveCarts(player, convoy, AreaTime(player));
+                MoveCarts(player, convoy, AreaTime(player));
                 Persist(player, convoy);
             }
             else

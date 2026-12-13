@@ -67,7 +67,19 @@ public sealed partial class BetrayalEncounter
         return (a.X + (int)Math.Round((b.X - a.X) * fraction), a.Y + (int)Math.Round((b.Y - a.Y) * fraction));
     }
 
-    static async Task<bool> MoveCarts(Player player, Live live, double now, bool join = false)
+    static void ShowCarts(Player player, Live live)
+    {
+        // PlayerEntered can precede AreaObjectRecords.Join. The client's create phase
+        // is last, so calculate the remaining leg only after its first frame ends.
+        var instance = player.Instance;
+        player.Frames.AfterFirstFrame(player, () =>
+        {
+            if (Current(player) && ReferenceEquals(player.Instance, instance) && !instance.ContentState.ContainsKey(FailedKey))
+                MoveCarts(player, live, AreaTime(player), join: true);
+        });
+    }
+
+    static bool MoveCarts(Player player, Live live, double now, bool join = false)
     {
         var run = live.Run;
         if (run.Transport is not { } route || run.Carts.Count != 3) return false;
@@ -76,6 +88,7 @@ public sealed partial class BetrayalEncounter
         var stops = route.Stops;
         if (!finish && now - route.Start >= stops[^1].At) return true;
         live.CartLegs ??= new int[3];
+        List<Player>? viewers = null;
         for (int i = 0; i < run.Carts.Count; i++)
         {
             uint id = run.Carts[i];
@@ -86,8 +99,6 @@ public sealed partial class BetrayalEncounter
             var records = new List<byte[]>();
             if (join || finish || live.CartLegs[i] == 0)
             {
-                // The world's create is at the starting cell. Reconstruct the current leg
-                // on a late join or reload instead of replaying from the original position.
                 var (x, y) = CartLocation(route, i, now);
                 records.Add(InstanceProtocol.Teleport(id, x, y, worldZ: InstanceProtocol.FollowTerrainZ));
                 // BetrayalEscortCartBase.ot maps movement 0/1 to idle_01/run_01.
@@ -99,13 +110,15 @@ public sealed partial class BetrayalEncounter
                 records.Add(InstanceProtocol.Orientation(id, (float)Math.Atan2(b.X - a.X, a.Y - b.Y)));
                 records.Add(InstanceProtocol.MoveTo(id, b.X, b.Y, (float)Math.Max(.05, b.At - seconds), InstanceProtocol.FollowTerrain));
             }
-            if (join)
-                foreach (var packet in records) await SendOwnWorldRecord(player, packet, null);
-            else
-            {
-                live.CartLegs[i] = leg;
-                await SendWorldRecords(player, id, () => [.. records], $"Betrayal cart 0x{id:x} leg {leg}");
-            }
+            // Retain the shared create and wake, never a time-relative MoveTo. A
+            // joining viewer gets its own position without restarting a peer's leg.
+            viewers ??= join ? [player] : Clients(player);
+            string log = $"Betrayal cart 0x{id:x} leg {leg}";
+            foreach (var viewer in viewers)
+                if (!viewer.Frames.WaitingFirstFrame(viewer))
+                    foreach (var packet in records)
+                        player.Area.Delta.Add(id, packet, log, only: viewer);
+            if (!join) live.CartLegs[i] = leg;
         }
         return false;
     }
