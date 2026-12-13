@@ -9,6 +9,55 @@ public static partial class Game
     internal static bool UsesPitCrystalBreath(MonsterCatalog.Variety? variety, int? effect) =>
         variety?.Row == 10675 && effect is >= PitCrystalBreathFirst and <= PitCrystalBreathLast;
 
+    internal const int PitPrimordialLeap = 10581;
+    internal const double PitPrimordialLeapSeconds = 1.333;
+
+    internal static bool UsesPitPrimordialLeap(MonsterCatalog.Variety? variety, int? effect) =>
+        variety?.Row == 10675 && effect == PitPrimordialLeap;
+
+    static (int X, int Y) PitPrimordialLanding(Player player, SpawnedMonster bat,
+        (int X, int Y) origin, (int X, int Y) aim)
+    {
+        var stats = NativeMonsterSkillStats(SkillsFor(player), PitPrimordialLeap, bat.Level);
+        double reach = Math.Max(NativeMonsterStat(stats, Stat.LeapSlamMinimumDistance),
+            Dist(origin, aim) + NativeMonsterStat(stats, Stat.Of("walk_emerge_extra_distance")));
+        var dir = GroundSlamWave.Direction(origin, aim);
+        return ArenaHazards.Landing(player, bat, origin,
+            (origin.X + (int)Math.Round(dir.X * reach), origin.Y + (int)Math.Round(dir.Y * reach)));
+    }
+
+    static async Task RunPitPrimordialLeap(Player player, uint id, SpawnedMonster bat, MonsterAttack opener,
+        int action, double start, double seconds, (int X, int Y) origin, (int X, int Y) end)
+    {
+        if (bat.Variety is not { } variety
+            || ClientTables.TableOrNull("GeometryAttack")?.Row(1300) is not { } slash) return;
+        const int slashEffect = 7729;
+        double At(double beat) => start + seconds * beat / PitPrimordialLeapSeconds;
+        bool Current() => MonsterActionCurrent(player, id, bat, action);
+        if (!await WaitMonsterActionTime(player, id, bat, action, At(.267536))) return;
+        using (ProjectileMutation(player))
+        {
+            if (!Current()) return;
+            bat.ClientActionWalkStop = null;
+            bat.Walk.Slide(end.X, end.Y, Math.Max(.01, At(.70355) - AreaTime(player)), AreaTime(player));
+        }
+        if (!await WaitMonsterActionTime(player, id, bat, action, At(.705839))) return;
+        var raw = BossKits.AttackFor(player, variety, bat.Level, slashEffect, opener.SkillId);
+        var hit = raw with { Effect = slashEffect, Damage = bat.Effects.Hit(raw.Damage, bat.Level, raw.SkillPhysicalToCold) };
+        var dir = GroundSlamWave.Direction(origin, end);
+        double length = slash.Int("__col6") * bat.Effects.AreaScaleFactor;
+        double width = slash.Int("__col7") * bat.Effects.AreaScaleFactor / 2;
+        bool Covered((int X, int Y) p)
+        {
+            double x = p.X - end.X, y = p.Y - end.Y;
+            return Math.Abs(x * dir.X + y * dir.Y) <= length / 2 && Math.Abs(x * dir.Y - y * dir.X) <= width;
+        }
+        var instance = player.Instance;
+        foreach (var peer in instance.Presence.PlayersExcept(player.Id).Prepend(player))
+            if (ReferenceEquals(peer.Instance, instance))
+                await ArenaHazards.Hit(peer, id, bat, hit, Covered, Current);
+    }
+
     static async Task RunPitCrystalBreath(Player player, uint id, SpawnedMonster bat, MonsterAttack attack,
         int action, double started, double seconds, (int X, int Y) origin, (int X, int Y) aim)
     {

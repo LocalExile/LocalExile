@@ -331,11 +331,15 @@ public static class MonsterKits
                 || variety.Row == 10675 && effect is 7728 or 7729
                 || variety.Row == 10450 && effect == 12732
                 || variety.Row == 10468 && effect is 12779 or 12780) continue;
-            if (UsesPitCrystalBreath(variety, effect))
+            if (UsesPitCrystalBreath(variety, effect) || UsesPitPrimordialLeap(variety, effect))
             {
-                var breath = BossKits.AttackFor(player, variety, level, effect, 0x4000) with
-                    { Effect = effect, Seconds = 2, Ranged = true, Range = 45, StationaryAttack = true };
-                primaries.Add((2, new MonsterKitSkill(effect, breath,
+                bool leap = effect == PitPrimordialLeap;
+                var form = BossKits.AttackFor(player, variety, level, effect, 0x4000) with
+                {
+                    Effect = effect, Seconds = leap ? PitPrimordialLeapSeconds : 2,
+                    Ranged = true, Range = 45, StationaryAttack = true,
+                };
+                primaries.Add((2, new MonsterKitSkill(effect, form,
                     catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
                 continue;
             }

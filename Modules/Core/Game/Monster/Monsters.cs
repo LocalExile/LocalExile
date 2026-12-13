@@ -2658,7 +2658,9 @@ public static partial class Game
             bool janaarDash = JanaarAttacks.IsDash(m.Variety, a.Effect);
             if (janaarDash) beamAim = ArenaHazards.Landing(player, m, from,
                 ArenaHazards.Toward(from, playerAt, Math.Min(60, ArenaHazards.Distance(from, playerAt))));
-            bool groundAim = karuiDash || namharimProwl || janaarDash || LioneyeDelayedBarrage.Handles(m.Variety, a.Effect);
+            bool pitLeap = UsesPitPrimordialLeap(m.Variety, a.Effect);
+            if (pitLeap) beamAim = PitPrimordialLanding(player, m, from, playerAt);
+            bool groundAim = karuiDash || pitLeap || namharimProwl || janaarDash || LioneyeDelayedBarrage.Handles(m.Variety, a.Effect);
             var aim = groundAim ? beamAim : a.AreaAtSelf ? from : playerAt;
             uint? aimedObject = groundAim ? null : a.AreaAtSelf ? id : player.Id;
             byte[]? stopTeleport = null;
@@ -2886,6 +2888,11 @@ public static partial class Game
         if (a.ComboSteps is { Count: > 0 })
         {
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
+        if (UsesPitPrimordialLeap(m.Variety, a.Effect))
+        {
+            await RunPitPrimordialLeap(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
         if (UsesPitCrystalBreath(m.Variety, a.Effect))
