@@ -911,20 +911,6 @@ public sealed class IncursionEncounter
         return null;
     }
 
-    /// <summary>The run's two architects: the slot's resident and the other, or the two others of a tier-0 slot; any
-    /// two the server can write when the plan drew none.</summary>
-    static List<IncursionTables.Architect> ArchitectsFor(int level, Random rng, IncursionTemple.PickedRoom? pick)
-    {
-        var all = IncursionTables.Architects(level);
-        if (pick is not null)
-        {
-            var first = all.FirstOrDefault(a => a.Row == (pick.Resident ?? pick.First));
-            var second = all.FirstOrDefault(a => a.Row == (pick.Resident is not null ? pick.First : pick.Second));
-            if (first is not null && second is not null) return [first, second];
-        }
-        return [.. all.OrderBy(_ => rng.Next()).Take(2)];
-    }
-
     async Task Build(Player player, Live live)
     {
         var layout = player.Layout;
@@ -982,7 +968,20 @@ public sealed class IncursionEncounter
             return;
         }
         var room = declaredRoom ?? IncursionTables.AllRooms[pick.Room];
-        var architects = ArchitectsFor(level, rng, pick);
+        // The panel, icons and outcome must refer to the same pair. Never substitute random
+        // architects if the plan no longer resolves against the available monster catalogue.
+        var architects = IncursionTables.Architects(level);
+        var first = architects.FirstOrDefault(a => a.Row == (pick.Resident ?? pick.First));
+        var second = architects.FirstOrDefault(a => a.Row == (pick.Resident.HasValue ? pick.First : pick.Second));
+        if (first is null || second is null || first.Row == second.Row
+            || Monsters.Find(first.Path) is not { Supported: true } firstVariety
+            || Monsters.Find(second.Path) is not { Supported: true } secondVariety)
+        {
+            live.Owner = null;
+            live.Pick = null;
+            await PlayerOf(player).Tell("This incursion's architects are unavailable.");
+            return;
+        }
         live.RoomId = room.Id;
         live.Room = IncursionRoom.Read(room.PastArm);
         // The ground the character lands on: a point of the room that is not on floor connected to it is not placed.
@@ -1001,10 +1000,8 @@ public sealed class IncursionEncounter
             offset is { } o && Reaches(IncursionRoom.At(centre, o)) ? IncursionRoom.At(centre, o) : null;
 
         var chosen = new List<(MonsterCatalog.Variety Variety, MonsterRarity Rarity, (int X, int Y) Cell, bool Architect, int Row)>();
-        var spawns = new[] { Fit(live.Room?.Spawn1) ?? live.Landing, Fit(live.Room?.Spawn2) ?? live.Landing };
-        for (int a = 0; a < architects.Count; a++)
-            if (Monsters.Find(architects[a].Path) is { Supported: true } variety)
-                chosen.Add((variety, MonsterRarity.Unique, spawns[Math.Min(a, spawns.Length - 1)], true, architects[a].Row));
+        chosen.Add((firstVariety, MonsterRarity.Unique, Fit(live.Room?.Spawn1) ?? live.Landing, true, first.Row));
+        chosen.Add((secondVariety, MonsterRarity.Unique, Fit(live.Room?.Spawn2) ?? live.Landing, true, second.Row));
         var mods = MapModsOf(player);
         int quantity = mods?.Get(Stat.MapIncursionItemQuantityPlusPct) ?? 0;
         MonsterModSet? rewards = quantity == 0 ? null : new([], [], new MonsterModEffects(
@@ -1089,7 +1086,7 @@ public sealed class IncursionEncounter
             {
                 uint id = await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y,
                     log: false, alone: false, bulk: true, extraMods: rewards,
-                    extraStats: m.Architect && pick is not null && IncursionTables.ArchitectIcon(pick, m.Row) is int icon
+                    extraStats: m.Architect && IncursionTables.ArchitectIcon(pick, m.Row) is int icon
                         ? [(Stat.MonsterMinimapIcon, icon)] : null);
                 if (id != 0) lock (live.Spawned) live.Spawned.Add(id);
                 return id;
