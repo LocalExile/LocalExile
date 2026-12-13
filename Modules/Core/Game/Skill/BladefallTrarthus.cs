@@ -54,6 +54,8 @@ public static partial class Game
             player.LingeringBladeSources.Remove(state);
             return false;
         }
+        // The frame the buffs really go out in: an end in it lets the add leave first (EndBladefallTrarthus).
+        state.BuffsSetFrame = player.Area.Frame;
         player.Area.Buffs.Set(player.Id, new(costRow, player.Id, skillId, ActiveSkill: icon, List: [0]));
         await SendBladefallCost(player, state.PaysLife, !paysLife && freeMana ? 0 : rate);
         player.Area.Buffs.Set(player.Id, new(bladesRow, player.Id, skillId, ActiveSkill: icon));

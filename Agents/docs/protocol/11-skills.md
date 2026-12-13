@@ -1594,7 +1594,9 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
   (raw u32 `0x4ac375a4`), whose meaning is unknown; a second use while it runs is answered with nothing, as there.
   A press is answered only after one whole drain step of its own has been paid (`ActivateBladefallTrarthus`): a press
   the skill cannot pay is refused before `0x1ce` and before either buff, so a **predictive** client, which draws its
-  own copy of the toggle from the press, never keeps a copy of a toggle that did not start (live, 2026-12-13).
+  own copy of the toggle from the press, never keeps a copy of a toggle that did not start (live, 2026-12-13). A toggle
+  that did start and then ran out of mana still leaves that copy: in Predictive the rain and its impact bursts stay
+  after the skill ends, until the gem leaves its socket or the area changes. Lockstep ends them with the buffs.
 - **Cooldowns.** The client keeps a skill's cooldown itself (manager +0x170 records, cooldown group from the data, 36 =
   per skill; entries `{remaining s, total s, recovery rate, -NaN}` added by `0x141ef2840` when the skill is used), but
   only when the skill's stats have **`virtual_total_cooldown_count`** (0x4806; `0x141ef0ca0` returns no cooldown
