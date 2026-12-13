@@ -263,8 +263,20 @@ public static partial class Game
                 .Hit(packet).Scale(contact.Multiplier).Roll(rng);
             bool critical = RollCriticalStrikeCore(Player, shot.CriticalChance, out _, shot.SkillStats,
                 !shot.Spell, shot.Spell, shot.CriticalRoll, stats, forced: false, random: null, shot.FinalSpellRepeat);
+            if (critical && !shot.NoExtraCriticalDamage)
+                hit = hit.Scale(Math.Max(0, shot.CriticalMultiplier) / 100d);
             ApplyHydroHit(sphere, hit, critical, stats, shot.SkillStats, contact.At, rng);
             return ProjectileHitResult.Hit;
+        }
+
+        bool RollHydroCritical(ref DamagePacket packet, ushort skill, SupportedGem gem, bool attack,
+            SkillCriticalRoll? skillRoll, IReadOnlyDictionary<uint, int> playerStats)
+        {
+            bool critical = RollCriticalStrike(Player, SupportedCriticalChanceFor(Player, skill, release: false),
+                gem.Stats, attack: attack, skillRoll: skillRoll, playerStats: playerStats);
+            if (critical && !CriticalHitsDealNoExtraDamage(playerStats, gem.Stats))
+                packet = packet.Scale(Math.Max(0, SupportedCriticalMultiplier(Player, gem, null, playerStats)) / 100d);
+            return critical;
         }
 
         internal void HydrospheresInArea(ushort skill, int effect, (int X, int Y) centre, int radius, bool spell,
@@ -280,7 +292,7 @@ public static partial class Game
             var random = AreaRng(Player);
             var packet = new SkillDamageContext(spell ? SkillHitKind.Spell : SkillHitKind.Attack, caster)
                 .Hit(SupportedHitFrom(inputs, suppress: false)).Roll(random);
-            bool crit = RollCriticalStrike(Player, SupportedCriticalChanceFor(Player, skill, release: false), supported.Stats,
+            bool crit = RollHydroCritical(ref packet, skill, supported,
                 attack: !spell, skillRoll: criticalRoll, playerStats: caster);
             ApplyHydroHit(sphere, packet, crit, caster, supported.Stats, at, random);
         }
