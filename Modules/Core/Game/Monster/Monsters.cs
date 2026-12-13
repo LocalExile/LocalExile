@@ -3087,6 +3087,21 @@ public static partial class Game
             await RunMonsterChargedBlast(player, id, m, a, chargedEffect, action, areaAim, startedAt, seconds, seq);
             return false;
         }
+        if (a.Effect == MassSummonBloodRavensEffect && a.Summon is { } ravens && m.Variety is { } bloodwing
+            && SkillsFor(player).MonsterContact(bloodwing.Id, "SpellAreaOfEffect", seq)
+                is { LengthMs: > 0, Contacts: { } contacts } ravenClip && contacts.Count >= ravens.Count)
+        {
+            // BlackguardInquisitorBoss.act has six contacts in spellcast1. The skill requests only five birds.
+            var single = ravens with { Count = 1 };
+            for (int i = 0; i < ravens.Count; i++)
+            {
+                double releaseAt = startedAt + seconds * contacts[i].Ms / ravenClip.LengthMs;
+                var next = await WaitSharedMonsterAction(player, id, m, action, releaseAt);
+                if (!ContinueMonsterAction(ref player, next)) return false;
+                await MonsterSummon(player, id, m, single, beamOrigin);
+            }
+            return false;
+        }
         // The contact: the clip's keyframe (the Spitter's attack1 spits at 37.5 % of the attack; GGG's melee hits land by
         // their clip too), half the attack time without rig data. A weapon-stanced monster's skill lands on its stance
         // clip's contact, ahead of the native melee clock.
