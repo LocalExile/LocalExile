@@ -950,6 +950,11 @@ public static class MonsterCombos
             var step = steps[idx];
             var eventOrigin = ComputeEventOrigin(monsterPos, step.Point, facingAngle);
             var stepAim = trackingFace ? playerPos : aim;
+            if (parent.Effect == SanctusHolyBlast.Parent && SanctusHolyBlast.Handles(step.ChildEffect))
+            {
+                await SanctusHolyBlast.Fire(player, id, m, action, step.ChildEffect, eventOrigin, stepAim);
+                continue;
+            }
             if (step.Dispatch == MonsterComboDispatch.Projectile && step.ChildAttack.Projectile is { } shot)
             {
                 // Thane uses the cast bearing and each numbered cue's own scatter.
