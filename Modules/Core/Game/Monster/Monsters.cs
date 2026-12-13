@@ -4703,6 +4703,8 @@ public static partial class Game
             TryQueueRandomMarkOnHitLocked(player, id, m, now, player.IncomingHitRandom);
         if (checkRange && !blocked && IsSandwornFrostBlades(m.Variety, a.Effect))
             QueueSandwornFrostBlades(player, player.Id, id, m, a, from, here, sequence);
+        if (checkRange && !blocked && IsOrdinaryMoltenStrike(m.Variety, a.Effect))
+            QueueOrdinaryMoltenStrike(player, id, m, a, from, here, sequence);
         return new(packet, life, player.PlayerMana, manaBefore, damage, rawDamage, blocked, monsterCritical, recovery, armour, spirit)
         {
             Debuffs = hitDebuffs is { Count: > 0 } ? (id, hitDebuffs) : null,

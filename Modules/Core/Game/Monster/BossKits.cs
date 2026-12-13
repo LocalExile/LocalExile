@@ -2033,6 +2033,12 @@ public static class BossKits
             : ranged && Raw(Stat.SpellMaximumActionDistancePlusPct) is > 0 and var distPct
                 ? Math.Min(Math.Max(variety.AttackRange, variety.AggroRange), variety.AttackRange * (1 + distPct / 100d))
                 : variety.AttackRange;
+        if (IsOrdinaryMoltenStrike(variety, effect))
+        {
+            ranged = false;
+            damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
+                Raw(Stat.SkillPhysicalDamagePctToConvertToFire)));
+        }
         if (Game.IsSandwornFrostBlades(variety, effect))
         {
             ranged = false;

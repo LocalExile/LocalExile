@@ -536,7 +536,7 @@ public static class MonsterKits
 
             // Shape the skill using BossKits.Shaped (handles traps, totems, summons, projectiles, areas, chains).
             MonsterAttack? shaped;
-            if (IsSandwornFrostBlades(variety, effect))
+            if (IsSandwornFrostBlades(variety, effect) || IsOrdinaryMoltenStrike(variety, effect))
                 shaped = rawAttack;
             else if (rawAttack.Summon is { Effect: >= 0 } totem)
             {
