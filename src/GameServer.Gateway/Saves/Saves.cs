@@ -5,11 +5,9 @@ using GameServer.Storage;
 /// <summary>
 /// The Gateway's player databases (data/characters.db, <c>Game_CHARACTERS_DB</c>, with data/auth.db; <see cref="SaveDatabase"/>): characters
 /// (<see cref="CharacterSaves"/>) and account stashes (<see cref="AccountStash"/>), as rows of the save tables (<see cref="SaveRows"/>).
-/// <para>Every change is saved at once, in a transaction. A change that touches several saves or several parts of one
-/// (an item from the stash to the cursor, a purchase, a currency item used on an item) runs in one
-/// <see cref="Atomically{T}"/>: all of it is saved or none. When a save fails, the objects it changed in memory are
-/// dropped (<see cref="SaveDatabase.OnRollback"/>) and loaded again from the database on their next use, and the
-/// exception closes the connection: memory is never ahead of the disk.</para>
+/// <para>Active sessions buffer character and stash changes in memory. Area changes, disconnects, periodic
+/// checkpoints and graceful shutdown flush progress to SQLite. A change spanning several saves or parts of one
+/// (a purchase or a stash move) runs in one <see cref="Atomically{T}"/> transaction.</para>
 /// <para>Lock order: a connection's own locks (<c>conn.Monsters</c>, <c>conn.Npcs</c>) before the database's, and the
 /// database's before an inventory's or a stash's. So the work inside a transaction never takes a connection's lock.</para>
 /// </summary>

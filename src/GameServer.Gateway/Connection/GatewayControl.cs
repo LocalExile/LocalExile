@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -12,6 +13,20 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class GatewayControl
 {
+    // live.ps1 stops Auth and Gateway together. A same-user signal scoped to this process also works without Auth.
+    internal static async Task ListenForStopAsync(CancellationTokenSource shutdown)
+    {
+        try
+        {
+            using var pipe = new NamedPipeServerStream($"LocalExile.Gateway.Stop.{Environment.ProcessId}",
+                PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await pipe.WaitForConnectionAsync(shutdown.Token);
+            shutdown.Cancel();
+        }
+        catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { }
+        catch (IOException ex) { Console.WriteLine($"[gateway] stop signal unavailable: {ex.Message}"); }
+    }
+
     static readonly IReadOnlyDictionary<string, string> EmptyOptions =
         new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 
