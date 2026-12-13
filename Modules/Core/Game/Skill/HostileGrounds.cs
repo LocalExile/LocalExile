@@ -41,8 +41,13 @@ public static partial class Game
         // preserving other sources of the same buff on the player.
         foreach (var (player, holders) in GroundHolders)
         {
-            if (holders.Count == 0 || !DebuffsOf.TryGetValue(player, out var set)
-                || !ReferenceEquals(set.Area, player.Layout)) continue;
+            if (holders.Count == 0 && !player.OnBurningGround && !player.InCausticCloud
+                && !HasGroundContact(player, GroundContactSource.MonsterSkill) && !IsPlayerInHostileSmoke(player)) continue;
+            player.OnBurningGround = false;
+            player.InCausticCloud = false;
+            if (holders.ContainsKey(ShockedGroundBuff)) player.ElementalAilments.GroundShockPct = 0;
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) continue;
             for (int i = set.Active.Count - 1; i >= 0; i--)
             {
                 var debuff = set.Active[i];
@@ -50,8 +55,6 @@ public static partial class Game
                 ClearPlayerDebuff(player, debuff);
                 set.Active.RemoveAt(i);
             }
-            if (holders.ContainsKey(ShockedGroundBuff)) player.ElementalAilments.GroundShockPct = 0;
-            MarkPlayerStats(player, PlayerStatStep.Sources);
         }
     }
 

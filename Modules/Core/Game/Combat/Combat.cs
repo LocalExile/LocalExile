@@ -4446,13 +4446,10 @@ public static partial class Game
         if (!dot && !hitAvoidanceResolved && damage > 0 && AvoidsMonsterHit(m)) return null;
         onAccepted?.Invoke();
         double hitNow = ProjectileWorldTime(player);
-        if (!dot && hitContact && damage >= 0 && m.Hostile && !m.Invulnerable && (ownHit ?? (allyAt is null)))
+        if (!dot && !reflected && hitContact && damage >= 0 && m.Hostile && !m.Invulnerable && (ownHit ?? (allyAt is null)))
         {
-            if (!reflected)
-            {
-                QueueMonsterThornsLocked(player, m, AreaTime(player));
-                ApplyCorruptingRetaliationLocked(player, m, hitNow);
-            }
+            QueueMonsterThornsLocked(player, m, AreaTime(player));
+            ApplyCorruptingRetaliationLocked(player, m, hitNow);
         }
         double partyScale = playerSource && m.Hostile && !reflected ? PartyOutgoingDamageFactor(player) : 1;
         if (partyScale < 1)
