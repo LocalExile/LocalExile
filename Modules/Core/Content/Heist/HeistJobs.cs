@@ -96,9 +96,13 @@ static class HeistJobs
                 var from = ally.Walk.Position(now);
                 ally.LastTarget = null;
                 ally.Aggro = false;
-                var to = ally.Walk.Order(at.X, at.Y, now);
-                bool jump = ally.Walk.ArrivesAt > now + 2 || Math.Abs(to.X - x) > 20 || Math.Abs(to.Y - y) > 20;
-                order.Progress.Start(jump ? now : Math.Max(now, ally.Walk.ArrivesAt));
+                // The rogue walks up to the job's object and the timer starts on
+                // arrival. It jumps only when it has no path there: to the player,
+                // who stands in reach of what they clicked.
+                int size = p.StationaryInteractionSize(target);
+                var (_, to, arrives) = ally.Walk.WalkUpTo(x, y, size, now);
+                bool jump = Math.Abs(to.X - x) > size + 20 || Math.Abs(to.Y - y) > size + 20;
+                order.Progress.Start(jump ? now : Math.Max(now, arrives));
                 ally.BusyUntil = order.BusyUntil = order.Progress.Ends;
                 if (!jump) return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, p.MonsterOrderFlags);
                 ally.Walk.Teleport(at.X, at.Y, now);
