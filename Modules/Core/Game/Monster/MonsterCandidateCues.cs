@@ -24,6 +24,10 @@ public static class MonsterCandidateCues
     internal const byte DisgustVomitAnimation = 45; // Snipe in AfflictionMinion3.act.
     internal const byte MaliceDeathStance = 1; // AfflictionMinion4.act's second stance overrides only the death clips.
 
+    internal const int SewerCascade = 8434, SewerNova = 6896, SewerBurst = 6444;
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> SewerSlam =
+        [new("contact", SewerNova) { AlsoTrigger = [SewerBurst], AreaHitsAllPlayers = true }];
+
     static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> VividVolleyBindings =
         [new("contact", VividMortar, MonsterComboDispatch.Projectile)];
     // Lycia's special_01 uses windtunnel and endtunnel to bracket the damage events.
@@ -69,9 +73,13 @@ public static class MonsterCandidateCues
 
     public static IReadOnlyList<MonsterKitHooks.ComboEventBinding>? ComboBindings(MonsterCatalog.Variety variety, int parentEffect) =>
         (variety.Id == VividSapsucker && parentEffect == VividVolley) ? VividVolleyBindings
+        : parentEffect == SewerCascade ? SewerSlam
         : parentEffect == 8287 && IsLycia(variety) ? LyciaWindTunnel
         : parentEffect == RikerJump && IsRiker(variety) ? RikerJumpBindings
         : IsDisgustVomit(variety, parentEffect) ? DisgustVomitBindings : null;
+
+    internal static bool IsDirectCombo(MonsterCatalog.Variety? variety, int effect) =>
+        effect == SewerCascade || IsDisgustVomit(variety, effect);
 
     internal static bool IsDisgustVomit(MonsterCatalog.Variety? variety, int? effect) =>
         effect == DisgustVomit && variety?.Id == Disgust;
@@ -92,6 +100,8 @@ public static class MonsterCandidateCues
         // GASanctumVortexImpact and GASanctumVortexDash belong to the vortex.
         // An independent GeometryAttack would request GroundSlam, absent on Lycia.
         || (effect is 7432 or 7433 && IsLycia(variety))
+        // CastOnTriggerCascadeEventPct = 100. Neither child is a second cast.
+        || (effect is SewerNova or SewerBurst && variety?.GrantedEffects?.Contains(SewerCascade) == true)
         || (effect == RikerCarrier && IsRiker(variety))
         || (effect == VividMortar && variety?.Id == VividSapsucker)
         || BetrayalCombatCues.IsStandaloneForbidden(variety, effect);

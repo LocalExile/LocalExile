@@ -257,7 +257,7 @@ public static class MonsterCombos
     /// <summary>True when <paramref name="parentEffect"/> is an <c>EmptyAction*</c> parent with at least one bound
     /// clip-event child trigger on <paramref name="variety"/>.</summary>
     public static bool HasCombo(SkillCatalog catalog, MonsterCatalog.Variety? variety, int parentEffect) =>
-        (SkillCatalog.IsEmptyAction(parentEffect) || MonsterCandidateCues.IsDisgustVomit(variety, parentEffect))
+        (SkillCatalog.IsEmptyAction(parentEffect) || MonsterCandidateCues.IsDirectCombo(variety, parentEffect))
         && For(catalog, variety).Parents.ContainsKey(parentEffect);
 
     /// <summary>True when <paramref name="effect"/> is bound as a child of an active S3 combo parent on
@@ -335,7 +335,7 @@ public static class MonsterCombos
             string? at = SkillCatalog.ActionTypeId(effect);
             if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(at)) continue;
 
-            if (at.StartsWith("EmptyAction", StringComparison.Ordinal) || MonsterCandidateCues.IsDisgustVomit(variety, effect))
+            if (at.StartsWith("EmptyAction", StringComparison.Ordinal) || MonsterCandidateCues.IsDirectCombo(variety, effect))
             {
                 parentEffects.Add((effect, id, at));
                 continue;
@@ -368,7 +368,8 @@ public static class MonsterCombos
         var parentInfos = new List<ParentClipInfo>(parentEffects.Count);
         foreach (var (effect, id, at) in parentEffects)
         {
-            string? animKey = SkillCatalog.EffectAnimationName(effect) ?? SkillCatalog.EmptyActionFallbackAnimation(effect);
+            string? animKey = effect == MonsterCandidateCues.SewerCascade ? "SpellAreaOfEffect"
+                : SkillCatalog.EffectAnimationName(effect) ?? SkillCatalog.EmptyActionFallbackAnimation(effect);
             if (string.IsNullOrEmpty(animKey)) continue;
             var pool = catalog.MonsterContactPool(variety.Id, animKey);
             if (pool is not { Length: > 0 }) continue;
@@ -682,6 +683,13 @@ public static class MonsterCombos
         double reach = maxReach > 0 ? Math.Min(maxReach, Math.Max(variety.AggroRange, 45)) : Math.Min(variety.AggroRange, 32);
         if (reach < 12) reach = Math.Min(Math.Max(variety.AttackRange, 18), Math.Max(variety.AggroRange, 22));
 
+        if (parentEffect == MonsterCandidateCues.SewerCascade)
+        {
+            isSpell = true;
+            seconds = catalog.CastTimeMs(parentEffect) / 1000d;
+            reach = SewerCascadeDistance(catalog, level);
+        }
+
         // Carry representative damage on the parent record (first damaging step) only for UI/inspection; actual damage
         // lands per-step from each step.ChildAttack during RunComboAsync.
         var repDamage = steps.FirstOrDefault(static s => !s.ChildAttack.Damage.IsZero)?.ChildAttack.Damage ?? DamagePacket.Empty;
@@ -691,7 +699,7 @@ public static class MonsterCombos
             Effect = parentEffect,
             Spell = isSpell,
             Ranged = reach > variety.AttackRange + 4,
-            StationaryAttack = MonsterCandidateCues.IsDisgustVomit(variety, parentEffect),
+            StationaryAttack = MonsterCandidateCues.IsDirectCombo(variety, parentEffect),
             ComboSteps = steps,
             ComboControls = parent.Controls,
         };
@@ -784,6 +792,12 @@ public static class MonsterCombos
             if (subShaped is not null) return subShaped;
             if (!subRaw.Damage.IsZero || subRaw.Projectile is not null || subRaw.Summon is not null || subRaw.Ground is not null)
                 return subRaw with { AreaRadius = subRaw.AreaRadius > 0 ? subRaw.AreaRadius : BossKits.AreaRadius(catalog, geoChild, level) ?? 16.0 };
+        }
+        if (childEffect is MonsterCandidateCues.SewerNova or MonsterCandidateCues.SewerBurst)
+        {
+            int radius = childEffect == MonsterCandidateCues.SewerNova ? 30 : 10;
+            if (NativeMonsterSkillStats(catalog, childEffect, level) is not { } modifiers) return null;
+            return raw with { AreaRadius = SkillArea.Radius(radius, modifiers.GetValueOrDefault, spell: true), AreaAtSelf = false };
         }
         if (DaggerSweep(childEffect))
         {
@@ -925,6 +939,13 @@ public static class MonsterCombos
     {
         var steps = parent.ComboSteps;
         if (steps is not { Count: > 0 }) return;
+        if (parent.Effect == MonsterCandidateCues.SewerCascade && steps is
+            [{ ChildEffect: MonsterCandidateCues.SewerNova } nova, { ChildEffect: MonsterCandidateCues.SewerBurst } burst])
+        {
+            await RunSewerCascade(player, id, m, action, seq, startedAt + seconds * nova.Fraction,
+                initialOrigin, initialAim, nova.ChildAttack, burst.ChildAttack);
+            return;
+        }
         var controls = parent.ComboControls ?? [];
 
         double fallbackClipLenMs = parent.Seconds > 0 ? parent.Seconds * 1000.0 : 1000.0;

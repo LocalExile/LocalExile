@@ -67,7 +67,7 @@ public static class MonsterKits
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id))
             return true;
         if (MonsterCandidateCues.IsInternalPayload(variety, effect)) return true;
-        if (comboParent && MonsterCandidateCues.IsDisgustVomit(variety, effect)) return false;
+        if (comboParent && MonsterCandidateCues.IsDirectCombo(variety, effect)) return false;
         if (effect == BossKits.GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
             || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
             || BossKits.IsUnsafeGenericTarget(effect) && MonsterSkills.AllyThornsRow(effect) == 0 || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
