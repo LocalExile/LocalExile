@@ -8,6 +8,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     int DoubleDamageChance = 0, int SpellDoubleDamageChance = 0, bool ElementalTripleDamage = false)
 {
     public int EnemyPhysicalExtraRolls { get; init; }
+    bool DamageLuckBecomesUnexciting { get; init; }
     public int NecromancerAuraMorePct { get; init; }
     bool AlwaysDoubleDamage { get; init; }
     public bool DoubleDamageToChilled { get; init; }
@@ -60,6 +61,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
             ExtraChaos25Chance = Read(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage),
             ExtraChaos50Chance = Read(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage),
             ExtraChaos100Chance = Read(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage),
+        DamageLuckBecomesUnexciting = Read(Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting) != 0,
             FireExtraRolls = Read(Stat.ExtraDamageRollsWithFireDamageIfHaveBlockedAttackRecently),
             ColdExtraRolls = Read(Stat.ExtraDamageRollsWithColdDamageIfHaveSuppressedSpellDamageRecently),
             LightningExtraRolls = Math.Max(Read(Stat.ExtraDamageRollsWithLightningDamage),
@@ -189,14 +191,14 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         int elemental = ElementalExtraRolls == 0 ? nonElemental
             : nonElemental < 0 ? nonElemental + ElementalExtraRolls
             : Math.Max(nonElemental, ElementalExtraRolls);
-        if (FireExtraRolls == 0 && ColdExtraRolls == 0 && LightningExtraRolls == 0)
+        if (!DamageLuckBecomesUnexciting && FireExtraRolls == 0 && ColdExtraRolls == 0 && LightningExtraRolls == 0)
             return elemental == nonElemental ? packet.Roll(random, nonElemental)
                 : packet.RollElemental(random, nonElemental, elemental);
         return packet.RollPerType(random, nonElemental,
             ActorScale.Saturate((long)elemental + LightningExtraRolls),
             ActorScale.Saturate((long)elemental + ColdExtraRolls),
             ActorScale.Saturate((long)elemental + FireExtraRolls),
-            nonElemental);
+            nonElemental, DamageLuckBecomesUnexciting);
     }
 
     internal readonly record struct PreCriticalLightningRoll(double Multiplier = 1, int ZeroReplacement = 0);

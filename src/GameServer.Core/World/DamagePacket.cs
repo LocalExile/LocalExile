@@ -67,7 +67,9 @@ public readonly record struct DamageRange(double Min, double Max)
     public DamageRange Round() => new(Math.Round(Min), Math.Round(Max));
 
     /// <summary>Roll one whole-number hit from this range. Each damage type rolls separately, as in the game.</summary>
-    public int Roll(Random random, int extraRolls = 0)
+    public int Roll(Random random, int extraRolls = 0) => Roll(random, extraRolls, unexciting: false);
+
+    public int Roll(Random random, int extraRolls, bool unexciting)
     {
         if (!(Max > 0)) return 0;
         // A range past int.MaxValue (a hit of billions) is capped one below it: the exclusive bound max + 1 would wrap
@@ -76,7 +78,7 @@ public readonly record struct DamageRange(double Min, double Max)
         int min = Min > 0 ? (int)Math.Min(Highest, Math.Floor(Min + 1e-9)) : 0;
         int max = (int)Math.Min(Highest, Math.Floor(Max + 1e-9));
         if (max < min) max = min;
-        return RandomRolls.Next(random, min, max + 1, extraRolls);
+        return RandomRolls.Next(random, min, max + 1, extraRolls, unexciting);
     }
 
     public override string ToString() =>
@@ -337,6 +339,10 @@ public sealed class DamagePacket
         int fireExtraRolls, int chaosExtraRolls) =>
         RollCore(random, physicalExtraRolls, lightningExtraRolls, coldExtraRolls, fireExtraRolls, chaosExtraRolls);
 
+    public DamagePacket RollPerType(Random random, int physicalExtraRolls, int lightningExtraRolls, int coldExtraRolls,
+        int fireExtraRolls, int chaosExtraRolls, bool unexciting) =>
+        RollCore(random, physicalExtraRolls, lightningExtraRolls, coldExtraRolls, fireExtraRolls, chaosExtraRolls, unexciting);
+
     /// <summary>Rolls each damage type independently using <paramref name="elementalExtraRolls"/> for Fire/Cold/Lightning
     /// and <paramref name="extraRolls"/> for Physical/Chaos, preserving converted physical-origin shares.</summary>
     public DamagePacket RollElemental(Random random, int extraRolls, int elementalExtraRolls) =>
@@ -353,7 +359,7 @@ public sealed class DamagePacket
     }
 
     // Per-type counts as plain arguments: this runs for every hit, so no delegate or closure.
-    DamagePacket RollCore(Random random, int physicalRolls, int lightningRolls, int coldRolls, int fireRolls, int chaosRolls)
+    DamagePacket RollCore(Random random, int physicalRolls, int lightningRolls, int coldRolls, int fireRolls, int chaosRolls, bool unexciting = false)
     {
         var ranges = new DamageRange[5];
         var physicalOrigin = _physicalOrigin is null ? null : new DamageRange[5];
@@ -368,7 +374,7 @@ public sealed class DamagePacket
                 (int)DamageType.Fire => fireRolls,
                 _ => chaosRolls,
             };
-            int roll = range.Roll(random, count);
+            int roll = range.Roll(random, count, unexciting);
             ranges[i] = new(roll, roll);
             if (physicalOrigin is null || _physicalOrigin![i].IsZero) continue;
             var physical = _physicalOrigin[i];

@@ -4,9 +4,18 @@ namespace GameServer.Core.World;
 /// opposite preference because a lower random number succeeds. Opposing luck sources cancel before calling this.</summary>
 public static class RandomRolls
 {
-    public static int Next(Random random, int minInclusive, int maxExclusive, int extraRolls = 0)
+    public static int Next(Random random, int minInclusive, int maxExclusive, int extraRolls = 0) =>
+        Next(random, minInclusive, maxExclusive, extraRolls, unexciting: false);
+
+    public static int Next(Random random, int minInclusive, int maxExclusive, int extraRolls, bool unexciting)
     {
         int result = random.Next(minInclusive, maxExclusive);
+        if (unexciting && extraRolls != 0)
+        {
+            int second = random.Next(minInclusive, maxExclusive);
+            int third = random.Next(minInclusive, maxExclusive);
+            return Math.Max(Math.Min(result, second), Math.Min(Math.Max(result, second), third));
+        }
         for (long i = 0, count = Math.Abs((long)Math.Clamp(extraRolls, -1, 1)); i < count; i++)
         {
             int next = random.Next(minInclusive, maxExclusive);
