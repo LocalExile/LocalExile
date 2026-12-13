@@ -151,6 +151,7 @@ public static class LevelGenerator
 
     static bool PortsPlugin(string? pluginId, ReadOnlySpan<byte> state, bool checkState) => pluginId switch
     {
+        SafehouseGeneration.PluginId => !checkState || SafehouseGeneration.Valid(state),
         DeepwaterGeneration.PluginId => true,
         IncursionTempleGeneration.PluginId => !checkState || IncursionTempleGeneration.Valid(state),
         "SanctumPlugin" => true,
@@ -283,6 +284,8 @@ public static class LevelGenerator
                 Hideout = hideout, Labyrinth = labyrinth, Delve = delve, Deepwater = deepwater, SanctumState = sanctumState,
                 Temple = area.TerrainPluginId == IncursionTempleGeneration.PluginId ? new IncursionTempleGeneration(area, ownState) : null,
                 IncursionPast = incursionPast, Secondaries = secondaries, Master = area.Master, Town = area.IsTown,
+                Safehouse = area.TerrainPluginId == SafehouseGeneration.PluginId && ownState != null
+                    ? new SafehouseGeneration(files, ownState) : null,
                 VaalSideArea = features.Any(f => f.Name == ExtraTerrainFeatures.VaalSideArea),
             };
             grid = tiler.Generate(topology.Graph, orientation);
@@ -403,6 +406,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     public byte[]? SanctumState { get; init; }
     public IncursionTempleGeneration? Temple { get; init; }
     public IncursionPastGeneration? IncursionPast { get; init; }
+    public SafehouseGeneration? Safehouse { get; init; }
     /// <summary>The discoverable hideout rolled (generator +0xb).</summary>
     public bool Hideout { get; init; }
 
@@ -617,7 +621,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             }
             else
             {
-                var t = i == 0 ? this : new DungeonTiler(files, rng, notes, pool) { Hideout = Hideout, Labyrinth = Labyrinth, Delve = Delve, Deepwater = Deepwater, IncursionPast = IncursionPast, Town = Town, _records = records, _areaMaster = _areaMaster, _fixHeights = _fixHeights };
+                var t = i == 0 ? this : new DungeonTiler(files, rng, notes, pool) { Hideout = Hideout, Labyrinth = Labyrinth, Delve = Delve, Deepwater = Deepwater, IncursionPast = IncursionPast, Safehouse = Safehouse, Town = Town, _records = records, _areaMaster = _areaMaster, _fixHeights = _fixHeights };
                 t.VaalSideArea = vaalRolled;
                 t.Tilise(r, grid, records, i);
                 vaalEntranceKept = vaalRolled && !t.VaalSideArea;
@@ -873,7 +877,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                 : [new GraphNode { Tag = sanctum.First, Descriptions = ["default", "sideentrancedisabled"] }];
         }
         // 0x142038560: the Vaal side area pick, as on tile graphs; the first graph that keeps an entrance clears it.
-        if (TileGraphGenerator.Prepare(graph, rng, VaalSideArea, Hideout, primary, pool, Labyrinth)) VaalSideArea = false;
+        if (TileGraphGenerator.Prepare(graph, rng, VaalSideArea, Hideout, primary, pool, Labyrinth,
+            Safehouse == null ? null : slot => Safehouse.Select(record, slot))) VaalSideArea = false;
         // Then a subgraph whose parent is the first (+0x92 = 0) takes its share of the rows, the side area's included.
         if (share) pool.Spread(FeatureWeight(graphPath, _records, false), rng);
         string? Ground(string g) => g.Length == 0 ? null : TerrainText.Resolve(graphPath, g);
@@ -881,6 +886,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         notes.Add($"dungeon graph {graphPath}: {graph.Nodes.Count} nodes, {graph.Edges.Count} edges after exist rolls");
         var roomSet = RoomSetOf(master, masterPath);
         Delve?.Inject(roomSet, record);
+        Safehouse?.Inject(roomSet, record);
         IncursionPast?.Inject(roomSet, record);
         if (primary) Temple?.Inject(roomSet);
         var map = new DungeonMap(graph.Width, graph.Height, unit, int.Parse(master.GetValueOrDefault("RoomOverlap", "1")));

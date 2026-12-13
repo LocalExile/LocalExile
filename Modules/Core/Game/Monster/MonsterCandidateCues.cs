@@ -86,11 +86,14 @@ public static class MonsterCandidateCues
         || (effect == VividMortar && variety?.Id == VividSapsucker)
         || BetrayalCombatCues.IsStandaloneForbidden(variety, effect);
 
-    // The jump payloads stay in the kit for their scaled damage and registered skill ids.
-    // Neither they nor clip-only children can take a turn in either AI selector.
-    internal static bool IsPayloadOnly(MonsterCatalog.Variety? variety, int? effect) =>
-        IsInternalPayload(variety, effect) || MonsterNativeCombatCues.IsHillockLeapPayload(variety, effect)
+    /// <summary>Keep these landing effects on the actor for their scaled damage and skill IDs,
+    /// even when filtering for actions the rig can play independently.</summary>
+    public static bool RequiresLandingPayload(MonsterCatalog.Variety? variety, int? effect) =>
+        MonsterNativeCombatCues.IsHillockLeapPayload(variety, effect)
         || (effect == RikerExplosion && IsRiker(variety));
+
+    internal static bool IsPayloadOnly(MonsterCatalog.Variety? variety, int? effect) =>
+        IsInternalPayload(variety, effect) || RequiresLandingPayload(variety, effect);
 
     // Both second-stance death clips fire geometryspikes at two seconds, after the buildup.
     internal const double MaliceDeathContactSeconds = 2.0;

@@ -1,0 +1,96 @@
+using GameServer.Core.Protocol.Instance;
+using static GameServer.Modules.Betrayal.BetrayalTables;
+
+namespace GameServer.Modules.Betrayal;
+
+public sealed partial class BetrayalEncounter
+{
+    const string FailedKey = "Betrayal.failed", NoActor = "no-actor";
+
+    public Task PlayerDied(Player player)
+    {
+        // A death can occur inside a monster action. Commit the outcome immediately,
+        // then let the area runner remove all members together on its next frame.
+        var all = AllOf(player);
+        if (all.Length > 0 && all[0].Run.OnInterventionDeath(all.Any(l => l.Reinforcement && l.Run.Current == BetrayalRun.Stage.Fight)))
+            player.Instance.ContentState.TryAdd(FailedKey, "1");
+        return CancelInteractions(player);
+    }
+
+    // QuestStates 408, 416, 425 and 434 use FailedAll for the last active mission.
+    static async Task FailureFlags(Player player, Job job, bool owner)
+    {
+        List<string> flags = [FailedFlag];
+        if (owner)
+        {
+            flags.Add("BetrayalOwner");
+            if (MapRunOf(player) != null)
+            {
+                flags.Add("JunMission-Received");
+                flags.Add("JunMission-FailedAll");
+                // There is no JunMission-FailedFort. FailedAll covers that tracker.
+                if (job == Job.Intervention) flags.Add("JunMission-FailedGank");
+                if (job == Job.Research) flags.Add("JunMission-FailedLab");
+                if (job == Job.Transportation) flags.Add("JunMission-FailedCart");
+            }
+        }
+        string[] clear = [.. new[] { ChoicesReadyFlag, StartedFlag }.Where(f => ClientHasQuestFlag(player, f))];
+        if (clear.Length > 0) await SetQuestFlags(player, clear, on: false);
+        flags.RemoveAll(f => ClientHasQuestFlag(player, f));
+        if (flags.Count > 0) await SetQuestFlags(player, flags);
+    }
+
+    async Task Retreat(Player player, Live[] all)
+    {
+        var job = all[0].Run.Plan.Job;
+        player.Instance.ContentState.TryAdd(FailedKey, "1");
+        int locked = 0;
+        try
+        {
+            // Do not leave a partially failed mission visible if a member is busy.
+            for (; locked < all.Length; locked++)
+                if (!all[locked].Gate.Wait(0)) return; // retry next frame
+            await AdvanceBeams(player, all[0], AreaTime(player), false);
+            if (job == Job.Fortification) await ClearFort(player);
+            foreach (var live in all)
+            {
+                var run = live.Run;
+                if (run.Current == BetrayalRun.Stage.Done) continue;
+                run.Retreat();
+                try
+                {
+                    await DismissGear(player, run);
+                    await ClearGuards(player, live);
+                    if (run.Choice != 0)
+                    {
+                        await SendWorldRemoval(player, run.Choice, "remove failed Syndicate choice");
+                        run.Choice = 0;
+                    }
+                    if (run.Portal != 0)
+                    {
+                        await SendWorldRemoval(player, run.Portal, "remove Syndicate portal");
+                        run.Portal = 0;
+                    }
+                    await RemoveDeparting(player, run, failed: true);
+                }
+                finally { Persist(player, live); }
+            }
+            if (job == Job.Intervention && AssassinationRules is { } row)
+                await Broadcast(player, InstanceRulesets.Data(row, [0]), "0x02c9 JobAssassinationRules 0");
+            var owner = Owner(player);
+            foreach (var client in Clients(player))
+            {
+                await CancelInteractions(client);
+                await FailureFlags(client, job, client == owner);
+            }
+            // Done stops the area's ticks. Leave the interrupted retreat retryable
+            // until both object cleanup and the party's tracker updates succeeded.
+            foreach (var live in all)
+                if (live.Run.Advance(BetrayalRun.Stage.Chosen)) Persist(player, live);
+        }
+        finally { while (locked > 0) all[--locked].Gate.Release(); }
+        if (player.Instance.ContentState.GetValueOrDefault(FailedKey) != NoActor)
+            await SayJun(player, FailureLine(job), "objective lost");
+        Console.WriteLine($"[betrayal] {job} failed");
+    }
+}

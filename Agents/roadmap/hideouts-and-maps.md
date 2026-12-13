@@ -28,6 +28,14 @@ bench.
 
 ## 2. The world
 
+### Betrayal
+
+Compare successor tie breaks, offer rates, dealer prices and stock, trap frequencies and timed
+crafting budgets with retail observations. Check the per-rank supplies for Haku, Cameria and the
+ten Ruthless Research gambles. Compare cart escape routes, Research loss thresholds, healing target selection,
+guard wave frequency and the spread of member mortar shots against recordings.
+Compare Catarina's life gates, grave groups, rune charge time, pillar width and attack cadence with recordings.
+
 ### Maps and the Atlas (3.29)
 
 - **Known:** the 3.29 rules and the 20 generic map bases (`MapKeyTier1` … `MapKeyTier16` and four special ones) are in
@@ -38,7 +46,6 @@ bench.
 - **Known:** Standard catch-up was checked live with a carried Voidstone. Check the upper tier cut-off for unique
   maps against a low-tier retail completion.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
-- **Open:** Verify Betrayal choice and failure flags after a party handoff during a convoy or ambush.
 - **Open:** Ruthless Unending Nightmare still needs a live check of the Mirror HUD after re-entry and module reload.
 - **Open:** Restore God's Chosen and The Hallowed Husk in the Shaper's Nexus once the Sceptre phase change works.
 - **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick odds, rewards for the
