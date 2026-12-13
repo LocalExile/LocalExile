@@ -4414,6 +4414,13 @@ public static partial class Game
     static readonly IReadOnlyDictionary<uint, int> PlayerCrushedDebuffStats =
         new Dictionary<uint, int> { [Stat.BaseAdditionalPhysicalDamageReductionPct] = -CrushReductionPct };
 
+    // shortcut: use 20% less speed for four seconds until native magnitude and duration can be measured.
+    static readonly MonsterDebuffSpec SuppressingFireOnHit = new(231, new Dictionary<uint, int>
+    {
+        [Stat.SuppressingFireDebuffCastSpeedPlusPctFinal] = -20,
+        [Stat.SuppressingFireDebuffNonMeleeAttackSpeedPlusPctFinal] = -20,
+    }, 4);
+
     // ReminderTextCurseVulnerability gives the base hex applied by the monster's chance stat.
     static readonly MonsterDebuffSpec MonsterVulnerabilityOnHit = new(CurseCatalog.All["Vulnerability"].Buff,
         new Dictionary<uint, int>
@@ -4453,6 +4460,7 @@ public static partial class Game
         var hitDebuffs = attack.HitDebuffs;
         bool crush = e[Stat.ChanceToCrushOnHitPct] is int cc and > 0
             && GameServer.Core.World.RandomRolls.Chance(cc, 100, random);
+        bool suppressingFire = GameServer.Core.World.RandomRolls.Chance(e[Stat.ChanceToApplySuppressionOnHitPct], 100, random);
         int fireExp = e[Stat.FireExposureOnHitMagnitude];
         int coldExp = e[Stat.ColdExposureOnHitMagnitude];
         int lightExp = e[Stat.LightningExposureOnHitMagnitude];
@@ -4468,7 +4476,7 @@ public static partial class Game
         int randomCurses = Math.Max(0, e[Stat.ApplyXRandomCursesOnHit]);
         int petrifySeconds = (playerStats?.GetValueOrDefault(Stat.ImmuneToPetrification) ?? 0) != 0
             ? 0 : Math.Max(0, e[Stat.ApplyPetrificationForXSecondsOnHit]);
-        if (!crush && !wither && !maim && !hinder && !vulnerability && !temporalChains
+        if (!crush && !suppressingFire && !wither && !maim && !hinder && !vulnerability && !temporalChains
             && randomCurses == 0 && petrifySeconds == 0 && fireExp >= 0 && coldExp >= 0 && lightExp >= 0)
         {
             if (hitDebuffs.Count == 0) return baseDebuffs.Count > 0 ? baseDebuffs : null;
@@ -4477,6 +4485,7 @@ public static partial class Game
         List<MonsterDebuffSpec> list = [.. baseDebuffs, .. hitDebuffs];
         if (vulnerability) list.Add(MonsterVulnerabilityOnHit);
         if (crush) list.Add(new(CrushedBuffRow, PlayerCrushedDebuffStats, CrushSeconds));
+        if (suppressingFire) list.Add(SuppressingFireOnHit);
         if (wither) list.Add(new(WitheredBuffRow, new Dictionary<uint, int> { [Stat.ChaosDamageTakenPlusPct] = 6 }, 2));
         if (maim) list.Add(new(MaimedBuffRow, MonsterHitMaimStats, MaimSeconds));
         if (hinder) list.Add(new(HinderedBuffRow, HinderAuraPlayerStats, HinderSeconds));
