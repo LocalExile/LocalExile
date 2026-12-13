@@ -13,12 +13,14 @@ public sealed class BetrayalModule : IModule
 {
     readonly BetrayalEncounter encounter = new();
 
+    const int MasterNinjaCop = 343, VaultExterior = 363, SafehouseJun = 364;
     static bool terrainAvailable;
 
     /// <summary>This module's game data, built when it loads.</summary>
     public static void LoadData()
     {
         BetrayalTables.LoadGameData();
+        BetrayalSpawners.Load();
         terrainAvailable = File.Exists(GamePack.DefaultFile) && GamePack.Default.TryRead("Data/BetrayalJobs.datc64") is not null
             && GamePack.Default.TryRead("Data/BetrayalForts.datc64") is not null;
     }
@@ -32,32 +34,50 @@ public sealed class BetrayalModule : IModule
         GameHooks.AreaStatsComposed.Add(id, PlanTerrain);
         GameEvents.FeatureFilled.Add(id, (_, feature) => feature == BetrayalTables.LaboratoryFeature);
         module.Lifetime.Own(new Cleanup(encounter.Clear));
+        module.Lifetime.Own(MonsterModEffects.HandOverMore([], [], [Stat.MonsterDamageTakenPlusPctFinalFromLerp]));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
+        // Jun in town, on a raid, in the hideout, as MasterNinjaCop, at the vault and in a safehouse.
         module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
-            npc.Id.StartsWith("Metadata/NPC/League/Betrayal/", StringComparison.Ordinal)));
+            npc.Row is >= 338 and <= 340 or MasterNinjaCop or VaultExterior or SafehouseJun
+            || npc.Id.StartsWith("Metadata/NPC/League/Betrayal/CadiroBetrayal", StringComparison.Ordinal)));
         module.Lifetime.Own(Quests.Register(id, [new BetrayalQuests()]));
         GameEvents.ExtraTownNpcs.Add(id, BetrayalQuests.ExtraTownNpcs);
         GameEvents.AreaPopulated.Add(id, encounter.Place);
-        GameEvents.EnterMessages.Add(id, encounter.EnterMessages);
         GameEvents.PlayerEntered.Add(id, encounter.Entered);
+        GameEvents.TransferResolved.Add(id, (player, _, result) =>
+        {
+            if (!result.Ok) encounter.BindFort(player);
+            return Task.CompletedTask;
+        });
+        GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.CancelInteractions(player));
         GameEvents.PlayerDied.Add(id, (player, _) => encounter.PlayerDied(player));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
+        GameEvents.PlayerEntered.Add(id, Safehouses.EnterField);
+        GameEvents.ObjectUse.Add(id, Safehouses.UseField);
         GameEvents.ObjectUse.Add(id, encounter.Use);
         GameEvents.Kill.Add(id, encounter.Killed);
-        module.Lifetime.Own(new Cleanup(Unveiling.Clear));
+        GameEvents.InventoryChanged.Add(id, Unveiling.Changed);
+        GameEvents.PlayerLeaving.Add(id, (player, _) => Unveiling.Forget(player));
         GameEvents.ItemCurrencyEffect.Add(id, VeiledOrbs.Effect);
         GameEvents.NpcOption.Add(id, Unveiling.OnNpcOption);
-        // LeagueQuestFlags 592 (BetrayalEncounter.JunTutorialCompleteLeagueFlag) gates town Jun's "Invite to Hideout"
-        // (NPCTalk 1891), "Veiled Items" (1895), "Syndicate Members" (1900) and "Why Jun Fights" (1901). Retail sets it
-        // through the Syndicate board's Investigation (NPCTalk 1916/1918, DispatchRulesetEvent( jun_tutorial_complete )),
-        // which needs the board; no NPCTalk row of the campaign sets it. Until the board exists her own campaign content
-        // stands in for it: the Act 9 town Introduction (1893) and the Forbidden Vault's "Jun's Secret" (1946).
-        GameEvents.NpcOptionPicked.Add(id, async (player, talk) =>
-        {
-            if (talk.Row is 1893 or 1946 && !player.Character.LeagueQuestFlags.Contains(BetrayalEncounter.JunTutorialCompleteLeagueFlag))
-                await SetLeagueQuestFlags(player, [BetrayalEncounter.JunTutorialCompleteLeagueFlag]);
-            return true;
-        });
+        GameEvents.NpcOption.Add(id, Investigation.OnNpcOption);
+        Cadiro.Register(id);
+        BetrayalEncounter.RegisterTimedRewards(id);
+        module.Lifetime.Own(MemberSkills.Register());
+        module.Lifetime.Own(MonsterKitHooks.AddEffectFilter(BetrayalEncounter.ScientistSkill));
+        module.Lifetime.Own(MonsterKitHooks.AddStateTransitions(SyndicateBanner.Initial));
+        module.Lifetime.Own(MonsterKitHooks.AddStateTransitions(BetrayalEncounter.MapBossStaff));
+        module.Lifetime.Own(MonsterKitHooks.AddActionLifecycleObserver(BetrayalEncounter.EngageMapBoss));
+        module.Lifetime.Own(MonsterKitHooks.AddContactOwner(BetrayalEncounter.OwnContact));
+        InstanceEvents.TerrainPluginStates.Add(id, Safehouses.Terrain);
+        GameEvents.Packet(BetrayalEncounter.CraftId).Add(id, encounter.CraftRequest);
+        GameEvents.RulesetEvent.Add(id, Investigation.OnRulesetEvent);
+        GameEvents.Packet(Investigation.RequestId).Add(id, (player, _) => Investigation.Show(player));
+        GameEvents.Packet(Investigation.ChooseId).Add(id, encounter.Reply);
+        GameEvents.MapCompleted.Add(id, Investigation.OnMapCompleted);
+        GameEvents.Packet(Safehouses.OpenId).Add(id, Safehouses.Open);
+        GameEvents.InventoryRefusal.Add(id, Unveiling.Refusal);
+        GameEvents.Packet(Unveiling.MoveId).Add(id, Unveiling.Move);
         GameEvents.Packet(InstanceUnveiling.RequestId).Add(id, (player, _) => Unveiling.Request(player));
         GameEvents.Packet(InstanceUnveiling.ChooseId).Add(id, (player, bytes) =>
             bytes.Length >= 3 ? Unveiling.Choose(player, bytes[2]) : Task.FromResult(false));
@@ -65,8 +85,25 @@ public sealed class BetrayalModule : IModule
 
     internal static void PlanTerrain(AreaStatsRequest request, Dictionary<uint, int> stats)
     {
-        if (request.Map is not { } map || request.Area != map.Area.Hash16 || BetrayalTables.Members.Count == 0
-            || !MapDevices.IsRandomLeagueMapArea(request.Area) || stats.ContainsKey(Stat.BetrayalJobIndex) || !terrainAvailable) return;
+        if (!terrainAvailable || BetrayalTables.Members.Count == 0 || stats.ContainsKey(Stat.BetrayalJobIndex)) return;
+        if (request.Map is not { } map)
+        {
+            // QuestStates 1129 expects a fort. -1 is the generator's single-fort case.
+            // Compose it before 0x1d so every party member builds the same room.
+            string? area = AreaTransitionCatalog.IdOf(request.Area);
+            if (area is not ("2_9_3" or "2_9_5") || LeagueChances.Forced("Betrayal") is < 100
+                || !BetrayalPlan.Rolled(area, stats, false, Random.Shared, request.HardMode, forced: 100)) return;
+            var online = InGame.Keys.FirstOrDefault(p => !p.Closed
+                && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
+            bool completed = online != null
+                ? online.Character.LeagueQuestFlags.Contains(BetrayalEncounter.CampaignCompleteLeagueFlag)
+                : CharacterSaves.AccountOf(request.Character) is { } account
+                    && AccountStash.For(AccountStash.Key(account, request.League), request.HardMode ? HardModeItems : Items)
+                        .LeagueQuestFlags.Contains(BetrayalEncounter.CampaignCompleteLeagueFlag);
+            if (!completed) stats[Stat.BetrayalJobIndex] = -1;
+            return;
+        }
+        if (request.Area != map.Area.Hash16 || !MapDevices.IsRandomLeagueMapArea(request.Area)) return;
 
         var rng = new Random(unchecked((int)request.Seed) ^ 0x4a756e21);
         bool rolled = BetrayalPlan.Rolled(map.Area.Id, stats, isMap: true, rng, request.HardMode,

@@ -1525,7 +1525,11 @@ public static class BossKits
             return new(cls.Id, cls.Speed, false, cls.CollisionRadius) { Count = Math.Max(1, count), SpreadRadians = nova ? Math.Tau : Math.PI / 6 };
         if (catalog.VariationProjectileInfo(effect) is { } variation)
             return variation with { Count = Math.Max(1, count), SpreadRadians = nova ? Math.Tau : (variation.SpreadRadians > 0 ? variation.SpreadRadians : Math.PI / 6) };
-        if ((catalog.SkillArtProjectile(effect) ?? catalog.SharedProjectile(effect)) is not { } art)
+        // Ordinary bow attacks use arrow_projectile_variation on default_ranged
+        // even when the effect has no skill_art_variation (e.g. MeleeTora).
+        var arrowArt = Get(Stat.ArrowProjectileVariation) is > 0 and var variant
+            ? catalog.SkillArtProjectile(effect, variant: variant) : null;
+        if ((arrowArt ?? catalog.SkillArtProjectile(effect) ?? catalog.SharedProjectile(effect)) is not { } art)
         {
             if (effect != MonsterSplitArrow || catalog.Projectile("Metadata/Projectiles/SplitArrowDefault") is not { } arrow)
                 return null;

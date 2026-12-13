@@ -44,6 +44,9 @@ public static partial class MapStrongboxes
         public long DropAtTicks { get; init; }
         /// <summary>A unique box's UniqueChests Id (<see cref="StrongboxCatalog.Uniques"/>); its mods are in <see cref="Mods"/>.</summary>
         public string? Unique { get; init; }
+        /// <summary>Only the map owner can open or modify this box. Its guards and drops stay shared.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool MapOwnerOnly { get; init; }
         /// <summary>Optional pack-pool area id for guard spawns in biome-populated instances where <c>Packs.For(Layout.Id)</c> is empty.</summary>
         public string? PackArea { get; init; }
         /// <summary>True once guard/wave spawning has been initiated for this open cycle, so Tick will not deadlock if all guards fail to spawn.</summary>
@@ -294,6 +297,7 @@ public static partial class MapStrongboxes
         /// <summary>A strongbox type by its Chests Id, and the rarity it has (a map's own fixed boxes).</summary>
         public string? TypeId { get; init; }
         public byte? Rarity { get; init; }
+        public bool MapOwnerOnly { get; init; }
     }
 
     static StrongboxCatalog.Definition? PickKind(StrongboxCatalog.Contents kind, int level, bool hardMode, MapMods mods, Random random)
@@ -381,6 +385,7 @@ public static partial class MapStrongboxes
                         Rarity = rarity, Unidentified = rarity != 0, Mods = Kept(rolled), Corrupted = corrupted, PackArea = req.PackArea,
                     };
                 }
+                if (req.MapOwnerOnly) box = box with { MapOwnerOnly = true };
                 boxes.Add(box);
                 created.Add(box);
                 added++;
@@ -897,6 +902,11 @@ public static partial class MapStrongboxes
     {
         if (await EnsureAreaAsync(player) is not { } area || area.Boxes?.FirstOrDefault(b => b.Id == use.TargetId) is not { } box) return false;
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
+        if (!CanUse(player, area, box))
+        {
+            await OwnerRequired(player);
+            return true;
+        }
         if (box.Phase != 0)
         {
             int current = player.ActionCount;
@@ -915,7 +925,7 @@ public static partial class MapStrongboxes
         try
         {
             box = area.Boxes!.First(b => b.Id == use.TargetId);
-            if (box.Phase != 0 || !PlayerActionCurrent(player, action) || player.PlayerLife == 0
+            if (box.Phase != 0 || !CanUse(player, area, box) || !PlayerActionCurrent(player, action) || player.PlayerLife == 0
                 || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (box.X, box.Y), 1)) return true;
             await Open(player, area, box);
         }
@@ -936,11 +946,21 @@ public static partial class MapStrongboxes
         try
         {
             foreach (var box in area.Boxes.ToArray())
-                if (box.Phase == 0 && (long)(box.X - at.X) * (box.X - at.X) + (long)(box.Y - at.Y) * (box.Y - at.Y) <= (long)radius * radius)
+                if (box.Phase == 0 && CanUse(player, area, box)
+                    && (long)(box.X - at.X) * (box.X - at.X) + (long)(box.Y - at.Y) * (box.Y - at.Y) <= (long)radius * radius)
                     await Open(player, area, box);
         }
         finally { area.Gate.Release(); }
     }
+
+    // A guest can create or restore the area's boxes before the owner enters. Resolve
+    // authority against the original instance even after a walk-up or a module reload.
+    static bool CanUse(Player player, Area area, Box box) => !box.MapOwnerOnly ||
+        MapRunOf(player)?.Owner is { Length: > 0 } owner && Areas.TryGetValue(player.Instance, out var current)
+        && current == area && string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+
+    static Task OwnerRequired(Player player) => Send(player, InstanceChat.ChatLine("You must be the map owner to do this."),
+        "0x0017 strongbox requires owner");
 
     /// <summary>The frames after the click at which a box's guards arrive, one third of them each time.</summary>
     static readonly int[] GuardWaveFrames = [7, 14, 22];
