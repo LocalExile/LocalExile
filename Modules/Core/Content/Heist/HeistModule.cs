@@ -257,6 +257,7 @@ public sealed partial class HeistModule : IModule
         GameEvents.PlayerEntered.Add(id, async player =>
         {
             await ShowStandingMarkerPortal(player);
+            await HeistEscapeRoute.Show(player);
             if (HeistTables.IsRogueHarbour(player.Layout.Id))
             {
                 await SpawnRogueHarbourLocker(player);
