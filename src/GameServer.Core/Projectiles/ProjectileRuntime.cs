@@ -262,7 +262,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 // This snapshot lasts only until the next contact/scheduled callback: deaths, new actors
                 // and motion changes from a hit are read again on the very next simulation iteration.
                 bool track = KeepContacts && projectiles.Count >= 8
-                    && Interactions.Count == 0 && areaInteractions is not { Count: > 0 };
+                    && Interactions.Count == 0 && search.TrackAreaWalls(areaInteractions);
                 if (search.Take(actors, Now, horizon, IndexActorsFrom, track, terrainEpoch)) contactEpoch++;
                 Contact? first = FirstContact(horizon, search);
                 // The upper bound is inclusive: another flight may have a contact at the same instant.
@@ -475,7 +475,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         bool bounded = straight && end != rangeEnd || search.CanBoundShortFlights();
         bool bound = search.TrackFlights && bounded && p.Acceleration == 0
             && (best is null || best.Value.End is ProjectileEndReason.Distance or ProjectileEndReason.Lifetime)
-            && directRule.Repeat == ProjectileRepeat.Once;
+            && directRule.Repeat == ProjectileRepeat.Once && search.ClearOfWalls(p.Position, to);
         double earliest = 1;
         if (straight && KeepContacts && p.ContactEpoch == contactEpoch && p.ContactEnd == end && p.ContactFrom == p.Position && p.ContactTo == to)
         {

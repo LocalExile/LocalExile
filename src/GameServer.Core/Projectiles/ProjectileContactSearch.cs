@@ -40,6 +40,35 @@ public sealed partial class ProjectileRuntime
         // A flight can stay clear only while its horizon and the terrain snapshot stand. Each actor's old
         // swept box is valid even when its interpolated position changes, as long as its new box fits inside.
         public bool TrackFlights { get; private set; }
+
+        // A hit or notification can change any shared surface. Defer only flights
+        // outside the whole box, even for inactive, depleted or friendly walls.
+        (double X0, double Y0, double X1, double Y1)? walls;
+        public bool TrackAreaWalls(IReadOnlyList<ProjectileInteraction>? surfaces)
+        {
+            if (surfaces is not { Count: > 0 }) { walls = null; return true; }
+            if (surfaces is not List<ProjectileInteraction> list) return false;
+            double x0 = double.PositiveInfinity, x1 = double.NegativeInfinity, y0 = x0, y1 = x1;
+            lock (list)
+            {
+                foreach (var wall in list)
+                {
+                    x0 = Math.Min(x0, Math.Min(wall.Start.X, wall.End.X));
+                    y0 = Math.Min(y0, Math.Min(wall.Start.Y, wall.End.Y));
+                    x1 = Math.Max(x1, Math.Max(wall.Start.X, wall.End.X));
+                    y1 = Math.Max(y1, Math.Max(wall.Start.Y, wall.End.Y));
+                }
+            }
+            // A new box invalidates every flight deferred by the previous Take.
+            if (walls != (x0, y0, x1, y1)) TrackFlights = false;
+            walls = (x0, y0, x1, y1);
+            return true;
+        }
+
+        public bool ClearOfWalls(ProjectileVector from, ProjectileVector to) => walls is not { } box
+            || Math.Max(from.X, to.X) + Slack < box.X0 || Math.Min(from.X, to.X) - Slack > box.X1
+            || Math.Max(from.Y, to.Y) + Slack < box.Y0 || Math.Min(from.Y, to.Y) - Slack > box.Y1;
+
         bool checkedBounds;
         bool reuseFlights;
         public readonly PriorityQueue<ProjectileEntity, (long At, long Id)> Deferred = new();
