@@ -396,6 +396,10 @@ public static partial class Game
                 HitRule = new(ProjectileHitScope.Projectile),
             };
         }
+        MonsterAttack? grenadeHit = null;
+        string? grenadeArt = null;
+        if (nativeEffect == HayoxiGrenade)
+            (profile, grenadeHit, grenadeArt) = HayoxiGrenadeLanding(player, m, a, profile);
         if (nativeTargets is not null || OrdinaryRangedAttack.IsWeaponShot(SkillsFor(player), a, projectile))
             profile = profile with { ContactCells = SkillsFor(player).ProjectileContactCells(projectile.Metadata) };
         bool defiledSaw = DefiledExtractorSawblade.Handles(m.Variety, a.Effect);
@@ -411,7 +415,7 @@ public static partial class Game
         double flightCells = projectile.Lobbed ? landing : (aim - origin).Length;
         var presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(projectile.Metadata), flightCells / profile.Speed);
         if (release?.Point is { } launch) presentation = (presentation ?? new ProjectilePresentation()) with { LaunchHeight = launch.HeightSteps };
-        if (projectile.LandingArt is { } landingArt)
+        if ((grenadeArt ?? projectile.LandingArt) is { } landingArt)
             presentation = (presentation ?? new ProjectilePresentation()) with
             {
                 EventEffect = value => value.Kind == ProjectileEventKind.Area ? landingArt : null,
@@ -425,7 +429,7 @@ public static partial class Game
         return new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
-                Payload = new HostileProjectileOffense(id, m, a, action, $"{m.Label} {projectile.Metadata}")
+                Payload = new HostileProjectileOffense(id, m, grenadeHit ?? a, action, $"{m.Label} {projectile.Metadata}")
                     { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage,
                         MinionDamageFactor = Math.Max(0, 1 + SkillStat(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
                         CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange)

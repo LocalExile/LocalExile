@@ -325,6 +325,15 @@ public static class MonsterKits
                 primaries.Add((2, MonsterSkills.BirdmanCorpseSkill(player, variety, level, 0x4000)));
                 continue;
             }
+            if (IsHayoxiGrenadeContinuation(variety, effect)) continue;
+            if (effect == HayoxiGrenade)
+            {
+                var grenade = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                if (BuildHayoxiGrenade(player, variety, level, grenade) is { } cast)
+                    primaries.Add((2, new MonsterKitSkill(effect, cast,
+                        catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
             bool comboParent = effect != MonsterSkills.BramblebackEnrage && MonsterCombos.HasCombo(catalog, variety, effect);
             if (HarvestChieftainStrike.Handles(variety, effect))
             {

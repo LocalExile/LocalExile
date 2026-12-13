@@ -363,10 +363,12 @@ public static class BossKits
         foreach (int effect in candidates)
         {
             if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect))) continue;
+            if (IsHayoxiGrenadeContinuation(variety, effect)) continue;
             if ((IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
                     || effect == MonsterDirectedAttacks.ArchitectSawblades
                     || effect == IncursionWaterVortex
                     || effect == MonsterDirectedAttacks.ArchitectBloodBeam
+                    || effect == HayoxiGrenade
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
                 && !effects.Contains(effect))
                 effects.Add(effect);
@@ -1478,6 +1480,8 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, offeringShot),
                 Ground = SkillGround(kind, groundSpec, ActionClasses.GroundAt.ProjectileEnd, Get, names, null, true) };
         }
+        if (effect == HayoxiGrenade)
+            return BuildHayoxiGrenade(player, variety, level, attack);
         if (effect == IncursionWaterVortex
             && catalog.Projectile("Metadata/Projectiles/IncursionMapDeviceWaterVortex") is { } vortex)
         {
