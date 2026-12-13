@@ -919,7 +919,7 @@ public static partial class Game
                 if (!monsterBlocked && hallowingFlame is not null) ConsumeHallowingFlameLocked(player, m, hallowingFlame, contactAt);
                 if (!monsterBlocked && m.Hostile && !m.Invulnerable)
                 {
-                    QueueMonsterColdThornsLocked(player, m, contactAt);
+                    QueueMonsterThornsLocked(player, m, contactAt);
                     ApplyCorruptingRetaliationLocked(player, m, contactAt);
                 }
                 hitCode = HitCode(mitigated);
@@ -4448,7 +4448,7 @@ public static partial class Game
         double hitNow = ProjectileWorldTime(player);
         if (!dot && hitContact && damage >= 0 && m.Hostile && !m.Invulnerable && (ownHit ?? (allyAt is null)))
         {
-            QueueMonsterColdThornsLocked(player, m, AreaTime(player));
+            QueueMonsterThornsLocked(player, m, AreaTime(player));
             if (!reflected) ApplyCorruptingRetaliationLocked(player, m, hitNow);
         }
         double partyScale = playerSource && m.Hostile && !reflected ? PartyOutgoingDamageFactor(player) : 1;

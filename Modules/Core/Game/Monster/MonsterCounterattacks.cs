@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.World;
 
 public static partial class Game
@@ -75,13 +76,57 @@ public static partial class Game
         });
     }
 
-    static void QueueMonsterColdThornsLocked(Player player, SpawnedMonster monster, double now)
+    static void QueueMonsterThornsLocked(Player player, SpawnedMonster monster, double now)
     {
-        if (MonsterSkills.ActiveSkillBuff(monster, IceElementalColdThorns, now) is not { } buff) return;
-        int maximum = buff.GetValueOrDefault(Stat.MaximumColdDamageToReturnWhenHit);
+        var cold = MonsterSkills.ActiveSkillBuff(monster, 2443, now)
+            ?? MonsterSkills.ActiveSkillBuff(monster, IceElementalColdThorns, now);
+        if (cold?.GetValueOrDefault(Stat.MaximumColdDamageToReturnWhenHit) is > 0 and var maximum)
+        {
+            int minimum = Math.Clamp(cold.GetValueOrDefault(Stat.MinimumColdDamageToReturnWhenHit), 0, maximum);
+            EnqueueMonsterColdThorns(player, minimum, maximum);
+        }
+        if (MonsterSkills.ActiveSkillBuff(monster, 2442, now) is not null)
+            QueueLightningReprisalLocked(player, monster, now);
+    }
+
+    static void QueueLightningReprisalLocked(Player player, SpawnedMonster monster, double now)
+    {
+        const int reprisal = 2370;
+        var catalog = SkillsFor(player);
+        if (catalog.Projectile("Metadata/Projectiles/SnakeLightningSpray") is not { } art) return;
+        var stats = GolemData.Skill(catalog, reprisal, monster.Level).Stats;
+        int maximum = stats.GetValueOrDefault(Stat.SpellMaximumBaseLightningDamage);
         if (maximum <= 0) return;
-        int minimum = Math.Clamp(buff.GetValueOrDefault(Stat.MinimumColdDamageToReturnWhenHit), 0, maximum);
-        EnqueueMonsterColdThorns(player, minimum, maximum);
+        int minimum = Math.Clamp(stats.GetValueOrDefault(Stat.SpellMinimumBaseLightningDamage), 0, maximum);
+        var damage = monster.Effects.Hit(DamagePacket.Of(DamageType.Lightning, minimum, maximum), monster.Level);
+        var shot = new SkillCatalog.MonsterProjectileInfo(art.Id, art.Speed, false, catalog.ProjectileContactCells(art.Id) ?? 2)
+        {
+            Count = Math.Clamp(1 + stats.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles), 1, 32),
+        };
+        var attack = new MonsterAttack(0, 0, 0, damage)
+        {
+            Effect = reprisal, Spell = true, Ranged = true, Projectile = shot,
+        };
+        var origin = ProjectileSession.Vector(monster.Walk.Position(now));
+        var aim = ProjectileSession.Vector(player.Walk.Position(now));
+        var profile = MonsterProjectileProfile(shot,
+            Math.Max(.1, ProjectileSpeed.CellsPerSecond(art.Speed, key => monster.Effects[key], stats.GetValueOrDefault)),
+            0, 45) with
+        {
+            NativeVolley = new() { Nova = true },
+            Pierce = -1, StopOnEnemy = false,
+        };
+        var session = ProjectilesFor(player);
+        uint id = monster.ObjectId;
+        var owner = session.ActorKey(id, monster);
+        ushort sequence = monster.NextSequence();
+        session.Schedule(session.Runtime.Now, () => session.Active && MonsterPresent(player, id, monster),
+            () => new ProjectileUse(profile, owner, owner, 2, origin, aim)
+            {
+                Sequence = sequence,
+                Payload = new HostileProjectileOffense(id, monster, attack, monster.SwingGeneration, "Lightning Reprisal")
+                    { Sequence = sequence },
+            });
     }
 
     static void EnqueueMonsterColdThorns(Player player, int minimum, int maximum)
