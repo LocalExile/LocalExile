@@ -82,11 +82,14 @@ static class HeistBarriers
     static StateMachineData Extra(StateMachineData states, string name, int value) =>
         new([.. states.SharedStates, value], 0, [.. states.Names!, name]);
 
-    static StateMachineData Machine(Shape shape, bool alarm, bool closed, bool blasted = false)
+    static StateMachineData Machine(Shape shape, bool alarm, bool closed, bool blasted = false, bool swapped = true)
     {
         var machine = shape.States.Set("heist_alert", alarm ? 2 : 0);
         if (blasted) machine = machine.Set("demolition", 1);
-        if (shape.Security && alarm) machine = machine.Set("door_has_closed", 1);
+        // Door_NPCStrength.ot swaps its open/close model for Smashable_StrengthDoor.ao (the only one with the smash
+        // animation) in on_state_door_has_closed_1, which a created object does not run: the door is created with 0 and
+        // gets 1 right after (a security door only once the alarm has closed it).
+        if (swapped && (!shape.Security || alarm)) machine = machine.Set("door_has_closed", 1);
         return closed ? machine : machine.Set("open", 1).Set("opened", 1).Set("heist_locked", 0).Set("pickable", 0);
     }
 
@@ -214,13 +217,17 @@ static class HeistBarriers
                     var obj = new QuestObject(tile.X, tile.Y, shape.Components, tile.Rotation, tile.Z, tile.Model, Blocked: closed)
                     {
                         InteractionFlags = 1,
-                        StateMachine = Machine(shape, alarm, closed, instance.HasState(key + Blasted)),
+                        StateMachine = Machine(shape, alarm, closed, instance.HasState(key + Blasted), swapped: false),
                     };
                     id = instance.World.TakeObjectId();
                     if (!await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(tile.Type), obj.Blob()),
                         $"Heist {name} wing {plan.WingIndex} at ({tile.X}, {tile.Y}), closed={closed}, id=0x{id:x}", wake: true, awaitBirth: false))
                         continue;
                     instance.ContentState[key] = id.ToString();
+                    var swapped = Machine(shape, alarm, closed, instance.HasState(key + Blasted));
+                    if (!swapped.SharedStates.SequenceEqual(obj.StateMachine.SharedStates))
+                        await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id,
+                            (byte)Array.IndexOf(shape.Components, "StateMachine"), swapped), $"Heist door {id} swaps to its smashable model");
                 }
                 var site = area.Sites.GetOrAdd(id, new Site(id, tile, shape, key, plan.WingIndex, room)
                 {
