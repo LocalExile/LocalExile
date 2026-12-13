@@ -886,10 +886,17 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.GroundBounces++;
             if (p.Profile.RandomGroundBounceDirection)
             {
-                double angle = p.Random.NextDouble() * Math.Tau;
-                p.Direction = new(Math.Cos(angle), Math.Sin(angle));
+                // Re-query after the landing's damage: a target killed by this impact cannot direct the next one.
+                var target = Nearby(p, world.ActorsNear(p.Position, p.Remaining, Now), p.Remaining)
+                    .FirstOrDefault(a => a.CanBeChainTarget && (a.Position(Now) - p.Position).Length > .001);
+                if (target is not null)
+                    p.Direction = (target.Position(Now) - p.Position).Unit;
+                else
+                {
+                    double angle = p.Random.NextDouble() * Math.Tau;
+                    p.Direction = new(Math.Cos(angle), Math.Sin(angle));
+                }
             }
-            p.Remaining = Math.Max(.001, p.Profile.GroundBounceKeepsRange ? p.Profile.Range : p.Profile.GroundBounceDistance);
             Publish(ProjectileEventKind.Redirect, p);
             return;
         }
