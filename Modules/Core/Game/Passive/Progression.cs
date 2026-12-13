@@ -2682,6 +2682,7 @@ public static partial class Game
         {
             BlockChanceBase = shieldBlock,
             BlockChanceUncapped = Math.Max(0, totalAttack),
+            AttackBlockBeforeMultipliers = (rawAttack, blockFactor),
             AttackBlockAtMaximum = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0,
             SpellBlockAtMaximum = EquipmentInput(Stat.SpellBlockIsMaximumIfNotBlockedRecently) > 0,
             BlockChance = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0
@@ -2696,6 +2697,7 @@ public static partial class Game
             {
                 BlockChance = linkedBlock,
                 BlockChanceUncapped = linkedBlock,
+                AttackBlockBeforeMultipliers = null,
                 BlockChanceMax = sources.GetValueOrDefault(Stat.OverrideMaximumAttackBlockPctFromBulwarkLink),
                 AttackBlockAtMaximum = false,
             };
