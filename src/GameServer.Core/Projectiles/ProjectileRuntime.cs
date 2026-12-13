@@ -884,6 +884,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         {
             p.GroundChains--;
             p.GroundBounces++;
+            p.CompletedChains++;
+            p.Remaining = Math.Max(.001, p.Profile.GroundBounceKeepsRange ? p.Profile.Range : p.Profile.GroundBounceDistance);
             if (p.Profile.RandomGroundBounceDirection)
             {
                 // Re-query after the landing's damage: a target killed by this impact cannot direct the next one.
