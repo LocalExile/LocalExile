@@ -31,7 +31,13 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 
     static HitRollModifiers From(Dictionary<uint, int>? stats, Func<uint, int>? get)
     {
-        int Read(uint key) => stats is null ? get!(key) : stats.TryGetValue(key, out int value) ? value : 0;
+        int Raw(uint key) => stats is null ? get!(key) : stats.TryGetValue(key, out int value) ? value : 0;
+        int Read(uint key) =>
+            key == Stat.BaseChanceToDealTripleDamagePct && Raw(Stat.Strength) >= 400
+                ? ActorScale.Saturate((long)Raw(key) + Raw(Stat.ChanceToDealTripleDamagePctWhileAtLeast400Strength))
+                : key == Stat.ChanceToDealDoubleDamagePct && Raw(Stat.Strength) >= 200
+                    ? ActorScale.Saturate((long)Raw(key) + Raw(Stat.ChanceToDealDoubleDamagePctWhileAtLeast200Strength))
+                    : Raw(key);
         return new(
             Read(Stat.BaseExtraDamageRolls), ActorScale.Saturate((long)Read(Stat.BaseEnemyExtraDamageRolls)
                 + (Read(Stat.CursedByVulnerability) != 0 || Read(Stat.YouAreCursedWithVulnerability) != 0

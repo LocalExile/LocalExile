@@ -150,7 +150,8 @@ public static partial class Game
             || tinctured && attacker(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0;
         bool fireCanIgnite = attacker(Stat.UniqueFireDamageShocks) == 0 && attacker(Stat.FireDamageCannotIgnite) == 0
             && attacker(Stat.VirtualFireDamageCannotIgnite) == 0;
-        bool coldCanIgnite = attacker(Stat.UniqueColdDamageIgnites) != 0;
+        bool coldCanIgnite = MonsterIgnites.ColdIgniteAllowed(attacker);
+        bool lightningCanIgnite = MonsterIgnites.LightningIgniteAllowed(attacker);
         bool physicalCanIgnite = attacker(Stat.BasePhysicalDamageCanIgnite) != 0;
         bool chaosCanIgnite = attacker(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || attacker(Stat.BaseChaosDamageCanIgnite) != 0;
         double amount = 0;
@@ -158,6 +159,7 @@ public static partial class Game
         {
             if (type == DamageType.Fire ? fireCanIgnite
                 : all || type == DamageType.Cold && coldCanIgnite
+                || type == DamageType.Lightning && lightningCanIgnite
                 || type == DamageType.Physical && physicalCanIgnite
                 || type == DamageType.Chaos && chaosCanIgnite)
                 amount += range.Min;
@@ -348,8 +350,9 @@ public static partial class Game
 
     static void MarkPlayerAlternateAilmentStats(Player player, AlternateKind kind)
     {
-        if (kind == AlternateKind.Sap) MarkPlayerStats(player, PlayerStatStep.Sources);
-        else if (kind == AlternateKind.Scorch) MarkPlayerStats(player, PlayerStatStep.OvercapCrit);
+        if (kind == AlternateKind.Sap || player.StatSourcesCache?.Sources.GetValueOrDefault(Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou) is int regeneration and not 0)
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (kind == AlternateKind.Scorch) MarkPlayerStats(player, PlayerStatStep.OvercapCrit);
     }
 
     /// <summary>Mirrored: the alternate ailments a hit added act on the player as well, the effect they landed with

@@ -56,6 +56,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   global added damage, flat crit chance, on-hit effects, their native art and the wave delay ([11](../docs/protocol/11-skills.md) §10i).
 - **Character panel (#75)** ([11](../docs/protocol/11-skills.md) §14):
   - Regeneration: other conversions than Zealot's Oath, named conditional/more modifiers and other recovery systems.
+    Verify the mana globe live as Soul Catcher starts and ends with percentage mana loss equipped.
   - Charges: the Affliction non-damaging effect and Absorption recoup consumers.
     Executing the secondary hits
     beyond Bear Trap's hit (Herald of Ice, Bear Trap's immobilise and decaying debuff).
@@ -127,7 +128,6 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     damage on the player's hits first (then Simulacrum's "Monsters inflict Sapped" can roll). Scorch and Brittle do not
     reach the hits that read a monster's resistances or roll crits without a time: Rampage weapons, boss hazards
     (Doedre, Sirus, Kitava, arenas, Vaal Oversoul) and shrine novas.
-  - Remaining weapon-scoped fire per Strength, lightning per Dexterity/Intelligence and spell per-Intelligence added damage.
   - Monster skills beyond the first granted effect: ordinary multi-skill kits (up to 16 skills with `MinRange` and
     `CooldownGroup`), `monster-contacts` v9 clip events, `EmptyAction*` combos (`MonsterCombos`), and `.ot`
     `StateMachine` visibility/state plumbing (`MonsterStateMachine`, `object_type_state_meta`) are implemented with
@@ -160,6 +160,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   scaling
   ([20](../docs/protocol/20-damage.md#outgoing-chill-freeze-and-shock-on-monsters)).
 - Compare Warden shock stacking, freeze buildup and ignite replacement with native buff timing and immunity.
+  Check chill and shock on ground when a hit starts a prevention window and when it expires.
 - Dedicated native buff icons and source/threshold/conditional-immunity parity before a general ailment engine;
   hostile spell adapters and alternative-ailment sources ([Gambler](../docs/game/gambler.md)).
 

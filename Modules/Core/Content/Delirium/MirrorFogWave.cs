@@ -15,6 +15,7 @@ public readonly record struct MirrorFogWave(float InitialSpeed, float TravelSpee
             F("__col4") * (1 + stats.GetValueOrDefault(Stat.MapAfflictionSecondaryWaveAccelerationPlusPct) / 100f),
             stats.GetValueOrDefault(Stat.MapDeliriumFogNeverDissipates) > 0
                 || stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
+                || stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmareHardMode) > 0
                 || DeliriumMirrorEncounter.IsDeliriousMapStats(stats));
     }
 
