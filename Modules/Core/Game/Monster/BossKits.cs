@@ -200,6 +200,7 @@ public static class BossKits
             || NamharimAttacks.IsAmbush(variety, effect) || NamharimAttacks.IsProwl(variety, effect)) return true;
         if (JanaarAttacks.IsDash(variety, effect) || JanaarAttacks.IsScreech(variety, effect)) return true;
         if (IsLioneyeFlare(variety, effect)) return true;
+        if (IsHarvestCrabFissures(variety, effect)) return true;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
@@ -1243,6 +1244,8 @@ public static class BossKits
         }
         if (IsLioneyeFlare(variety, effect))
             return BuildLioneyeFlare(catalog, attack);
+        if (IsHarvestCrabFissures(variety, effect))
+            return BuildHarvestCrabFissures(catalog, attack);
         if (IsToruulSpectralThrow(effect) && catalog.Projectile("Metadata/Projectiles/HandfingerHammer") is { } hammer)
         {
             var projectile = new SkillCatalog.MonsterProjectileInfo(hammer.Id, hammer.Speed, false, 2)

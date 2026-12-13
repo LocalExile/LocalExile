@@ -2891,6 +2891,11 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (IsHarvestCrabFissures(m.Variety, a.Effect))
+        {
+            await RunHarvestCrabFissures(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
         if (IsLioneyeFlare(m.Variety, a.Effect))
         {
             await RunLioneyeFlare(player, id, m, action, startedAt, seconds, beamOrigin, beamAim);
