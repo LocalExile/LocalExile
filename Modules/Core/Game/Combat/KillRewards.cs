@@ -462,14 +462,26 @@ public static partial class Game
         }
     }
 
-    /// <summary>Scatters a dropped item 3 to 6 cells around <paramref name="at"/>, falling back to <paramref name="at"/>
-    /// if the scattered cell is unwalkable.</summary>
+    /// <summary>Scatter 3 to 6 cells from the kill, keeping the kill cell as the first fallback.</summary>
     public static (int X, int Y) ScatterDropPosition(Player player, (int X, int Y) at, Random rng)
     {
         double angle = rng.NextDouble() * Math.Tau, radius = 3 + rng.NextDouble() * 3;
         int x = at.X + (int)Math.Round(Math.Cos(angle) * radius);
         int y = at.Y + (int)Math.Round(Math.Sin(angle) * radius);
-        if (player.Layout.Walkable is { } walks && !walks(x, y)) return at;
-        return (x, y);
+        var walk = player.Walk;
+        if (walk.Floor(x, y)) return (x, y);
+        if (walk.Floor(at.X, at.Y)) return at;
+
+        // A monster can die inside solid terrain (Doedre in her cauldron). Search rings around the
+        // rolled point so the drops still spread out without consuming any more of the area's RNG.
+        for (int r = 1; r <= PickupReach; r++)
+            for (int i = -r; i < r; i++)
+            {
+                if (walk.Floor(x + i, y - r)) return (x + i, y - r);
+                if (walk.Floor(x + r, y + i)) return (x + r, y + i);
+                if (walk.Floor(x - i, y + r)) return (x - i, y + r);
+                if (walk.Floor(x - r, y - i)) return (x - r, y - i);
+            }
+        return walk.Position(AreaTime(player));
     }
 }
