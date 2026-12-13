@@ -850,7 +850,7 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{targetId:x} ({m.Label}) blocked");
                     QueueMonsterTempestShieldLocked(player, m, AreaTime(player));
                     blockedHit = true;
-                    if (!HitReaction.CanStun(m, contactAt, blocked: true)) goto ContactResolved;
+                    if (MonsterBlockedDamagePct(m) == 0 && !HitReaction.CanStun(m, contactAt, blocked: true)) goto ContactResolved;
                 }
                 var pen = Penetration.Of(playerStats, Stats, attack: true, ownPenetration, weapon.LocalSources);
                 var resistanceMods = HitResistMods(playerStats, ownPenetration, weapon.LocalSources);
@@ -923,6 +923,11 @@ public static partial class Game
                 {
                     blockedStun = OwnerStun(player, m, damage, mitigated, weapon.Melee, spell: false, critical, playerStats, ownPenetration,
                         weaponClass: weapon.ItemClass ?? "") with { Blocked = true };
+                    if (MonsterBlockedDamagePct(m) is > 0 and var blockedPct)
+                        ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage,
+                            MonsterHitChaosDamage(m, mitigated, false, at, damage, takenRules), at,
+                            cannotKill: Cull.Of(playerStats, ownPenetration, critical, false).WithWeapon(weapon.LocalSources).CannotKill,
+                            meleeKill: weapon.Melee);
                 }
                 else
                 {

@@ -694,8 +694,8 @@ public static partial class Game
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} on 0x{id:x} ({m.Label}) blocked");
                 if (state.OwnerContact) QueueMonsterTempestShieldLocked(player, m, AreaTime(player));
-                if (overlay.RemoveStunAndKnockback || m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned
-                    || m.Effects[global::Stat.CannotBeStunnedByBlockedHits] != 0 || hitAt < m.StunImmuneUntil)
+                if (MonsterBlockedDamagePct(m) == 0 && (overlay.RemoveStunAndKnockback || m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned
+                    || m.Effects[global::Stat.CannotBeStunnedByBlockedHits] != 0 || hitAt < m.StunImmuneUntil))
                 {
                     var fromPos = state.ProxyActor?.At ?? player.Walk.Position(hitAt);
                     var targetPos = m.Walk.Position(hitAt);
@@ -797,6 +797,12 @@ public static partial class Game
                         };
                     blockMs = RollActionHitRecoveryLocked(player, id, m, blockedStun, at, AreaRng(player));
                 }
+                if (MonsterBlockedDamagePct(m) is > 0 and var blockedPct)
+                    ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage,
+                        MonsterHitChaosDamage(m, mitigated, state.Spell, at, damage, takenRules), at,
+                        allyAt: state.ProxyActor?.At, ignoresProximityShield: snap.IgnoresProximityShield,
+                        cannotKill: (critical ? snap.CullCritical : snap.CullNormal).CannotKill,
+                        byMinion: state.MirageProxy, skillStats: skillStats, meleeKill: snap.IsMeleeSkill);
                 var fromPos = state.ProxyActor?.At ?? player.Walk.Position(at);
                 var targetPos = m.Walk.Position(at);
                 return new(null, hitCode, 0, critical, null, null, null, "", "", default, null, StopLoop: false,

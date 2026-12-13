@@ -1099,8 +1099,9 @@ public static partial class Game
                 var blockAttacker = !shot.Spell && (target.Effects.BlockChance > 0
                     || directProjectile && target.Effects[Stat.TriggerChargeAdditionalBlockChanceAgainstProjectilesPct] > 0)
                     ? StatSourceValues(Player) : null;
-                if (MonsterBlocks(target, random, shot.Spell, contactTime, shot.SkillStats, blockAttacker,
-                    projectile: directProjectile)) return ProjectileHitResult.Blocked;
+                int rampageBlockPct = MonsterBlocks(target, random, shot.Spell, contactTime, shot.SkillStats, blockAttacker,
+                    projectile: directProjectile) ? MonsterBlockedDamagePct(target) : -1;
+                if (rampageBlockPct == 0) return ProjectileHitResult.Blocked;
                 var added = PoachersAddedPhysical(target, contactTime)
                     .Add(MasterOfMetalAddedPhysical(blockAttacker ?? StatSourceValues(Player), target))
                     .Scale(shot.RampageAddedEffectiveness);
@@ -1118,6 +1119,12 @@ public static partial class Game
                 int ownedDamage = RampageOwnedDamage(target, raw, crit, !shot.Spell, contactTime, random);
                 if (crit) ownedDamage = DamageModel.CriticalDamage(ownedDamage, CriticalMultiplierOn(target,
                     shot.CriticalMultiplier, shot.TargetCritical, contactTime, shot.NoExtraCriticalDamage));
+                if (rampageBlockPct > 0)
+                {
+                    ApplyMonsterBlockedDamageLocked(Player, target, rampageBlockPct, ownedDamage, 0, contactTime,
+                        allyAt: shot.Spell ? null : RoundCell(contact.Projectile.Use.Origin), byMinion: true);
+                    return ProjectileHitResult.Blocked;
+                }
                 var ownedHit = ApplyMonsterHitLocked(Player, target, ownedDamage, rampageSource: true,
                     allyAt: shot.Spell ? null : RoundCell(contact.Projectile.Use.Origin));
                 if (ownedHit is null) return ProjectileHitResult.Miss;
@@ -1141,11 +1148,7 @@ public static partial class Game
                     Enqueue(() => SendRampageStun(Player, stun));
                 return ProjectileHitResult.Hit;
             }
-            var result = HitPlayerProjectile(contact, shot, target, random);
-            if (result == ProjectileHitResult.Blocked
-                && shot is { ActualCaster: null, FromTrapOrMine: false, FromTotem: false, Mirage: false })
-                QueueMonsterTempestShieldLocked(Player, target, AreaTime(Player));
-            return result;
+            return HitPlayerProjectile(contact, shot, target, random);
         }
 
         ProjectileHitResult HitPlayerProjectile(ProjectileDamage contact, ProjectileOffense shot,
@@ -1176,7 +1179,7 @@ public static partial class Game
                 ? shot.ActualCaster ?? StatSourceValues(Player) : null;
             bool monsterBlocked = MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats, attacker ?? shot.ActualCaster ?? StatSourceValues(Player),
                 projectile: projectileContact, playerId: Player.Id, weaponClass: shot.WeaponClass, weaponLocal: shot.WeaponLocal);
-            if (monsterBlocked && (target.Invulnerable || target.CannotBeStunned || target.Effects.CannotBeStunned
+            if (monsterBlocked && MonsterBlockedDamagePct(target) == 0 && (target.Invulnerable || target.CannotBeStunned || target.Effects.CannotBeStunned
                 || target.Effects[Stat.CannotBeStunnedByBlockedHits] != 0 || at < target.StunImmuneUntil))
                 return ProjectileHitResult.Blocked;
             // Select the profile only for an accepted contact, before this hit can apply Blind or other ailments.
@@ -1434,6 +1437,15 @@ public static partial class Game
                         player, shot.SkillStats, lifeBefore: null, localStunReduction: shot.LocalStunThresholdReduction, weaponClass: shot.WeaponClass);
                     if (TryBlockedMonsterFlinchLocked(Player, contact.Target.Id, target, blockedStun, at, contact.Projectile.ReactionRandomSource))
                         Enqueue(() => PublishMinionOutcomes(Player));
+                }
+                if (MonsterBlockedDamagePct(target) is > 0 and var blockedPct)
+                {
+                    bool owned = shot.ActualCaster is not null || shot.FromTrapOrMine || shot.Mirage;
+                    ApplyMonsterBlockedDamageLocked(Player, target, blockedPct, damage,
+                        MonsterHitChaosDamage(target, mitigated, shot.Spell, at, damage, takenRules), at,
+                        allyAt: owned ? RoundCell(contact.Projectile.Use.Origin) : null, bypassesShell: shot.BypassesSomaticShell,
+                        cannotKill: Cull.Of(player, shot.SkillStats, critical, shot.Spell).WithWeapon(weaponLocal).CannotKill,
+                        byMinion: owned, byTotem: shot.FromTotem, skillStats: shot.SkillStats);
                 }
                 return ProjectileHitResult.Blocked;
             }
