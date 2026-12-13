@@ -237,8 +237,8 @@ public static partial class Game
     static readonly TableAreaStats EmptyTableArea = new(new object(), []);
     static TableAreaStats _tableMonsterPairs = EmptyTableArea;
     static TableAreaStats _tablePlayerPairs = EmptyTableArea;
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, TableAreaStats> _leagueMonsterPairs = new();
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, TableAreaStats> _leaguePlayerPairs = new();
+    static readonly RuleTable<LeagueRuntime, TableAreaStats> _leagueMonsterPairs = new();
+    static readonly RuleTable<LeagueRuntime, TableAreaStats> _leaguePlayerPairs = new();
 
     static (uint Map, uint Target, double Scale)[] TableMonsterPairs(LeagueRuntime? league) =>
         TableAreaPairs(GameData.FxAreaMonsterStatsFor(league), league, ref _tableMonsterPairs, _leagueMonsterPairs, "monsters");
@@ -250,7 +250,7 @@ public static partial class Game
         IReadOnlyList<GameServer.Storage.GameDataStore.FxAreaStatRow> rows,
         LeagueRuntime? league,
         ref TableAreaStats slot,
-        System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, TableAreaStats> leagueCache,
+        RuleTable<LeagueRuntime, TableAreaStats> leagueCache,
         string label)
     {
         if (rows.Count == 0) return [];
