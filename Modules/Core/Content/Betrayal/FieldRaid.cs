@@ -98,14 +98,28 @@ internal static partial class Safehouses
             return true;
         var instance = p.Instance;
         var state = instance.ContentState;
-        var claim = Guid.NewGuid().ToString();
-        if (!state.TryAdd(InFlight, claim)) return true;
+        var claim = $"{p.Id}:{Guid.NewGuid():N}";
+        if (!state.TryAdd(InFlight, claim))
+        {
+            // Disconnecting before the travel ACK drops the player's fallback timer.
+            // The connection remains in InGame throughout a live transfer even though
+            // it has left area presence. Replace only an abandoned claim, atomically.
+            if (!state.TryGetValue(InFlight, out var previous)) return true;
+            int split = previous.IndexOf(':');
+            bool live = split > 0 && uint.TryParse(previous.AsSpan(0, split), out uint id)
+                ? InGame.Keys.Any(c => c.Id == id && c.Instance == instance && !c.Closed)
+                : instance.Presence.TransferInFlight(0); // pre-reload GUID without a connection id
+            if (live || !state.TryUpdate(InFlight, claim, previous)) return true;
+        }
+        bool OwnsClaim() => state.GetValueOrDefault(InFlight) == claim;
         bool queued = false;
         void Release() => state.TryRemove(new KeyValuePair<string, string>(InFlight, claim));
         try
         {
             if (FieldOf(p) is not { } current || !current.Gates.Contains(gate) || Area(current.Raid.Job) is not { } area) return true;
-            if (current.Instance != 0 && await AreaInstances.Gone(p, area.Hash16, current.Instance))
+            bool expired = current.Instance != 0 && await AreaInstances.Gone(p, area.Hash16, current.Instance);
+            if (!OwnsClaim() || p.Closed || p.LeavingArea || p.Instance != instance) return true;
+            if (expired)
             {
                 foreach (var g in current.Gates) await SendWorldRemoval(p, g.Id, "0x02bd expired safehouse portal");
                 state.TryRemove(FieldKey, out _);
@@ -126,7 +140,7 @@ internal static partial class Safehouses
                 {
                     try
                     {
-                        if (!response.Ok || response.Instance == 0 || response.Area != area.Hash16) return;
+                        if (!response.Ok || response.Instance == 0 || response.Area != area.Hash16 || !OwnsClaim()) return;
                         var remaining = current with { Instance = response.Instance, Gates = [.. current.Gates.Where(g => g != gate)] };
                         state[Spent + gate.Id] = "1";
                         if (remaining.Gates.Length == 0) state.TryRemove(FieldKey, out _);
