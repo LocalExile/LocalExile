@@ -3555,9 +3555,14 @@ public static partial class Game
             (dx, dy) = tunnel.Value.Tip;
             lengthSquared = dx * dx + dy * dy;
         }
+        // GeometryAttack 752/753 and 759/760 are sectors (shape 2), not swept circles.
+        double? arc = pathFrom is not null && a.Effect is int dagger && MonsterCombos.DaggerSweep(dagger)
+            ? Math.Sqrt(lengthSquared) * Math.Cos(MonsterCombos.DaggerShape(SkillsFor(player), dagger).Int("__col23") * Math.PI / 360)
+            : null;
         double radiusSquared = radius * radius;
         (double X, double Y) Closest((int X, int Y) at)
         {
+            if (arc.HasValue) return start;
             if (lengthSquared == 0) return aim;
             double fraction = Math.Clamp(((at.X - start.X) * dx + (at.Y - start.Y) * dy) / lengthSquared, 0, 1);
             return (start.X + fraction * dx, start.Y + fraction * dy);
@@ -3568,7 +3573,9 @@ public static partial class Game
                 return beam.Covers(new(at.X - start.X, at.Y - start.Y), radius,
                     target is null ? LivingCollision.PlayerSize : Math.Max(0, LivingCollision.Size(target)));
             double px = at.X - centre.X, py = at.Y - centre.Y;
-            return px * px + py * py <= radiusSquared;
+            double squared = px * px + py * py;
+            return squared <= radiusSquared && (arc is not double edge || squared == 0
+                || lengthSquared > 0 && px * dx + py * dy >= Math.Sqrt(squared) * edge);
         }
         bool Touches(SpawnedMonster target)
         {

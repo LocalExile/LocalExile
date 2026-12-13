@@ -716,6 +716,12 @@ public static class MonsterCombos
         return id > 0 && geometryTriggerChildren.TryGetValue(id, out int child) && child != effect ? child : null;
     }
 
+    // GADaggerGuardCloneStrikeLeft/Right, including their Ruin variants.
+    internal static bool DaggerSweep(int? effect) => effect is 11907 or 11908 or 11909 or 11910;
+
+    internal static ClientRow DaggerShape(SkillCatalog catalog, int effect) =>
+        ClientTables.Table("GeometryAttack").By("Id")[catalog.BehaviourVariation(effect)].Single();
+
     static MonsterAttack? BuildChildAttack(
         Player player,
         MonsterCatalog.Variety variety,
@@ -778,6 +784,12 @@ public static class MonsterCombos
             if (subShaped is not null) return subShaped;
             if (!subRaw.Damage.IsZero || subRaw.Projectile is not null || subRaw.Summon is not null || subRaw.Ground is not null)
                 return subRaw with { AreaRadius = subRaw.AreaRadius > 0 ? subRaw.AreaRadius : BossKits.AreaRadius(catalog, geoChild, level) ?? 16.0 };
+        }
+        if (DaggerSweep(childEffect))
+        {
+            int reach = DaggerShape(catalog, childEffect).Int("__col6");
+            var modifiers = GolemData.Skill(catalog, childEffect, level).Stats;
+            return raw with { AreaHitsAllPlayers = true, AreaRadius = SkillArea.Radius(reach, modifiers.GetValueOrDefault, spell: false) };
         }
         // A triggered geometry burst uses the radius at the impact point, even on a bow
         // variety whose default attack would otherwise be shaped as a ranged contact.
@@ -1111,6 +1123,12 @@ public static class MonsterCombos
                     // GeometryAttack 1006/1007 place a rectangle along this pulse's facing.
                     // The aim fixes the direction of the 110-cell tunnel.
                     await MonsterAreaHit(player, id, m, child, action, stepAim, child.AreaRadius, seq, pathFrom: eventOrigin);
+                }
+                else if (DaggerSweep(step.ChildEffect))
+                {
+                    // Sweep from the same contact point towards the same aim as the triggered action.
+                    await MonsterAreaHit(player, id, m, child, action, stepAim,
+                        child.AreaRadius * m.Effects.AreaScaleFactor, seq, pathFrom: eventOrigin);
                 }
                 else if (child.AreaRadius > 0)
                     await MonsterAreaHit(player, id, m, child, action, hitCenter, child.AreaRadius * m.Effects.AreaScaleFactor, seq);
