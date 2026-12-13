@@ -384,6 +384,7 @@ public static class BossKits
                     || IsExpeditionReap(variety, effect)
                     || variety.Row == 9299 && effect == ExpeditionScytheDash
                     || IsExpeditionBalls(variety, effect)
+                    || IsExpeditionLaser(variety, effect)
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
                 && !effects.Contains(effect))
                 effects.Add(effect);
@@ -1406,6 +1407,8 @@ public static class BossKits
             return BuildExpeditionSnipe(player, attack);
         if (variety.Row == 9276 && effect == ExpeditionRain)
             return BuildExpeditionRain(catalog, attack);
+        if (IsExpeditionLaser(variety, effect))
+            return BuildExpeditionLaser(catalog, attack);
         if (IsExpeditionBalls(variety, effect))
             return BuildExpeditionBalls(catalog, attack);
         if (IsExpeditionReap(variety, effect))
