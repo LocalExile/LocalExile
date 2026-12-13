@@ -445,7 +445,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   follows 3.29: ghosts, revival waves in the control zone, the 100-crystal tracker, the generals' lines and recipe portals. The army
   fills the arena; Aukuna fights mounted and dismounts on the mount's death; Hyrri is her Fish with the rider and water clones;
   Generals and Sergeants use the S6 combo hooks. Scarab inputs, repeated breakouts and reward drops have native verification;
-  the rest is not checked in the client, and retail reward weights and difficulty need calibration.
+  client checks also cover Legion combat, Farric breath and ambush attacks, and Saqawine corpse consumption.
+  Retail reward weights and difficulty need calibration.
   3.29: Timeless Splinters only from Legion, no Incubators, no Abyss reward icon (not checked in the client).
   3.29: each General can drop its Exceptional gem (3% ESTIMATED); Enshrouding Crystals only from Generals in maps.
   An Enshrouding Crystal makes a unique of its class Enshrouded (checked in the client; Permutation not built).

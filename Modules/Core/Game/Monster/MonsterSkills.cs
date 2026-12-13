@@ -201,6 +201,27 @@ public static partial class MonsterSkills
 
     /// <summary>How far a corpse's orbs and projectiles reach the player from it (cells, ours), and how fast they fly.</summary>
     const double CorpseShotReach = 40, CorpseShotSpeed = 30;
+    internal const int BirdmanConsumeCorpse = 2621;
+
+    internal static MonsterKitSkill BirdmanCorpseSkill(Player player, MonsterCatalog.Variety variety, byte level, ushort skill)
+    {
+        var catalog = SkillsFor(player);
+        var use = new MonsterSkillUse(MonsterSkillShape.Corpse, 0, 0, new Dictionary<uint, int>(),
+            OnCorpse: true, Reach: variety.AttackRange, Corpses: 1);
+        var attack = new MonsterAttack(skill, catalog.CastTimeMs(BirdmanConsumeCorpse) / 1000d,
+            Math.Min(variety.AggroRange, 45), DamagePacket.Empty)
+        {
+            Effect = BirdmanConsumeCorpse,
+            Spell = true,
+            Use = use,
+            Release = new("consumecorpse", 433d / 2666, null, false),
+        };
+        double cooldown = catalog.CooldownMs(BirdmanConsumeCorpse, catalog.MonsterEffectLevel(BirdmanConsumeCorpse, level)) / 1000d;
+        return new(BirdmanConsumeCorpse, attack, Math.Max(3, cooldown));
+    }
+
+    static bool BirdmanCorpse(SpawnedMonster corpse) =>
+        IsCorpse(corpse) && corpse.Hostile && corpse.OwnerId is null && !corpse.Ailments.Shattered;
 
     /// <summary>A skill that targets a corpse (ActiveSkills ActiveSkillTargetTypes 6: Detonate Dead, Raise Zombie,
     /// Volatile Dead, Cremation, Bodyswap). Without one it does nothing in the client.</summary>
@@ -260,20 +281,22 @@ public static partial class MonsterSkills
         var here = m.Walk.Position(now);
         var playerAt = player.Walk.Position(now);
         double near = Dist(here, playerAt);
+        bool eats = a.Effect == BirdmanConsumeCorpse;
         bool raises = a.Effect is int effect && IsFleshrendRaise(effect);
         (uint, SpawnedMonster, (int, int))? best = null;
         double bestDistance = double.MaxValue;
         for (int i = 0; i < dead.Count; i++)
         {
             var (id, corpse) = dead[i];
-            if (raises ? !FleshrendCorpse(corpse) : !IsCorpse(corpse)) continue;
+            if (raises ? !FleshrendCorpse(corpse) : eats ? !BirdmanCorpse(corpse) : !IsCorpse(corpse)) continue;
             var at = corpse.Walk.Position(now);
             double fromMonster = Dist(here, at), fromPlayer = Dist(at, playerAt);
             bool fits = use.Shape == MonsterSkillShape.Travel
                 ? fromMonster <= a.Range && fromPlayer < near - use.MinRange / 2
-                : fromMonster <= a.Range && (raises || fromPlayer <= use.Reach);
-            if (!fits || fromPlayer >= bestDistance) continue;
-            (best, bestDistance) = ((id, corpse, at), fromPlayer);
+                : eats ? fromMonster <= use.Reach : fromMonster <= a.Range && (raises || fromPlayer <= use.Reach);
+            double priority = eats ? fromMonster : fromPlayer;
+            if (!fits || priority >= bestDistance) continue;
+            (best, bestDistance) = ((id, corpse, at), priority);
         }
         return best;
     }
@@ -427,19 +450,24 @@ public static partial class MonsterSkills
 
     /// <summary>Takes the corpse and, for a skill that takes several, others within its radius: they leave the client
     /// (0x2bd) and every corpse use. Returns where each was and its maximum life.</summary>
-    static async Task<List<((int X, int Y) At, uint MaxLife)>> Consume(Player player, uint corpseId, MonsterSkillUse use)
+    static async Task<List<((int X, int Y) At, uint MaxLife)>> Consume(Player player, uint corpseId, MonsterSkillUse use,
+        Func<SpawnedMonster, bool>? canTake = null)
     {
         List<(uint Id, string Label, (int X, int Y) At, uint MaxLife)> taken = [];
-        double now = AreaTime(player);
-        if (!player.Area.Monsters.TryGetValue(corpseId, out var first) || !IsCorpse(first)) return [];
-        var centre = first.Walk.Position(now);
-        foreach (var (id, corpse) in player.Area.Monsters.ToArray()
-            .Where(p => IsCorpse(p.Value) && (p.Key == corpseId || Dist(p.Value.Walk.Position(now), centre) <= use.Radius))
-            .OrderBy(p => p.Key == corpseId ? 0 : 1).Take(use.Corpses))
+        using (ProjectileMutation(player))
         {
-            corpse.CorpseConsumed = true;
-            player.Area.Monsters.Remove(id);
-            taken.Add((id, corpse.Label, corpse.Walk.Position(now), corpse.MaxLife));
+            double now = AreaTime(player);
+            if (!player.Area.Monsters.TryGetValue(corpseId, out var first) || !IsCorpse(first) || canTake?.Invoke(first) == false)
+                return [];
+            var centre = first.Walk.Position(now);
+            foreach (var (id, corpse) in player.Area.Monsters.ToArray()
+                .Where(p => IsCorpse(p.Value) && (p.Key == corpseId || Dist(p.Value.Walk.Position(now), centre) <= use.Radius))
+                .OrderBy(p => p.Key == corpseId ? 0 : 1).Take(use.Corpses))
+            {
+                corpse.CorpseConsumed = true;
+                player.Area.Monsters.Remove(id);
+                taken.Add((id, corpse.Label, corpse.Walk.Position(now), corpse.MaxLife));
+            }
         }
         foreach (var (id, label, _, _) in taken)
             await SendWorldRemoval(player, id, $"0x02bd corpse 0x{id:x} ({label}) consumed by a monster's skill");
@@ -992,13 +1020,17 @@ public static partial class MonsterSkills
             return InstanceProtocol.ActionStarted(id, order.From.X, order.From.Y, corpseAt.X, corpseAt.Y, a.SkillId, seq,
                 player.MonsterOrderFlags, targetObjectId: a.Effect == FleshrendMassRaiseWindup ? 0u : corpseId);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4} on a corpse, {seconds:0.00} s")) return false;
-        if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * (StanceContact(player, m, a, seq) ?? .6))) return true;
+        double contact = a.Release?.Fraction ?? StanceContact(player, m, a, seq) ?? .6;
+        if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact)) return true;
         if (a.Effect is int effect && IsFleshrendRaise(effect))
         {
             await FleshrendRaise(player, id, m, action, corpseId, use);
             return true;
         }
-        var corpses = await Consume(player, corpseId, use);
+        var corpses = await Consume(player, corpseId, use, a.Effect == BirdmanConsumeCorpse
+            ? corpse => MonsterActionCurrent(player, id, m, action) && BirdmanCorpse(corpse)
+                && Dist(m.Walk.Position(AreaTime(player)), corpse.Walk.Position(AreaTime(player))) <= use.Reach
+            : null);
         if (corpses.Count == 0) return true;
         byte casterLevel = (byte)Math.Clamp((int)m.Level, 1, 100);
         var skills = SkillsFor(player);

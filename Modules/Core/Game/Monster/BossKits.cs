@@ -697,6 +697,11 @@ public static class BossKits
                 kit.Add(new(effect, modifiers is null ? fall : ScaleAttack(fall), 0) { ContinuationOnly = true });
                 continue;
             }
+            if (effect == MonsterSkills.BirdmanConsumeCorpse)
+            {
+                kit.Add(MonsterSkills.BirdmanCorpseSkill(player, variety, level, id));
+                continue;
+            }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;

@@ -307,6 +307,11 @@ public static class MonsterKits
                 primaries.Add((2, new MonsterKitSkill(effect, fall with { Effect = effect }, 0) { ContinuationOnly = true }));
                 continue;
             }
+            if (effect == MonsterSkills.BirdmanConsumeCorpse)
+            {
+                primaries.Add((2, MonsterSkills.BirdmanCorpseSkill(player, variety, level, 0x4000)));
+                continue;
+            }
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))
