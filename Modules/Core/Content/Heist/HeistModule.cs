@@ -273,7 +273,6 @@ public sealed partial class HeistModule : IModule
         HeistAlertModifiers.Register(id);
         GameEvents.MonsterKilled.Add(id, _missions.OnMonsterKilled);
         HeistTrip.Register(module, _missions);
-        HeistGondolier.Register(module);
         HeistWingEncounter.Register(module, _missions, contractRules);
         GameEvents.AreaTick.Add(id, start =>
             HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash) ? _missions.OnTick : null);

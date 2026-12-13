@@ -240,7 +240,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   reward-room chests in Heists and Grand Heists. Source poewiki; the reward-room rate is ESTIMATED (a tenth of the
   unique weight per chest), as are equal weights between open chains.
 - Rogue Harbour: NPCs and stashes at the room's cells; Heist screens open (0x34–0x36); a Rogue's Marker opens a portal;
-  both Gondoliers are its waypoint (World panel on click; waypoint arrivals land at the north one). Leaving a heist
+  the dock Gondolier is its waypoint (World panel on click; waypoint arrivals land beside him). Leaving a heist
   through its exit (retail's Heist portal) lands outside the mission portal.
 - Rogue Harbour supports rogue recruitment, equipment, blueprint reveals and crew planning. Adiyah charges
   once on entry. A taken target falls beside its case as contraband to pick up (not checked live). Faustus buys
