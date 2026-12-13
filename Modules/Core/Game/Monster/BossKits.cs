@@ -203,6 +203,7 @@ public static class BossKits
         if (IsHarvestCrabFissures(variety, effect)) return true;
         if (IsHarvestChimeralSpikes(variety, effect)) return true;
         if (ErebixCurtain.Handles(variety, effect)) return true;
+        if (variety.Row == 1092 && effect == PoporoLightningOrbs) return true;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
@@ -1268,6 +1269,20 @@ public static class BossKits
             magma = magma with { AreaRadius = SkillArea.Radius(SkillArea.BaseRadius("RollingMagma", Get), Get, spell: true) };
             return attack with { Projectile = magma, Ranged = true, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, magma) };
+        }
+        if (variety.Row == 1092 && effect == PoporoLightningOrbs
+            && catalog.Projectile("Metadata/Projectiles/BallLightning") is { } lightningOrb)
+        {
+            var shot = new SkillCatalog.MonsterProjectileInfo(lightningOrb.Id, lightningOrb.Speed, false,
+                catalog.ProjectileContactCells(lightningOrb.Id) ?? 2)
+            {
+                AnimationKey = "SpellProjectile",
+                Count = 1 + Math.Max(0, Get(Stat.NumberOfAdditionalProjectiles)),
+                SpreadRadians = Math.Tau,
+            };
+            return attack with { Ranged = true, Spell = true, Range = 45, AreaRadius = 0, Projectile = shot,
+                Damage = DamagePacket.Empty, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, shot) };
         }
         string? thrownWeapon = (variety.Row, effect) switch
         {

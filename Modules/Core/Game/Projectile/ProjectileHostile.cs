@@ -8,6 +8,7 @@ public static partial class Game
     internal const int IgnaVaalFireball = 3368;
     internal const int AntalieVaalBurningArrow = 3379;
     internal const int AntalieIceShot = 2275;
+    internal const int PoporoLightningOrbs = 6248;
 
     internal static bool IsOrdinaryRollingMagma(MonsterCatalog.Variety? variety, int? effect) =>
         (variety?.Row, effect) is (5325, 5120) or (5324, 5124);
@@ -310,6 +311,21 @@ public static partial class Game
             var groundStats = new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = shock };
             profile = LeaveGroundDuringFlight(profile, shockGround.ArtCells, at =>
                 PlaceHostileGround(player, id, shockGround, groundStats, at, shockGround.ArtCells, groundMs / 1000d));
+        }
+        if (m.Variety?.Row == 1092 && nativeEffect == PoporoLightningOrbs
+            && SkillStat(Stat.ProjectilesDropGroundLightning) != 0
+            && SkillStat(Stat.BaseProjectileGroundEffectDuration) is > 0 and var trailMs
+            && GroundKindOf("Lightning", SkillStat(Stat.GroundLightningArtVariation)) is { ArtCells: > 0 } trail)
+        {
+            const int defaultShockMagnitude = 15;
+            int shock = SkillStat(Stat.ShockedGroundBaseMagnitudeOverride) is > 0 and var overrideMagnitude
+                ? overrideMagnitude : defaultShockMagnitude;
+            double radius = SkillArea.Radius((int)Math.Round(trail.ArtCells), SkillStat, spell: true);
+            var stats = new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = shock };
+            profile = LeaveGroundDuringFlight(profile with
+            {
+                DirectDamage = false, StopOnEnemy = false, Pierce = -1, Chain = 0, Fork = 0, Split = 0,
+            }, radius, at => PlaceHostileGround(player, id, trail, stats, at, radius, trailMs / 1000d));
         }
         bool hellionSpark = m.Variety?.Row == 8552 && nativeEffect == 955;
         if (hellionSpark
