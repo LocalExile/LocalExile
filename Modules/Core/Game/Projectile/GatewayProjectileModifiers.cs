@@ -28,7 +28,7 @@ public static class GatewayProjectileModifiers
         // and the raw inputs, including the two legacy quiver stats.
         bool arrowSkill = arrows && attack && get(Stat.MainHandWeaponType) == WeaponTypeStats.Bow
             && get(Stat.SkillCanFireArrows) != 0;
-        long rawPierce = Math.Max(get(Stat.ProjectileNumberOfTargetsToPierce), get(Stat.ProjectileBaseNumberOfTargetsToPierce));
+        long rawPierce = (long)get(Stat.ProjectileNumberOfTargetsToPierce) + get(Stat.ProjectileBaseNumberOfTargetsToPierce);
         if (get(Stat.QuiverProjectilesPierce1AdditionalTarget) != 0) rawPierce += 1;
         if (get(Stat.QuiverProjectilesPierce2AdditionalTargets) != 0) rawPierce += 2;
         if (arrowSkill)
