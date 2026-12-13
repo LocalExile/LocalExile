@@ -445,6 +445,12 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         nativeDirty |= synchronizeProgress || Uses > 1;
     }
 
+    /// <summary>Reconcile an acknowledged use without spending it again or changing its rate or frame barrier.</summary>
+    public void RequestNativeProgress(int version)
+    {
+        if (version == UseVersion && nativeAcknowledged) nativeDirty = true;
+    }
+
     /// <summary>Marks a skill whose use triggered an instant cooldown reset/prevention (0x50cd/0x52e2) so the next
     /// <c>PlayerSingleUseCooldowns</c> update clears the client's predicted cooldown sweep.</summary>
     public void SynchronizeNativeReset(ushort skillId, int baseMilliseconds)
