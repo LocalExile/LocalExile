@@ -430,27 +430,36 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
             if (plan.Quest is not null) await HeistQuest.Acquired(p, plan);
         }
         if (!instance.SetState(box.Key)) return;
-        await UpdateCase(p, plan, box, alarm, true);
-        await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
+        async Task ShowOpened()
+        {
+            await UpdateCase(p, plan, box, alarm, true);
+            await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
+        }
         if (box.Target is not null)
         {
+            await ShowOpened();
             string? name = ItemsFor(p).ByHash(box.Target.TypeHash)?.Name;
             await PlayerOf(p).Tell(avoided ? $"You have taken {name} without triggering lockdown."
                 : $"You have taken {name}. Escape the wing.");
             if (!avoided) await missions.RaiseAlert(p, plan, 1, target: true);
+            return;
         }
-        else
+
+        // The claim, alert cost and ground roll belong to the chest, even if the
+        // opening animation loses its sender. Keep successful packet order intact.
+        float alert = alarm == 0 ? HeistCrew.ChestAlert(p, plan, box.Display.Kind == 2, box.Job) : 0;
+        var placed = HeistRewards.PlaceChest(p, plan, box.Reward, box.X, box.Y, rewardRoom: box.Display.Kind == 1 ? box.Room : null);
+        await PresentDrops(p, placed, 0, async () =>
         {
-            if (alarm == 0)
+            try { await ShowOpened(); }
+            finally
             {
-                float alert = HeistCrew.ChestAlert(p, plan, box.Display.Kind == 2, box.Job);
                 if (alert > 0) await missions.RaiseAlert(p, plan, alert);
+                else if (alarm == 1) await missions.ChestOpened(p, plan);
+                else if (alarm == 2)
+                    foreach (var other in state.Cases.Values)
+                        if (!instance.HasState(other.Key)) await UpdateCase(p, plan, other, 2, false);
             }
-            else if (alarm == 1) await missions.ChestOpened(p, plan);
-            else if (alarm == 2)
-                foreach (var other in state.Cases.Values)
-                    if (!instance.HasState(other.Key)) await UpdateCase(p, plan, other, 2, false);
-            await HeistRewards.Chest(p, plan, box.Reward, box.X, box.Y, rewardRoom: box.Display.Kind == 1 ? box.Room : null);
-        }
+        });
     }
 }

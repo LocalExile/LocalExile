@@ -384,9 +384,10 @@ static class HeistRewards
         }
     }
 
-    public static async Task Chest(Player p, HeistContractPlan plan, string kind, int x, int y, int? rewardRoom)
+    public static List<(uint Id, WorldItemObject Item, string Log)> PlaceChest(Player p, HeistContractPlan plan,
+        string kind, int x, int y, int? rewardRoom)
     {
-        if (!GameEvents.AllowsLoot(p) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
+        if (!GameEvents.AllowsLoot(p) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return [];
         // Stage the complete roll before publishing. Disconnecting after the
         // first item cannot leave a consumed chest with only part of its loot.
         var instance = p.Instance;
@@ -398,6 +399,6 @@ static class HeistRewards
             uint id = instance.Ground.Add(ground, p);
             pending.Add((id, ground, $"Heist {kind} chest drops {ItemsFor(p).ByHash(ground.Item.TypeHash)?.Name}"));
         }
-        await PresentDrops(p, pending);
+        return pending;
     }
 }
