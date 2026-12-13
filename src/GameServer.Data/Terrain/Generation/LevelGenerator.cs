@@ -922,7 +922,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         sbyte? fillLevel = master.TryGetValue("DungeonFillRoomHeightOverride", out var fh) ? (sbyte)byte.Parse(fh.Trim()) : null;
         var outerGround = master.TryGetValue("OuterGroundType", out var og) ? TerrainText.Resolve(masterPath, og) : null;
         new DungeonLayout(files, rng, notes, graph, roomSet, map, graphOrientation, swap, LevelGenerator.DungeonStage,
-            groups is null ? null : g => groups.GetValueOrDefault(g), outerGround, pool, fillLevel).Run();
+            groups is null ? null : g => groups.GetValueOrDefault(g), outerGround, pool, fillLevel, share).Run();
         Heist?.Place(record, map, roomSet, rng);
         return map;
     }

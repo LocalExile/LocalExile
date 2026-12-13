@@ -2,7 +2,7 @@ namespace GameServer.Data.Terrain.Generation;
 
 /// <summary>A row of Data/ExtraTerrainFeatures.dat as the pool holds it: id (+0), rooms (+8, .arm), tiles (+0x18,
 /// .tdt / .tst), room orientations (+0x39, 8 = any), the linked row added with it (+0x49), the world area it leads to (+0x51,
-/// a WorldAreas row: a sub-area, <c>0x14204dd90</c>), the oversize flag (+0x61: a telepad injector's room,
+/// a WorldAreas row: a sub-area, <c>0x14204dd90</c>), the oversize flag (+0x61: a room injector's size check,
 /// <c>0x142108750</c>) and the injected room's descriptions (+0x29: "link", "sidearea", "maptrial", "telepad5" …).</summary>
 sealed record ExtraFeatureRow(string Name, IReadOnlyList<string> Rooms, IReadOnlyList<string> Tiles, IReadOnlyList<int> Orientations,
     int Link, int WorldArea, bool Oversize, IReadOnlyList<string> Descriptions)
