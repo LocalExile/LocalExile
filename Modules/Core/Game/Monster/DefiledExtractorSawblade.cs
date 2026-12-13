@@ -39,7 +39,7 @@ public static partial class Game
             Pierce = -1, StopOnEnemy = false, Chain = 0, Fork = 0, Split = 0,
         };
 
-        sealed class DeceleratingFlight(double speed) : IProjectileLegs
+        internal sealed class DeceleratingFlight(double speed) : IProjectileLegs
         {
             const int Steps = 8;
             const double FlightSeconds = .9;

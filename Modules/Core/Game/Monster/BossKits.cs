@@ -371,6 +371,7 @@ public static class BossKits
             if (variety.Row == 9276 && effect is ExpeditionArrowFall or ExpeditionRainCircle) continue;
             if (variety.Row == 9299 && effect == ExpeditionScytheDashHit) continue;
             if (IsExpeditionBallChild(variety, effect)) continue;
+            if (variety.Row == 7750 && effect == RocDeceleratingBurst) continue;
             if ((IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
                     || effect == MonsterDirectedAttacks.ArchitectSawblades
                     || effect == IncursionWaterVortex
@@ -1407,6 +1408,8 @@ public static class BossKits
             return BuildExpeditionSnipe(player, attack);
         if (variety.Row == 9276 && effect == ExpeditionRain)
             return BuildExpeditionRain(catalog, attack);
+        if (variety.Row == 7750 && effect == RocDeceleratingShot)
+            return BuildRocDeceleratingShot(player, variety, level, attack);
         if (IsExpeditionLaser(variety, effect))
             return BuildExpeditionLaser(catalog, attack);
         if (IsExpeditionBalls(variety, effect))

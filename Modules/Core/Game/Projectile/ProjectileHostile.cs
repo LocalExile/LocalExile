@@ -396,6 +396,9 @@ public static partial class Game
                 HitRule = new(ProjectileHitScope.Projectile),
             };
         }
+        MonsterAttack? rocBurst = null;
+        if (m.Variety is { Row: 7750 } roc && nativeEffect == RocDeceleratingShot)
+            (profile, rocBurst) = RocDeceleratingProfile(player, m, roc, a, profile);
         MonsterAttack? expeditionOrbBurst = null;
         if (m.Variety?.Row == 9290 && nativeEffect == ExpeditionOrb)
             (profile, expeditionOrbBurst) = ExpeditionOrbLanding(player, m, a, profile, (target - origin).Length);
@@ -439,7 +442,7 @@ public static partial class Game
         return new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
-                Payload = new HostileProjectileOffense(id, m, grenadeHit ?? expeditionOrbBurst ?? a, action, $"{m.Label} {projectile.Metadata}")
+                Payload = new HostileProjectileOffense(id, m, grenadeHit ?? rocBurst ?? expeditionOrbBurst ?? a, action, $"{m.Label} {projectile.Metadata}")
                     { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage,
                         MinionDamageFactor = Math.Max(0, 1 + SkillStat(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
                         CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange)

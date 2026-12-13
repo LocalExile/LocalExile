@@ -773,6 +773,8 @@ public static class MonsterCombos
         var catalog = SkillsFor(player);
         var raw = BossKits.AttackFor(player, variety, level, childEffect, childSkillId) with { Effect = childEffect };
 
+        if (variety.Row == 7750 && childEffect == RocDeceleratingShot)
+            return BuildRocDeceleratingShot(player, variety, level, raw);
         if (ArchitectProjectiles.Child(variety, childEffect))
             return ArchitectProjectiles.Attack(player, variety, level, childEffect, raw);
         if (childEffect == ChaosUpheaval && variety.GrantedEffects?.Contains(ChaosCascade) == true)

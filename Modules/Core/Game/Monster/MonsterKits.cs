@@ -326,6 +326,24 @@ public static class MonsterKits
                 continue;
             }
             if (IsHayoxiGrenadeContinuation(variety, effect)) continue;
+            if (variety.Row == 7709 && effect == 1543)
+            {
+                var rain = BossKits.AttackFor(player, variety, level, effect, 0x4000) with
+                {
+                    Effect = effect, Projectile = null, Range = 50, Ranged = true, StationaryAttack = true,
+                };
+                primaries.Add((2, new MonsterKitSkill(effect, rain, NativeCooldown(player, effect, level))));
+                continue;
+            }
+            if (variety.Row == 7750 && effect == RocDeceleratingBurst) continue;
+            if (variety.Row == 7750 && effect == RocDeceleratingShot)
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                if (BuildRocDeceleratingShot(player, variety, level, raw) is { } shot)
+                    primaries.Add((2, new MonsterKitSkill(effect, shot, Math.Max(4,
+                        catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
+                continue;
+            }
             if (IsExpeditionLaser(variety, effect))
             {
                 var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
