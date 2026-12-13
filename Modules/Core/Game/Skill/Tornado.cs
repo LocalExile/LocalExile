@@ -223,6 +223,13 @@ public static partial class Game
             Runtime.Schedule(next, () => AdvanceTornado(orb));
         }
 
+        static double FreezingPulseFlightProgress(ProjectileEntity flight)
+        {
+            double range = Math.Min(flight.Profile.Range,
+                flight.Profile.Speed * flight.Profile.Lifetime / ProjectileRuntime.QuantaPerSecond);
+            return range > 0 ? Math.Clamp(flight.Distance / range, 0, 1) : 0;
+        }
+
         ProjectileHitResult ContactTornado(TornadoOrb orb, ProjectileDamage contact, ProjectileOffense shot)
         {
             if (!orb.Absorbs(contact.At) || !orb.Current() || contact.IsArea || shot.ActualCaster is not null
@@ -231,8 +238,15 @@ public static partial class Game
 
             var stats = CharacterPlayerStats(Player);
             var rng = contact.Projectile.RandomSource;
+            var addedFire = FlameWallAddedFire(contact.Projectile);
+            if (!addedFire.IsZero)
+                shot = shot.Against(false, 0, false, false, false, false,
+                    contact: new TargetContact { AddedFire = addedFire }, areaContact: false, random: rng);
+            double more = contact.Multiplier;
+            if (shot.FreezingPulseFalloff)
+                more *= 1 - FreezingPulseFlightProgress(contact.Projectile) * .5;
             var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, stats)
-                .Hit(shot.Hit).Scale(contact.Multiplier).Roll(rng);
+                .Hit(shot.Hit).Scale(more).Roll(rng);
             bool critical = RollCriticalStrikeCore(Player, shot.CriticalChance, out bool twiceCritical, shot.SkillStats,
                 !shot.Spell, shot.Spell, shot.CriticalRoll, stats, forced: false, random: null, shot.FinalSpellRepeat);
             packet = HitRollModifiers.ApplyStrikeDamage(packet, critical, stats);

@@ -1355,12 +1355,8 @@ public static partial class Game
             int projectileFreezeChance = 0;
             if (shot.FreezingPulseFalloff)
             {
-                // The gem loses up to half its damage over the flight. Its inherent freeze chance fades
-                // from 25% to zero during the first quarter, independently of other freeze sources.
-                var flight = contact.Projectile;
-                double range = Math.Min(flight.Profile.Range,
-                    flight.Profile.Speed * flight.Profile.Lifetime / ProjectileRuntime.QuantaPerSecond);
-                double progress = Math.Clamp(flight.Distance / range, 0, 1);
+                // Damage falls by up to half; the inherent freeze chance fades over the first quarter.
+                double progress = FreezingPulseFlightProgress(contact.Projectile);
                 shot = shot.ScaleDamage(1 - progress * .5);
                 projectileFreezeChance = (int)Math.Round(25 * Math.Max(0, 1 - 4 * progress));
             }
