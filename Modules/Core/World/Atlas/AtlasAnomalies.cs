@@ -47,7 +47,10 @@ public static partial class AtlasAnomalies
     public sealed record AnomalyDef(
         int NodeRow, string Id, ushort NodeHash16, int Region, int RecipeRow,
         int WorldAreaRow, string AreaId, ushort AreaHash16, string AreaName,
-        int AreaLevel, int UnlockLqf, IReadOnlyList<int> ModRows);
+        int AreaLevel, int UnlockLqf, IReadOnlyList<int> ModRows)
+    {
+        public bool IsMapArea { get; init; }
+    }
 
     static List<AnomalyDef> _anomalies = [];
     static Dictionary<ushort, AnomalyDef> _byNodeHash = [];
@@ -139,7 +142,10 @@ public static partial class AtlasAnomalies
             ushort areaHash = (ushort)(wa.IntOrNull("HASH16") ?? 0);
             string areaName = wa.Text("Name") ?? id;
             int resolvedLevel = areaLevel > 0 ? areaLevel : (wa.IntOrNull("AreaLevel") is int al and > 0 ? al : 83);
-            var def = new AnomalyDef(nRow, id, nodeHash, region, recipeRow, areaRow, areaId, areaHash, areaName, resolvedLevel, lqf, modRows);
+            var def = new AnomalyDef(nRow, id, nodeHash, region, recipeRow, areaRow, areaId, areaHash, areaName, resolvedLevel, lqf, modRows)
+            {
+                IsMapArea = wa.BoolOrNull("IsMapArea") == true,
+            };
             list.Add(def);
             if (nodeHash != 0) byNodeHash[nodeHash] = def;
             byLqf[lqf] = def;
@@ -376,7 +382,6 @@ public static partial class AtlasAnomalies
         }
 
         Dictionary<string, string>? content = null;
-        bool blueprint = anomaly.Id == HeistBlueprintRolls.AnomalyId;
         var planner = Planner(anomaly);
         if (planner != null)
         {
@@ -394,7 +399,8 @@ public static partial class AtlasAnomalies
             Level = anomaly.AreaLevel,
             // No Atlas passive tree; the recipe mods are the only ones (the device's fragments are not applied).
             UsesAtlas = false,
-            TierStats = !blueprint,
+            IsMapArea = anomaly.IsMapArea,
+            TierStats = anomaly.IsMapArea,
         };
         if (anomaly.AreaId == VentorsStrongboxArea && LoadBox(PersonalStashOf(request.Player)).Discovery is { } discovery)
             content[BoxKey] = discovery;
